@@ -18,8 +18,12 @@ from ..cli_helpers import (
     sanitize_text,
 )
 from ..config import load_config
-from ..editing import append_entry as core_append_entry
-from ..editing import replace_day_group
+from ..editing import (
+    append_entry as core_append_entry,
+    correct_entry as core_correct_entry,
+    delete_entry as core_delete_entry,
+    replace_day_group,
+)
 from ..ledger import (
     TRANSACTION_CATEGORIES,
     TRANSACTION_DIRECTIONS,
@@ -742,28 +746,18 @@ def correct(
         raise typer.Exit(code=2)
 
     try:
-        updated = Transaction.model_validate(
-            {
-                **orig,
-                "date": date or orig["date"],
-                "category": category or orig["category"],
-                "direction": direction or orig["direction"],
-                "hours": hours,
-                "description": reason,
-                "status": "reconciled",
-                "source": "correction",
-                "updated_at": _datetime.now().isoformat(),
-            }
-        ).model_dump()
+        core_correct_entry(
+            leave_year,
+            transaction_id=id,
+            hours=hours,
+            reason=reason,
+            date=date,
+            category=category,
+            direction=direction,
+        )
     except ValueError as exc:
         console.print(f"[red]ERROR:[/red] {exc}")
         raise typer.Exit(code=2)
-
-    if updated["category"] == "ppl" and updated["direction"] == "earned" and updated["date"] != orig["date"]:
-        for key in ("expiration_date", "original_expiration_date", "expiration_pay_period", "original_earned_date"):
-            updated.pop(key, None)
-    orig.clear()
-    orig.update(updated)
     leave_year["_fmla_overlap_acknowledged"] = acknowledge_fmla_overlap is True
     write_json(get_leave_year_path(int(leave_year.get("leave_year", 0)), data_dir), leave_year)
     if json_output:
@@ -920,14 +914,11 @@ def void(
             ly = load_leave_year(int(pj.stem), data_dir)
             for t in list(ly.get("transactions", [])):
                 if t.get("id") == id:
-                    if t.get("carryover_generated") or t.get("source") == "expiration-rollover":
-                        from ..cross_year import AccountingError
-
-                        raise AccountingError(
-                            "CONFLICTING_CARRYOVER",
-                            "Void the original source entitlement, then reconcile its carryover chain",
-                        )
-                    ly["transactions"].remove(t)
+                    try:
+                        core_delete_entry(ly, transaction_id=id)
+                    except ValueError as exc:
+                        console.print(f"[red]ERROR:[/red] {exc}")
+                        raise typer.Exit(code=2)
                     write_json(pj, ly)
                     if json_output:
                         _print_json(

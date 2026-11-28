@@ -12,9 +12,12 @@ direction only). ``append_entry`` reproduces the CLI's ``add`` row append.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
+from .cross_year import AccountingError
 from .ledger import add_transaction_to_leave_year, create_transaction
+from .transaction_model import Transaction
 
 
 def is_protected(tx: dict, *, protected_sources: set[str] | None = None) -> bool:
@@ -86,6 +89,67 @@ def replace_day_group(
         "replaced_rows": replaced,
         "protected_rows": protected,
     }
+
+
+def correct_entry(
+    ledger: dict,
+    *,
+    transaction_id: str,
+    hours: float,
+    reason: str,
+    date: str | None = None,
+    category: str | None = None,
+    direction: str | None = None,
+) -> dict:
+    """Update one ordinary transaction in place, retaining only its final values.
+
+    Mirrors the CLI's ``correct`` semantics: the replacement row keeps the
+    original id, records the corrected values and the reason, and revalidates
+    through the pure Transaction model. Generated carryover rows are refused.
+    """
+    transactions = ledger.setdefault("transactions", [])
+    orig = next((tx for tx in transactions if tx.get("id") == transaction_id), None)
+    if orig is None:
+        raise AccountingError("TRANSACTION_NOT_FOUND", f"Transaction {transaction_id} not found")
+    if orig.get("carryover_generated") or orig.get("source") == "expiration-rollover":
+        raise AccountingError(
+            "CONFLICTING_CARRYOVER",
+            "Correct the original source entitlement, then reconcile its carryover chain",
+        )
+    updated = Transaction.model_validate(
+        {
+            **orig,
+            "date": date or orig["date"],
+            "category": category or orig["category"],
+            "direction": direction or orig["direction"],
+            "hours": hours,
+            "description": reason,
+            "status": "reconciled",
+            "source": "correction",
+            "updated_at": datetime.now().isoformat(),
+        }
+    ).model_dump()
+    if updated["category"] == "ppl" and updated["direction"] == "earned" and updated["date"] != orig["date"]:
+        for key in ("expiration_date", "original_expiration_date", "expiration_pay_period", "original_earned_date"):
+            updated.pop(key, None)
+    orig.clear()
+    orig.update(updated)
+    return {"transaction_id": transaction_id, "transaction": updated}
+
+
+def delete_entry(ledger: dict, *, transaction_id: str) -> dict:
+    """Delete one ordinary transaction. Generated carryover rows are refused."""
+    transactions = ledger.setdefault("transactions", [])
+    target = next((tx for tx in transactions if tx.get("id") == transaction_id), None)
+    if target is None:
+        raise AccountingError("TRANSACTION_NOT_FOUND", f"Transaction {transaction_id} not found")
+    if target.get("carryover_generated") or target.get("source") == "expiration-rollover":
+        raise AccountingError(
+            "CONFLICTING_CARRYOVER",
+            "Void the original source entitlement, then reconcile its carryover chain",
+        )
+    transactions.remove(target)
+    return {"transaction_id": transaction_id}
 
 
 def append_entry(

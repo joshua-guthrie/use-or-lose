@@ -857,7 +857,7 @@ class StartYearDialog(QDialog):
                 for row in payload.get("adjustments", [])
             )
             lines.extend(
-                f"Lot {row.get('origin_leave_year')}:{row.get('origin_transaction_id')}: "
+                f"Lot from {row.get('origin_leave_year')}: "
                 f"{row['hours']:.2f} hours, earned {row.get('original_earned_date')}, "
                 f"last eligible {row.get('expiration_date') or 'nonexpiring'}"
                 for row in payload.get("lots", [])
@@ -1143,7 +1143,7 @@ class ExpirationStatusDialog(QDialog):
         )
         for window in (payload.get("parental") or {}).get("ppl_windows", []):
             label = QLabel(
-                f"PPL source {window.get('source_leave_year') or '?'} / {window['transaction_id']}: last use {window['last_eligible_usage_date']}; first ineligible {window['expiration_effective_date']}. Scheduled {window['scheduled_used_hours']:.2f} h; protected {window['protected_scheduled_hours']:.2f} h; potential unused loss {window['potential_unused_loss_hours']:.2f} h; expired unused {window['expired_unused_hours']:.2f} h."
+                f"PPL source {window.get('source_leave_year') or '?'}: last use {window['last_eligible_usage_date']}; first ineligible {window['expiration_effective_date']}. Scheduled {window['scheduled_used_hours']:.2f} h; protected {window['protected_scheduled_hours']:.2f} h; potential unused loss {window['potential_unused_loss_hours']:.2f} h; expired unused {window['expired_unused_hours']:.2f} h."
             )
             label.setWordWrap(True)
             layout.addWidget(label)
@@ -1185,7 +1185,6 @@ class ExpirationStatusDialog(QDialog):
                 str(row.get("expiration_date", "")),
                 str(row.get("pay_periods_remaining", "")),
                 f"{float(row.get('hours_per_pay_period_to_use', 0.0)):.2f}",
-                str(row.get("transaction_id", "")),
             ]
             for column, value in enumerate(values):
                 self.table.setItem(row_number, column, _table_item(value, alignments[column]))
@@ -1281,7 +1280,7 @@ class LeaveTransactionsDialog(QDialog):
 
         self.table = QTableWidget(len(transactions), 8)
         self.table.setHorizontalHeaderLabels(
-            ["Date", "Type", "Direction", "Hours", "Status", "Source", "Description", "ID"]
+            ["Date", "Type", "Direction", "Hours", "Status", "Source", "Description"]
         )
         self.table.verticalHeader().setVisible(False)
         _set_table_header_alignments(
@@ -1291,7 +1290,6 @@ class LeaveTransactionsDialog(QDialog):
                 TABLE_TEXT_ALIGNMENT,
                 TABLE_TEXT_ALIGNMENT,
                 TABLE_NUMBER_ALIGNMENT,
-                TABLE_TEXT_ALIGNMENT,
                 TABLE_TEXT_ALIGNMENT,
                 TABLE_TEXT_ALIGNMENT,
                 TABLE_TEXT_ALIGNMENT,
@@ -1331,7 +1329,6 @@ class LeaveTransactionsDialog(QDialog):
                     str(transaction.get("status", "")).replace("_", " "),
                     str(transaction.get("source", "")).replace("_", " "),
                     str(transaction.get("description", "")),
-                    str(transaction.get("id", "")),
                 ],
             )
 
