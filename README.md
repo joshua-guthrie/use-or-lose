@@ -52,10 +52,3 @@ Then launch the calendar with `UseOrLoseCalendar`, the analytics with `UseOrLose
 - **[Wiki — Software Administrator Manual](https://github.com/joshua-guthrie/use-or-lose/wiki)** — installation and upgrade details, file locations, project organization, the architecture, the JSON file definitions, and the complete CLI command reference (man-page level).
 - **[Android development](android/README.md)** — the phone app's status, architecture and roadmap.
 
-## Development
-
-`src/useorlose/` is the shared accounting core — pure Python, no compiled dependencies. The desktop suite (`make check`) is the compatibility gate; the Android app imports the same core in-process. See the admin manual's *Project organization* and *Architecture* pages, and `AGENTS.md` for repository policy.
-
----
-
-*A note from the author: this project was built 100% with AI assistance — an experiment in vibe coding, written on personal time. Every calculation is verified against federal pay-period rules and a large behavioral test suite, but you should still sanity-check your own numbers before acting on them.*
