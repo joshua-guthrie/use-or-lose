@@ -1,0 +1,283 @@
+package com.westmouthbay.useorlose.calendar
+
+import com.westmouthbay.useorlose.core.CorrectEntryPreview
+import com.westmouthbay.useorlose.core.CorrectEntryRequest
+import com.westmouthbay.useorlose.core.DeleteEntryPreview
+import com.westmouthbay.useorlose.core.DeleteEntryRequest
+import com.westmouthbay.useorlose.core.EditPreview
+import com.westmouthbay.useorlose.core.EditResult
+import com.westmouthbay.useorlose.core.EditingRead
+import com.westmouthbay.useorlose.core.HistoryResult
+import com.westmouthbay.useorlose.core.HistoryRow
+import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.PublishResult
+import com.westmouthbay.useorlose.storage.StoreCandidate
+import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StorageSnapshot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.LocalDate
+
+/**
+ * The Transactions history state machine against the real I04 writer:
+ * the inclusive range read, row selection, correction and deletion with
+ * the hidden internal id, and the single confirmed publish.
+ */
+class HistoryViewModelTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private class FakeBridge : com.westmouthbay.useorlose.core.CoreRead {
+        override suspend fun datedBalance(
+            snapshot: StorageSnapshot,
+            request: com.westmouthbay.useorlose.core.DatedBalanceRequest,
+            localDate: LocalDate,
+        ) = error("unused")
+
+        override suspend fun monthView(
+            snapshot: StorageSnapshot,
+            request: com.westmouthbay.useorlose.core.MonthViewRequest,
+            localDate: LocalDate,
+        ) = error("unused")
+
+        override suspend fun payPeriod(
+            snapshot: StorageSnapshot,
+            request: com.westmouthbay.useorlose.core.DateRequest,
+            localDate: LocalDate,
+        ) = error("unused")
+
+        override suspend fun dayActivity(
+            snapshot: StorageSnapshot,
+            request: com.westmouthbay.useorlose.core.DateRequest,
+            localDate: LocalDate,
+        ) = error("unused")
+
+        override suspend fun history(
+            snapshot: StorageSnapshot,
+            start: LocalDate,
+            end: LocalDate,
+            localDate: LocalDate,
+        ): HistoryResult = HistoryResult(
+            start = start,
+            end = end,
+            rows = listOf(
+                HistoryRow(
+                    year = 2026,
+                    id = "20260116-001",
+                    date = LocalDate.parse("2026-01-16"),
+                    category = "annual",
+                    direction = "used",
+                    hours = 2.0,
+                    status = "approved",
+                    source = "manual",
+                    description = "Appointment",
+                    kind = "ordinary",
+                ),
+                HistoryRow(
+                    year = 2026,
+                    id = "20260116-002",
+                    date = LocalDate.parse("2026-01-16"),
+                    category = "annual",
+                    direction = "used",
+                    hours = 1.0,
+                    status = "approved",
+                    source = "manual",
+                    description = "",
+                    kind = "ordinary",
+                ),
+                HistoryRow(
+                    year = 2026,
+                    id = "20260124-001",
+                    date = LocalDate.parse("2026-01-24"),
+                    category = "annual",
+                    direction = "earned",
+                    hours = 6.0,
+                    status = "reconciled",
+                    source = "auto_accrual",
+                    description = "",
+                    kind = "system",
+                ),
+            ),
+        )
+    }
+
+    private class FakeEditing : EditingRead {
+        val requests = mutableListOf<String>()
+
+        private fun filesFor(request: Any): Map<String, String> = emptyMap()
+
+        override suspend fun previewEditDay(request: com.westmouthbay.useorlose.core.EditDayRequest): EditResult =
+            EditResult(filesFor(request), EditPreview.Day(com.westmouthbay.useorlose.core.EditDayPreview(
+                request.year, request.date, request.category, request.direction, 0.0, 0.0,
+                emptyList(), emptyList(), "", emptyList())))
+
+        override suspend fun previewAddEntry(request: com.westmouthbay.useorlose.core.AddEntryRequest): EditResult =
+            EditResult(filesFor(request), EditPreview.Add(com.westmouthbay.useorlose.core.AddEntryPreview(
+                request.year, request.date, request.category, request.direction, request.hours,
+                request.comment, request.status, emptyList())))
+
+        override suspend fun previewCorrectEntry(request: CorrectEntryRequest): EditResult {
+            requests += "correct:${request.transactionId}=${request.hours}"
+            return EditResult(
+                mapOf("leave_years/${request.year}.json" to request.ledgerJson),
+                EditPreview.Correct(
+                    CorrectEntryPreview(
+                        year = request.year,
+                        transactionId = request.transactionId,
+                        hours = request.hours,
+                        reason = request.reason,
+                    ),
+                ),
+            )
+        }
+
+        override suspend fun previewDeleteEntry(request: DeleteEntryRequest): EditResult {
+            requests += "delete:${request.transactionId}"
+            return EditResult(
+                mapOf("leave_years/${request.year}.json" to request.ledgerJson),
+                EditPreview.Delete(
+                    DeleteEntryPreview(
+                        year = request.year,
+                        transactionId = request.transactionId,
+                    ),
+                ),
+            )
+        }
+    }
+
+    private fun viewModel(
+        coordinator: StoreCoordinator,
+        bridge: com.westmouthbay.useorlose.core.CoreRead,
+        editing: EditingRead,
+    ): HistoryViewModel = HistoryViewModel(
+        bridge = bridge,
+        editing = editing,
+        store = coordinator,
+        providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+    )
+
+    private fun validLedger(): String {
+        val startDate = LocalDate.parse("2026-01-11")
+        val periods = JSONArray()
+        var current = startDate
+        for (number in 1..26) {
+            val end = current.plusDays(13)
+            periods.put(
+                JSONObject()
+                    .put("pay_period_number", number)
+                    .put("start_date", current.toString())
+                    .put("end_date", end.toString())
+                    .put("pay_date", end.plusDays(6).toString())
+                    .put("accrual_date", end.toString()),
+            )
+            current = end.plusDays(1)
+        }
+        return JSONObject()
+            .put("schema_version", 1)
+            .put("leave_year", 2026)
+            .put("leave_year_start", startDate.toString())
+            .put("leave_year_end", current.minusDays(1).toString())
+            .put("pay_period_count", 26)
+            .put("pay_periods", periods)
+            .put("annual_leave_accrual_hours", 0.0)
+            .put("sick_leave_accrual_hours", 0.0)
+            .put("starting_balances", JSONObject().put("annual", 100.0))
+            .put("carryover_from_previous_year", JSONObject())
+            .put("transactions", JSONArray())
+            .put("initialization", JSONObject().put("mode", "manual"))
+            .put("rollover_status", JSONObject())
+            .toString()
+    }
+
+    private fun seededStore(root: File): StoreCoordinator {
+        val coordinator = StoreCoordinator(root)
+        val candidate = StoreCandidate()
+        candidate.put("config.json", "{\"schema_version\":1,\"defaults\":{}}")
+        candidate.put("leave_years/2026.json", validLedger())
+        assertTrue(
+            runBlocking { coordinator.publish(candidate, null, "base") } is PublishResult.Published,
+        )
+        return coordinator
+    }
+
+    @Test
+    fun listShowsRowsAndSystemKindSelectsDetailsWithoutEditActions() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val vm = viewModel(coordinator, FakeBridge(), FakeEditing())
+        vm.begin(LocalDate.parse("2026-01-13"), LocalDate.parse("2026-01-24"))
+        vm.awaitIdle()
+
+        assertEquals(3, vm.state.value.rows.size)
+        assertEquals("ordinary", vm.state.value.rows[0].kind)
+
+        vm.onSelectRow(vm.state.value.rows.last())
+        assertEquals(HistoryStep.DETAIL, vm.state.value.step)
+        assertEquals("system", vm.state.value.selected?.kind)
+    }
+
+    @Test
+    fun correctionPreviewAndConfirmPublishesOnce() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val editing = FakeEditing()
+        val vm = viewModel(coordinator, FakeBridge(), editing)
+        vm.begin(LocalDate.parse("2026-01-13"), LocalDate.parse("2026-01-24"))
+        vm.awaitIdle()
+        vm.onSelectRow(vm.state.value.rows.first())
+        vm.onOpenCorrect()
+        vm.onCorrectedHoursChanged("3")
+        vm.onReasonChanged("Payroll review")
+        vm.onSaveCorrection()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.published)
+        assertTrue(editing.requests.any { it.startsWith("correct:20260116-001") })
+    }
+
+    @Test
+    fun correctionRequiresPositiveHoursAndAReason() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val vm = viewModel(coordinator, FakeBridge(), FakeEditing())
+        vm.begin(LocalDate.parse("2026-01-13"), LocalDate.parse("2026-01-24"))
+        vm.awaitIdle()
+        vm.onSelectRow(vm.state.value.rows.first())
+        vm.onOpenCorrect()
+        vm.onCorrectedHoursChanged("-1")
+        vm.onReasonChanged("")
+        vm.onSaveCorrection()
+        vm.awaitIdle()
+
+        assertEquals(HistoryStep.CORRECT, vm.state.value.step)
+        assertTrue(!vm.state.value.published)
+        assertTrue(vm.state.value.error != null)
+        assertTrue(vm.state.value.error?.message?.contains("hours") == true)
+    }
+
+    @Test
+    fun deletionPreviewAndConfirmPublishesOnce() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val editing = FakeEditing()
+        val vm = viewModel(coordinator, FakeBridge(), editing)
+        vm.begin(LocalDate.parse("2026-01-13"), LocalDate.parse("2026-01-24"))
+        vm.awaitIdle()
+        vm.onSelectRow(vm.state.value.rows.first())
+        vm.onOpenDelete()
+        vm.onDelete()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.published)
+        assertTrue(editing.requests.any { it == "delete:20260116-001" })
+    }
+}

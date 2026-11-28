@@ -38,6 +38,8 @@ import com.westmouthbay.useorlose.calendar.BalanceDatePicker
 import com.westmouthbay.useorlose.calendar.BalanceScreen
 import com.westmouthbay.useorlose.calendar.CalendarViewModel
 import com.westmouthbay.useorlose.calendar.DayEditScreen
+import com.westmouthbay.useorlose.calendar.HistoryScreen
+import com.westmouthbay.useorlose.calendar.HistoryViewModel
 import com.westmouthbay.useorlose.calendar.DayEditViewModel
 import com.westmouthbay.useorlose.calendar.DayScreen
 import com.westmouthbay.useorlose.calendar.EditMode
@@ -70,6 +72,10 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     val dayEditViewModel: DayEditViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = DayEditViewModel.factory(dependencies),
+    )
+    val historyViewModel: HistoryViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = HistoryViewModel.factory(dependencies),
     )
     val calendarState by calendarViewModel.state.collectAsState()
 
@@ -114,6 +120,13 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                             resumeDate = null,
                         )
                         navController.navigate(AppRoutes.setup(month.atDay(1).toString()))
+                    },
+                    onOpenHistory = {
+                        val display = calendarViewModel.state.value.displayMonth
+                        val firstDay = display?.atDay(1) ?: LocalDate.now().withDayOfMonth(1)
+                        val lastDay = display?.atEndOfMonth() ?: firstDay.withDayOfMonth(firstDay.lengthOfMonth())
+                        historyViewModel.begin(firstDay, lastDay)
+                        navController.navigate(AppRoutes.HISTORY)
                     },
                 )
             }
@@ -260,6 +273,16 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     },
                 )
             }
+            composable(AppRoutes.HISTORY) {
+                HistoryScreen(
+                    viewModel = historyViewModel,
+                    onBack = { navController.popBackStack() },
+                    onCreated = {
+                        calendarViewModel.refreshAfterSetup()
+                        navController.popBackStack(AppRoutes.CALENDAR, inclusive = false)
+                    },
+                )
+            }
             composable(AppRoutes.MONTH_PICKER) {
                 MonthPicker(
                     viewModel = calendarViewModel,
@@ -306,6 +329,7 @@ private fun UseOrLoseBottomBar(
                         currentRoute.startsWith("day_edit") ||
                         currentRoute.startsWith("day_add") ||
                         currentRoute.startsWith("setup") ||
+                        currentRoute.startsWith("history") ||
                         currentRoute == AppRoutes.WELCOME ||
                         currentRoute == AppRoutes.BALANCES ||
                         currentRoute == AppRoutes.BALANCE_DATE_PICKER ||

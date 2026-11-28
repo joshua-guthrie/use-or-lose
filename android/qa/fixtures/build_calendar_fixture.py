@@ -22,6 +22,8 @@ GOLDEN_DIR = ROOT / "android" / "qa" / "golden" / FIXTURE_ID
 STORAGE_DIR = ROOT / "android" / "qa" / "fixtures" / "storage"
 EDITABLE_FIXTURE_ID = "editable-day-2026"
 EDITABLE_FIXTURE_DIR = ROOT / "android" / "qa" / "fixtures" / "editable-fixture" / EDITABLE_FIXTURE_ID
+HISTORY_FIXTURE_ID = "history-2027"
+HISTORY_FIXTURE_DIR = ROOT / "android" / "qa" / "fixtures" / "history-fixture" / HISTORY_FIXTURE_ID
 CARRYOVER_FIXTURE_ID = "carryover-2026"
 CARRYOVER_FIXTURE_DIR = ROOT / "android" / "qa" / "fixtures" / "carryover-fixture" / CARRYOVER_FIXTURE_ID
 MARKER_FIXTURE_ID = "calendar-markers"
@@ -180,6 +182,26 @@ def build_editable_store() -> Path:
             "add", "--year", "2026", "--date", day, "--category", category,
             "--used", hours, "--status", status, data_dir=data_dir,
         )
+    return data_dir
+
+
+def build_history_store() -> Path:
+    """The T-CAL-HISTORY-01 fixture: a 2026 year carried into 2027 with
+    genuine rows on the adjacent boundary dates (Jan 9 in 2026, Jan 10 in 2027)."""
+    data_dir = Path(tempfile.mkdtemp(prefix="use-or-lose-android-fixture-"))
+    run_cli(
+        "init", "--year", "2026", "--leave-year-start", "2026-01-11", "--pay-periods", "26",
+        "--annual-accrual", "6", "--annual-start", "100", "--sick-start", "20", data_dir=data_dir,
+    )
+    run_cli("init", "--from-year", "2026", "--year", "2027", data_dir=data_dir)
+    run_cli(
+        "add", "--year", "2026", "--date", "2027-01-09", "--category", "annual",
+        "--used", "2", "--status", "approved", data_dir=data_dir,
+    )
+    run_cli(
+        "add", "--year", "2027", "--date", "2027-01-10", "--category", "sick",
+        "--used", "4", "--status", "approved", data_dir=data_dir,
+    )
     return data_dir
 
 
@@ -552,6 +574,27 @@ def build_editable_fixture() -> None:
     print(f"editable fixture: {EDITABLE_FIXTURE_DIR}")
 
 
+def build_history_fixture() -> None:
+    history_store = build_history_store()
+    normalize_store(history_store)
+    copy_store(history_store, HISTORY_FIXTURE_DIR)
+    # The boundary rows live in the 2027 successor ledger too; copy and
+    # normalize it so the fixture stays deterministic.
+    for name in ("leave_years/2027.json",):
+        value = json.loads((history_store / name).read_text(encoding="utf-8"))
+        for transaction in value.get("transactions", []):
+            if transaction.get("source") == "manual":
+                transaction["created_at"] = NORMALIZED_TIMESTAMP
+                transaction["updated_at"] = NORMALIZED_TIMESTAMP
+        write_json(HISTORY_FIXTURE_DIR / name, value)
+    _write_manifest(
+        HISTORY_FIXTURE_ID,
+        HISTORY_FIXTURE_DIR,
+        "Pinned synthetic history fixture for the T-CAL-HISTORY-01 acceptance case.",
+    )
+    print(f"history fixture: {HISTORY_FIXTURE_DIR}")
+
+
 def build_carryover_fixture() -> None:
     carryover_store = build_carryover_store()
     normalize_store(carryover_store)
@@ -574,7 +617,10 @@ def main() -> None:
         if target == "editable":
             build_editable_fixture()
             return
-        raise SystemExit("Unknown --only target; supported: carryover, editable")
+        if target == "history":
+            build_history_fixture()
+            return
+        raise SystemExit("Unknown --only target; supported: carryover, editable, history")
     temp_store = build_temp_store()
     try:
         normalize_store(temp_store)

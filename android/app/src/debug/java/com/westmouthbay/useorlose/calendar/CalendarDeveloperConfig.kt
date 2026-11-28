@@ -47,6 +47,19 @@ object CalendarDeveloperConfig {
     const val EDITABLE_FIXTURE_PREFIX = "editable-day-2026/"
 
     /**
+     * Asset names of the pinned history fixture (asset root
+     * `qa/fixtures/history-fixture`, prefix `history-2027/`).
+     */
+    val historyFixtureAssets: List<String> = listOf(
+        "history-2027/config.json",
+        "history-2027/leave_years/2026.json",
+        "history-2027/leave_years/2027.json",
+        "history-2027/holiday_cache/federal_holidays_2026.json",
+    )
+
+    const val HISTORY_FIXTURE_PREFIX = "history-2027/"
+
+    /**
      * Asset names of the pinned marker overlap fixture (asset root
      * `qa/fixtures/marker-fixture`, prefix `calendar-markers/`).
      */

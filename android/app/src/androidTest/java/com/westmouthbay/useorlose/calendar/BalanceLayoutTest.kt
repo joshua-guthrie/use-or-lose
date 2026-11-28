@@ -33,6 +33,14 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
 
     open class LayoutBridge : CoreRead {
 
+        override suspend fun history(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            start: java.time.LocalDate,
+            end: java.time.LocalDate,
+            localDate: java.time.LocalDate,
+        ): com.westmouthbay.useorlose.core.HistoryResult =
+            com.westmouthbay.useorlose.core.HistoryResult(start, end, emptyList())
+
         var failBalances = false
         var failCount = 0
         val balanceByDate = mutableMapOf<LocalDate, DatedBalanceResult>()

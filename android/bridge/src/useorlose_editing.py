@@ -14,7 +14,7 @@ import json
 import math
 
 from useorlose.cross_year import AccountingError
-from useorlose.editing import append_entry, is_protected, replace_day_group
+from useorlose.editing import append_entry, correct_entry, delete_entry, is_protected, replace_day_group
 from useorlose.validation import sanitize_text
 
 SCHEMA_VERSION = 1
@@ -195,9 +195,61 @@ def _add_entry(body: dict) -> tuple[dict, dict]:
     return files, preview
 
 
+def _correct_entry(body: dict) -> tuple[dict, dict]:
+    """Correct one ordinary transaction by id (the CLI's correct semantics)."""
+    year, ledger = _parse_ledger(body)
+    transaction_id = _require_str(body, "transaction_id")
+    hours = _require_number(body, "hours")
+    reason = _require_str(body, "reason")
+    date = body.get("date")
+    if date is not None and not isinstance(date, str):
+        raise AccountingError("INVALID_REQUEST", "date must be an ISO date string or null.")
+    category = body.get("category")
+    if category is not None and not isinstance(category, str):
+        raise AccountingError("INVALID_REQUEST", "category must be a string or null.")
+    direction = body.get("direction")
+    if direction is not None and not isinstance(direction, str):
+        raise AccountingError("INVALID_REQUEST", "direction must be a string or null.")
+    correct_entry(
+        ledger,
+        transaction_id=transaction_id,
+        hours=hours,
+        reason=sanitize_text(reason, field_name="reason"),
+        date=date,
+        category=category,
+        direction=direction,
+    )
+    files = {f"leave_years/{year}.json": json.dumps(ledger, sort_keys=True)}
+    preview = {
+        "kind": "correct_entry",
+        "year": year,
+        "transaction_id": transaction_id,
+        "hours": hours,
+        "reason": reason,
+        "corrected": next((tx for tx in ledger["transactions"] if tx.get("id") == transaction_id), None),
+    }
+    return files, preview
+
+
+def _delete_entry(body: dict) -> tuple[dict, dict]:
+    """Delete one ordinary transaction by id (the CLI's void semantics)."""
+    year, ledger = _parse_ledger(body)
+    transaction_id = _require_str(body, "transaction_id")
+    delete_entry(ledger, transaction_id=transaction_id)
+    files = {f"leave_years/{year}.json": json.dumps(ledger, sort_keys=True)}
+    preview = {
+        "kind": "delete_entry",
+        "year": year,
+        "transaction_id": transaction_id,
+    }
+    return files, preview
+
+
 _OPERATIONS = {
     "edit_day": _edit_day,
     "add_entry": _add_entry,
+    "correct_entry": _correct_entry,
+    "delete_entry": _delete_entry,
 }
 
 

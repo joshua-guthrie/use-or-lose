@@ -483,7 +483,7 @@ private fun ReviewStep(
                     Text(
                         text = context.getString(
                             R.string.day_review_body,
-                            preview.value.removedTransactionIds.joinToString(" and "),
+                            preview.value.removedTransactionIds.size,
                             context.getString(
                                 R.string.day_review_use_label,
                                 BalancePresentation.fullLabel(context, preview.value.category),
@@ -587,6 +587,7 @@ private fun ReviewStep(
                 modifier = Modifier.padding(vertical = 4.dp),
             )
         }
+        is EditPreview.Correct, is EditPreview.Delete -> Unit
         is EditPreview.Mixed -> {
             Text(
                 text = stringResource(R.string.day_edit_mixed),

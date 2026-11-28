@@ -57,7 +57,7 @@ class DayEditFlowTest : CalendarUiTestBase() {
 
         // The review shows the exact IDs and the 3 h -> 3.5 h change.
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("20260116-001 and 20260116-002", substring = true)
+            composeRule.onAllNodesWithText("Replace 2 entries.", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("3 h → 3.5 h", substring = true).performScrollTo().assertIsDisplayed()
@@ -83,7 +83,7 @@ class DayEditFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("day_edit_comment").performTextInput("Draft comment")
         composeRule.onNodeWithTag("day_edit_review").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("20260116-001 and 20260116-002", substring = true)
+            composeRule.onAllNodesWithText("Replace 2 entries.", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Back to draft").performScrollTo().performClick()
@@ -180,7 +180,7 @@ class DayEditVisualCaptureTest : CalendarUiTestBase() {
         capture("day-edit")
         composeRule.onNodeWithTag("day_edit_review").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("20260116-001 and 20260116-002", substring = true)
+            composeRule.onAllNodesWithText("Replace 2 entries.", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         capture("day-save-review")

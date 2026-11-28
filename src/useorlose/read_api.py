@@ -535,11 +535,63 @@ def month_view(
     }
 
 
+def history(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
+    """Every entry in an inclusive date range, in initial date/ID order.
+
+    Rows span adjacent leave years. System-generated activity (accruals,
+    carryover, expirations, forced balances) carries a ``kind`` label so the
+    UI can link it to its origin instead of offering ordinary editing.
+    """
+    start = _parse_date(request.get("start"), "start", local_date)
+    end = _parse_date(request.get("end"), "end", local_date)
+    if start > end:
+        raise ReadApiError("INVALID_RANGE", "range", "The start date must not be after the end date.")
+    rows: list[dict[str, Any]] = []
+    for name in sorted(files):
+        if not name.startswith("leave_years/") or not name.endswith(".json"):
+            continue
+        ledger = files[name]
+        if not isinstance(ledger, Mapping):
+            continue
+        for tx in ledger.get("transactions", []) or []:
+            if not isinstance(tx, Mapping):
+                continue
+            try:
+                day = _parse_date(tx.get("date"), "date", local_date)
+            except ReadApiError:
+                continue
+            if not (start <= day <= end):
+                continue
+            source = tx.get("source")
+            rows.append(
+                {
+                    "year": ledger.get("leave_year"),
+                    "id": tx.get("id"),
+                    "date": tx.get("date"),
+                    "category": tx.get("category"),
+                    "direction": tx.get("direction"),
+                    "hours": tx.get("hours"),
+                    "status": tx.get("status"),
+                    "source": source,
+                    "description": tx.get("description"),
+                    "kind": (
+                        "system"
+                        if tx.get("carryover_generated") is True
+                        or source in {"auto_accrual", "forced-balance", "expiration-engine", "expiration-rollover"}
+                        else "ordinary"
+                    ),
+                }
+            )
+    rows.sort(key=lambda row: (str(row["date"]), str(row["id"])))
+    return {"start": start.isoformat(), "end": end.isoformat(), "rows": rows}
+
+
 _OPERATIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "dated_balance": dated_balance,
     "pay_period": pay_period,
     "day_activity": day_activity,
     "month_view": month_view,
+    "history": history,
 }
 
 

@@ -9,9 +9,22 @@
         "title": "Welcome to Use or Lose",
         "subtitle": "Set up a leave year to start recording leave.",
         "items": [
-          {"type": "card", "text": "Restore existing leave", "body": "Use a Use or Lose backup from your computer or previous phone.", "note": 1},
-          {"type": "action", "text": "Restore backup"},
-          {"type": "action", "text": "Set up leave year", "emphasis": false, "note": 2}
+          {
+            "type": "card",
+            "text": "Restore existing leave",
+            "body": "Use a Use or Lose backup from your computer or previous phone.",
+            "note": 1
+          },
+          {
+            "type": "action",
+            "text": "Restore backup"
+          },
+          {
+            "type": "action",
+            "text": "Set up leave year",
+            "emphasis": false,
+            "note": 2
+          }
         ]
       },
       {
@@ -19,14 +32,47 @@
         "title": "Start-of-year balances",
         "subtitle": "New leave year · 2026",
         "items": [
-          {"type": "row", "text": "First pay period starts", "value": "Jan 11, 2026", "note": 3},
-          {"type": "row", "text": "Pay periods", "value": "26"},
-          {"type": "row", "text": "Annual accrual", "value": "6 h / period"},
-          {"type": "row", "text": "Annual starting balance", "value": "100 h"},
-          {"type": "row", "text": "Sick starting balance", "value": "20 h"},
-          {"type": "action", "text": "Other starting balances", "emphasis": false},
-          {"type": "card", "text": "Independent opening", "body": "Earlier balances, earned dates and expiration history stay in their original year.", "note": 4},
-          {"type": "action", "text": "Review leave year"}
+          {
+            "type": "row",
+            "text": "First pay period starts",
+            "value": "Jan 11, 2026",
+            "note": 3
+          },
+          {
+            "type": "row",
+            "text": "Pay periods",
+            "value": "26"
+          },
+          {
+            "type": "row",
+            "text": "Annual accrual",
+            "value": "6 h / period"
+          },
+          {
+            "type": "row",
+            "text": "Annual starting balance",
+            "value": "100 h"
+          },
+          {
+            "type": "row",
+            "text": "Sick starting balance",
+            "value": "20 h"
+          },
+          {
+            "type": "action",
+            "text": "Other starting balances",
+            "emphasis": false
+          },
+          {
+            "type": "card",
+            "text": "Independent opening",
+            "body": "Earlier balances, earned dates and expiration history stay in their original year.",
+            "note": 4
+          },
+          {
+            "type": "action",
+            "text": "Review leave year"
+          }
         ]
       },
       {
@@ -34,14 +80,47 @@
         "title": "Review 2027 leave year",
         "subtitle": "For the balance on February 1, 2027",
         "items": [
-          {"type": "card", "text": "Carry over from 2026", "body": "Jan 10, 2027 – Jan 8, 2028 · 26 periods. Source closes Jan 9, 2027.", "note": 5},
-          {"type": "row", "text": "Annual starting balance", "value": "240 h"},
-          {"type": "row", "text": "Sick starting balance", "value": "600 h"},
-          {"type": "row", "text": "Credit starting balance", "value": "24 h"},
-          {"type": "text", "text": "Annual 40 h and credit 6 h exceed the configured limits.", "note": 6},
-          {"type": "action", "text": "Review lots and warnings", "emphasis": false},
-          {"type": "action", "text": "Create leave year", "note": 7},
-          {"type": "action", "text": "Back to balance date", "emphasis": false}
+          {
+            "type": "card",
+            "text": "Carry over from 2026",
+            "body": "Jan 10, 2027 – Jan 8, 2028 · 26 periods. Source closes Jan 9, 2027.",
+            "note": 5
+          },
+          {
+            "type": "row",
+            "text": "Annual starting balance",
+            "value": "240 h"
+          },
+          {
+            "type": "row",
+            "text": "Sick starting balance",
+            "value": "600 h"
+          },
+          {
+            "type": "row",
+            "text": "Credit starting balance",
+            "value": "24 h"
+          },
+          {
+            "type": "text",
+            "text": "Annual 40 h and credit 6 h exceed the configured limits.",
+            "note": 6
+          },
+          {
+            "type": "action",
+            "text": "Review lots and warnings",
+            "emphasis": false
+          },
+          {
+            "type": "action",
+            "text": "Create leave year",
+            "note": 7
+          },
+          {
+            "type": "action",
+            "text": "Back to balance date",
+            "emphasis": false
+          }
         ]
       }
     ]
@@ -56,14 +135,48 @@
         "title": "Set up leave year",
         "subtitle": "New leave year · 2026",
         "items": [
-          {"type": "row", "text": "First pay period starts", "value": "Jan 11, 2026", "note": 1},
-          {"type": "row", "text": "Pay periods", "value": "26"},
-          {"type": "row", "text": "Annual accrual", "value": "6 h / period"},
-          {"type": "row", "text": "Sick accrual", "value": "4 h / period"},
-          {"type": "heading", "text": "Which balances do you have?"},
-          {"type": "action", "text": "Balances at start of leave year", "emphasis": false, "note": 2},
-          {"type": "action", "text": "Balances as of Today", "emphasis": false, "note": 3},
-          {"type": "action", "text": "Cancel", "emphasis": false}
+          {
+            "type": "row",
+            "text": "First pay period starts",
+            "value": "Jan 11, 2026",
+            "note": 1
+          },
+          {
+            "type": "row",
+            "text": "Pay periods",
+            "value": "26"
+          },
+          {
+            "type": "row",
+            "text": "Annual accrual",
+            "value": "6 h / period"
+          },
+          {
+            "type": "row",
+            "text": "Sick accrual",
+            "value": "4 h / period"
+          },
+          {
+            "type": "heading",
+            "text": "Which balances do you have?"
+          },
+          {
+            "type": "action",
+            "text": "Balances at start of leave year",
+            "emphasis": false,
+            "note": 2
+          },
+          {
+            "type": "action",
+            "text": "Balances as of Today",
+            "emphasis": false,
+            "note": 3
+          },
+          {
+            "type": "action",
+            "text": "Cancel",
+            "emphasis": false
+          }
         ]
       },
       {
@@ -71,12 +184,35 @@
         "title": "Balances as of Today",
         "subtitle": "Tuesday, February 10, 2026",
         "items": [
-          {"type": "text", "text": "Enter the hours you have on this date. Blank entries use 0 h."},
-          {"type": "row", "text": "Annual leave", "value": "80 h", "note": 4},
-          {"type": "row", "text": "Sick leave", "value": "24 h"},
-          {"type": "row", "text": "Credit hours", "value": "2.25 h"},
-          {"type": "action", "text": "Other balances", "emphasis": false},
-          {"type": "action", "text": "Review leave year"}
+          {
+            "type": "text",
+            "text": "Enter the hours you have on this date. Blank entries use 0 h."
+          },
+          {
+            "type": "row",
+            "text": "Annual leave",
+            "value": "80 h",
+            "note": 4
+          },
+          {
+            "type": "row",
+            "text": "Sick leave",
+            "value": "24 h"
+          },
+          {
+            "type": "row",
+            "text": "Credit hours",
+            "value": "2.25 h"
+          },
+          {
+            "type": "action",
+            "text": "Other balances",
+            "emphasis": false
+          },
+          {
+            "type": "action",
+            "text": "Review leave year"
+          }
         ]
       },
       {
@@ -84,13 +220,42 @@
         "title": "Review 2026 leave year",
         "subtitle": "January 11, 2026 – January 9, 2027 · 26 periods",
         "items": [
-          {"type": "card", "text": "Balances as of Feb 10, 2026", "body": "Jan 11 through Feb 9 will start with 0 h and no leave entries.", "note": 5},
-          {"type": "row", "text": "Annual leave", "value": "80 h"},
-          {"type": "row", "text": "Sick leave", "value": "24 h"},
-          {"type": "row", "text": "Credit hours", "value": "2.25 h"},
-          {"type": "card", "text": "Next accrual · Feb 21", "body": "Annual 6 h · Sick 4 h"},
-          {"type": "action", "text": "Create leave year", "note": 6},
-          {"type": "action", "text": "Back to balances", "emphasis": false}
+          {
+            "type": "card",
+            "text": "Balances as of Feb 10, 2026",
+            "body": "Jan 11 through Feb 9 will start with 0 h and no leave entries.",
+            "note": 5
+          },
+          {
+            "type": "row",
+            "text": "Annual leave",
+            "value": "80 h"
+          },
+          {
+            "type": "row",
+            "text": "Sick leave",
+            "value": "24 h"
+          },
+          {
+            "type": "row",
+            "text": "Credit hours",
+            "value": "2.25 h"
+          },
+          {
+            "type": "card",
+            "text": "Next accrual · Feb 21",
+            "body": "Annual 6 h · Sick 4 h"
+          },
+          {
+            "type": "action",
+            "text": "Create leave year",
+            "note": 6
+          },
+          {
+            "type": "action",
+            "text": "Back to balances",
+            "emphasis": false
+          }
         ]
       }
     ]
@@ -105,13 +270,43 @@
         "title": "Balances & date",
         "subtitle": "Projected balance · Saturday, Jan 24, 2026",
         "items": [
-          {"type": "row", "text": "Annual leave", "value": "92 h", "note": 1},
-          {"type": "row", "text": "Sick leave", "value": "24 h"},
-          {"type": "card", "text": "Pay period 1 · Details open", "body": "Jan 11–24 · Pay date Jan 30.", "note": 2},
-          {"type": "row", "text": "Annual leave", "value": "6 h earned · 14 h used"},
-          {"type": "row", "text": "Sick leave", "value": "4 h earned · 0 h used"},
-          {"type": "action", "text": "View transactions", "emphasis": false},
-          {"type": "action", "text": "Choose date", "note": 3}
+          {
+            "type": "row",
+            "text": "Annual leave",
+            "value": "92 h",
+            "note": 1
+          },
+          {
+            "type": "row",
+            "text": "Sick leave",
+            "value": "24 h"
+          },
+          {
+            "type": "card",
+            "text": "Pay period 1 · Details open",
+            "body": "Jan 11–24 · Pay date Jan 30.",
+            "note": 2
+          },
+          {
+            "type": "row",
+            "text": "Annual leave",
+            "value": "6 h earned · 14 h used"
+          },
+          {
+            "type": "row",
+            "text": "Sick leave",
+            "value": "4 h earned · 0 h used"
+          },
+          {
+            "type": "action",
+            "text": "View transactions",
+            "emphasis": false
+          },
+          {
+            "type": "action",
+            "text": "Choose date",
+            "note": 3
+          }
         ]
       }
     ]
@@ -126,9 +321,22 @@
         "title": "Balances & date",
         "subtitle": "As of Tuesday, January 13, 2026",
         "items": [
-          {"type": "row", "text": "Annual leave", "value": "92 h", "note": 1},
-          {"type": "row", "text": "Sick leave", "value": "20 h"},
-          {"type": "action", "text": "Choose date", "emphasis": false}
+          {
+            "type": "row",
+            "text": "Annual leave",
+            "value": "92 h",
+            "note": 1
+          },
+          {
+            "type": "row",
+            "text": "Sick leave",
+            "value": "20 h"
+          },
+          {
+            "type": "action",
+            "text": "Choose date",
+            "emphasis": false
+          }
         ]
       },
       {
@@ -136,10 +344,26 @@
         "title": "Balances & date",
         "subtitle": "Projected balance · Thursday, Jan 22, 2026",
         "items": [
-          {"type": "row", "text": "Annual leave", "value": "86 h", "note": 2},
-          {"type": "row", "text": "Sick leave", "value": "20 h"},
-          {"type": "text", "text": "Includes dated leave and accruals through January 22."},
-          {"type": "action", "text": "Choose date", "emphasis": false}
+          {
+            "type": "row",
+            "text": "Annual leave",
+            "value": "86 h",
+            "note": 2
+          },
+          {
+            "type": "row",
+            "text": "Sick leave",
+            "value": "20 h"
+          },
+          {
+            "type": "text",
+            "text": "Includes dated leave and accruals through January 22."
+          },
+          {
+            "type": "action",
+            "text": "Choose date",
+            "emphasis": false
+          }
         ]
       },
       {
@@ -147,9 +371,22 @@
         "title": "Balances & date",
         "subtitle": "Requested date · Thursday, Jan 22, 2026",
         "items": [
-          {"type": "card", "text": "Balance unavailable", "body": "Use or Lose could not read this date's leave year.", "warning": true, "note": 3},
-          {"type": "action", "text": "Retry"},
-          {"type": "action", "text": "Choose date", "emphasis": false}
+          {
+            "type": "card",
+            "text": "Balance unavailable",
+            "body": "Use or Lose could not read this date's leave year.",
+            "warning": true,
+            "note": 3
+          },
+          {
+            "type": "action",
+            "text": "Retry"
+          },
+          {
+            "type": "action",
+            "text": "Choose date",
+            "emphasis": false
+          }
         ]
       }
     ]
@@ -165,12 +402,37 @@
         "subtitle": "Friday, Jan 16, 2026",
         "top_action": "Add entry",
         "items": [
-          {"type": "row", "text": "Edit group", "value": "Annual leave · Use", "dropdown": true, "note": 1},
-          {"type": "row", "text": "Hours · 0.25 h increments", "value": "3.5"},
-          {"type": "row", "text": "Comment", "value": "Appointment"},
-          {"type": "action", "text": "View the 2 current entries", "emphasis": false, "note": 2},
-          {"type": "text", "text": "An unchanged Sick leave entry stays at 1 h."},
-          {"type": "action", "text": "Review changes"}
+          {
+            "type": "row",
+            "text": "Edit group",
+            "value": "Annual leave · Use",
+            "dropdown": true,
+            "note": 1
+          },
+          {
+            "type": "row",
+            "text": "Hours · 0.25 h increments",
+            "value": "3.5"
+          },
+          {
+            "type": "row",
+            "text": "Comment",
+            "value": "Appointment"
+          },
+          {
+            "type": "action",
+            "text": "View the 2 current entries",
+            "emphasis": false,
+            "note": 2
+          },
+          {
+            "type": "text",
+            "text": "An unchanged Sick leave entry stays at 1 h."
+          },
+          {
+            "type": "action",
+            "text": "Review changes"
+          }
         ]
       },
       {
@@ -178,11 +440,31 @@
         "title": "Review day changes",
         "subtitle": "Friday, Jan 16, 2026",
         "items": [
-          {"type": "card", "text": "Annual leave · Use", "body": "Replace 20260116-001 and 20260116-002. Annual use: 3 h → 3.5 h.", "note": 3},
-          {"type": "row", "text": "Comment", "value": "Appointment"},
-          {"type": "text", "text": "An unchanged sick leave entry stays at 1 h."},
-          {"type": "action", "text": "Save changes", "note": 4},
-          {"type": "action", "text": "Back to draft", "emphasis": false}
+          {
+            "type": "card",
+            "text": "Annual leave · Use",
+            "body": "Replace 20260116-001 and 20260116-002. Annual use: 3 h → 3.5 h.",
+            "note": 3
+          },
+          {
+            "type": "row",
+            "text": "Comment",
+            "value": "Appointment"
+          },
+          {
+            "type": "text",
+            "text": "An unchanged sick leave entry stays at 1 h."
+          },
+          {
+            "type": "action",
+            "text": "Save changes",
+            "note": 4
+          },
+          {
+            "type": "action",
+            "text": "Back to draft",
+            "emphasis": false
+          }
         ]
       },
       {
@@ -190,11 +472,32 @@
         "title": "Add entry",
         "subtitle": "Thursday, Jan 22, 2026",
         "items": [
-          {"type": "row", "text": "Leave type", "value": "Annual leave"},
-          {"type": "row", "text": "Direction", "value": "Use"},
-          {"type": "row", "text": "Hours", "value": "1 h", "note": 5},
-          {"type": "row", "text": "Comment", "value": "Follow-up"},
-          {"type": "action", "text": "Add entry", "note": 6}
+          {
+            "type": "row",
+            "text": "Leave type",
+            "value": "Annual leave"
+          },
+          {
+            "type": "row",
+            "text": "Direction",
+            "value": "Use"
+          },
+          {
+            "type": "row",
+            "text": "Hours",
+            "value": "1 h",
+            "note": 5
+          },
+          {
+            "type": "row",
+            "text": "Comment",
+            "value": "Follow-up"
+          },
+          {
+            "type": "action",
+            "text": "Add entry",
+            "note": 6
+          }
         ]
       }
     ]
@@ -209,11 +512,33 @@
         "title": "Transactions",
         "subtitle": "January 13–24, 2026",
         "items": [
-          {"type": "row", "text": "Date range", "value": "Jan 13 – Jan 24", "note": 1},
-          {"type": "row", "text": "Sort by", "value": "Date"},
-          {"type": "card", "text": "Jan 13 · Annual leave", "body": "8 h used", "note": 2},
-          {"type": "card", "text": "Jan 16 · Annual leave", "body": "2 h used"},
-          {"type": "card", "text": "Jan 24 · Annual leave", "body": "6 h earned · Automatic accrual"}
+          {
+            "type": "row",
+            "text": "Date range",
+            "value": "Jan 13 – Jan 24",
+            "note": 1
+          },
+          {
+            "type": "row",
+            "text": "Sort by",
+            "value": "Date"
+          },
+          {
+            "type": "card",
+            "text": "Jan 13 · Annual leave",
+            "body": "8 h used",
+            "note": 2
+          },
+          {
+            "type": "card",
+            "text": "Jan 16 · Annual leave",
+            "body": "2 h used"
+          },
+          {
+            "type": "card",
+            "text": "Jan 24 · Annual leave",
+            "body": "6 h earned · Automatic accrual"
+          }
         ]
       },
       {
@@ -221,34 +546,85 @@
         "title": "Transaction details",
         "subtitle": "Jan 16, 2026 · Annual leave",
         "items": [
-          {"type": "row", "text": "Activity", "value": "2 h used"},
-          {"type": "row", "text": "Source", "value": "Manual"},
-          {"type": "row", "text": "Record ID", "value": "20260116-001", "note": 3},
-          {"type": "text", "text": "Appointment"},
-          {"type": "action", "text": "Correct entry", "note": 4},
-          {"type": "action", "text": "Delete entry", "emphasis": false}
+          {
+            "type": "row",
+            "text": "Activity",
+            "value": "2 h used"
+          },
+          {
+            "type": "row",
+            "text": "Source",
+            "value": "Manual"
+          },
+          {
+            "type": "text",
+            "text": "Appointment"
+          },
+          {
+            "type": "action",
+            "text": "Correct entry",
+            "note": 4
+          },
+          {
+            "type": "action",
+            "text": "Delete entry",
+            "emphasis": false
+          }
         ]
       },
       {
         "id": "TRANSACTION-CORRECT",
         "title": "Correct entry",
-        "subtitle": "Jan 16, 2026 · Record 20260116-001",
+        "subtitle": "Jan 16, 2026",
         "items": [
-          {"type": "row", "text": "Current annual usage", "value": "2 h"},
-          {"type": "row", "text": "Corrected usage", "value": "3 h", "note": 5},
-          {"type": "row", "text": "Reason", "value": "Payroll review"},
-          {"type": "action", "text": "Save correction"},
-          {"type": "action", "text": "Back to details", "emphasis": false}
+          {
+            "type": "row",
+            "text": "Current annual usage",
+            "value": "2 h"
+          },
+          {
+            "type": "row",
+            "text": "Corrected usage",
+            "value": "3 h",
+            "note": 5
+          },
+          {
+            "type": "row",
+            "text": "Reason",
+            "value": "Payroll review"
+          },
+          {
+            "type": "action",
+            "text": "Save correction"
+          },
+          {
+            "type": "action",
+            "text": "Back to details",
+            "emphasis": false
+          }
         ]
       },
       {
         "id": "TRANSACTION-DELETE",
         "title": "Delete entry?",
-        "subtitle": "Jan 16, 2026 · Record 20260116-001",
+        "subtitle": "Jan 16, 2026",
         "items": [
-          {"type": "card", "text": "Annual leave · 2 h used", "body": "Remove this entry from January 16, 2026?", "warning": true, "note": 6},
-          {"type": "action", "text": "Delete entry"},
-          {"type": "action", "text": "Keep entry", "emphasis": false}
+          {
+            "type": "card",
+            "text": "Annual leave · 2 h used",
+            "body": "Remove this entry from January 16, 2026?",
+            "warning": true,
+            "note": 6
+          },
+          {
+            "type": "action",
+            "text": "Delete entry"
+          },
+          {
+            "type": "action",
+            "text": "Keep entry",
+            "emphasis": false
+          }
         ]
       }
     ]

@@ -37,9 +37,32 @@ interface CoreRead {
         request: DateRequest,
         localDate: LocalDate,
     ): DayActivityResult
+
+    suspend fun history(
+        snapshot: StorageSnapshot,
+        start: LocalDate,
+        end: LocalDate,
+        localDate: LocalDate,
+    ): HistoryResult
 }
 
 class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
+
+    override suspend fun history(
+        snapshot: StorageSnapshot,
+        start: LocalDate,
+        end: LocalDate,
+        localDate: LocalDate,
+    ): HistoryResult = HistoryResult.fromJson(
+        call(
+            snapshot,
+            JSONObject()
+                .put("operation", "history")
+                .put("start", start.toString())
+                .put("end", end.toString()),
+            localDate,
+        ),
+    )
 
     override suspend fun datedBalance(
         snapshot: StorageSnapshot,

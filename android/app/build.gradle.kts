@@ -70,6 +70,7 @@ android {
                 rootProject.file("qa/fixtures/calendar-2026"),
                 rootProject.file("qa/fixtures/carryover-fixture"),
                 rootProject.file("qa/fixtures/editable-fixture"),
+                rootProject.file("qa/fixtures/history-fixture"),
                 rootProject.file("qa/golden/calendar-2026"),
                 rootProject.file("qa/fixtures/storage"),
                 rootProject.file("qa/fixtures/marker-fixture"),

@@ -1,0 +1,33 @@
+{
+  "description": "Pinned synthetic history fixture for the T-CAL-HISTORY-01 acceptance case.",
+  "desktop_reference": {
+    "generator_source_revision": "54a3726ed0a6c7f63b59a383fa8466cc5a3e8ff2",
+    "published_build": "0.2.2.dev0+g7041ce9e",
+    "source_revision": "7041ce9e9921dd4c407595ed3269de1aca43e699"
+  },
+  "fixture_id": "history-2027",
+  "frozen_local_date": "2026-01-16",
+  "generated_by": "android/qa/fixtures/build_calendar_fixture.py",
+  "generator_environment": {
+    "holidays": "0.98",
+    "python": "3.13.7",
+    "use-or-lose": "1.1.0"
+  },
+  "schema_version": 1,
+  "store": {
+    "files": {
+      "config.json": "af661f09d1e11368202bd278d6538fe9f609959db63649f02c4d32fb92302aaf",
+      "holiday_cache/federal_holidays_2026.json": "f252e13278065cf60000966accddc8d567e138448924862030545eb9458f5341",
+      "leave_years/2026.json": "2c608cecbfa5b1bdbc83dcf39507d90d8c68aeb3d393b1fa1715189aa3562e44",
+      "leave_years/2027.json": "3a436acef918c3fffac6e33b11197a4783eb522d4589f3ec211180f536427bb8"
+    },
+    "notes": [
+      "Manual transaction and holiday-cache timestamps are normalized to the frozen local date.",
+      "Automatic accrual rows keep their date-derived audit timestamps.",
+      "Local lock files and backup directories are excluded."
+    ],
+    "path": "android/qa/fixtures/history-fixture/history-2027",
+    "tree_digest": "f888acc3aea0235570bc0a4c9729ed12ed537886ecfc82401b20d4ac2343959f"
+  },
+  "timezone": "America/New_York"
+}

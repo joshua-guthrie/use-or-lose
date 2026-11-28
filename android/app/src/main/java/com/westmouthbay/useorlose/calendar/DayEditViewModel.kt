@@ -148,7 +148,7 @@ class DayEditViewModel(
                 val row = rows.optJSONObject(index) ?: return@mapNotNull null
                 if (row.optString("date") != date.toString()) return@mapNotNull null
                 if (row.optString("category") != category || row.optString("direction") != direction) return@mapNotNull null
-                "${row.optString("id")} \u00b7 ${row.optDouble("hours", 0.0)} h \u00b7 ${row.optString("status")}"
+                "${row.optDouble("hours", 0.0)} h \u00b7 ${row.optString("status")}"
             }
             _state.update { it.copy(entryDetails = names) }
         }

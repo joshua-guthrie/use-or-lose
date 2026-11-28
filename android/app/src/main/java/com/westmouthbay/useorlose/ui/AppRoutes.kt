@@ -16,6 +16,7 @@ object AppRoutes {
     const val BALANCE_DATE_PICKER = "balance_date_picker"
     const val WELCOME = "welcome"
     const val SETUP = "setup/{for_date}"
+    const val HISTORY = "history"
     const val DAY_EDIT = "day_edit/{date}"
     const val DAY_ADD = "day_add/{date}"
     const val REPORTS = "reports"

@@ -78,10 +78,41 @@ data class MixedMetadataPreview(
     val rows: List<MixedMetadataRow>,
 )
 
+data class CorrectEntryRequest(
+    val year: Int,
+    val transactionId: String,
+    val hours: Double,
+    val reason: String,
+    val date: String?,
+    val category: String?,
+    val direction: String?,
+    val ledgerJson: String,
+)
+
+data class DeleteEntryRequest(
+    val year: Int,
+    val transactionId: String,
+    val ledgerJson: String,
+)
+
+data class CorrectEntryPreview(
+    val year: Int,
+    val transactionId: String,
+    val hours: Double,
+    val reason: String,
+)
+
+data class DeleteEntryPreview(
+    val year: Int,
+    val transactionId: String,
+)
+
 sealed interface EditPreview {
     data class Day(val value: EditDayPreview) : EditPreview
     data class Add(val value: AddEntryPreview) : EditPreview
     data class Mixed(val value: MixedMetadataPreview) : EditPreview
+    data class Correct(val value: CorrectEntryPreview) : EditPreview
+    data class Delete(val value: DeleteEntryPreview) : EditPreview
 }
 
 data class EditResult(
@@ -93,6 +124,8 @@ data class EditResult(
 interface EditingRead {
     suspend fun previewEditDay(request: EditDayRequest): EditResult
     suspend fun previewAddEntry(request: AddEntryRequest): EditResult
+    suspend fun previewCorrectEntry(request: CorrectEntryRequest): EditResult
+    suspend fun previewDeleteEntry(request: DeleteEntryRequest): EditResult
 }
 
 class EditingBridge : EditingRead {
@@ -111,6 +144,59 @@ class EditingBridge : EditingRead {
                     .put("ledger", request.ledgerJson),
             )
             parseResult(envelope)
+        }
+
+    override suspend fun previewCorrectEntry(request: CorrectEntryRequest): EditResult =
+        withContext(Dispatchers.IO) {
+            val envelope = invoke(
+                JSONObject()
+                    .put("operation", "correct_entry")
+                    .put("year", request.year)
+                    .put("transaction_id", request.transactionId)
+                    .put("hours", request.hours)
+                    .put("reason", request.reason)
+                    .put("date", request.date ?: JSONObject.NULL)
+                    .put("category", request.category ?: JSONObject.NULL)
+                    .put("direction", request.direction ?: JSONObject.NULL)
+                    .put("ledger", request.ledgerJson),
+            )
+            val result = envelope.optJSONObject("result")
+                ?: throw CoreError.Unexpected("Editing bridge returned ok=true without a result.")
+            val preview = result.optJSONObject("preview")
+            EditResult(
+                files = filesOf(result),
+                preview = EditPreview.Correct(
+                    CorrectEntryPreview(
+                        year = preview.getInt("year"),
+                        transactionId = preview.getString("transaction_id"),
+                        hours = preview.getDouble("hours"),
+                        reason = preview.optString("reason", ""),
+                    ),
+                ),
+            )
+        }
+
+    override suspend fun previewDeleteEntry(request: DeleteEntryRequest): EditResult =
+        withContext(Dispatchers.IO) {
+            val envelope = invoke(
+                JSONObject()
+                    .put("operation", "delete_entry")
+                    .put("year", request.year)
+                    .put("transaction_id", request.transactionId)
+                    .put("ledger", request.ledgerJson),
+            )
+            val result = envelope.optJSONObject("result")
+                ?: throw CoreError.Unexpected("Editing bridge returned ok=true without a result.")
+            val preview = result.optJSONObject("preview")
+            EditResult(
+                files = filesOf(result),
+                preview = EditPreview.Delete(
+                    DeleteEntryPreview(
+                        year = preview.getInt("year"),
+                        transactionId = preview.getString("transaction_id"),
+                    ),
+                ),
+            )
         }
 
     override suspend fun previewAddEntry(request: AddEntryRequest): EditResult =
@@ -148,14 +234,19 @@ class EditingBridge : EditingRead {
         envelope
     }
 
-    private fun parseResult(envelope: JSONObject): EditResult {
-        val result = envelope.optJSONObject("result")
-            ?: throw CoreError.Unexpected("Editing bridge returned ok=true without a result.")
+    private fun filesOf(result: JSONObject): Map<String, String> {
         val files = mutableMapOf<String, String>()
         val filesObject = result.optJSONObject("files") ?: JSONObject()
         for (key in filesObject.keys()) {
             files[key] = filesObject.getString(key)
         }
+        return files
+    }
+
+    private fun parseResult(envelope: JSONObject): EditResult {
+        val result = envelope.optJSONObject("result")
+            ?: throw CoreError.Unexpected("Editing bridge returned ok=true without a result.")
+        val files = filesOf(result)
         val previewObject = result.optJSONObject("preview")
         val preview = when (previewObject?.optString("kind")) {
             "edit_day" -> EditPreview.Day(

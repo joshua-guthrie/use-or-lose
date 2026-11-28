@@ -92,6 +92,18 @@ class CalendarViewModelTest {
 
     private class FakeBridge : CoreRead {
 
+        override suspend fun history(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            start: LocalDate,
+            end: LocalDate,
+            localDate: LocalDate,
+        ): com.westmouthbay.useorlose.core.HistoryResult =
+            com.westmouthbay.useorlose.core.HistoryResult(
+                start = start,
+                end = end,
+                rows = emptyList(),
+            )
+
         val balancesByDate = mutableMapOf<LocalDate, Map<String, Double>>()
         val failBalanceDates = mutableSetOf<LocalDate>()
         val balanceGates = mutableMapOf<LocalDate, CompletableDeferred<Unit>>()

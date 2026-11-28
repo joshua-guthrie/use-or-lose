@@ -90,6 +90,51 @@ data class DayEntry(
     }
 }
 
+data class HistoryRow(
+    val year: Int?,
+    val date: LocalDate,
+    val category: String,
+    val direction: String?,
+    val hours: Double,
+    val status: String?,
+    val source: String?,
+    val description: String,
+    val kind: String,
+    /** The internal identity, never shown to the user. */
+    val id: String = "",
+) {
+    companion object {
+        fun fromJson(json: JSONObject): HistoryRow = HistoryRow(
+            year = json.nullableInt("year"),
+            date = LocalDate.parse(json.getString("date")),
+            category = json.getString("category"),
+            direction = json.nullableString("direction"),
+            hours = json.getDouble("hours"),
+            status = json.nullableString("status"),
+            source = json.nullableString("source"),
+            description = json.optString("description", ""),
+            kind = json.optString("kind", "ordinary"),
+            id = json.nullableString("id") ?: "",
+        )
+    }
+}
+
+data class HistoryResult(
+    val start: LocalDate,
+    val end: LocalDate,
+    val rows: List<HistoryRow>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): HistoryResult = HistoryResult(
+            start = LocalDate.parse(json.getString("start")),
+            end = LocalDate.parse(json.getString("end")),
+            rows = json.optJSONArray("rows")?.let { array ->
+                (0 until array.length()).map { index -> HistoryRow.fromJson(array.getJSONObject(index)) }
+            } ?: emptyList(),
+        )
+    }
+}
+
 data class CategoryTotals(
     val earned: Double,
     val used: Double,

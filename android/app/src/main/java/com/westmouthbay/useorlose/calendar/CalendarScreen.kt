@@ -83,6 +83,7 @@ fun CalendarScreen(
     onOpenMonthPicker: () -> Unit,
     onOpenBalances: () -> Unit,
     onSetUpForMonth: ((YearMonth) -> Unit)? = null,
+    onOpenHistory: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
     var menuExpanded by remember { mutableStateOf(false) }
@@ -123,13 +124,18 @@ fun CalendarScreen(
                     shape = RoundedCornerShape(8.dp),
                     offset = DpOffset(x = 0.dp, y = 4.dp),
                 ) {
-                    // I05 delivers Today only; Transactions and Force Balance
-                    // land in I09 and I10.
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.menu_today)) },
                         onClick = {
                             menuExpanded = false
                             viewModel.onMenuToday()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.menu_transactions)) },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenHistory()
                         },
                     )
                 }

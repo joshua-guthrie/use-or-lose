@@ -154,6 +154,38 @@ class DayEditViewModelTest {
             )
         }
 
+        override suspend fun previewCorrectEntry(
+            request: com.westmouthbay.useorlose.core.CorrectEntryRequest,
+        ): EditResult {
+            requests += "correct:${request.transactionId}=${request.hours}"
+            return EditResult(
+                files = mapOf("leave_years/${request.year}.json" to request.ledgerJson),
+                preview = EditPreview.Correct(
+                    com.westmouthbay.useorlose.core.CorrectEntryPreview(
+                        year = request.year,
+                        transactionId = request.transactionId,
+                        hours = request.hours,
+                        reason = request.reason,
+                    ),
+                ),
+            )
+        }
+
+        override suspend fun previewDeleteEntry(
+            request: com.westmouthbay.useorlose.core.DeleteEntryRequest,
+        ): EditResult {
+            requests += "delete:${request.transactionId}"
+            return EditResult(
+                files = mapOf("leave_years/${request.year}.json" to request.ledgerJson),
+                preview = EditPreview.Delete(
+                    com.westmouthbay.useorlose.core.DeleteEntryPreview(
+                        year = request.year,
+                        transactionId = request.transactionId,
+                    ),
+                ),
+            )
+        }
+
         override suspend fun previewAddEntry(request: AddEntryRequest): EditResult {
             requests += "add:${request.category}/${request.direction}=${request.hours}"
             val ledger = JSONObject(request.ledgerJson)
