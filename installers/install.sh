@@ -5,7 +5,7 @@ set -Eeuo pipefail
 # never clones the repository and never requires Python or build tools.
 
 readonly REPOSITORY="joshua-guthrie/use-or-lose"
-readonly CURRENT_RELEASE_VERSION="1.1.0"
+readonly CURRENT_RELEASE_VERSION="1.1.1"
 readonly LEGACY_INSTALL_ROOT="/opt/fedleave"
 readonly DEFAULT_INSTALL_ROOT="/opt/use-or-lose"
 readonly DEFAULT_BIN_DIR="/usr/local/bin"
