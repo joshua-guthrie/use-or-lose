@@ -532,6 +532,113 @@ def derive_carryover(
     return target, summary
 
 
+def carryover_status_for(target: dict, source: dict | None, config: dict) -> dict:
+    """Read-only staleness status for one linked target year (02.02).
+
+    Compares the stored creation fingerprint and the acknowledged
+    fingerprint against the freshly computed source fingerprint. When the
+    state is stale or acknowledged, the recomputed openings and reductions
+    are included so the prompt can show exact numbers.
+    """
+    metadata = target.get("initialization", {})
+    stored = metadata.get("source_fingerprint")
+    if metadata.get("mode") != "carryover" or not stored:
+        return {"year": target.get("leave_year"), "state": "not_linked"}
+    if source is None:
+        return {
+            "year": target.get("leave_year"),
+            "state": "broken",
+            "reason": "MISSING_SOURCE_YEAR",
+            "source_year": metadata.get("source_leave_year"),
+        }
+    try:
+        current = source_fingerprint(source, config)
+    except (ValueError, KeyError, TypeError):
+        return {
+            "year": target.get("leave_year"),
+            "state": "broken",
+            "reason": "INVALID_LEDGER",
+            "source_year": metadata.get("source_leave_year"),
+        }
+    acknowledged = metadata.get("acknowledged_source_fingerprint")
+    if current == stored:
+        return {
+            "year": target.get("leave_year"),
+            "source_year": metadata.get("source_leave_year"),
+            "state": "in_sync",
+            "stored_source_fingerprint": stored,
+            "current_source_fingerprint": current,
+        }
+    if current == acknowledged:
+        return {
+            "year": target.get("leave_year"),
+            "source_year": metadata.get("source_leave_year"),
+            "state": "acknowledged",
+            "stored_source_fingerprint": stored,
+            "current_source_fingerprint": current,
+            "acknowledged_source_fingerprint": acknowledged,
+        }
+    recomputed = _recomputed_openings(target, source, config)
+    return {
+        "year": target.get("leave_year"),
+        "source_year": metadata.get("source_leave_year"),
+        "state": "stale",
+        "source_changed": True,
+        "stored_source_fingerprint": stored,
+        "current_source_fingerprint": current,
+        "acknowledged_source_fingerprint": acknowledged,
+        **recomputed,
+    }
+
+
+def _recomputed_openings(target: dict, source: dict, config: dict) -> dict:
+    """The openings and reductions derive_carryover would produce today."""
+    try:
+        _, summary = derive_carryover(
+            source,
+            target["leave_year"],
+            config,
+            start=target.get("leave_year_start"),
+            pay_periods=target.get("pay_period_count"),
+        )
+    except AccountingError:
+        return {}
+    return {
+        "recomputed_opening_balances": summary.get("opening_balances", {}),
+        "reductions": summary.get("adjustments", []),
+    }
+
+
+def carryover_chain_status(files: dict[str, dict], config: dict) -> list[dict]:
+    """Staleness for every linked year in a store file map (read-only).
+
+    ``files`` maps ``leave_years/<year>.json`` to the parsed ledger, and the
+    walker resolves each linked year's source from the same map.
+    """
+    rows: list[dict] = []
+    years = sorted(int(name.removeprefix("leave_years/").removesuffix(".json")) for name in files)
+    for year in years:
+        target = files.get(f"leave_years/{year}.json")
+        if target is None or target.get("initialization", {}).get("mode") != "carryover":
+            continue
+        source_year = target["initialization"].get("source_leave_year")
+        source = files.get(f"leave_years/{source_year}.json") if isinstance(source_year, int) else None
+        rows.append(carryover_status_for(target, source, config))
+    return rows
+
+
+def acknowledge_carryover(target: dict, fingerprint: str) -> dict:
+    """Record a reviewed-and-declined source fingerprint on the target ledger.
+
+    Returns a copy of the target with the acknowledgment marker set; the
+    caller publishes it through its own writer.
+    """
+    work = deepcopy(target)
+    initialization = work.setdefault("initialization", {})
+    initialization["acknowledged_source_fingerprint"] = fingerprint
+    return work
+
+
 def category_policy_safe(category: str, rules: dict) -> bool:
     try:
         return category_policy(category, rules).mode in {"balance_carryover", "lot_carryover"}

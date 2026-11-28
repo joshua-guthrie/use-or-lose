@@ -221,6 +221,14 @@ class UseOrLoseBackend:
     def expirations(self, year: int) -> dict[str, Any]:
         return self.run_json(["expirations", "--year", str(year), "--json"])
 
+    def carryover_status(self, year: int) -> dict[str, Any]:
+        """Read-only staleness for one carryover-linked year (spec 02.02)."""
+        return self.run_json(["carryover-status", "--year", str(year), "--json"])
+
+    def acknowledge_carryover(self, year: int) -> dict[str, Any]:
+        """Record a reviewed decline of the current source fingerprint."""
+        return self.run_json(["carryover-status", "--year", str(year), "--acknowledge", "--json"])
+
     def load_month(self, year: int, month: int, *, calendar_year: int | None = None) -> dict[str, Any]:
         args = ["month", "--year", str(year), "--month", str(month), "--json"]
         if calendar_year is not None and calendar_year != year:

@@ -15,25 +15,23 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize(
     "text",
     [
-        "## Creating a New Leave Year",
-        "Manual Starting Balances",
-        "Carry Over From Previous Leave Year",
-        "--annual-start 120",
-        "init --from-year 2026 --year 2027 --preview --json",
-        "GUI only",
-        "independent baseline",
-        "source end plus one day",
-        "max_carryover_hours",
-        "MISSING_LOT_PROVENANCE",
-        "carryover-reconcile --year 2027 --preview --json",
-        "DESTINATION_EXISTS",
-        "sole writer",
-        "--expected-fingerprint",
-        "Original stored deadlines",
+        "# Use or Lose",
+        "**The CLI** (`use-or-lose`)",
+        "**Calendar** (`UseOrLoseCalendar`)",
+        "**Analytics** (`UseOrLoseAnalytics`)",
+        "Android (in development)",
+        "**MCP server** (`use-or-lose-mcp`)",
+        "| **1.1.1** |",
+        "curl -fsSL https://raw.githubusercontent.com/joshua-guthrie/use-or-lose/master/installer/linux/install.sh",
+        "Wiki — User Manual",
+        "Wiki — Software Administrator Manual",
+        "releases/latest",
     ],
-    ids=[f"DOC-{i:03}" for i in range(1, 16)],
+    ids=[f"DOC-{i:03}" for i in range(1, 12)],
 )
-def test_readme_explains_contract(text):
+def test_readme_advertises_and_links_the_documentation(text):
+    """The public README is an advertisement; the detailed contract prose
+    moved to the GitHub wiki, and every element below must stay present."""
     assert text in (ROOT / "README.md").read_text()
 
 

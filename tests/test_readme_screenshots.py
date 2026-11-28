@@ -38,13 +38,14 @@ EXPECTED_SCREENSHOTS = {
 }
 
 
-def test_readme_references_every_companion_and_popup_screenshot() -> None:
+def test_readme_links_the_wiki_which_documents_the_companions() -> None:
     text = README.read_text(encoding="utf-8")
-    referenced = set(re.findall(r"!\[[^]]*]\((examples/[^)]+\.png)\)", text))
-
-    assert EXPECTED_SCREENSHOTS <= referenced
-    for relative_path in referenced:
-        assert (ROOT / relative_path).is_file(), f"Missing README image: {relative_path}"
+    # The detailed companion/app screenshots moved to the wiki's companion
+    # charts page; the README keeps the logo and the wiki links.
+    assert "assets/useorlose-logo.png" in text
+    assert "github.com/joshua-guthrie/use-or-lose/wiki" in text
+    for relative_path in EXPECTED_SCREENSHOTS:
+        assert (ROOT / relative_path).is_file(), f"Missing screenshot: {relative_path}"
 
 
 def test_readme_screenshots_are_high_resolution_png_files() -> None:
@@ -55,12 +56,10 @@ def test_readme_screenshots_are_high_resolution_png_files() -> None:
             assert image.height >= 700, f"{relative_path} is only {image.height}px high"
 
 
-def test_readme_identifies_useorlose_as_main_and_analytics_as_a_companion() -> None:
+def test_readme_identifies_the_cli_as_main_and_lists_the_companions() -> None:
     text = README.read_text(encoding="utf-8")
 
-    assert "The main application is `use-or-lose`" in text
-    companion_section = text.split("## Companion Applications", 1)[1]
-    assert "### Companion Application: UseOrLoseAnalytics" in companion_section
-    assert "Analysis > Analytics..." in companion_section
-    for page in ("Summary", "Seasonality", "Calendar Heatmap", "Overtime, Comp, and Credit"):
-        assert page in companion_section
+    assert "**The CLI** (`use-or-lose`)" in text
+    assert "**Calendar** (`UseOrLoseCalendar`)" in text
+    assert "**Analytics** (`UseOrLoseAnalytics`)" in text
+    assert "The CLI, both GUIs and the Android app all run the same accounting engine" in text

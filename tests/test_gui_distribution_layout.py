@@ -55,8 +55,9 @@ def test_manifest_lists_all_project_scripts():
         assert f"[{app}]" in manifest
 
 
-def test_readme_documents_consolidated_installers():
+def test_readme_documents_the_public_installers():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
-    assert "LinuxInstall.sh" in readme
-    assert "WindowsInstall.bat" in readme
+    assert "installer/linux/install.sh" in readme
+    assert "UseOrLose-Setup-1.1.1-Windows-x64.exe" in readme
+    assert "github.com/joshua-guthrie/use-or-lose/wiki" in readme

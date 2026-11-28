@@ -1,6 +1,13 @@
-# Chapter 02.02 · Prior-year change detection (proposal for review)
+# Chapter 02.02 · Prior-year change detection
 
-**Status: proposal.** The mechanism below is a recommendation, not yet approved. The detection key already exists in shipped data; the new pieces are a read-only status surface, the acknowledgment marker, and the prompt UX. Review, then I11/I10 wire the apply side onto the existing carryover reconciliation.
+**Status: approved and implemented (owner, November 28, 2026; desktop surfaces complete).**
+
+The detection key already exists in shipped data; the implemented pieces are the
+read-only status surface (CLI `carryover-status`), the acknowledgment marker on
+the target ledger, and the desktop prompt (the Calendar GUI banner with Review
+the change / Keep as-is). The Android warning card and its acknowledgment land
+with I10's carryover reconciliation review so both prompt actions resolve.
+The apply side remains the existing `YEAR-REC-01` reconciliation flow.
 
 ## The problem
 

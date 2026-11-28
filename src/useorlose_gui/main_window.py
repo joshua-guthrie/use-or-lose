@@ -18,6 +18,7 @@ from PySide6.QtGui import QAction, QColor, QFont, QPageLayout, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter, QPrintPreviewDialog
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
+    QFrame,
     QCheckBox,
     QComboBox,
     QDateEdit,
@@ -1504,6 +1505,25 @@ class MainWindow(QMainWindow):
         root = QWidget()
         self.setCentralWidget(root)
         root_layout = QVBoxLayout(root)
+        self.carryover_banner = QFrame()
+        self.carryover_banner.setObjectName("carryover_banner")
+        self.carryover_banner.setFrameShape(QFrame.StyledPanel)
+        banner_layout = QVBoxLayout(self.carryover_banner)
+        self.carryover_banner_label = QLabel()
+        self.carryover_banner_label.setWordWrap(True)
+        banner_layout.addWidget(self.carryover_banner_label)
+        banner_buttons = QHBoxLayout()
+        self.carryover_review_button = QPushButton("Review the change")
+        self.carryover_review_button.clicked.connect(self._review_carryover_change)
+        self.carryover_keep_button = QPushButton("Keep as-is")
+        self.carryover_keep_button.clicked.connect(self._acknowledge_carryover)
+        banner_buttons.addWidget(self.carryover_review_button)
+        banner_buttons.addWidget(self.carryover_keep_button)
+        banner_buttons.addStretch(1)
+        banner_layout.addLayout(banner_buttons)
+        root_layout.addWidget(self.carryover_banner)
+        self.carryover_banner.hide()
+        self._carryover_status_rows: list[dict[str, Any]] = []
         top = QHBoxLayout()
         self.calendar_widget = QWidget()
         self.calendar_layout = QGridLayout(self.calendar_widget)
@@ -1712,6 +1732,69 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Backend Error", str(exc))
             return
         self.render_month()
+        self._check_carryover_staleness()
+
+    def _check_carryover_staleness(self) -> None:
+        """Surface a warning when a linked year's source changed (spec 02.02)."""
+        year = self.display_ledger_year
+        if year is None or not self.backend:
+            self.carryover_banner.hide()
+            return
+        try:
+            payload = self.backend.carryover_status(year)
+        except BackendError:
+            self.carryover_banner.hide()
+            return
+        rows = [row for row in payload.get("rows", []) if row.get("year") == year]
+        stale = [row for row in rows if row.get("state") == "stale"]
+        if not stale:
+            self.carryover_banner.hide()
+            return
+        self._carryover_status_rows = stale
+        row = stale[0]
+        openings = ", ".join(
+            f"{category} {hours} h"
+            for category, hours in (row.get("recomputed_opening_balances") or {}).items()
+            if hours
+        )
+        self.carryover_banner_label.setText(
+            f"{row.get('source_year')} changed after {year} was created. "
+            f"Recomputed starting balances: {openings}. "
+            "Update the starting balance to match, or keep the year as-is."
+        )
+        self.carryover_banner.show()
+
+    def _review_carryover_change(self) -> None:
+        """Show the read-only recomputed numbers for the stale year(s)."""
+        rows = self._carryover_status_rows
+        if not rows:
+            return
+        lines = []
+        for row in rows:
+            lines.append(f"{row.get('source_year')} changed after {row.get('year')} was created:")
+            for category, hours in (row.get("recomputed_opening_balances") or {}).items():
+                lines.append(f"  {category} recomputed starting balance: {hours} h")
+            for reduction in row.get("reductions") or []:
+                lines.append(
+                    f"  reduction: {reduction.get('category')} {reduction.get('hours')} h "
+                    f"({reduction.get('reason')})"
+                )
+        lines.append("")
+        lines.append("Applying the change opens the carryover reconciliation review.")
+        QMessageBox.information(self, "Carryover review", "\n".join(lines))
+
+    def _acknowledge_carryover(self) -> None:
+        """Record a reviewed decline so the warning stays silent until a new change."""
+        year = self.display_ledger_year
+        if year is None or not self.backend:
+            return
+        try:
+            self.backend.acknowledge_carryover(year)
+        except BackendError as exc:
+            QMessageBox.warning(self, "Backend Error", str(exc))
+            return
+        self.carryover_banner.hide()
+        self._carryover_status_rows = []
 
     def _load_display_month(self, metadata: dict[str, Any]) -> tuple[dict[str, Any], int | None]:
         dates = list(calendar.Calendar(calendar.SUNDAY).itermonthdates(self.year, self.month))

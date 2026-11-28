@@ -8,12 +8,18 @@ import typer
 from typer.models import OptionInfo
 
 from ..cli_app import _print_json, app, console
-from ..config import get_default_data_dir
+from ..cli_helpers import get_leave_year_path, resolve_data_dir
+from ..config import get_default_data_dir, load_config
+from ..storage import write_json
 from ..cross_year import (
     AccountingError,
+    acknowledge_carryover,
     apply_creation,
     apply_reconciliation,
+    carryover_chain_status,
+    carryover_status_for,
     creation_plan,
+    read_raw,
     reconciliation_plan,
     recover_reconciliation,
 )
@@ -82,6 +88,81 @@ def rollover(
         pay_periods=None if isinstance(pay_periods, OptionInfo) else pay_periods,
         expected=None if isinstance(expected_fingerprint, OptionInfo) else expected_fingerprint,
     )
+
+
+@app.command("carryover-status")
+def carryover_status(
+    year: int | None = typer.Option(None, help="One linked year to inspect; omit to walk every linked year."),
+    acknowledge: bool = typer.Option(False, help="Record the current source fingerprint as reviewed and declined."),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
+    data_dir: Path | None = typer.Option(None, help="Data directory override."),
+) -> None:
+    """Read-only staleness for carryover-linked years (spec 02.02).
+
+    Compares each linked year's stored creation fingerprint against the
+    freshly computed source fingerprint. ``--acknowledge`` records the
+    current fingerprint on the listed stale years (a reviewed decline) so
+    the warning stays silent until the source changes again.
+    """
+    if not isinstance(json_output, bool):
+        json_output = False
+    if not isinstance(acknowledge, bool):
+        acknowledge = False
+    try:
+        base = resolve_data_dir(data_dir)
+        config = load_config(base) if (base / "config.json").exists() else {}
+        files = {}
+        for name in sorted(p.name for p in (base / "leave_years").glob("*.json")):
+            files[f"leave_years/{name}"] = read_raw(base, int(name.removesuffix(".json")))
+        if year is not None:
+            target = files.get(f"leave_years/{year}.json")
+            if target is None:
+                raise AccountingError("MISSING_SOURCE_YEAR", f"Leave year {year} is missing from {base}")
+            source_year = target.get("initialization", {}).get("source_leave_year")
+            source = files.get(f"leave_years/{source_year}.json") if isinstance(source_year, int) else None
+            rows = [carryover_status_for(target, source, config)] if target.get("initialization", {}).get("mode") == "carryover" else []
+        else:
+            rows = carryover_chain_status(files, config)
+    except (FileNotFoundError, AccountingError, ValueError) as exc:
+        report_error(exc, json_output)
+        raise typer.Exit(code=1 if isinstance(exc, FileNotFoundError) else 2)
+
+    if acknowledge:
+        written = []
+        for row in rows:
+            if row["state"] != "stale":
+                continue
+            target = files[f"leave_years/{row['year']}.json"]
+            updated = acknowledge_carryover(target, row["current_source_fingerprint"])
+            write_json(get_leave_year_path(row["year"], base), updated)
+            written.append(row["year"])
+        if written:
+            console.print(f"[green]Acknowledged[/green] the current source for {', '.join(map(str, written))}")
+            for row in rows:
+                if row["year"] in written:
+                    row["state"] = "acknowledged"
+                    row["acknowledged_source_fingerprint"] = row["current_source_fingerprint"]
+
+    stale = [row for row in rows if row["state"] == "stale"]
+    broken = [row for row in rows if row["state"] == "broken"]
+    if json_output:
+        _print_json({"ok": True, "stale": stale, "broken": broken, "rows": rows})
+        return
+    if not rows:
+        console.print("No carryover-linked years found.")
+    for row in rows:
+        if row["state"] == "in_sync":
+            console.print(f"{row['year']}: in sync with {row.get('source_year')}")
+        elif row["state"] == "acknowledged":
+            console.print(f"{row['year']}: acknowledged (source changed since creation; decline recorded)")
+        elif row["state"] == "stale":
+            console.print(f"{row['year']}: STALE — the {row.get('source_year')} source changed after creation")
+            for category, hours in (row.get("recomputed_opening_balances") or {}).items():
+                console.print(f"  recomputed {category} starting balance: {hours} h")
+        elif row["state"] == "broken":
+            console.print(f"{row['year']}: broken ({row.get('reason')})")
+        elif row["state"] == "not_linked":
+            console.print(f"{row['year']}: not linked (manual ancestry)")
 
 
 @app.command("carryover-reconcile")

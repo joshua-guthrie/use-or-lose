@@ -19,7 +19,7 @@ from .commands.data import export_data, import_data, import_wms_http, init, vali
 from .commands.expirations import expiration_extend, expirations
 from .commands.forced_balance import force_balance
 from .commands.holidays import holidays
-from .commands.rollover import rollover
+from .commands.rollover import carryover_status, rollover
 from .commands.starting_balance import starting_balance_set
 from .commands.transactions import add, correct, list_transactions, reconcile, set_day, types, void
 from .commands.updates import check_for_updates_command
@@ -31,6 +31,7 @@ __all__ = [
     "add",
     "app",
     "balance",
+    "carryover_status",
     "check_for_updates_command",
     "compare_leave_balances",
     "console",

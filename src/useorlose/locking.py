@@ -76,6 +76,7 @@ class LockedCommand(TyperCommand):
             }
             or ctx.params.get("preview")
             or (ctx.info_name == "validate" and not ctx.params.get("apply"))
+            or (ctx.info_name == "carryover-status" and not ctx.params.get("acknowledge"))
         )
         try:
             if ctx.info_name == "import-data":
