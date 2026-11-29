@@ -127,6 +127,11 @@
     <string name="maintenance_apply">Apply the change</string>
     <string name="maintenance_force_title">Force Balance</string>
     <string name="maintenance_force_save">Force balance</string>
+    <string name="maintenance_review_adjustment">Review adjustment</string>
+    <string name="maintenance_force_review_title">Adjustment review</string>
+    <string name="maintenance_force_review_body">Current %1$s h \u2192 target %2$s h \u00b7 %3$s h %4$s</string>
+    <string name="maintenance_target_balance">Target balance</string>
+    <string name="maintenance_current_balance">Current balance %1$s h</string>
     <string name="maintenance_accrual_title">Change accrual</string>
     <string name="maintenance_accrual_save">Change accrual</string>
     <string name="maintenance_starting_title">Correct starting balance</string>

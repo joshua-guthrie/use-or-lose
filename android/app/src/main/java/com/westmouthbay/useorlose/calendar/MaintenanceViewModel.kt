@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CarryoverStatusResult
+import com.westmouthbay.useorlose.core.CoreRead
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.MaintenanceBridge
 import com.westmouthbay.useorlose.core.MaintenanceRead
@@ -47,6 +48,9 @@ data class MaintenanceUiState(
     val hours: String = "",
     val reason: String = "",
     val preview: MaintenanceResult? = null,
+    val previewedBase: String? = null,
+    val currentBalance: Double = 0.0,
+    val currentBalanceLoaded: Boolean = false,
     val loading: Boolean = false,
     val error: CoreError? = null,
     val published: Boolean = false,
@@ -60,6 +64,7 @@ data class MaintenanceUiState(
  */
 class MaintenanceViewModel(
     private val maintenance: MaintenanceRead,
+    private val bridge: CoreRead,
     private val store: StoreCoordinator,
     private val providedScope: CoroutineScope? = null,
 ) : ViewModel() {
@@ -254,7 +259,10 @@ class MaintenanceViewModel(
 
     fun onDateChanged(value: String) = _state.update { it.copy(date = value) }
 
-    fun onCategoryChanged(value: String) = _state.update { it.copy(category = value) }
+    fun onCategoryChanged(value: String) {
+        _state.update { it.copy(category = value, currentBalanceLoaded = false) }
+        refreshCurrentBalance()
+    }
 
     fun onHoursChanged(value: String) = _state.update { it.copy(hours = value) }
 
@@ -317,11 +325,75 @@ class MaintenanceViewModel(
                         }
                         return@fold
                     }
-                    publish(snapshot, maintenanceResult, "maintenance:${state.kind}:$year")
+                    if (state.kind == MaintenanceKind.FORCE_BALANCE) {
+                        // The board's two-step flow: review the adjustment
+                        // before applying.
+                        _state.update {
+                            it.copy(
+                                preview = maintenanceResult,
+                                previewedBase = snapshot.generationId,
+                                loading = false,
+                                error = null,
+                            )
+                        }
+                    } else {
+                        publish(snapshot, maintenanceResult, "maintenance:${state.kind}:$year")
+                    }
                 },
                 onFailure = { error ->
                     _state.update { it.copy(loading = false, error = error.toCoreError()) }
                 },
+            )
+        }
+    }
+
+    /** Apply a reviewed force-balance adjustment. */
+    fun applyReviewed() {
+        val state = _state.value
+        val preview = state.preview ?: return
+        _state.update { it.copy(loading = true, error = null) }
+        launchRead {
+            val snapshot = snapshotOrNull()
+            if (snapshot == null) {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
+                    )
+                }
+                return@launchRead
+            }
+            publish(snapshot, preview, "maintenance:${state.kind}:${state.year ?: 0}")
+        }
+    }
+
+    /** Back from the review to the form, preserving the draft. */
+    fun backToForm() = _state.update { it.copy(preview = null, previewedBase = null, error = null, stale = false) }
+
+    /** Load the current balance for the chosen category and date. */
+    fun refreshCurrentBalance() {
+        val state = _state.value
+        val year = state.year ?: return
+        val date = runCatching { LocalDate.parse(state.date) }.getOrNull() ?: return
+        launchRead {
+            val snapshot = snapshotOrNull() ?: return@launchRead
+            val result = runCatching {
+                bridge.datedBalance(
+                    snapshot,
+                    com.westmouthbay.useorlose.core.DatedBalanceRequest(asOf = date, year = year),
+                    date,
+                )
+            }
+            result.fold(
+                onSuccess = { balance ->
+                    _state.update {
+                        it.copy(
+                            currentBalance = balance.balances[state.category] ?: 0.0,
+                            currentBalanceLoaded = true,
+                        )
+                    }
+                },
+                onFailure = { _state.update { it.copy(currentBalanceLoaded = false) } },
             )
         }
     }
@@ -336,6 +408,7 @@ class MaintenanceViewModel(
             initializer {
                 MaintenanceViewModel(
                     maintenance = MaintenanceBridge(),
+                    bridge = dependencies.bridge,
                     store = dependencies.store,
                 )
             }

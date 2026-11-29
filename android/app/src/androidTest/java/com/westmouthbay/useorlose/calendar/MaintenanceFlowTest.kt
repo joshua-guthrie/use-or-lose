@@ -1,0 +1,152 @@
+package com.westmouthbay.useorlose.calendar
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.test.platform.app.InstrumentationRegistry
+import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StorePaths
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.json.JSONObject
+
+/**
+ * The I10 maintenance flows on the device: the 02-02 warning card and
+ * acknowledgment, force balance, and the year-end forecast line.
+ */
+class MaintenanceFlowTest : CalendarUiTestBase() {
+
+    override fun fixtureAssets(): List<String> = CalendarDeveloperConfig.historyFixtureAssets
+
+    override fun assetPrefix(): String = CalendarDeveloperConfig.HISTORY_FIXTURE_PREFIX
+
+    override fun fixtureBalanceText(): String = "100 h"
+
+    @Test
+    fun staleCarryoverWarningKeepsTheYearAsIs() {
+        setAppContent()
+        waitForBalanceCard()
+        // The displayed month is January 2026; browse to January 2027 where
+        // the linked successor is stale (the source gained a Jan 9 row).
+        composeRule.onNodeWithTag("calendar_month_selector").performClick()
+        composeRule.onNodeWithText("2026").performClick()
+        composeRule.onNodeWithText("2027").performClick()
+        composeRule.onNodeWithText("January").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("January 2027").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("carryover_warning")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("2026 changed after 2027 was created.", substring = true)
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("carryover_keep").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("carryover_warning")).fetchSemanticsNodes().isEmpty()
+        }
+        // The acknowledgment marker landed on the 2027 ledger.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        val files = runBlocking {
+            val opened = coordinator.open()
+            (opened as com.westmouthbay.useorlose.storage.OpenResult.Ready).snapshot.files
+        }
+        val target = JSONObject(files.getValue("leave_years/2027.json"))
+        val acked = target.getJSONObject("initialization").optString("acknowledged_source_fingerprint")
+        assertTrue(acked.isNotBlank())
+    }
+
+    @Test
+    fun forceBalanceRecordsTheExactAdjustment() {
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("calendar_menu_button").performClick()
+        composeRule.onNodeWithText("Force Balance").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("maintenance_date")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("maintenance_date").performScrollTo().performTextInput("2026-01-16")
+        composeRule.onNodeWithTag("maintenance_category").performScrollTo().performTextInput("annual")
+        composeRule.onNodeWithTag("maintenance_hours").performScrollTo().performTextInput("88.5")
+        composeRule.onNodeWithTag("maintenance_reason").performScrollTo().performTextInput("Payroll review")
+        composeRule.onNodeWithTag("maintenance_save").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Adjustment review").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("maintenance_apply").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("88.5 h").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun balanceCardShowsTheYearEndForecast() {
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("calendar_balance_card").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("balance_use_or_lose")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balance_use_or_lose").performScrollTo().assertIsDisplayed()
+    }
+}
+
+/**
+ * Evidence captures for the I10 maintenance surfaces: the 02-02 warning
+ * card and the force-balance form, for the image-agent comparison.
+ */
+class MaintenanceVisualCaptureTest : CalendarUiTestBase() {
+
+    override fun fixtureAssets(): List<String> = CalendarDeveloperConfig.historyFixtureAssets
+
+    override fun assetPrefix(): String = CalendarDeveloperConfig.HISTORY_FIXTURE_PREFIX
+
+    override fun fixtureBalanceText(): String = "100 h"
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test
+    fun captureWarningCardAndForceBalance() {
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("calendar_month_selector").performClick()
+        composeRule.onNodeWithText("2026").performClick()
+        composeRule.onNodeWithText("2027").performClick()
+        composeRule.onNodeWithText("January").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("January 2027").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("carryover_warning")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        capture("maintenance-warning")
+        // Return to January 2026 so the force-balance form targets the
+        // 2026 ledger (the current balance is then 100 h).
+        composeRule.onNodeWithTag("calendar_month_selector").performClick()
+        composeRule.onNodeWithText("2027").performClick()
+        composeRule.onNodeWithText("2026").performClick()
+        composeRule.onNodeWithText("January").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("January 2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("calendar_menu_button").performClick()
+        composeRule.onNodeWithText("Force Balance").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("maintenance_date")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("maintenance_date").performScrollTo().performTextInput("2026-01-16")
+        composeRule.onNodeWithTag("maintenance_category").performScrollTo().performTextInput("annual")
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("maintenance_current_balance")).fetchSemanticsNodes().isNotEmpty()
+        }
+        capture("maintenance-force-balance")
+    }
+}

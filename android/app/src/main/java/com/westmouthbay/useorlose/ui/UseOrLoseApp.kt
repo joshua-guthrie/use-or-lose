@@ -396,6 +396,7 @@ private fun UseOrLoseBottomBar(
                         currentRoute.startsWith("day_add") ||
                         currentRoute.startsWith("setup") ||
                         currentRoute.startsWith("history") ||
+                        currentRoute.startsWith("maintenance") ||
                         currentRoute == AppRoutes.WELCOME ||
                         currentRoute == AppRoutes.BALANCES ||
                         currentRoute == AppRoutes.BALANCE_DATE_PICKER ||

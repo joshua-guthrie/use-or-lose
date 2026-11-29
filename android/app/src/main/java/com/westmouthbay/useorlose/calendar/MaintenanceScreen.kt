@@ -172,18 +172,79 @@ private fun ReconcileStep(
 
 @Composable
 private fun ForceBalanceForm(viewModel: MaintenanceViewModel, state: MaintenanceUiState) {
+    val context = LocalContext.current
     Text(
         text = stringResource(R.string.maintenance_force_title),
         style = MaterialTheme.typography.headlineMedium,
         modifier = Modifier.padding(vertical = 12.dp),
     )
-    FormFields(viewModel, state, includeDate = true)
+    if (state.preview != null) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = stringResource(R.string.maintenance_force_review_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                state.preview.preview.let { preview ->
+                    val previous = preview.optDouble("previous_balance", 0.0)
+                    val target = preview.optDouble("target_hours", 0.0)
+                    val adjustment = preview.optDouble("adjustment", 0.0)
+                    Text(
+                        text = context.getString(
+                            R.string.maintenance_force_review_body,
+                            BalancePresentation.formatHours(previous),
+                            BalancePresentation.formatHours(target),
+                            BalancePresentation.formatHours(kotlin.math.abs(adjustment)),
+                            if (adjustment >= 0) context.getString(R.string.direction_earn) else context.getString(R.string.direction_use),
+                        ),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+        }
+        MaintenanceAction(
+            text = stringResource(R.string.maintenance_apply),
+            onClick = viewModel::applyReviewed,
+            modifier = Modifier.padding(vertical = 4.dp).testTag("maintenance_apply"),
+        )
+        SecondaryAction(
+            text = stringResource(R.string.history_back_details),
+            onClick = viewModel::backToForm,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+        return
+    }
+    if (state.currentBalanceLoaded) {
+        Text(
+            text = context.getString(
+                R.string.maintenance_current_balance,
+                BalancePresentation.formatHours(state.currentBalance),
+            ),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(vertical = 4.dp).testTag("maintenance_current_balance"),
+        )
+    }
+    FormFields(viewModel, state, includeDate = true, hoursLabel = R.string.maintenance_target_balance)
     MaintenanceAction(
-        text = stringResource(R.string.maintenance_force_save),
+        text = stringResource(R.string.maintenance_review_adjustment),
         onClick = viewModel::submit,
         modifier = Modifier.padding(vertical = 4.dp).testTag("maintenance_save"),
     )
+    SecondaryAction(
+        text = stringResource(R.string.cancel),
+        onClick = backToFormOrExit(viewModel),
+        modifier = Modifier.padding(vertical = 4.dp),
+    )
 }
+
+/** The form's Cancel: discard the draft state and clear the preview. */
+private fun backToFormOrExit(viewModel: MaintenanceViewModel): () -> Unit = { viewModel.backToForm() }
 
 @Composable
 private fun AccrualChangeForm(viewModel: MaintenanceViewModel, state: MaintenanceUiState) {
@@ -221,6 +282,7 @@ private fun FormFields(
     state: MaintenanceUiState,
     includeDate: Boolean,
     dateLabel: Int = R.string.maintenance_date,
+    hoursLabel: Int = R.string.maintenance_hours,
 ) {
     if (includeDate) {
         OutlinedTextField(
@@ -247,7 +309,7 @@ private fun FormFields(
     OutlinedTextField(
         value = state.hours,
         onValueChange = viewModel::onHoursChanged,
-        label = { Text(stringResource(R.string.maintenance_hours)) },
+        label = { Text(stringResource(hoursLabel)) },
         singleLine = true,
         modifier = Modifier
             .fillMaxWidth()
@@ -278,7 +340,7 @@ fun CarryoverWarningCard(
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("carryover_warning"),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
