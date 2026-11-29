@@ -15,8 +15,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from datetime import datetime as _datetime
+
 from .categories import CATEGORY_POLICIES
 from .cross_year import AccountingError
+from .expirations import expiration_rules, synchronize_expirations
 from .ledger import (
     add_transaction_to_leave_year,
     calculate_balances,
@@ -285,6 +288,69 @@ def correct_starting_balance(
         "old_hours": old_hours,
         "new_hours": float(hours),
         "carryover_updated": carryover_updated,
+    }
+
+
+def extend_expiring_lot(
+    ledger: dict,
+    *,
+    config: dict,
+    transaction_id: str,
+    new_date: str,
+    reason: str,
+) -> dict:
+    """Extend one eligible earned lot (the CLI's expiration-extend core).
+
+    Records the previous deadline on the first extension, appends the
+    reviewed extension history, and updates exactly the extension fields.
+    """
+    if not reason.strip():
+        raise AccountingError("INVALID_REQUEST", "reason", "--reason is required.")
+    from .storage import load_json  # noqa: F401  (kept import-free at runtime)
+    from .transaction_model import Transaction as _T  # noqa: F401
+
+    synchronize_expirations(ledger, config)
+    found = next(
+        (tx for tx in ledger.get("transactions", []) if str(tx.get("id")) == transaction_id and not tx.get("void")),
+        None,
+    )
+    if found is None:
+        raise AccountingError("TRANSACTION_NOT_FOUND", f"Transaction not found: {transaction_id}")
+    category = str(found.get("category", ""))
+    rule = expiration_rules(config).get(category, {})
+    if found.get("direction") not in {"earned", "restored"} or not rule.get("expires"):
+        raise AccountingError(
+            "INVALID_REQUEST", "id", f"{transaction_id} is not an earned lot in an expiring category."
+        )
+    if not rule.get("allow_extension", False):
+        raise AccountingError("EXPIRATION_OUTSIDE_POLICY", f"Extensions are disabled for {category}.")
+    from .ledger import _parse_iso_date
+
+    extended = _parse_iso_date(new_date)
+    current = _parse_iso_date(str(found.get("expiration_date") or found.get("date")))
+    if extended <= current:
+        raise AccountingError("INVALID_REQUEST", "new_date", "--new-date must be later than the current expiration date.")
+    found.setdefault("original_expiration_date", current.isoformat())
+    found.setdefault("expiration_extensions", []).append(
+        {
+            "previous_expiration_date": current.isoformat(),
+            "new_expiration_date": extended.isoformat(),
+            "reason": reason.strip(),
+            "approved_at": _datetime.now().isoformat(),
+        }
+    )
+    found["expiration_date"] = extended.isoformat()
+    found["expiration_pay_period"] = None
+    found["expiration_extension_reason"] = reason.strip()
+    found["expiration_extended_at"] = _datetime.now().isoformat()
+    found["extension_approved_in_leave_year"] = ledger.get("leave_year")
+    synchronize_expirations(ledger, config)
+    return {
+        "transaction_id": transaction_id,
+        "category": category,
+        "previous_expiration_date": current.isoformat(),
+        "new_expiration_date": extended.isoformat(),
+        "reason": reason.strip(),
     }
 
 

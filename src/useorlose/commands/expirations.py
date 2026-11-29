@@ -12,6 +12,7 @@ from ..cli_app import _print_json, app, console
 from ..cli_helpers import load_read_snapshot as load_leave_year
 from ..cli_helpers import parse_iso_date
 from ..config import get_default_data_dir, load_config
+from ..editing import extend_expiring_lot
 from ..expirations import EXPIRING_CATEGORIES, expiration_report, expiration_rules, synchronize_expirations
 from ..storage import load_json, write_json
 
@@ -86,6 +87,77 @@ def expirations(
         rows = [row for row in rows if row["pay_periods_remaining"] <= within_pay_periods]
     report["lots"] = rows
     report["filters"] = {"category": category, "within_pay_periods": within_pay_periods}
+    if json_output:
+        _print_json(report)
+        return
+    for warning in report["warnings"]:
+        console.print(f"{warning['code']}: {warning.get('message', '')}")
+    console.print(f"Expiration status as of {report['as_of']}")
+    if report["earliest_expiration_date"]:
+        console.print(f"Earliest expiration: {report['earliest_expiration_date']}")
+    for threshold, hours in report["hours_expiring_within_pay_periods"].items():
+        console.print(f"Within {threshold} pay period(s): {hours:.2f} hours")
+    for row in rows:
+        console.print(
+            f"{row['transaction_id']}  {row['category']}  {row['remaining_hours']:.2f} hours  "
+            f"expires {row['expiration_date']} (PP {row.get('expiration_pay_period') or '?'} of "
+            f"{row.get('expiration_pay_period_year')}; {row['pay_periods_remaining']} PP; "
+            f"{row['hours_per_pay_period_to_use']:.2f} hours/PP)"
+        )
+
+
+@app.command("expiration-extend")
+def expiration_extend(
+    id: str = typer.Option(..., "--id", help="Earned transaction ID."),
+    new_date: str = typer.Option(..., help="New expiration date YYYY-MM-DD."),
+    reason: str = typer.Option(..., help="Reason for the extension."),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
+    data_dir: Path | None = typer.Option(None, help="Data directory override."),
+) -> None:
+    if isinstance(data_dir, OptionInfo):
+        data_dir = None
+    if not isinstance(json_output, bool):
+        json_output = False
+    try:
+        extended_date = parse_iso_date(new_date)
+    except ValueError as exc:
+        console.print(f"[red]ERROR:[/red] {exc}")
+        raise typer.Exit(code=2)
+    if not reason.strip():
+        console.print("[red]ERROR:[/red] --reason is required.")
+        raise typer.Exit(code=2)
+
+    base = get_default_data_dir(data_dir)
+    found = None
+    found_path = None
+    leave_year = None
+    config = _config(data_dir)
+    for path in sorted((base / "leave_years").glob("*.json")):
+        payload = load_json(path)
+        synchronize_expirations(payload, config)
+        for transaction in payload.get("transactions", []):
+            if str(transaction.get("id")) == id and not transaction.get("void"):
+                found, found_path, leave_year = transaction, path, payload
+                break
+        if found:
+            break
+    if not found or found_path is None or leave_year is None:
+        console.print(f"[red]ERROR:[/red] Transaction not found: {id}")
+        raise typer.Exit(code=1)
+    try:
+        result = extend_expiring_lot(
+            leave_year,
+            config=config,
+            transaction_id=id,
+            new_date=extended_date.isoformat(),
+            reason=reason,
+        )
+    except ValueError as exc:
+        console.print(f"[red]ERROR:[/red] {exc}")
+        raise typer.Exit(code=2)
+    result = {"action": "expiration_extended", **result}
+    write_json(found_path, leave_year)
+
     if json_output:
         _print_json(report)
         return
