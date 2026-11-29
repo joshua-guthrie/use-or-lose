@@ -165,6 +165,11 @@
     <string name="reports_months_title">Monthly usage</string>
     <string name="reports_heatmap_title">Calendar heatmap</string>
     <string name="reports_heatmap_days">%1$d days with activity</string>
+    <string name="chart_title">Charts</string>
+    <string name="chart_balance_title">%1$s balance \u00b7 %2$d</string>
+    <string name="chart_balance_last">Jan 24 \u00b7 %2$s h (last period end %1$s)</string>
+    <string name="chart_no_data">No data in this year.</string>
+    <string name="chart_cumulative_title">Cumulative usage \u00b7 %1$d</string>
     <string name="maintenance_accrual_title">Change accrual</string>
     <string name="maintenance_accrual_save">Change accrual</string>
     <string name="maintenance_starting_title">Correct starting balance</string>

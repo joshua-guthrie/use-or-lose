@@ -586,6 +586,67 @@ def history(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date:
     return {"start": start.isoformat(), "end": end.isoformat(), "rows": rows}
 
 
+def balance_series(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
+    """The balance-over-time chart data: the period-end balances per category."""
+    year = request.get("year")
+    if not isinstance(year, int):
+        year = _find_year(files, _parse_date(local_date, "local_date", local_date))
+    ledger = _load_year(files, year)
+    category = request.get("category")
+    if not isinstance(category, str):
+        raise ReadApiError("INVALID_REQUEST", "category", "category must be a string.")
+    from .ledger import calculate_balances
+
+    points = []
+    for period in ledger.get("pay_periods", []):
+        end = _parse_date(period.get("end_date"), "end_date", local_date)
+        balances = calculate_balances(ledger, until_date=end.isoformat())
+        points.append(
+            {
+                "date": end.isoformat(),
+                "hours": float(balances.get(category, 0.0)),
+            }
+        )
+    return {"year": year, "category": category, "points": points}
+
+
+def cumulative_usage(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
+    """The cumulative used-hours series for the selected categories (T-REP-CUM-01)."""
+    year = request.get("year")
+    if not isinstance(year, int):
+        year = _find_year(files, _parse_date(local_date, "local_date", local_date))
+    ledger = _load_year(files, year)
+    categories_raw = request.get("categories")
+    categories = (
+        [str(item) for item in categories_raw]
+        if isinstance(categories_raw, (list, tuple))
+        else [str(categories_raw)]
+    )
+    start = _parse_date(ledger.get("leave_year_start"), "leave_year_start", local_date)
+    end = _parse_date(ledger.get("leave_year_end"), "leave_year_end", local_date)
+    rows = []
+    for row in ledger.get("transactions", []) or []:
+        if not isinstance(row, Mapping) or row.get("void"):
+            continue
+        if row.get("status") not in {None, "approved", "reconciled", "worked", "submitted", "certified"}:
+            continue
+        if row.get("direction") != "used" or row.get("category") not in categories:
+            continue
+        try:
+            day = _parse_date(row.get("date"), "date", local_date)
+        except ReadApiError:
+            continue
+        if start <= day <= end:
+            rows.append((day.isoformat(), str(row.get("category", "")), float(row.get("hours", 0.0) or 0.0), str(row.get("id", ""))))
+    rows.sort()
+    points = []
+    running = 0.0
+    for day, category, hours, tx_id in rows:
+        running += hours
+        points.append({"date": day, "hours": running, "category": category, "id": tx_id})
+    return {"year": year, "categories": categories, "points": points}
+
+
 def reports(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
     """The read-only report inputs: the summary, series and heatmap data (I13)."""
     from datetime import date as _date
@@ -744,6 +805,8 @@ _OPERATIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "expirations": expirations,
     "parental": parental,
     "reports": reports,
+    "balance_series": balance_series,
+    "cumulative_usage": cumulative_usage,
 }
 
 

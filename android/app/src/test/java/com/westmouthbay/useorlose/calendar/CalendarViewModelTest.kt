@@ -173,6 +173,23 @@ class CalendarViewModelTest {
 
 
 
+
+        override suspend fun balanceSeries(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            year: Int,
+            category: String,
+            localDate: LocalDate,
+        ): com.westmouthbay.useorlose.core.BalanceSeriesResult =
+            com.westmouthbay.useorlose.core.BalanceSeriesResult(year, category, emptyList())
+
+        override suspend fun cumulativeUsage(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            year: Int,
+            categories: List<String>,
+            localDate: LocalDate,
+        ): com.westmouthbay.useorlose.core.CumulativeUsageResult =
+            com.westmouthbay.useorlose.core.CumulativeUsageResult(year, categories, emptyList())
+
         override suspend fun reports(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             year: Int,

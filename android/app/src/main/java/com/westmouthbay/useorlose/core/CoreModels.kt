@@ -321,6 +321,66 @@ data class ReportTotals(
     }
 }
 
+data class SeriesPoint(
+    val date: LocalDate,
+    val hours: Double,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): SeriesPoint = SeriesPoint(
+            date = LocalDate.parse(json.getString("date")),
+            hours = json.getDouble("hours"),
+        )
+    }
+}
+
+data class BalanceSeriesResult(
+    val year: Int,
+    val category: String,
+    val points: List<SeriesPoint>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): BalanceSeriesResult = BalanceSeriesResult(
+            year = json.getInt("year"),
+            category = json.getString("category"),
+            points = json.optJSONArray("points")?.let { array ->
+                (0 until array.length()).map { index -> SeriesPoint.fromJson(array.getJSONObject(index)) }
+            } ?: emptyList(),
+        )
+    }
+}
+
+data class CumulativePoint(
+    val date: LocalDate,
+    val hours: Double,
+    val category: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): CumulativePoint = CumulativePoint(
+            date = LocalDate.parse(json.getString("date")),
+            hours = json.getDouble("hours"),
+            category = json.optString("category", ""),
+        )
+    }
+}
+
+data class CumulativeUsageResult(
+    val year: Int,
+    val categories: List<String>,
+    val points: List<CumulativePoint>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): CumulativeUsageResult = CumulativeUsageResult(
+            year = json.getInt("year"),
+            categories = json.optJSONArray("categories")?.let { array ->
+                (0 until array.length()).map { array.getString(it) }
+            } ?: emptyList(),
+            points = json.optJSONArray("points")?.let { array ->
+                (0 until array.length()).map { index -> CumulativePoint.fromJson(array.getJSONObject(index)) }
+            } ?: emptyList(),
+        )
+    }
+}
+
 data class CategoryTotals(
     val earned: Double,
     val used: Double,

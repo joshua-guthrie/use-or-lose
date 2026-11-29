@@ -21,6 +21,7 @@ object AppRoutes {
     const val EXPIRATIONS = "expirations/{year}"
     const val PARENTAL = "parental/{year}"
     const val PREFERENCES = "preferences"
+    const val CHART = "chart/{year}/{category}"
     const val DAY_EDIT = "day_edit/{date}"
     const val DAY_ADD = "day_add/{date}"
     const val REPORTS = "reports"
@@ -42,6 +43,8 @@ object AppRoutes {
     fun expirations(year: Int): String = "expirations/$year"
 
     fun parental(year: Int): String = "parental/$year"
+
+    fun chart(year: Int, category: String): String = "chart/$year/$category"
 
     const val SETUP_FOR_WELCOME = "welcome"
 }
