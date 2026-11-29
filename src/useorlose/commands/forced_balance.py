@@ -9,7 +9,8 @@ from typer.models import OptionInfo
 
 from ..cli_app import _print_json, app, console
 from ..cli_helpers import get_leave_year_path, parse_iso_date, resolve_leave_year_for_date, sanitize_text
-from ..ledger import TRANSACTION_CATEGORIES, add_transaction_to_leave_year, calculate_balances, create_transaction
+from ..editing import force_balance_entry
+from ..ledger import TRANSACTION_CATEGORIES
 from ..storage import write_json
 
 
@@ -45,33 +46,21 @@ def force_balance(
         console.print(f"[red]ERROR:[/red] {exc}")
         raise typer.Exit(code=2)
 
-    transactions = leave_year.setdefault("transactions", [])
-    replaced_ids = [
-        str(tx.get("id", ""))
-        for tx in transactions
-        if not tx.get("void")
-        and tx.get("source") == "forced-balance"
-        and tx.get("date") == effective_date
-        and tx.get("category") == category
-    ]
-    if replaced_ids:
-        transactions[:] = [tx for tx in transactions if str(tx.get("id", "")) not in replaced_ids]
-
-    previous_balance = float(calculate_balances(leave_year, until_date=effective_date).get(category, 0.0))
-    adjustment = float(hours) - previous_balance
-    transaction = None
-    if abs(adjustment) > 0.000001:
-        transaction = create_transaction(
-            date=effective_date,
-            category=category,
-            direction="forced_increase" if adjustment > 0 else "forced_decrease",
-            hours=abs(adjustment),
-            description=comment,
-            status="reconciled",
-            source="forced-balance",
-            existing_ids=[str(tx.get("id", "")) for tx in transactions],
-        )
-        add_transaction_to_leave_year(leave_year, transaction)
+    outcome = force_balance_entry(
+        leave_year,
+        date=effective_date,
+        category=category,
+        hours=float(hours),
+        comment=comment,
+    )
+    replaced_ids = outcome["replaced_transaction_ids"]
+    previous_balance = outcome["previous_balance"]
+    adjustment = outcome["adjustment"]
+    transaction = (
+        next(tx for tx in leave_year["transactions"] if tx.get("id") == outcome["transaction_id"])
+        if outcome["transaction_id"]
+        else None
+    )
 
     write_json(get_leave_year_path(year, data_dir), leave_year)
     result = {
@@ -82,7 +71,7 @@ def force_balance(
         "previous_balance": previous_balance,
         "forced_balance": float(hours),
         "adjustment": adjustment,
-        "transaction_id": transaction.id if transaction else None,
+        "transaction_id": transaction["id"] if transaction else None,
         "replaced_transaction_ids": replaced_ids,
         "comment": comment,
     }

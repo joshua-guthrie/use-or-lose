@@ -8,6 +8,7 @@ import typer
 
 from ..cli_app import console, starting_balance_app
 from ..cli_helpers import get_leave_year_path, load_leave_year, sanitize_text
+from ..editing import correct_starting_balance
 from ..ledger import TRANSACTION_CATEGORIES
 from ..storage import write_json
 
@@ -45,24 +46,15 @@ def starting_balance_set(
         console.print(f"[red]ERROR:[/red] {exc}")
         raise typer.Exit(code=1)
 
-    if leave_year.get("initialization", {}).get("mode") == "carryover":
-        from ..cross_year import AccountingError
-
-        raise AccountingError(
-            "CONFLICTING_CARRYOVER",
-            "Correct source balances and reconcile generated carryover; manual starting-balance edits cannot replace linked openings",
-        )
-    starting_balances = leave_year.setdefault("starting_balances", {})
-    old_hours = float(starting_balances.get(category, 0.0))
-    new_hours = float(hours)
-    starting_balances[category] = new_hours
-
-    carryover = leave_year.setdefault("carryover_from_previous_year", {})
-    old_carryover = carryover.get(category)
-    carryover_updated = False
-    if old_carryover is not None and float(old_carryover) == old_hours:
-        carryover[category] = new_hours
-        carryover_updated = True
+    outcome = correct_starting_balance(
+        leave_year,
+        category=category,
+        hours=float(hours),
+        reason=reason_text,
+    )
+    old_hours = outcome["old_hours"]
+    new_hours = outcome["new_hours"]
+    carryover_updated = outcome["carryover_updated"]
 
     try:
         write_json(get_leave_year_path(year, data_dir), leave_year)

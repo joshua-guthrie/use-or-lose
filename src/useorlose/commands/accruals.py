@@ -15,7 +15,7 @@ from ..cli_helpers import (
     resolve_leave_year_for_date,
     sanitize_text,
 )
-from ..ledger import ensure_automatic_accruals, upsert_accrual_rate_change
+from ..editing import change_accrual_rate
 from ..storage import write_json
 
 
@@ -74,14 +74,14 @@ def accrual_change(
         raise typer.Exit(code=2)
 
     try:
-        result = upsert_accrual_rate_change(
+        result = change_accrual_rate(
             leave_year,
             category=category,
             effective_date=effective_date,
             hours_per_pay_period=float(hours),
             reason=reason,
         )
-        added_accruals = ensure_automatic_accruals(leave_year, str(leave_year_end))
+        added_accruals = result.pop("automatic_accruals_posted")
     except ValueError as exc:
         console.print(f"[red]ERROR:[/red] {exc}")
         raise typer.Exit(code=2)

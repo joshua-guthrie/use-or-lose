@@ -15,8 +15,15 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from .categories import CATEGORY_POLICIES
 from .cross_year import AccountingError
-from .ledger import add_transaction_to_leave_year, create_transaction
+from .ledger import (
+    add_transaction_to_leave_year,
+    calculate_balances,
+    create_transaction,
+    ensure_automatic_accruals,
+    upsert_accrual_rate_change,
+)
 from .transaction_model import Transaction
 
 
@@ -150,6 +157,135 @@ def delete_entry(ledger: dict, *, transaction_id: str) -> dict:
         )
     transactions.remove(target)
     return {"transaction_id": transaction_id}
+
+
+def force_balance_entry(
+    ledger: dict,
+    *,
+    date: str,
+    category: str,
+    hours: float,
+    comment: str,
+) -> dict:
+    """Force one category balance as of a date (the CLI's force-balance core).
+
+    Replaces the prior forced row for that date and category with one
+    increase or decrease row whose magnitude is the difference between the
+    target and the computed balance. A zero target on an accrual day is
+    exact because the accrual is part of the computed balance.
+    """
+    if category not in CATEGORY_POLICIES:
+        raise AccountingError("INVALID_CATEGORY", "category", f"Invalid category: {category}.")
+    if category in {"ppl", "fmla"}:
+        raise AccountingError(
+            "INVALID_CATEGORY",
+            "category",
+            "PPL/FMLA balances cannot be forced; correct the original dated entitlement or usage.",
+        )
+    if hours < 0:
+        raise AccountingError("INVALID_HOURS", "hours", "Forced balance must be zero or positive.")
+    if not comment:
+        raise AccountingError("INVALID_REQUEST", "comment", "A comment is required for a forced balance.")
+
+    transactions = ledger.setdefault("transactions", [])
+    replaced_ids = [
+        str(tx.get("id", ""))
+        for tx in transactions
+        if not tx.get("void")
+        and tx.get("source") == "forced-balance"
+        and tx.get("date") == date
+        and tx.get("category") == category
+    ]
+    if replaced_ids:
+        transactions[:] = [tx for tx in transactions if str(tx.get("id", "")) not in replaced_ids]
+
+    previous_balance = float(calculate_balances(ledger, until_date=date).get(category, 0.0))
+    adjustment = float(hours) - previous_balance
+    transaction_id = None
+    if abs(adjustment) > 0.000001:
+        row = create_transaction(
+            date=date,
+            category=category,
+            direction="forced_increase" if adjustment > 0 else "forced_decrease",
+            hours=abs(adjustment),
+            description=comment,
+            status="reconciled",
+            source="forced-balance",
+            existing_ids=[str(tx.get("id", "")) for tx in transactions],
+        )
+        add_transaction_to_leave_year(ledger, row)
+        transaction_id = row.id
+    return {
+        "transaction_id": transaction_id,
+        "previous_balance": previous_balance,
+        "adjustment": adjustment,
+        "replaced_transaction_ids": replaced_ids,
+    }
+
+
+def change_accrual_rate(
+    ledger: dict,
+    *,
+    category: str,
+    effective_date: str,
+    hours_per_pay_period: float,
+    reason: str,
+) -> dict:
+    """Change one accrual rate from a date forward and reseed the rows."""
+    result = upsert_accrual_rate_change(
+        ledger,
+        category=category,
+        effective_date=effective_date,
+        hours_per_pay_period=hours_per_pay_period,
+        reason=reason,
+    )
+    added = ensure_automatic_accruals(ledger, str(ledger["leave_year_end"]))
+    return {**result, "automatic_accruals_posted": added}
+
+
+def correct_starting_balance(
+    ledger: dict,
+    *,
+    category: str,
+    hours: float,
+    reason: str,
+) -> dict:
+    """Set one starting balance, retaining only the final value."""
+    if category in {"ppl", "fmla"} and hours != 0:
+        raise AccountingError(
+            "INVALID_CATEGORY",
+            "category",
+            "PPL/FMLA have no undated starting credit; record a dated PPL earned entitlement or FMLA usage",
+        )
+    if category not in CATEGORY_POLICIES:
+        raise AccountingError(
+            "INVALID_CATEGORY",
+            "category",
+            f"Invalid category: {category}. Valid categories: {', '.join(CATEGORY_POLICIES)}.",
+        )
+    if hours < 0:
+        raise AccountingError("INVALID_HOURS", "hours", "--hours must be zero or positive.")
+    if not reason:
+        raise AccountingError("INVALID_REQUEST", "reason", "--reason is required.")
+    if ledger.get("initialization", {}).get("mode") == "carryover":
+        raise AccountingError(
+            "CONFLICTING_CARRYOVER",
+            "Correct source balances and reconcile generated carryover; manual starting-balance edits cannot replace linked openings",
+        )
+    starting_balances = ledger.setdefault("starting_balances", {})
+    old_hours = float(starting_balances.get(category, 0.0))
+    starting_balances[category] = float(hours)
+    carryover = ledger.setdefault("carryover_from_previous_year", {})
+    old_carryover = carryover.get(category)
+    carryover_updated = False
+    if old_carryover is not None and float(old_carryover) == old_hours:
+        carryover[category] = float(hours)
+        carryover_updated = True
+    return {
+        "old_hours": old_hours,
+        "new_hours": float(hours),
+        "carryover_updated": carryover_updated,
+    }
 
 
 def append_entry(
