@@ -143,6 +143,16 @@
     <string name="expirations_save">Extend expiration</string>
     <string name="expirations_extension_disabled">Extensions are disabled for this leave type.</string>
     <string name="settings_expirations">Expiring leave</string>
+    <string name="parental_title">Paid parental leave</string>
+    <string name="parental_unavailable">No parental information for this year.</string>
+    <string name="parental_available">PPL available</string>
+    <string name="parental_usable">PPL usable</string>
+    <string name="parental_fmla_remaining">FMLA remaining</string>
+    <string name="parental_absence">Physical absence</string>
+    <string name="parental_windows_title">Active windows</string>
+    <string name="parental_window_line">Earned %1$s \u00b7 last eligible %2$s</string>
+    <string name="parental_window_hours">%1$s h remaining \u00b7 %2$s h scheduled</string>
+    <string name="settings_parental">Paid parental leave</string>
     <string name="maintenance_accrual_title">Change accrual</string>
     <string name="maintenance_accrual_save">Change accrual</string>
     <string name="maintenance_starting_title">Correct starting balance</string>

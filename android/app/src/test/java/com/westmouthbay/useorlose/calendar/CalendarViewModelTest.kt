@@ -164,6 +164,15 @@ class CalendarViewModelTest {
         ): com.westmouthbay.useorlose.core.ExpirationsResult =
             com.westmouthbay.useorlose.core.ExpirationsResult(year, emptyList())
 
+
+        override suspend fun parental(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            year: Int,
+            asOf: LocalDate,
+            localDate: LocalDate,
+        ): com.westmouthbay.useorlose.core.ParentalResult =
+            com.westmouthbay.useorlose.core.ParentalResult(year, null, null, emptyList(), null, null, null, emptyList())
+
         override suspend fun yearEndBalance(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             asOf: LocalDate,

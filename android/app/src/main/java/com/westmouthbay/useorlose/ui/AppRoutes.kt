@@ -19,6 +19,7 @@ object AppRoutes {
     const val HISTORY = "history"
     const val MAINTENANCE = "maintenance/{kind}/{year}"
     const val EXPIRATIONS = "expirations/{year}"
+    const val PARENTAL = "parental/{year}"
     const val DAY_EDIT = "day_edit/{date}"
     const val DAY_ADD = "day_add/{date}"
     const val REPORTS = "reports"
@@ -38,6 +39,8 @@ object AppRoutes {
     fun maintenance(kind: String, year: Int): String = "maintenance/$kind/$year"
 
     fun expirations(year: Int): String = "expirations/$year"
+
+    fun parental(year: Int): String = "parental/$year"
 
     const val SETUP_FOR_WELCOME = "welcome"
 }

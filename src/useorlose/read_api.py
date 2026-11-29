@@ -586,6 +586,48 @@ def history(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date:
     return {"start": start.isoformat(), "end": end.isoformat(), "rows": rows}
 
 
+def parental(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
+    """The PPL windows and the FMLA summary (T-PARENT-01/02)."""
+    from .parental import parental_report
+
+    year = request.get("year")
+    if not isinstance(year, int):
+        year = _find_year(files, _parse_date(local_date, "local_date", local_date))
+    ledger = _load_year(files, year)
+    config = _config(files)
+    as_of = request.get("as_of")
+    as_of_date = _parse_date(as_of, "as_of", local_date) if as_of else None
+    report = parental_report(ledger, config, as_of=as_of_date, today=_parse_date(local_date, "local_date", local_date))
+    windows = []
+    for window in report.get("ppl_windows", []):
+        windows.append(
+            {
+                "source_leave_year": window.get("source_leave_year"),
+                "source_transaction_id": window.get("_source_transaction_id") or window.get("source_transaction_id"),
+                "scheduled_used_hours": window.get("scheduled_used_hours"),
+                "remaining_hours": window.get("remaining_hours"),
+                "last_eligible_usage_date": window.get("last_eligible_usage_date"),
+                "expiration_effective_date": window.get("expiration_effective_date"),
+                "earned_date": window.get("earned_date"),
+            }
+        )
+    fmla = report.get("fmla", {})
+    return {
+        "year": year,
+        "as_of": report.get("as_of"),
+        "ppl_available_hours": report.get("ppl_available_hours"),
+        "ppl_usable_hours": report.get("ppl_usable_hours"),
+        "windows": windows,
+        "fmla": {
+            "remaining_hours": fmla.get("remaining_hours"),
+            "physical_absence_hours": fmla.get("physical_absence_hours"),
+            "derived_hours": fmla.get("derived_hours"),
+            "coverage": fmla.get("coverage"),
+        },
+        "warnings": report.get("warnings", []),
+    }
+
+
 def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
     """The expiring-leave lots with remaining hours and inclusive deadlines."""
     from .expirations import expiration_report
@@ -623,6 +665,7 @@ _OPERATIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "month_view": month_view,
     "history": history,
     "expirations": expirations,
+    "parental": parental,
 }
 
 

@@ -45,6 +45,8 @@ import com.westmouthbay.useorlose.calendar.MaintenanceScreen
 import com.westmouthbay.useorlose.calendar.ExpirationsScreen
 import com.westmouthbay.useorlose.calendar.ExpirationsViewModel
 import com.westmouthbay.useorlose.calendar.MaintenanceViewModel
+import com.westmouthbay.useorlose.calendar.ParentalScreen
+import com.westmouthbay.useorlose.calendar.ParentalViewModel
 import com.westmouthbay.useorlose.ui.MaintenanceSettingsScreen
 import com.westmouthbay.useorlose.calendar.DayEditViewModel
 import com.westmouthbay.useorlose.calendar.DayScreen
@@ -90,6 +92,10 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     val expirationsViewModel: ExpirationsViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = ExpirationsViewModel.factory(dependencies),
+    )
+    val parentalViewModel: ParentalViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = ParentalViewModel.factory(dependencies),
     )
     val calendarState by calendarViewModel.state.collectAsState()
 
@@ -341,6 +347,20 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     },
                 )
             }
+            composable(
+                route = AppRoutes.PARENTAL,
+                arguments = listOf(navArgument("year") { type = NavType.IntType }),
+            ) { entry ->
+                val year = entry.arguments?.getInt("year") ?: 0
+                LaunchedEffect(year) {
+                    val today = calendarViewModel.state.value.today ?: LocalDate.now()
+                    parentalViewModel.begin(year, today)
+                }
+                ParentalScreen(
+                    viewModel = parentalViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(AppRoutes.HISTORY) {
                 HistoryScreen(
                     viewModel = historyViewModel,
@@ -387,6 +407,11 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         val year = calendarViewModel.state.value.displayMonth?.year
                             ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
                         navController.navigate(AppRoutes.expirations(year))
+                    },
+                    onParental = {
+                        val year = calendarViewModel.state.value.displayMonth?.year
+                            ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
+                        navController.navigate(AppRoutes.parental(year))
                     },
                 )
             }

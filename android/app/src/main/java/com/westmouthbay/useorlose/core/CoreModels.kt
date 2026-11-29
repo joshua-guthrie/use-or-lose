@@ -192,6 +192,57 @@ data class ExpirationsResult(
     }
 }
 
+data class ParentalWindow(
+    val sourceLeaveYear: Int?,
+    val earnedDate: String?,
+    val scheduledUsedHours: Double?,
+    val remainingHours: Double?,
+    val lastEligibleUsageDate: String?,
+    val expirationEffectiveDate: String?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ParentalWindow = ParentalWindow(
+            sourceLeaveYear = json.nullableInt("source_leave_year"),
+            earnedDate = json.nullableString("earned_date"),
+            scheduledUsedHours = json.nullableDouble("scheduled_used_hours"),
+            remainingHours = json.nullableDouble("remaining_hours"),
+            lastEligibleUsageDate = json.nullableString("last_eligible_usage_date"),
+            expirationEffectiveDate = json.nullableString("expiration_effective_date"),
+        )
+    }
+}
+
+data class ParentalResult(
+    val year: Int,
+    val pplAvailableHours: Double?,
+    val pplUsableHours: Double?,
+    val windows: List<ParentalWindow>,
+    val fmlaRemainingHours: Double?,
+    val physicalAbsenceHours: Double?,
+    val derivedHours: Double?,
+    val warnings: List<String>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ParentalResult {
+            val fmla = json.optJSONObject("fmla") ?: JSONObject()
+            return ParentalResult(
+                year = json.getInt("year"),
+                pplAvailableHours = json.nullableDouble("ppl_available_hours"),
+                pplUsableHours = json.nullableDouble("ppl_usable_hours"),
+                windows = json.optJSONArray("windows")?.let { array ->
+                    (0 until array.length()).map { index -> ParentalWindow.fromJson(array.getJSONObject(index)) }
+                } ?: emptyList(),
+                fmlaRemainingHours = fmla.nullableDouble("remaining_hours"),
+                physicalAbsenceHours = fmla.nullableDouble("physical_absence_hours"),
+                derivedHours = fmla.nullableDouble("derived_hours"),
+                warnings = json.optJSONArray("warnings")?.let { array ->
+                    (0 until array.length()).map { index -> array.getJSONObject(index).optString("message") }
+                } ?: emptyList(),
+            )
+        }
+    }
+}
+
 data class CategoryTotals(
     val earned: Double,
     val used: Double,

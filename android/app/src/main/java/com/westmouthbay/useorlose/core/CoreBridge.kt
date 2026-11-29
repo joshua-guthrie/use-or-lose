@@ -52,6 +52,13 @@ interface CoreRead {
         localDate: LocalDate,
     ): ExpirationsResult
 
+    suspend fun parental(
+        snapshot: StorageSnapshot,
+        year: Int,
+        asOf: LocalDate,
+        localDate: LocalDate,
+    ): ParentalResult
+
     suspend fun yearEndBalance(
         snapshot: StorageSnapshot,
         asOf: LocalDate,
@@ -73,6 +80,22 @@ class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
             snapshot,
             JSONObject()
                 .put("operation", "expirations")
+                .put("year", year)
+                .put("as_of", asOf.toString()),
+            localDate,
+        ),
+    )
+
+    override suspend fun parental(
+        snapshot: StorageSnapshot,
+        year: Int,
+        asOf: LocalDate,
+        localDate: LocalDate,
+    ): ParentalResult = ParentalResult.fromJson(
+        call(
+            snapshot,
+            JSONObject()
+                .put("operation", "parental")
                 .put("year", year)
                 .put("as_of", asOf.toString()),
             localDate,
