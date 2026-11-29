@@ -1,0 +1,262 @@
+package com.westmouthbay.useorlose.core
+
+import com.chaquo.python.Python
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.time.LocalDate
+
+/**
+ * The typed maintenance surface over the bridge module
+ * `useorlose_maintenance`, which composes the same pure core functions the
+ * CLI uses for carryover status/acknowledgment, reconciliation previews,
+ * force balance, accrual changes and starting-balance corrections. All
+ * calls run off the main thread and map failures to [CoreError].
+ */
+
+data class StoreFiles(val files: Map<String, String>) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        for ((name, text) in files) {
+            put(name, text)
+        }
+    }
+}
+
+data class CarryoverStatusRow(
+    val year: Int,
+    val sourceYear: Int?,
+    val state: String,
+    val recomputedOpenings: Map<String, Double>,
+    val reductions: List<Pair<String, Double>>,
+)
+
+data class CarryoverStatusResult(
+    val rows: List<CarryoverStatusRow>,
+)
+
+data class ReconcilePreview(
+    val affectedYears: List<Int>,
+    val openingsByYear: Map<Int, Map<String, Double>>,
+    val previewFingerprint: String,
+    val files: Map<String, String>,
+)
+
+data class ForceBalancePreview(
+    val year: Int,
+    val date: LocalDate,
+    val category: String,
+    val targetHours: Double,
+    val previousBalance: Double,
+    val adjustment: Double,
+    val replacedTransactionIds: List<String>,
+)
+
+data class AccrualChangePreview(
+    val year: Int,
+    val category: String,
+    val effectiveDate: LocalDate,
+    val hours: Double,
+    val automaticAccrualsPosted: Int,
+)
+
+data class StartingBalancePreview(
+    val year: Int,
+    val category: String,
+    val oldHours: Double,
+    val newHours: Double,
+)
+
+data class MaintenanceResult(
+    val files: Map<String, String>,
+    val preview: JSONObject,
+)
+
+/** The maintenance surface (fakes in tests). */
+interface MaintenanceRead {
+    suspend fun carryoverStatus(year: Int?, store: StoreFiles, configJson: String?): CarryoverStatusResult
+    suspend fun acknowledgeCarryover(year: Int, store: StoreFiles, configJson: String?): MaintenanceResult
+    suspend fun reconcilePreview(year: Int, store: StoreFiles, configJson: String?): ReconcilePreview
+    suspend fun forceBalance(
+        year: Int,
+        date: LocalDate,
+        category: String,
+        hours: Double,
+        comment: String,
+        store: StoreFiles,
+    ): MaintenanceResult
+
+    suspend fun accrualChange(
+        year: Int,
+        category: String,
+        effectiveDate: LocalDate,
+        hours: Double,
+        reason: String,
+        store: StoreFiles,
+    ): MaintenanceResult
+
+    suspend fun startingBalance(
+        year: Int,
+        category: String,
+        hours: Double,
+        reason: String,
+        store: StoreFiles,
+    ): MaintenanceResult
+}
+
+class MaintenanceBridge : MaintenanceRead {
+
+    private suspend fun invoke(request: JSONObject): MaintenanceResult = withContext(Dispatchers.IO) {
+        val payload = JSONObject(request.toString()).put("schema_version", 1)
+        val raw = try {
+            Python.getInstance().getModule("useorlose_maintenance").callAttr("maintain", payload.toString()).toString()
+        } catch (error: Throwable) {
+            throw CoreError.Unexpected("Maintenance call failed: ${error.message}", error)
+        }
+        val envelope = try {
+            JSONObject(raw)
+        } catch (error: Exception) {
+            throw CoreError.Unexpected("Maintenance bridge returned non-JSON text.", error)
+        }
+        if (!envelope.optBoolean("ok")) {
+            throw CoreError.fromErrorObject(envelope.optJSONObject("error") ?: JSONObject())
+        }
+        val result = envelope.optJSONObject("result")
+            ?: throw CoreError.Unexpected("Maintenance bridge returned ok=true without a result.")
+        val files = mutableMapOf<String, String>()
+        val filesObject = result.optJSONObject("files") ?: JSONObject()
+        for (key in filesObject.keys()) {
+            files[key] = filesObject.getString(key)
+        }
+        MaintenanceResult(files = files, preview = result.optJSONObject("preview") ?: JSONObject())
+    }
+
+    override suspend fun carryoverStatus(year: Int?, store: StoreFiles, configJson: String?): CarryoverStatusResult =
+        withContext(Dispatchers.IO) {
+            val envelope = invoke(
+                JSONObject()
+                    .put("operation", "carryover_status")
+                    .put("year", year ?: JSONObject.NULL)
+                    .put("files", store.toJson())
+                    .apply { configJson?.let { put("config", it) } },
+            )
+            val rowsObject = envelope.preview.getJSONArray("rows")
+            val rows = (0 until rowsObject.length()).map { index ->
+                val row = rowsObject.getJSONObject(index)
+                val openings = row.optJSONObject("recomputed_opening_balances")?.let { openings ->
+                    val map = mutableMapOf<String, Double>()
+                    for (key in openings.keys()) {
+                        map[key] = openings.getDouble(key)
+                    }
+                    map
+                } ?: emptyMap()
+                val reductions = row.optJSONArray("reductions")?.let { reductions ->
+                    (0 until reductions.length()).map { i ->
+                        val reduction = reductions.getJSONObject(i)
+                        reduction.getString("category") to reduction.getDouble("hours")
+                    }
+                } ?: emptyList()
+                CarryoverStatusRow(
+                    year = row.getInt("year"),
+                    sourceYear = if (row.isNull("source_year")) null else row.getInt("source_year"),
+                    state = row.getString("state"),
+                    recomputedOpenings = openings,
+                    reductions = reductions,
+                )
+            }
+            CarryoverStatusResult(rows)
+        }
+
+    override suspend fun acknowledgeCarryover(year: Int, store: StoreFiles, configJson: String?): MaintenanceResult =
+        invoke(
+            JSONObject()
+                .put("operation", "acknowledge_carryover")
+                .put("year", year)
+                .put("files", store.toJson())
+                .apply { configJson?.let { put("config", it) } },
+        )
+
+    override suspend fun reconcilePreview(year: Int, store: StoreFiles, configJson: String?): ReconcilePreview =
+        withContext(Dispatchers.IO) {
+            val envelope = invoke(
+                JSONObject()
+                    .put("operation", "reconcile_preview")
+                    .put("year", year)
+                    .put("files", store.toJson())
+                    .apply { configJson?.let { put("config", it) } },
+            )
+            val affected = envelope.preview.getJSONArray("affected_years")
+            val years = mutableListOf<Int>()
+            val openingsByYear = mutableMapOf<Int, Map<String, Double>>()
+            for (index in 0 until affected.length()) {
+                val row = affected.getJSONObject(index)
+                val yearValue = row.getInt("year")
+                years += yearValue
+                val openings = row.optJSONObject("opening_balances")?.let { openings ->
+                    val map = mutableMapOf<String, Double>()
+                    for (key in openings.keys()) {
+                        map[key] = openings.getDouble(key)
+                    }
+                    map
+                } ?: emptyMap()
+                openingsByYear[yearValue] = openings
+            }
+            ReconcilePreview(
+                affectedYears = years,
+                openingsByYear = openingsByYear,
+                previewFingerprint = envelope.preview.getString("preview_fingerprint"),
+                files = envelope.files,
+            )
+        }
+
+    override suspend fun forceBalance(
+        year: Int,
+        date: LocalDate,
+        category: String,
+        hours: Double,
+        comment: String,
+        store: StoreFiles,
+    ): MaintenanceResult = invoke(
+        JSONObject()
+            .put("operation", "force_balance")
+            .put("year", year)
+            .put("date", date.toString())
+            .put("category", category)
+            .put("hours", hours)
+            .put("comment", comment)
+            .put("files", store.toJson()),
+    )
+
+    override suspend fun accrualChange(
+        year: Int,
+        category: String,
+        effectiveDate: LocalDate,
+        hours: Double,
+        reason: String,
+        store: StoreFiles,
+    ): MaintenanceResult = invoke(
+        JSONObject()
+            .put("operation", "accrual_change")
+            .put("year", year)
+            .put("category", category)
+            .put("effective_date", effectiveDate.toString())
+            .put("hours", hours)
+            .put("reason", reason)
+            .put("files", store.toJson()),
+    )
+
+    override suspend fun startingBalance(
+        year: Int,
+        category: String,
+        hours: Double,
+        reason: String,
+        store: StoreFiles,
+    ): MaintenanceResult = invoke(
+        JSONObject()
+            .put("operation", "starting_balance")
+            .put("year", year)
+            .put("category", category)
+            .put("hours", hours)
+            .put("reason", reason)
+            .put("files", store.toJson()),
+    )
+}

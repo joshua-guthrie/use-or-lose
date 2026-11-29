@@ -17,6 +17,7 @@ object AppRoutes {
     const val WELCOME = "welcome"
     const val SETUP = "setup/{for_date}"
     const val HISTORY = "history"
+    const val MAINTENANCE = "maintenance/{kind}/{year}"
     const val DAY_EDIT = "day_edit/{date}"
     const val DAY_ADD = "day_add/{date}"
     const val REPORTS = "reports"
@@ -32,6 +33,8 @@ object AppRoutes {
     fun dayEdit(date: LocalDate): String = "day_edit/${date}"
 
     fun dayAdd(date: LocalDate): String = "day_add/${date}"
+
+    fun maintenance(kind: String, year: Int): String = "maintenance/$kind/$year"
 
     const val SETUP_FOR_WELCOME = "welcome"
 }

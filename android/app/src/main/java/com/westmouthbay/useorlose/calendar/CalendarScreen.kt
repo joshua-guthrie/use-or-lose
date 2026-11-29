@@ -84,9 +84,14 @@ fun CalendarScreen(
     onOpenBalances: () -> Unit,
     onSetUpForMonth: ((YearMonth) -> Unit)? = null,
     onOpenHistory: () -> Unit = {},
+    onReviewCarryover: (Int) -> Unit = {},
+    onOpenForceBalance: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
     var menuExpanded by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(state.displayMonth) {
+        viewModel.checkCarryoverStatus()
+    }
     // Manual "full list" mode: the user switches between the grid and the
     // full-width day list with the small toggle above the bottom bar. The
     // grid no longer switches itself on the system font scale.
@@ -138,6 +143,13 @@ fun CalendarScreen(
                             onOpenHistory()
                         },
                     )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.menu_force_balance)) },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenForceBalance()
+                        },
+                    )
                 }
             }
             Text(
@@ -154,6 +166,13 @@ fun CalendarScreen(
             modifier = Modifier.padding(horizontal = 16.dp),
         )
         BalanceCard(state, onOpenBalances)
+        state.carryoverWarning?.let { row ->
+            CarryoverWarningCard(
+                row = row,
+                onReview = { onReviewCarryover(row.year) },
+                onKeep = viewModel::acknowledgeCarryover,
+            )
+        }
         MonthRow(
             month = state.displayMonth,
             onOpenMonthPicker = onOpenMonthPicker,

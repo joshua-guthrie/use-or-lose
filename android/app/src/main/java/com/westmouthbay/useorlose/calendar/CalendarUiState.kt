@@ -111,6 +111,8 @@ data class CalendarUiState(
     val periodError: CoreError? = null,
     /** First use or a store that cannot open: route to the setup welcome. */
     val setupRequired: Boolean = false,
+    /** The 02-02 carryover warning for the displayed linked year, when stale. */
+    val carryoverWarning: com.westmouthbay.useorlose.core.CarryoverStatusRow? = null,
 ) {
     /** True when the committed cutoff is later than today; a UI label only. */
     val isProjected: Boolean

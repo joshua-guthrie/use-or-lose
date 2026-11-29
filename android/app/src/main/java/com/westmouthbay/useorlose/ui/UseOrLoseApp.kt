@@ -40,6 +40,9 @@ import com.westmouthbay.useorlose.calendar.CalendarViewModel
 import com.westmouthbay.useorlose.calendar.DayEditScreen
 import com.westmouthbay.useorlose.calendar.HistoryScreen
 import com.westmouthbay.useorlose.calendar.HistoryViewModel
+import com.westmouthbay.useorlose.calendar.MaintenanceKind
+import com.westmouthbay.useorlose.calendar.MaintenanceScreen
+import com.westmouthbay.useorlose.calendar.MaintenanceViewModel
 import com.westmouthbay.useorlose.calendar.DayEditViewModel
 import com.westmouthbay.useorlose.calendar.DayScreen
 import com.westmouthbay.useorlose.calendar.EditMode
@@ -76,6 +79,10 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     val historyViewModel: HistoryViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = HistoryViewModel.factory(dependencies),
+    )
+    val maintenanceViewModel: MaintenanceViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = MaintenanceViewModel.factory(dependencies),
     )
     val calendarState by calendarViewModel.state.collectAsState()
 
@@ -127,6 +134,15 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         val lastDay = display?.atEndOfMonth() ?: firstDay.withDayOfMonth(firstDay.lengthOfMonth())
                         historyViewModel.begin(firstDay, lastDay)
                         navController.navigate(AppRoutes.HISTORY)
+                    },
+                    onReviewCarryover = { year ->
+                        maintenanceViewModel.previewReconcile(year)
+                        navController.navigate(AppRoutes.maintenance("reconcile", year))
+                    },
+                    onOpenForceBalance = {
+                        val year = calendarViewModel.state.value.displayMonth?.year
+                            ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
+                        navController.navigate(AppRoutes.maintenance("force", year))
                     },
                 )
             }
@@ -267,6 +283,33 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         )
                         navController.navigate(AppRoutes.setup(target.toString()))
                     },
+                    onCreated = {
+                        calendarViewModel.refreshAfterSetup()
+                        navController.popBackStack(AppRoutes.CALENDAR, inclusive = false)
+                    },
+                )
+            }
+            composable(
+                route = AppRoutes.MAINTENANCE,
+                arguments = listOf(
+                    navArgument("kind") { type = NavType.StringType },
+                    navArgument("year") { type = NavType.IntType },
+                ),
+            ) { entry ->
+                val kind = entry.arguments?.getString("kind")
+                val year = entry.arguments?.getInt("year") ?: 0
+                LaunchedEffect(kind, year) {
+                    when (kind) {
+                        "reconcile" -> maintenanceViewModel.previewReconcile(year)
+                        "force" -> maintenanceViewModel.beginForceBalance(year)
+                        "accrual" -> maintenanceViewModel.beginAccrualChange(year)
+                        "starting" -> maintenanceViewModel.beginStartingBalance(year)
+                        else -> Unit
+                    }
+                }
+                MaintenanceScreen(
+                    viewModel = maintenanceViewModel,
+                    onBack = { navController.popBackStack() },
                     onCreated = {
                         calendarViewModel.refreshAfterSetup()
                         navController.popBackStack(AppRoutes.CALENDAR, inclusive = false)

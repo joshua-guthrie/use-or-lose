@@ -31,6 +31,7 @@ val prepareBridgePython by tasks.registering(Sync::class) {
         include("useorlose_probe.py")
         include("useorlose_creation.py")
         include("useorlose_editing.py")
+        include("useorlose_maintenance.py")
     }
     into(bridgePythonSrc)
 }

@@ -6,13 +6,19 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.westmouthbay.useorlose.core.AppDependencies
+import com.westmouthbay.useorlose.core.CarryoverStatusRow
 import com.westmouthbay.useorlose.core.CoreError
+import com.westmouthbay.useorlose.core.MaintenanceBridge
+import com.westmouthbay.useorlose.core.MaintenanceRead
+import com.westmouthbay.useorlose.core.StoreFiles
 import com.westmouthbay.useorlose.core.CoreRead
 import com.westmouthbay.useorlose.core.DatedBalanceRequest
 import com.westmouthbay.useorlose.core.DateRequest
 import com.westmouthbay.useorlose.core.MonthViewRequest
 import com.westmouthbay.useorlose.core.TimeSource
 import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.PublishResult
+import com.westmouthbay.useorlose.storage.StoreCandidate
 import com.westmouthbay.useorlose.storage.StorageSnapshot
 import com.westmouthbay.useorlose.storage.StoreCoordinator
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +43,7 @@ import java.time.YearMonth
  */
 class CalendarViewModel(
     private val bridge: CoreRead,
+    private val maintenance: MaintenanceRead,
     private val store: StoreCoordinator,
     private val timeSource: TimeSource,
     val displaySettings: CalendarDisplaySettings,
@@ -111,6 +118,59 @@ class CalendarViewModel(
     }
 
     fun consumeEditorDraft(): EditorDraft? = _editorDraft.also { _editorDraft = null }
+
+    /** The 02-02 carryover warning for the displayed linked year. */
+    fun checkCarryoverStatus() {
+        val year = _state.value.displayMonth?.year ?: return
+        launchRead {
+            val snapshot = (store.open() as? OpenResult.Ready)?.snapshot ?: return@launchRead
+            val result = runCatching {
+                maintenance.carryoverStatus(
+                    year,
+                    StoreFiles(snapshot.files),
+                    snapshot.files["config.json"],
+                )
+            }
+            result.fold(
+                onSuccess = { status ->
+                    val stale = status.rows.firstOrNull { it.state == "stale" }
+                    _state.update { it.copy(carryoverWarning = stale) }
+                },
+                onFailure = { _state.update { it.copy(carryoverWarning = null) } },
+            )
+        }
+    }
+
+    /** Record a reviewed decline of the current source fingerprint. */
+    fun acknowledgeCarryover() {
+        val row = _state.value.carryoverWarning ?: return
+        _state.update { it.copy(carryoverWarning = null) }
+        launchRead {
+            val snapshot = (store.open() as? OpenResult.Ready)?.snapshot ?: return@launchRead
+            val result = runCatching {
+                maintenance.acknowledgeCarryover(
+                    row.year,
+                    StoreFiles(snapshot.files),
+                    snapshot.files["config.json"],
+                )
+            }
+            result.fold(
+                onSuccess = { maintenanceResult ->
+                    val candidate = StoreCandidate()
+                    snapshot.files.forEach { (name, text) -> candidate.put(name, text) }
+                    for ((name, text) in maintenanceResult.files) {
+                        candidate.put(name, text)
+                    }
+                    when (store.publish(candidate, expectedBase = snapshot.generationId, fingerprint = "ack:${row.year}")) {
+                        is PublishResult.Published -> refreshAfterSetup()
+                        PublishResult.StaleBase -> _state.update { it.copy(carryoverWarning = row) }
+                        else -> _state.update { it.copy(carryoverWarning = row) }
+                    }
+                },
+                onFailure = { _state.update { it.copy(carryoverWarning = row) } },
+            )
+        }
+    }
 
     fun refreshAfterSetup() {
         launchRead {
@@ -677,6 +737,7 @@ class CalendarViewModel(
             initializer {
                 CalendarViewModel(
                     bridge = dependencies.bridge,
+                    maintenance = MaintenanceBridge(),
                     store = dependencies.store,
                     timeSource = dependencies.timeSource,
                     displaySettings = dependencies.displaySettings,

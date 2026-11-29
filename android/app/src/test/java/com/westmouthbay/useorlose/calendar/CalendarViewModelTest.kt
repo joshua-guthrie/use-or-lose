@@ -83,12 +83,65 @@ class CalendarViewModelTest {
 
     private fun viewModel(coordinator: StoreCoordinator, bridge: FakeBridge): CalendarViewModel =
         CalendarViewModel(
+            maintenance = FakeMaintenance(),
             bridge = bridge,
             store = coordinator,
             timeSource = TimeSource.fixed("2026-01-16"),
             displaySettings = CalendarDisplaySettings(),
             providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
         )
+
+    private class FakeMaintenance : com.westmouthbay.useorlose.core.MaintenanceRead {
+        override suspend fun carryoverStatus(
+            year: Int?,
+            store: com.westmouthbay.useorlose.core.StoreFiles,
+            configJson: String?,
+        ): com.westmouthbay.useorlose.core.CarryoverStatusResult =
+            com.westmouthbay.useorlose.core.CarryoverStatusResult(emptyList())
+
+        override suspend fun acknowledgeCarryover(
+            year: Int,
+            store: com.westmouthbay.useorlose.core.StoreFiles,
+            configJson: String?,
+        ): com.westmouthbay.useorlose.core.MaintenanceResult =
+            com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject())
+
+        override suspend fun reconcilePreview(
+            year: Int,
+            store: com.westmouthbay.useorlose.core.StoreFiles,
+            configJson: String?,
+        ): com.westmouthbay.useorlose.core.ReconcilePreview =
+            com.westmouthbay.useorlose.core.ReconcilePreview(emptyList(), emptyMap(), "", emptyMap())
+
+        override suspend fun forceBalance(
+            year: Int,
+            date: LocalDate,
+            category: String,
+            hours: Double,
+            comment: String,
+            store: com.westmouthbay.useorlose.core.StoreFiles,
+        ): com.westmouthbay.useorlose.core.MaintenanceResult =
+            com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject())
+
+        override suspend fun accrualChange(
+            year: Int,
+            category: String,
+            effectiveDate: LocalDate,
+            hours: Double,
+            reason: String,
+            store: com.westmouthbay.useorlose.core.StoreFiles,
+        ): com.westmouthbay.useorlose.core.MaintenanceResult =
+            com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject())
+
+        override suspend fun startingBalance(
+            year: Int,
+            category: String,
+            hours: Double,
+            reason: String,
+            store: com.westmouthbay.useorlose.core.StoreFiles,
+        ): com.westmouthbay.useorlose.core.MaintenanceResult =
+            com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject())
+    }
 
     private class FakeBridge : CoreRead {
 
