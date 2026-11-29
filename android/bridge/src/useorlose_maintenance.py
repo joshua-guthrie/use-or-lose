@@ -22,6 +22,7 @@ from useorlose.cross_year import (
 from useorlose.editing import (
     change_accrual_rate,
     correct_starting_balance,
+    extend_expiring_lot,
     force_balance_entry,
 )
 from useorlose.validation import sanitize_text
@@ -272,8 +273,27 @@ def _starting_balance(body: dict) -> tuple[dict, dict]:
     return _files_out({f"leave_years/{year}.json": ledger}), preview
 
 
+def _expiration_extend(body: dict) -> tuple[dict, dict]:
+    files = _parse_files(body)
+    config = _config(body)
+    year = _require_int(body, "year")
+    ledger = files.get(f"leave_years/{year}.json")
+    if ledger is None:
+        raise AccountingError("MISSING_SOURCE_YEAR", f"Leave year {year} is missing from the store")
+    transaction_id = _require_str(body, "transaction_id")
+    new_date = _require_str(body, "new_date")
+    reason = sanitize_text(_require_str(body, "reason"), field_name="reason")
+    outcome = extend_expiring_lot(
+        ledger, config=config, transaction_id=transaction_id, new_date=new_date, reason=reason
+    )
+    files[f"leave_years/{year}.json"] = ledger
+    preview = {"kind": "expiration_extend", "year": year, **outcome}
+    return _files_out({f"leave_years/{year}.json": ledger}), preview
+
+
 _OPERATIONS = {
     "carryover_status": _carryover_status,
+    "expiration_extend": _expiration_extend,
     "acknowledge_carryover": _acknowledge_carryover,
     "reconcile_preview": _reconcile_preview,
     "force_balance": _force_balance,

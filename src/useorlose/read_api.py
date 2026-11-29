@@ -586,12 +586,43 @@ def history(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date:
     return {"start": start.isoformat(), "end": end.isoformat(), "rows": rows}
 
 
+def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
+    """The expiring-leave lots with remaining hours and inclusive deadlines."""
+    from .expirations import expiration_report
+
+    year = request.get("year")
+    if not isinstance(year, int):
+        year = _find_year(files, _parse_date(local_date, "local_date", local_date))
+    ledger = _load_year(files, year)
+    config = _config(files)
+    as_of = request.get("as_of")
+    as_of_date = _parse_date(as_of, "as_of", local_date) if as_of else None
+    report = expiration_report(ledger, config, as_of=as_of_date)
+    rows = []
+    for row in report.get("rows", []):
+        rows.append(
+            {
+                "year": year,
+                "id": row.get("transaction_id"),
+                "category": row.get("category"),
+                "earned_date": row.get("earned_date"),
+                "earned_hours": row.get("earned_hours"),
+                "remaining_hours": row.get("remaining_hours"),
+                "expiration_date": row.get("expiration_date"),
+                "pay_periods_remaining": row.get("pay_periods_remaining"),
+                "allow_extension": bool((config.get("rules", {}).get(row.get("category"), {}) or {}).get("allow_extension", False)),
+            }
+        )
+    return {"year": year, "rows": rows}
+
+
 _OPERATIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "dated_balance": dated_balance,
     "pay_period": pay_period,
     "day_activity": day_activity,
     "month_view": month_view,
     "history": history,
+    "expirations": expirations,
 }
 
 

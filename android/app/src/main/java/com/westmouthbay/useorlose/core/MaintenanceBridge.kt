@@ -94,6 +94,15 @@ interface MaintenanceRead {
         store: StoreFiles,
     ): MaintenanceResult
 
+    suspend fun expirationExtend(
+        year: Int,
+        transactionId: String,
+        newDate: LocalDate,
+        reason: String,
+        store: StoreFiles,
+        configJson: String?,
+    ): MaintenanceResult
+
     suspend fun startingBalance(
         year: Int,
         category: String,
@@ -242,6 +251,24 @@ class MaintenanceBridge : MaintenanceRead {
             .put("hours", hours)
             .put("reason", reason)
             .put("files", store.toJson()),
+    )
+
+    override suspend fun expirationExtend(
+        year: Int,
+        transactionId: String,
+        newDate: LocalDate,
+        reason: String,
+        store: StoreFiles,
+        configJson: String?,
+    ): MaintenanceResult = invoke(
+        JSONObject()
+            .put("operation", "expiration_extend")
+            .put("year", year)
+            .put("transaction_id", transactionId)
+            .put("new_date", newDate.toString())
+            .put("reason", reason)
+            .put("files", store.toJson())
+            .apply { configJson?.let { put("config", it) } },
     )
 
     override suspend fun startingBalance(

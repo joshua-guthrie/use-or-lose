@@ -33,6 +33,7 @@ import com.westmouthbay.useorlose.R
  */
 @Composable
 fun MaintenanceSettingsScreen(
+    onExpirations: () -> Unit = {},
     onForceBalance: () -> Unit,
     onAccrualChange: () -> Unit,
     onStartingBalance: () -> Unit,
@@ -79,6 +80,7 @@ fun MaintenanceSettingsScreen(
             MaintenanceRow(stringResource(R.string.maintenance_accrual_title), onAccrualChange, "settings_accrual")
             MaintenanceRow(stringResource(R.string.maintenance_starting_title), onStartingBalance, "settings_starting")
             MaintenanceRow(stringResource(R.string.maintenance_reconcile_title), onCarryoverReview, "settings_reconcile")
+            MaintenanceRow(stringResource(R.string.settings_expirations), onExpirations, "settings_expirations")
         }
     }
 }

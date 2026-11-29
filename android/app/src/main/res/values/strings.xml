@@ -132,6 +132,17 @@
     <string name="maintenance_force_review_body">Current %1$s h \u2192 target %2$s h \u00b7 %3$s h %4$s</string>
     <string name="maintenance_target_balance">Target balance</string>
     <string name="maintenance_current_balance">Current balance %1$s h</string>
+    <string name="expirations_title">Expiring leave</string>
+    <string name="expirations_empty">No expiring lots in this year.</string>
+    <string name="expirations_lot_line">%1$s h remaining \u00b7 last eligible %2$s</string>
+    <string name="expirations_nonexpiring">%1$s h remaining \u00b7 nonexpiring</string>
+    <string name="expirations_detail_title">Expiring lot</string>
+    <string name="expirations_detail_subtitle">%1$s \u00b7 %2$s h remaining</string>
+    <string name="expirations_last_eligible">Last eligible date %1$s</string>
+    <string name="expirations_new_date">New expiration date (YYYY-MM-DD)</string>
+    <string name="expirations_save">Extend expiration</string>
+    <string name="expirations_extension_disabled">Extensions are disabled for this leave type.</string>
+    <string name="settings_expirations">Expiring leave</string>
     <string name="maintenance_accrual_title">Change accrual</string>
     <string name="maintenance_accrual_save">Change accrual</string>
     <string name="maintenance_starting_title">Correct starting balance</string>

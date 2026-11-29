@@ -151,6 +151,47 @@ data class HistoryResult(
     }
 }
 
+data class ExpiringLot(
+    val year: Int,
+    val category: String,
+    val earnedDate: String?,
+    val earnedHours: Double?,
+    val remainingHours: Double,
+    val expirationDate: String?,
+    val payPeriodsRemaining: Int?,
+    val allowExtension: Boolean,
+    /** The internal identity, never shown to the user. */
+    val id: String = "",
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ExpiringLot = ExpiringLot(
+            year = json.getInt("year"),
+            category = json.getString("category"),
+            earnedDate = json.nullableString("earned_date"),
+            earnedHours = json.nullableDouble("earned_hours"),
+            remainingHours = json.optDouble("remaining_hours", 0.0),
+            expirationDate = json.nullableString("expiration_date"),
+            payPeriodsRemaining = json.nullableInt("pay_periods_remaining"),
+            allowExtension = json.optBoolean("allow_extension", false),
+            id = json.nullableString("id") ?: "",
+        )
+    }
+}
+
+data class ExpirationsResult(
+    val year: Int,
+    val rows: List<ExpiringLot>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ExpirationsResult = ExpirationsResult(
+            year = json.getInt("year"),
+            rows = json.optJSONArray("rows")?.let { array ->
+                (0 until array.length()).map { index -> ExpiringLot.fromJson(array.getJSONObject(index)) }
+            } ?: emptyList(),
+        )
+    }
+}
+
 data class CategoryTotals(
     val earned: Double,
     val used: Double,

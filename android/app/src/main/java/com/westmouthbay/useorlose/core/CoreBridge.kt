@@ -45,6 +45,13 @@ interface CoreRead {
         localDate: LocalDate,
     ): HistoryResult
 
+    suspend fun expirations(
+        snapshot: StorageSnapshot,
+        year: Int,
+        asOf: LocalDate,
+        localDate: LocalDate,
+    ): ExpirationsResult
+
     suspend fun yearEndBalance(
         snapshot: StorageSnapshot,
         asOf: LocalDate,
@@ -55,6 +62,22 @@ interface CoreRead {
 }
 
 class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
+
+    override suspend fun expirations(
+        snapshot: StorageSnapshot,
+        year: Int,
+        asOf: LocalDate,
+        localDate: LocalDate,
+    ): ExpirationsResult = ExpirationsResult.fromJson(
+        call(
+            snapshot,
+            JSONObject()
+                .put("operation", "expirations")
+                .put("year", year)
+                .put("as_of", asOf.toString()),
+            localDate,
+        ),
+    )
 
     override suspend fun yearEndBalance(
         snapshot: StorageSnapshot,

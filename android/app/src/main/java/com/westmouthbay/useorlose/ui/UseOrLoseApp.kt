@@ -42,6 +42,8 @@ import com.westmouthbay.useorlose.calendar.HistoryScreen
 import com.westmouthbay.useorlose.calendar.HistoryViewModel
 import com.westmouthbay.useorlose.calendar.MaintenanceKind
 import com.westmouthbay.useorlose.calendar.MaintenanceScreen
+import com.westmouthbay.useorlose.calendar.ExpirationsScreen
+import com.westmouthbay.useorlose.calendar.ExpirationsViewModel
 import com.westmouthbay.useorlose.calendar.MaintenanceViewModel
 import com.westmouthbay.useorlose.ui.MaintenanceSettingsScreen
 import com.westmouthbay.useorlose.calendar.DayEditViewModel
@@ -84,6 +86,10 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     val maintenanceViewModel: MaintenanceViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = MaintenanceViewModel.factory(dependencies),
+    )
+    val expirationsViewModel: ExpirationsViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = ExpirationsViewModel.factory(dependencies),
     )
     val calendarState by calendarViewModel.state.collectAsState()
 
@@ -317,6 +323,24 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     },
                 )
             }
+            composable(
+                route = AppRoutes.EXPIRATIONS,
+                arguments = listOf(navArgument("year") { type = NavType.IntType }),
+            ) { entry ->
+                val year = entry.arguments?.getInt("year") ?: 0
+                LaunchedEffect(year) {
+                    val today = calendarViewModel.state.value.today ?: LocalDate.now()
+                    expirationsViewModel.begin(year, today)
+                }
+                ExpirationsScreen(
+                    viewModel = expirationsViewModel,
+                    onBack = { navController.popBackStack() },
+                    onCreated = {
+                        calendarViewModel.refreshAfterSetup()
+                        navController.popBackStack(AppRoutes.CALENDAR, inclusive = false)
+                    },
+                )
+            }
             composable(AppRoutes.HISTORY) {
                 HistoryScreen(
                     viewModel = historyViewModel,
@@ -358,6 +382,11 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                             ?: calendarViewModel.state.value.displayMonth?.year
                             ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
                         navController.navigate(AppRoutes.maintenance("reconcile", year))
+                    },
+                    onExpirations = {
+                        val year = calendarViewModel.state.value.displayMonth?.year
+                            ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
+                        navController.navigate(AppRoutes.expirations(year))
                     },
                 )
             }

@@ -133,6 +133,16 @@ class CalendarViewModelTest {
         ): com.westmouthbay.useorlose.core.MaintenanceResult =
             com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject())
 
+        override suspend fun expirationExtend(
+            year: Int,
+            transactionId: String,
+            newDate: LocalDate,
+            reason: String,
+            store: com.westmouthbay.useorlose.core.StoreFiles,
+            configJson: String?,
+        ): com.westmouthbay.useorlose.core.MaintenanceResult =
+            com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject())
+
         override suspend fun startingBalance(
             year: Int,
             category: String,
@@ -144,6 +154,15 @@ class CalendarViewModelTest {
     }
 
     private class FakeBridge : CoreRead {
+
+
+        override suspend fun expirations(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            year: Int,
+            asOf: LocalDate,
+            localDate: LocalDate,
+        ): com.westmouthbay.useorlose.core.ExpirationsResult =
+            com.westmouthbay.useorlose.core.ExpirationsResult(year, emptyList())
 
         override suspend fun yearEndBalance(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
