@@ -153,6 +153,10 @@
     <string name="parental_window_line">Earned %1$s \u00b7 last eligible %2$s</string>
     <string name="parental_window_hours">%1$s h remaining \u00b7 %2$s h scheduled</string>
     <string name="settings_parental">Paid parental leave</string>
+    <string name="preferences_title">Accounting preferences</string>
+    <string name="preferences_carryover_limit">Carryover cap (hours)</string>
+    <string name="preferences_save">Save preferences</string>
+    <string name="settings_preferences">Accounting preferences</string>
     <string name="maintenance_accrual_title">Change accrual</string>
     <string name="maintenance_accrual_save">Change accrual</string>
     <string name="maintenance_starting_title">Correct starting balance</string>

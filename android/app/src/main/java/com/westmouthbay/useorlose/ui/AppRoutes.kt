@@ -20,6 +20,7 @@ object AppRoutes {
     const val MAINTENANCE = "maintenance/{kind}/{year}"
     const val EXPIRATIONS = "expirations/{year}"
     const val PARENTAL = "parental/{year}"
+    const val PREFERENCES = "preferences"
     const val DAY_EDIT = "day_edit/{date}"
     const val DAY_ADD = "day_add/{date}"
     const val REPORTS = "reports"

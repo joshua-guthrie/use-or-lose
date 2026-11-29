@@ -47,6 +47,8 @@ import com.westmouthbay.useorlose.calendar.ExpirationsViewModel
 import com.westmouthbay.useorlose.calendar.MaintenanceViewModel
 import com.westmouthbay.useorlose.calendar.ParentalScreen
 import com.westmouthbay.useorlose.calendar.ParentalViewModel
+import com.westmouthbay.useorlose.calendar.PreferencesScreen
+import com.westmouthbay.useorlose.calendar.PreferencesViewModel
 import com.westmouthbay.useorlose.ui.MaintenanceSettingsScreen
 import com.westmouthbay.useorlose.calendar.DayEditViewModel
 import com.westmouthbay.useorlose.calendar.DayScreen
@@ -96,6 +98,10 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     val parentalViewModel: ParentalViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = ParentalViewModel.factory(dependencies),
+    )
+    val preferencesViewModel: PreferencesViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = PreferencesViewModel.factory(dependencies),
     )
     val calendarState by calendarViewModel.state.collectAsState()
 
@@ -361,6 +367,15 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onBack = { navController.popBackStack() },
                 )
             }
+            composable(AppRoutes.PREFERENCES) {
+                LaunchedEffect(Unit) {
+                    preferencesViewModel.begin()
+                }
+                PreferencesScreen(
+                    viewModel = preferencesViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(AppRoutes.HISTORY) {
                 HistoryScreen(
                     viewModel = historyViewModel,
@@ -412,6 +427,9 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         val year = calendarViewModel.state.value.displayMonth?.year
                             ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
                         navController.navigate(AppRoutes.parental(year))
+                    },
+                    onPreferences = {
+                        navController.navigate(AppRoutes.PREFERENCES)
                     },
                 )
             }

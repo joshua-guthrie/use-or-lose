@@ -35,6 +35,7 @@ import com.westmouthbay.useorlose.R
 fun MaintenanceSettingsScreen(
     onExpirations: () -> Unit = {},
     onParental: () -> Unit = {},
+    onPreferences: () -> Unit = {},
     onForceBalance: () -> Unit,
     onAccrualChange: () -> Unit,
     onStartingBalance: () -> Unit,
@@ -83,6 +84,7 @@ fun MaintenanceSettingsScreen(
             MaintenanceRow(stringResource(R.string.maintenance_reconcile_title), onCarryoverReview, "settings_reconcile")
             MaintenanceRow(stringResource(R.string.settings_expirations), onExpirations, "settings_expirations")
             MaintenanceRow(stringResource(R.string.settings_parental), onParental, "settings_parental")
+            MaintenanceRow(stringResource(R.string.settings_preferences), onPreferences, "settings_preferences")
         }
     }
 }

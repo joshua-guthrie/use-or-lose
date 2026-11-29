@@ -133,6 +133,13 @@ class CalendarViewModelTest {
         ): com.westmouthbay.useorlose.core.MaintenanceResult =
             com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject())
 
+        override suspend fun setRules(
+            store: com.westmouthbay.useorlose.core.StoreFiles,
+            configJson: String,
+            rules: Map<String, Map<String, Any>>,
+        ): com.westmouthbay.useorlose.core.MaintenanceResult =
+            com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject())
+
         override suspend fun expirationExtend(
             year: Int,
             transactionId: String,

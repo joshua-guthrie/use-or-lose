@@ -291,9 +291,35 @@ def _expiration_extend(body: dict) -> tuple[dict, dict]:
     return _files_out({f"leave_years/{year}.json": ledger}), preview
 
 
+def _set_rules(body: dict) -> tuple[dict, dict]:
+    """Validate and rewrite the stored config's rules (T-PREF-RULE-01)."""
+    raw = body.get("config")
+    if not isinstance(raw, str):
+        raise AccountingError("INVALID_REQUEST", "config must be the existing config JSON string.")
+    config = json.loads(raw)
+    if not isinstance(config, dict):
+        raise AccountingError("INVALID_REQUEST", "config must decode to a JSON object.")
+    rules_patch = body.get("rules")
+    if not isinstance(rules_patch, dict):
+        raise AccountingError("INVALID_REQUEST", "rules must be an object.")
+    updated = dict(config)
+    updated_rules = dict(updated.get("rules", {}))
+    for category, patch in rules_patch.items():
+        if not isinstance(patch, dict):
+            raise AccountingError("INVALID_REQUEST", f"rules.{category} must be an object.")
+        merged = dict(updated_rules.get(category, {}))
+        merged.update(patch)
+        updated_rules[category] = merged
+    updated["rules"] = updated_rules
+    files = {"config.json": json.dumps(updated, sort_keys=True)}
+    preview = {"kind": "set_rules", "categories": sorted(rules_patch.keys())}
+    return files, preview
+
+
 _OPERATIONS = {
     "carryover_status": _carryover_status,
     "expiration_extend": _expiration_extend,
+    "set_rules": _set_rules,
     "acknowledge_carryover": _acknowledge_carryover,
     "reconcile_preview": _reconcile_preview,
     "force_balance": _force_balance,

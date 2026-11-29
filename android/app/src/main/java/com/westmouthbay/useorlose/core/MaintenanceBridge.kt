@@ -94,6 +94,12 @@ interface MaintenanceRead {
         store: StoreFiles,
     ): MaintenanceResult
 
+    suspend fun setRules(
+        store: StoreFiles,
+        configJson: String,
+        rules: Map<String, Map<String, Any>>,
+    ): MaintenanceResult
+
     suspend fun expirationExtend(
         year: Int,
         transactionId: String,
@@ -250,6 +256,26 @@ class MaintenanceBridge : MaintenanceRead {
             .put("effective_date", effectiveDate.toString())
             .put("hours", hours)
             .put("reason", reason)
+            .put("files", store.toJson()),
+    )
+
+    override suspend fun setRules(
+        store: StoreFiles,
+        configJson: String,
+        rules: Map<String, Map<String, Any>>,
+    ): MaintenanceResult = invoke(
+        JSONObject()
+            .put("operation", "set_rules")
+            .put("config", configJson)
+            .put("rules", JSONObject().apply {
+                for ((category, patch) in rules) {
+                    put(category, JSONObject().apply {
+                        for ((key, value) in patch) {
+                            put(key, value)
+                        }
+                    })
+                }
+            })
             .put("files", store.toJson()),
     )
 
