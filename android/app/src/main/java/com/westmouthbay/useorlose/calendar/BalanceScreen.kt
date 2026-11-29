@@ -180,6 +180,19 @@ fun BalanceScreen(
                             modifier = Modifier.padding(vertical = 4.dp),
                         )
                     }
+                    state.yearEnd?.useOrLose?.let { useOrLose ->
+                        Text(
+                            text = context.getString(
+                                R.string.balance_use_or_lose,
+                                BalancePresentation.formatHours(useOrLose.carryoverLimit),
+                                BalancePresentation.formatHours(useOrLose.annualCarryover),
+                                BalancePresentation.formatHours(useOrLose.useOrLose),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 8.dp).testTag("balance_use_or_lose"),
+                        )
+                    }
                     rows.forEach { row ->
                         BalanceRowPill(
                             label = BalancePresentation.fullLabel(context, row.category),

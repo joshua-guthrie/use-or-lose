@@ -630,6 +630,19 @@ class CalendarViewModel(
                         balanceError = null,
                     )
                 }
+                val covering = years.values.firstOrNull { date in it.start..it.end }
+                if (covering != null) {
+                    val yearEnd = runCatching {
+                        bridge.yearEndBalance(
+                            currentSnapshot,
+                            asOf = date,
+                            year = covering.year,
+                            yearEnd = covering.end,
+                            localDate = localDate,
+                        )
+                    }.getOrNull()
+                    _state.update { it.copy(yearEnd = yearEnd) }
+                }
             },
             onFailure = { error ->
                 _state.update {

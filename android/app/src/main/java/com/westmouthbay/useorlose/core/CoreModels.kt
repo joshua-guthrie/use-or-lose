@@ -33,6 +33,20 @@ data class ParentalSummary(
     val fmlaRemainingHours: Double?,
 )
 
+data class UseOrLoseData(
+    val carryoverLimit: Double,
+    val annualCarryover: Double,
+    val useOrLose: Double,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): UseOrLoseData = UseOrLoseData(
+            carryoverLimit = json.getDouble("carryover_limit"),
+            annualCarryover = json.getDouble("annual_carryover"),
+            useOrLose = json.getDouble("use_or_lose"),
+        )
+    }
+}
+
 data class DatedBalanceResult(
     val year: Int,
     val asOf: LocalDate,
@@ -41,6 +55,7 @@ data class DatedBalanceResult(
     val balances: Map<String, Double>,
     val parental: ParentalSummary?,
     val warnings: List<String>,
+    val useOrLose: UseOrLoseData?,
 ) {
     companion object {
         fun fromJson(json: JSONObject): DatedBalanceResult {
@@ -55,6 +70,7 @@ data class DatedBalanceResult(
                 projected = json.optBoolean("projected"),
                 projectTo = json.nullableString("project_to"),
                 balances = balances,
+                useOrLose = json.nullableObject("use_or_lose")?.let { UseOrLoseData.fromJson(it) },
                 parental = json.nullableObject("parental")?.let { parental ->
                     val fmla = parental.nullableObject("fmla")
                     ParentalSummary(

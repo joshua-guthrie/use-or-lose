@@ -43,6 +43,7 @@ import com.westmouthbay.useorlose.calendar.HistoryViewModel
 import com.westmouthbay.useorlose.calendar.MaintenanceKind
 import com.westmouthbay.useorlose.calendar.MaintenanceScreen
 import com.westmouthbay.useorlose.calendar.MaintenanceViewModel
+import com.westmouthbay.useorlose.ui.MaintenanceSettingsScreen
 import com.westmouthbay.useorlose.calendar.DayEditViewModel
 import com.westmouthbay.useorlose.calendar.DayScreen
 import com.westmouthbay.useorlose.calendar.EditMode
@@ -336,7 +337,29 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                 PlaceholderDestination(stringResource(R.string.tab_reports))
             }
             composable(AppRoutes.SETTINGS) {
-                PlaceholderDestination(stringResource(R.string.tab_settings))
+                MaintenanceSettingsScreen(
+                    onForceBalance = {
+                        val year = calendarViewModel.state.value.displayMonth?.year
+                            ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
+                        navController.navigate(AppRoutes.maintenance("force", year))
+                    },
+                    onAccrualChange = {
+                        val year = calendarViewModel.state.value.displayMonth?.year
+                            ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
+                        navController.navigate(AppRoutes.maintenance("accrual", year))
+                    },
+                    onStartingBalance = {
+                        val year = calendarViewModel.state.value.displayMonth?.year
+                            ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
+                        navController.navigate(AppRoutes.maintenance("starting", year))
+                    },
+                    onCarryoverReview = {
+                        val year = calendarViewModel.state.value.carryoverWarning?.year
+                            ?: calendarViewModel.state.value.displayMonth?.year
+                            ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
+                        navController.navigate(AppRoutes.maintenance("reconcile", year))
+                    },
+                )
             }
         }
     }

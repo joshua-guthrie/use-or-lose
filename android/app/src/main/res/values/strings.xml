@@ -136,6 +136,9 @@
     <string name="maintenance_category">Category</string>
     <string name="maintenance_hours">Hours</string>
     <string name="maintenance_reason">Reason</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_maintenance_heading">Leave-year maintenance</string>
+    <string name="balance_use_or_lose">Year end \u00b7 cap %1$s h \u00b7 carried %2$s h \u00b7 use or lose %3$s h</string>
 
     <string name="day_edit_title">Edit day</string>
     <string name="day_edit_entry_label">Edit activity</string>

@@ -145,6 +145,18 @@ class CalendarViewModelTest {
 
     private class FakeBridge : CoreRead {
 
+        override suspend fun yearEndBalance(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            asOf: LocalDate,
+            year: Int,
+            yearEnd: LocalDate,
+            localDate: LocalDate,
+        ): com.westmouthbay.useorlose.core.DatedBalanceResult = datedBalance(
+            snapshot,
+            com.westmouthbay.useorlose.core.DatedBalanceRequest(asOf),
+            localDate,
+        )
+
         override suspend fun history(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             start: LocalDate,
@@ -189,6 +201,7 @@ class CalendarViewModelTest {
                 balances = balances,
                 parental = null,
                 warnings = emptyList(),
+                useOrLose = null,
             )
         }
 

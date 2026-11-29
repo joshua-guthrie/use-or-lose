@@ -63,6 +63,14 @@ class HistoryViewModelTest {
             localDate: LocalDate,
         ) = error("unused")
 
+        override suspend fun yearEndBalance(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            asOf: LocalDate,
+            year: Int,
+            yearEnd: LocalDate,
+            localDate: LocalDate,
+        ): com.westmouthbay.useorlose.core.DatedBalanceResult = error("unused")
+
         override suspend fun history(
             snapshot: StorageSnapshot,
             start: LocalDate,

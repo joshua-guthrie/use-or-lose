@@ -33,6 +33,18 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
 
     open class LayoutBridge : CoreRead {
 
+        override suspend fun yearEndBalance(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            asOf: LocalDate,
+            year: Int,
+            yearEnd: LocalDate,
+            localDate: LocalDate,
+        ): com.westmouthbay.useorlose.core.DatedBalanceResult = datedBalance(
+            snapshot,
+            com.westmouthbay.useorlose.core.DatedBalanceRequest(asOf),
+            localDate,
+        )
+
         override suspend fun history(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             start: java.time.LocalDate,
@@ -68,6 +80,7 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
                 balances = balances,
                 parental = ParentalSummary(pplAvailableHours = 60.0, fmlaRemainingHours = 120.0),
                 warnings = emptyList(),
+                useOrLose = null,
             )
         }
 

@@ -167,7 +167,7 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("tab_reports").performClick()
         composeRule.onNodeWithText("Reports \u00b7 Coming in a later build").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_settings").performClick()
-        composeRule.onNodeWithText("Settings \u00b7 Coming in a later build").assertIsDisplayed()
+        composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_calendar").performClick()
         composeRule.onNodeWithText("As of today \u00b7 Jan 16, 2026").assertIsDisplayed()
     }

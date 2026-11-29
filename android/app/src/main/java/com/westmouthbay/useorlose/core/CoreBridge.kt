@@ -44,9 +44,36 @@ interface CoreRead {
         end: LocalDate,
         localDate: LocalDate,
     ): HistoryResult
+
+    suspend fun yearEndBalance(
+        snapshot: StorageSnapshot,
+        asOf: LocalDate,
+        year: Int,
+        yearEnd: LocalDate,
+        localDate: LocalDate,
+    ): DatedBalanceResult
 }
 
 class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
+
+    override suspend fun yearEndBalance(
+        snapshot: StorageSnapshot,
+        asOf: LocalDate,
+        year: Int,
+        yearEnd: LocalDate,
+        localDate: LocalDate,
+    ): DatedBalanceResult = DatedBalanceResult.fromJson(
+        call(
+            snapshot,
+            JSONObject()
+                .put("operation", "dated_balance")
+                .put("as_of", asOf.toString())
+                .put("year", year)
+                .put("project_to", yearEnd.toString())
+                .put("use_or_lose", true),
+            localDate,
+        ),
+    )
 
     override suspend fun history(
         snapshot: StorageSnapshot,

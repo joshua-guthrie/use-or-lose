@@ -113,6 +113,8 @@ data class CalendarUiState(
     val setupRequired: Boolean = false,
     /** The 02-02 carryover warning for the displayed linked year, when stale. */
     val carryoverWarning: com.westmouthbay.useorlose.core.CarryoverStatusRow? = null,
+    /** The read-only year-end forecast (T-YEAR-CAP-01), loaded beside the balance. */
+    val yearEnd: com.westmouthbay.useorlose.core.DatedBalanceResult? = null,
 ) {
     /** True when the committed cutoff is later than today; a UI label only. */
     val isProjected: Boolean
