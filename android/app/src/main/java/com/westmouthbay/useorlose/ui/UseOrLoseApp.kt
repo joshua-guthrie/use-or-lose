@@ -49,6 +49,8 @@ import com.westmouthbay.useorlose.calendar.ParentalScreen
 import com.westmouthbay.useorlose.calendar.ParentalViewModel
 import com.westmouthbay.useorlose.calendar.PreferencesScreen
 import com.westmouthbay.useorlose.calendar.PreferencesViewModel
+import com.westmouthbay.useorlose.calendar.ReportsScreen
+import com.westmouthbay.useorlose.calendar.ReportsViewModel
 import com.westmouthbay.useorlose.ui.MaintenanceSettingsScreen
 import com.westmouthbay.useorlose.calendar.DayEditViewModel
 import com.westmouthbay.useorlose.calendar.DayScreen
@@ -102,6 +104,10 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     val preferencesViewModel: PreferencesViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = PreferencesViewModel.factory(dependencies),
+    )
+    val reportsViewModel: ReportsViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = ReportsViewModel.factory(dependencies),
     )
     val calendarState by calendarViewModel.state.collectAsState()
 
@@ -393,7 +399,13 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                 )
             }
             composable(AppRoutes.REPORTS) {
-                PlaceholderDestination(stringResource(R.string.tab_reports))
+                LaunchedEffect(Unit) {
+                    val year = calendarViewModel.state.value.displayMonth?.year
+                        ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
+                    val today = calendarViewModel.state.value.today ?: LocalDate.now()
+                    reportsViewModel.begin(year, today)
+                }
+                ReportsScreen(viewModel = reportsViewModel)
             }
             composable(AppRoutes.SETTINGS) {
                 MaintenanceSettingsScreen(

@@ -165,7 +165,7 @@ class CalendarScreenTest : CalendarUiTestBase() {
         setAppContent()
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_reports").performClick()
-        composeRule.onNodeWithText("Reports \u00b7 Coming in a later build").assertIsDisplayed()
+        composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_calendar").performClick()

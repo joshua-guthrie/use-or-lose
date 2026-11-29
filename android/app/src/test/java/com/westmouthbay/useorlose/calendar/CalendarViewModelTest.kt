@@ -172,6 +172,19 @@ class CalendarViewModelTest {
             com.westmouthbay.useorlose.core.ExpirationsResult(year, emptyList())
 
 
+
+        override suspend fun reports(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            year: Int,
+            localDate: LocalDate,
+        ): com.westmouthbay.useorlose.core.ReportsResult =
+            com.westmouthbay.useorlose.core.ReportsResult(
+                year, LocalDate.now(), LocalDate.now().plusDays(1),
+                emptyMap(), emptyMap(), emptyMap(),
+                com.westmouthbay.useorlose.core.ReportTotals(0.0, 0.0, 0.0, 0.0),
+                emptyList(),
+            )
+
         override suspend fun parental(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             year: Int,

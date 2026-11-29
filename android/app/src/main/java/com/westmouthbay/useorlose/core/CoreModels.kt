@@ -243,6 +243,84 @@ data class ParentalResult(
     }
 }
 
+data class ReportsResult(
+    val year: Int,
+    val start: LocalDate,
+    val end: LocalDate,
+    val categories: Map<String, CategoryTotals>,
+    val months: Map<String, MonthUsage>,
+    val days: Map<String, DayUsage>,
+    val totals: ReportTotals,
+    val warnings: List<String>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ReportsResult {
+            val categories = mutableMapOf<String, CategoryTotals>()
+            json.optJSONObject("categories")?.let { objectValue ->
+                for (key in objectValue.keys()) {
+                    categories[key] = CategoryTotals.fromJson(objectValue.getJSONObject(key))
+                }
+            }
+            val months = mutableMapOf<String, MonthUsage>()
+            json.optJSONObject("months")?.let { objectValue ->
+                for (key in objectValue.keys()) {
+                    months[key] = MonthUsage.fromJson(objectValue.getJSONObject(key))
+                }
+            }
+            val days = mutableMapOf<String, DayUsage>()
+            json.optJSONObject("days")?.let { objectValue ->
+                for (key in objectValue.keys()) {
+                    days[key] = DayUsage.fromJson(objectValue.getJSONObject(key))
+                }
+            }
+            return ReportsResult(
+                year = json.getInt("year"),
+                start = LocalDate.parse(json.getString("start")),
+                end = LocalDate.parse(json.getString("end")),
+                categories = categories,
+                months = months,
+                days = days,
+                totals = ReportTotals.fromJson(json.getJSONObject("totals")),
+                warnings = json.optJSONArray("warnings")?.let { array ->
+                    (0 until array.length()).map { array.getString(it) }
+                } ?: emptyList(),
+            )
+        }
+    }
+}
+
+data class MonthUsage(
+    val used: Double,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): MonthUsage = MonthUsage(json.optDouble("used", 0.0))
+    }
+}
+
+data class DayUsage(
+    val used: Double,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): DayUsage = DayUsage(json.optDouble("used", 0.0))
+    }
+}
+
+data class ReportTotals(
+    val physicalAbsenceHours: Double,
+    val overtimeHours: Double,
+    val compHours: Double,
+    val creditHours: Double,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ReportTotals = ReportTotals(
+            physicalAbsenceHours = json.optDouble("physical_absence_hours", 0.0),
+            overtimeHours = json.optDouble("overtime_hours", 0.0),
+            compHours = json.optDouble("comp_hours", 0.0),
+            creditHours = json.optDouble("credit_hours", 0.0),
+        )
+    }
+}
+
 data class CategoryTotals(
     val earned: Double,
     val used: Double,

@@ -157,6 +157,14 @@
     <string name="preferences_carryover_limit">Carryover cap (hours)</string>
     <string name="preferences_save">Save preferences</string>
     <string name="settings_preferences">Accounting preferences</string>
+    <string name="reports_title">Reports</string>
+    <string name="reports_summary_title">%1$d summary</string>
+    <string name="reports_absence">Physical absence</string>
+    <string name="reports_overtime">Overtime</string>
+    <string name="reports_credit">Credit activity</string>
+    <string name="reports_months_title">Monthly usage</string>
+    <string name="reports_heatmap_title">Calendar heatmap</string>
+    <string name="reports_heatmap_days">%1$d days with activity</string>
     <string name="maintenance_accrual_title">Change accrual</string>
     <string name="maintenance_accrual_save">Change accrual</string>
     <string name="maintenance_starting_title">Correct starting balance</string>

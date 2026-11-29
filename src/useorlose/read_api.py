@@ -586,6 +586,83 @@ def history(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date:
     return {"start": start.isoformat(), "end": end.isoformat(), "rows": rows}
 
 
+def reports(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
+    """The read-only report inputs: the summary, series and heatmap data (I13)."""
+    from datetime import date as _date
+
+    year = request.get("year")
+    if not isinstance(year, int):
+        year = _find_year(files, _parse_date(local_date, "local_date", local_date))
+    ledger = _load_year(files, year)
+    start = _parse_date(ledger.get("leave_year_start"), "leave_year_start", local_date)
+    end = _parse_date(ledger.get("leave_year_end"), "leave_year_end", local_date)
+    today = _parse_date(local_date, "local_date", local_date)
+
+    transactions = [
+        row
+        for row in ledger.get("transactions", [])
+        if isinstance(row, Mapping)
+        and (row.get("status") in {None, "approved", "reconciled", "worked", "submitted", "certified"})
+        and not row.get("void")
+    ]
+    rows = []
+    for row in transactions:
+        try:
+            day = _parse_date(row.get("date"), "date", local_date)
+        except ReadApiError:
+            continue
+        if start <= day <= end:
+            rows.append(row)
+    rows.sort(key=lambda r: (str(r.get("date")), str(r.get("id"))))
+
+    categories: dict[str, dict[str, float]] = {}
+    months: dict[str, dict[str, float]] = {}
+    days: dict[str, dict[str, float]] = {}
+    overtime = comp = credit = 0.0
+    for row in rows:
+        category = str(row.get("category", ""))
+        direction = str(row.get("direction", ""))
+        hours = float(row.get("hours", 0.0) or 0.0)
+        bucket = categories.setdefault(category, {"earned": 0.0, "used": 0.0, "worked": 0.0})
+        if direction in bucket:
+            bucket[direction] += hours
+        if direction == "used" and category == "overtime":
+            overtime += hours
+        elif direction == "used" and category == "comp":
+            comp += hours
+        elif direction in {"earned", "used"} and category == "credit":
+            credit += hours
+        month_key = str(row.get("date"))[:7]
+        m = months.setdefault(month_key, {"used": 0.0})
+        if direction == "used":
+            m["used"] += hours
+        day_key = str(row.get("date"))
+        d = days.setdefault(day_key, {"used": 0.0})
+        if direction == "used":
+            d["used"] += hours
+
+    return {
+        "year": year,
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "categories": {
+            category: values
+            for category, values in sorted(categories.items())
+        },
+        "months": {key: value for key, value in sorted(months.items())},
+        "days": {key: value for key, value in sorted(days.items())},
+        "totals": {
+            "physical_absence_hours": sum(
+                b["used"] for c, b in categories.items() if c in {"annual", "sick", "ppl", "admin", "military", "court", "excused", "lwop", "holiday", "flex"}
+            ),
+            "overtime_hours": overtime,
+            "comp_hours": comp,
+            "credit_hours": credit,
+        },
+        "warnings": [str(w.get("code", "")) for w in ledger.get("accounting_warnings", [])],
+    }
+
+
 def parental(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
     """The PPL windows and the FMLA summary (T-PARENT-01/02)."""
     from .parental import parental_report
@@ -666,6 +743,7 @@ _OPERATIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "history": history,
     "expirations": expirations,
     "parental": parental,
+    "reports": reports,
 }
 
 
