@@ -50,6 +50,7 @@ abstract class CalendarUiTestBase {
             store = StoreCoordinator(StorePaths.forContext(context)),
             timeSource = CalendarDeveloperConfig.fixtureTimeSource,
             displaySettings = displaySettings(),
+            appContext = context,
         )
 
     @Before

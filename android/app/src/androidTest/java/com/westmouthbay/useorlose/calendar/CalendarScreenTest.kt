@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -14,6 +15,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import com.westmouthbay.useorlose.ui.UseOrLoseApp
 import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
 import org.junit.Test
@@ -218,5 +223,20 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Thursday, Jan 22, 2026").assertIsDisplayed()
         composeRule.onNodeWithText("Annual leave").assertIsDisplayed()
         composeRule.onNodeWithText("4 h used").assertIsDisplayed()
+    }
+
+    @Test
+    fun calendarShareOpensTheSharesheetWithTheRenderedMonthPdf() {
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("calendar_share").performClick()
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val chooser = device.wait(Until.hasObject(By.text("Share the report")), 15_000)
+        assert(chooser != null) { "The Sharesheet did not open." }
+        // The share cache holds the generated attachment for the displayed month.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val artifact = java.io.File(context.cacheDir, "share/use-or-lose-2026-01.pdf")
+        assert(artifact.exists() && artifact.length() > 0L) { "The January PDF was not rendered." }
+        device.pressBack()
     }
 }

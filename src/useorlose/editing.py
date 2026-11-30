@@ -13,9 +13,8 @@ direction only). ``append_entry`` reproduces the CLI's ``add`` row append.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
-
 from datetime import datetime as _datetime
+from typing import Any
 
 from .categories import CATEGORY_POLICIES
 from .cross_year import AccountingError
@@ -329,7 +328,9 @@ def extend_expiring_lot(
     extended = _parse_iso_date(new_date)
     current = _parse_iso_date(str(found.get("expiration_date") or found.get("date")))
     if extended <= current:
-        raise AccountingError("INVALID_REQUEST", "new_date", "--new-date must be later than the current expiration date.")
+        raise AccountingError(
+            "INVALID_REQUEST", "new_date", "--new-date must be later than the current expiration date."
+        )
     found.setdefault("original_expiration_date", current.isoformat())
     found.setdefault("expiration_extensions", []).append(
         {

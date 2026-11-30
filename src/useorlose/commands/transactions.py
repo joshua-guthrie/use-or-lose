@@ -20,15 +20,20 @@ from ..cli_helpers import (
 from ..config import load_config
 from ..editing import (
     append_entry as core_append_entry,
+)
+from ..editing import (
     correct_entry as core_correct_entry,
+)
+from ..editing import (
     delete_entry as core_delete_entry,
+)
+from ..editing import (
     replace_day_group,
 )
 from ..ledger import (
     TRANSACTION_CATEGORIES,
     TRANSACTION_DIRECTIONS,
     TRANSACTION_STATUSES,
-    Transaction,
     add_transaction_to_leave_year,
     create_transaction,
     normalize_direction,

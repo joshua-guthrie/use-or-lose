@@ -115,6 +115,9 @@ data class CalendarUiState(
     val carryoverWarning: com.westmouthbay.useorlose.core.CarryoverStatusRow? = null,
     /** The read-only year-end forecast (T-YEAR-CAP-01), loaded beside the balance. */
     val yearEnd: com.westmouthbay.useorlose.core.DatedBalanceResult? = null,
+    /** The Sharesheet handoff for the displayed month (T-CAL-SHARE-01). */
+    val shareIntent: android.content.Intent? = null,
+    val shareError: Boolean = false,
 ) {
     /** True when the committed cutoff is later than today; a UI label only. */
     val isProjected: Boolean

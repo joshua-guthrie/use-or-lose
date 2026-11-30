@@ -618,17 +618,17 @@ def cumulative_usage(files: Mapping[str, Any], request: Mapping[str, Any], *, lo
     ledger = _load_year(files, year)
     categories_raw = request.get("categories")
     categories = (
-        [str(item) for item in categories_raw]
-        if isinstance(categories_raw, (list, tuple))
-        else [str(categories_raw)]
+        [str(item) for item in categories_raw] if isinstance(categories_raw, (list, tuple)) else [str(categories_raw)]
     )
     start = _parse_date(ledger.get("leave_year_start"), "leave_year_start", local_date)
     end = _parse_date(ledger.get("leave_year_end"), "leave_year_end", local_date)
     rows = []
+    from .transaction_effects import transaction_is_effective
+
     for row in ledger.get("transactions", []) or []:
-        if not isinstance(row, Mapping) or row.get("void"):
+        if not isinstance(row, Mapping):
             continue
-        if row.get("status") not in {None, "approved", "reconciled", "worked", "submitted", "certified"}:
+        if not transaction_is_effective(row):
             continue
         if row.get("direction") != "used" or row.get("category") not in categories:
             continue
@@ -637,19 +637,121 @@ def cumulative_usage(files: Mapping[str, Any], request: Mapping[str, Any], *, lo
         except ReadApiError:
             continue
         if start <= day <= end:
-            rows.append((day.isoformat(), str(row.get("category", "")), float(row.get("hours", 0.0) or 0.0), str(row.get("id", ""))))
+            rows.append(
+                (
+                    day.isoformat(),
+                    str(row.get("category", "")),
+                    float(row.get("hours", 0.0) or 0.0),
+                    str(row.get("id", "")),
+                )
+            )
     rows.sort()
     points = []
     running = 0.0
-    for day, category, hours, tx_id in rows:
+    for day_text, category, hours, tx_id in rows:
         running += hours
-        points.append({"date": day, "hours": running, "category": category, "id": tx_id})
+        points.append({"date": day_text, "hours": running, "category": category, "id": tx_id})
     return {"year": year, "categories": categories, "points": points}
+
+
+def month_report(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
+    """The on-screen Month report (T-REP-MONTH-01): the pay periods of one month."""
+    year = request.get("year")
+    if not isinstance(year, int):
+        year = _find_year(files, _parse_date(local_date, "local_date", local_date))
+    month = request.get("month")
+    if not isinstance(month, int):
+        raise ReadApiError("INVALID_REQUEST", "month", "month must be an integer 1..12.")
+    if not 1 <= month <= 12:
+        raise ReadApiError("INVALID_REQUEST", "month", "month must be an integer 1..12.")
+    ledger = _load_year(files, year)
+    from .ledger import calculate_balances
+
+    periods = []
+    for period in ledger.get("pay_periods", []):
+        start = _parse_date(period.get("start_date"), "start_date", local_date)
+        end = _parse_date(period.get("end_date"), "end_date", local_date)
+        if start.year != year or start.month != month:
+            continue
+        closing = calculate_balances(ledger, until_date=end.isoformat())
+        earned: dict[str, float] = {}
+        used: dict[str, float] = {}
+        from .transaction_effects import transaction_is_effective
+
+        for row in ledger.get("transactions", []) or []:
+            if not isinstance(row, Mapping):
+                continue
+            if not transaction_is_effective(row):
+                continue
+            try:
+                day = _parse_date(row.get("date"), "date", local_date)
+            except ReadApiError:
+                continue
+            if start <= day <= end:
+                category = str(row.get("category", ""))
+                hours = float(row.get("hours", 0.0) or 0.0)
+                if row.get("direction") == "earned":
+                    earned[category] = earned.get(category, 0.0) + hours
+                elif row.get("direction") == "used":
+                    used[category] = used.get(category, 0.0) + hours
+        categories = sorted(
+            {str(key) for key in set(list(earned) + list(used) + list(closing))},
+        )
+        periods.append(
+            {
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "payday": str(period.get("pay_date", "")),
+                "earned": {category: earned.get(category, 0.0) for category in categories},
+                "used": {category: used.get(category, 0.0) for category in categories},
+                "close": {category: float(closing.get(category, 0.0)) for category in categories},
+            }
+        )
+    today = _parse_date(local_date, "local_date", local_date)
+    today_balances = calculate_balances(ledger, until_date=today.isoformat())
+    return {
+        "year": year,
+        "month": month,
+        "periods": periods,
+        "today": {str(key): float(value) for key, value in today_balances.items()},
+    }
+
+
+def year_over_year(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
+    """The year-over-year comparison for one day of year (T-REP-YOY-01)."""
+    month = request.get("month")
+    day = request.get("day")
+    if not isinstance(month, int) or not isinstance(day, int):
+        raise ReadApiError("INVALID_REQUEST", "month", "month and day must be integers.")
+    if not 1 <= month <= 12:
+        raise ReadApiError("INVALID_REQUEST", "month", "month must be an integer 1..12.")
+    category = request.get("category")
+    if not isinstance(category, str):
+        category = "annual"
+    import calendar as _calendar
+    import datetime
+
+    from .ledger import calculate_balances
+
+    rows = []
+    for key in sorted(files):
+        match = _LEAVE_YEAR_FILE.match(str(key))
+        if not match:
+            continue
+        year = int(match.group(1))
+        ledger = _load_year(files, year)
+        last_day = _calendar.monthrange(year, month)[1]
+        day = min(day, last_day)
+        if day < 1:
+            day = 1
+        when = datetime.date(year, month, day)
+        balances = calculate_balances(ledger, until_date=when.isoformat())
+        rows.append({"year": year, "date": when.isoformat(), "hours": float(balances.get(category, 0.0))})
+    return {"month": month, "day": day, "category": category, "rows": rows}
 
 
 def reports(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
     """The read-only report inputs: the summary, series and heatmap data (I13)."""
-    from datetime import date as _date
 
     year = request.get("year")
     if not isinstance(year, int):
@@ -657,7 +759,6 @@ def reports(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date:
     ledger = _load_year(files, year)
     start = _parse_date(ledger.get("leave_year_start"), "leave_year_start", local_date)
     end = _parse_date(ledger.get("leave_year_end"), "leave_year_end", local_date)
-    today = _parse_date(local_date, "local_date", local_date)
 
     transactions = [
         row
@@ -706,15 +807,14 @@ def reports(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date:
         "year": year,
         "start": start.isoformat(),
         "end": end.isoformat(),
-        "categories": {
-            category: values
-            for category, values in sorted(categories.items())
-        },
+        "categories": {category: values for category, values in sorted(categories.items())},
         "months": {key: value for key, value in sorted(months.items())},
         "days": {key: value for key, value in sorted(days.items())},
         "totals": {
             "physical_absence_hours": sum(
-                b["used"] for c, b in categories.items() if c in {"annual", "sick", "ppl", "admin", "military", "court", "excused", "lwop", "holiday", "flex"}
+                b["used"]
+                for c, b in categories.items()
+                if c in {"annual", "sick", "ppl", "admin", "military", "court", "excused", "lwop", "holiday", "flex"}
             ),
             "overtime_hours": overtime,
             "comp_hours": comp,
@@ -790,7 +890,9 @@ def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_d
                 "remaining_hours": row.get("remaining_hours"),
                 "expiration_date": row.get("expiration_date"),
                 "pay_periods_remaining": row.get("pay_periods_remaining"),
-                "allow_extension": bool((config.get("rules", {}).get(row.get("category"), {}) or {}).get("allow_extension", False)),
+                "allow_extension": bool(
+                    (config.get("rules", {}).get(row.get("category"), {}) or {}).get("allow_extension", False)
+                ),
             }
         )
     return {"year": year, "rows": rows}
@@ -807,6 +909,8 @@ _OPERATIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "reports": reports,
     "balance_series": balance_series,
     "cumulative_usage": cumulative_usage,
+    "month_report": month_report,
+    "year_over_year": year_over_year,
 }
 
 

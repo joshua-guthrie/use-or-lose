@@ -10,7 +10,6 @@ from typer.models import OptionInfo
 from ..cli_app import _print_json, app, console
 from ..cli_helpers import get_leave_year_path, resolve_data_dir
 from ..config import get_default_data_dir, load_config
-from ..storage import write_json
 from ..cross_year import (
     AccountingError,
     acknowledge_carryover,
@@ -23,6 +22,7 @@ from ..cross_year import (
     reconciliation_plan,
     recover_reconciliation,
 )
+from ..storage import write_json
 
 
 def report_error(exc: Exception, json_output: bool) -> None:
@@ -120,7 +120,11 @@ def carryover_status(
                 raise AccountingError("MISSING_SOURCE_YEAR", f"Leave year {year} is missing from {base}")
             source_year = target.get("initialization", {}).get("source_leave_year")
             source = files.get(f"leave_years/{source_year}.json") if isinstance(source_year, int) else None
-            rows = [carryover_status_for(target, source, config)] if target.get("initialization", {}).get("mode") == "carryover" else []
+            rows = (
+                [carryover_status_for(target, source, config)]
+                if target.get("initialization", {}).get("mode") == "carryover"
+                else []
+            )
         else:
             rows = carryover_chain_status(files, config)
     except (FileNotFoundError, AccountingError, ValueError) as exc:

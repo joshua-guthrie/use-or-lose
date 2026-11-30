@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -97,14 +98,21 @@ fun CalendarScreen(
     // grid no longer switches itself on the system font scale.
     var fullListMode by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
+    val shareIntent = state.shareIntent
+    androidx.compose.runtime.LaunchedEffect(shareIntent) {
+        if (shareIntent != null) {
+            context.startActivity(shareIntent)
+            viewModel.consumeShareIntent()
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .testTag("calendar_screen"),
     ) {
-        // Top bar: Menu (dropdown with Today in I05), the Use or Lose wordmark,
-        // no Share action until I15.
+        // Top bar: Menu (dropdown with Today), the Use or Lose wordmark and
+        // the Share action (T-CAL-SHARE-01).
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -158,6 +166,25 @@ fun CalendarScreen(
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = 4.dp),
+            )
+            IconButton(
+                onClick = viewModel::shareMonth,
+                modifier = Modifier.testTag("calendar_share"),
+            ) {
+                Icon(
+                    Icons.Filled.Share,
+                    contentDescription = stringResource(R.string.share_action),
+                )
+            }
+        }
+        if (state.shareError) {
+            Text(
+                text = stringResource(R.string.share_retry),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("share_retry"),
             )
         }
         Text(

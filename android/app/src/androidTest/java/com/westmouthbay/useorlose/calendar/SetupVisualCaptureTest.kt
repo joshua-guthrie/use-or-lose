@@ -75,6 +75,7 @@ class SetupVisualCaptureTest : CalendarUiTestBase() {
             ),
             timeSource = TimeSource.fixed("2026-02-10"),
             displaySettings = CalendarDisplaySettings(),
+            appContext = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext,
         )
         setAppContent()
         waitForWelcome()

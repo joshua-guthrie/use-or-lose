@@ -381,6 +381,76 @@ data class CumulativeUsageResult(
     }
 }
 
+data class MonthPeriod(
+    val start: LocalDate,
+    val end: LocalDate,
+    val payday: LocalDate?,
+    val earned: Map<String, Double>,
+    val used: Map<String, Double>,
+    val close: Map<String, Double>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): MonthPeriod = MonthPeriod(
+            start = LocalDate.parse(json.getString("start")),
+            end = LocalDate.parse(json.getString("end")),
+            payday = json.optString("payday", "").takeIf { it.isNotBlank() }?.let(LocalDate::parse),
+            earned = json.optJSONObject("earned")?.toDoubleMap() ?: emptyMap(),
+            used = json.optJSONObject("used")?.toDoubleMap() ?: emptyMap(),
+            close = json.optJSONObject("close")?.toDoubleMap() ?: emptyMap(),
+        )
+    }
+}
+
+data class MonthReportResult(
+    val year: Int,
+    val month: Int,
+    val periods: List<MonthPeriod>,
+    val today: Map<String, Double>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): MonthReportResult = MonthReportResult(
+            year = json.getInt("year"),
+            month = json.getInt("month"),
+            periods = json.optJSONArray("periods")?.let { array ->
+                (0 until array.length()).map { index -> MonthPeriod.fromJson(array.getJSONObject(index)) }
+            } ?: emptyList(),
+            today = json.optJSONObject("today")?.toDoubleMap() ?: emptyMap(),
+        )
+    }
+}
+
+data class YearOverYearRow(
+    val year: Int,
+    val date: LocalDate,
+    val hours: Double,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): YearOverYearRow = YearOverYearRow(
+            year = json.getInt("year"),
+            date = LocalDate.parse(json.getString("date")),
+            hours = json.getDouble("hours"),
+        )
+    }
+}
+
+data class YearOverYearResult(
+    val month: Int,
+    val day: Int,
+    val category: String,
+    val rows: List<YearOverYearRow>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): YearOverYearResult = YearOverYearResult(
+            month = json.getInt("month"),
+            day = json.getInt("day"),
+            category = json.getString("category"),
+            rows = json.optJSONArray("rows")?.let { array ->
+                (0 until array.length()).map { index -> YearOverYearRow.fromJson(array.getJSONObject(index)) }
+            } ?: emptyList(),
+        )
+    }
+}
+
 data class CategoryTotals(
     val earned: Double,
     val used: Double,
@@ -642,6 +712,14 @@ private fun JSONObject.doubleMap(key: String): Map<String, Double> {
     val result = mutableMapOf<String, Double>()
     for (entryKey in objectValue.keys()) {
         result[entryKey] = objectValue.getDouble(entryKey)
+    }
+    return result
+}
+
+private fun JSONObject.toDoubleMap(): Map<String, Double> {
+    val result = mutableMapOf<String, Double>()
+    for (key in keys()) {
+        result[key] = getDouble(key)
     }
     return result
 }

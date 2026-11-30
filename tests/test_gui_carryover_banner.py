@@ -1,9 +1,5 @@
 """The Calendar's carryover-staleness banner (spec 02.02)."""
 
-from types import SimpleNamespace
-
-import pytest
-
 from useorlose_gui.main_window import MainWindow
 
 

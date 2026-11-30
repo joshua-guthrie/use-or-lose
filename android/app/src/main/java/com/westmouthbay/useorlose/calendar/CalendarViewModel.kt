@@ -47,6 +47,8 @@ class CalendarViewModel(
     private val store: StoreCoordinator,
     private val timeSource: TimeSource,
     val displaySettings: CalendarDisplaySettings,
+    private val exporter: com.westmouthbay.useorlose.share.ReportExporter? = null,
+    private val application: android.content.Context? = null,
     private val providedScope: CoroutineScope? = null,
 ) : ViewModel() {
 
@@ -744,6 +746,50 @@ class CalendarViewModel(
         else -> CoreError.Unexpected(message ?: javaClass.simpleName, this)
     }
 
+    /**
+     * Renders the displayed month's report and hands the Sharesheet intent
+     * to the UI (T-CAL-SHARE-01). A failed render surfaces Retry without
+     * opening the Sharesheet.
+     */
+    fun shareMonth() {
+        val month = _state.value.displayMonth ?: return
+        val year = years[month.year] ?: return
+        val exporter = this.exporter ?: return
+        val application = this.application ?: return
+        _state.update { it.copy(shareError = false, shareIntent = null) }
+        launchRead {
+            val outcome = runCatching {
+                val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
+                    ?: error("The store cannot be read.")
+                val report = bridge.monthReport(
+                    snapshot,
+                    month.year,
+                    month.monthValue,
+                    timeSource.today(),
+                )
+                val page = com.westmouthbay.useorlose.share.monthReportPage(report, application)
+                val fileName = "use-or-lose-${month.year}-${month.monthValue.toString().padStart(2, '0')}.pdf"
+                val file = exporter.renderPdf(page, fileName)
+                com.westmouthbay.useorlose.share.ReportExporter.chooser(
+                    application,
+                    exporter.shareUri(file),
+                    com.westmouthbay.useorlose.R.string.share_chooser_title,
+                )
+            }
+            _state.update {
+                it.copy(
+                    shareIntent = outcome.getOrNull(),
+                    shareError = outcome.isFailure,
+                )
+            }
+        }
+    }
+
+    /** Clears the one-shot Sharesheet handoff after the UI launches it. */
+    fun consumeShareIntent() {
+        _state.update { it.copy(shareIntent = null) }
+    }
+
     companion object {
         /** Activity-scoped factory over the composition root (I05-02 wiring). */
         fun factory(dependencies: AppDependencies): ViewModelProvider.Factory = viewModelFactory {
@@ -754,6 +800,8 @@ class CalendarViewModel(
                     store = dependencies.store,
                     timeSource = dependencies.timeSource,
                     displaySettings = dependencies.displaySettings,
+                    exporter = dependencies.appContext?.let { com.westmouthbay.useorlose.share.ReportExporter(it) },
+                    application = dependencies.appContext,
                 )
             }
         }

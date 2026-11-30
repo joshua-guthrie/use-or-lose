@@ -149,3 +149,61 @@ def test_reads_are_pure_across_repeated_calls(files) -> None:
     second = dated_balance(files, {"as_of": "2026-01-16"}, local_date=LOCAL_DATE)
     assert first == second == _golden("balance-2026-01-16.json")
     _assert_unchanged(files)
+
+
+def test_month_report_matches_reference_figures(files: dict[str, dict]) -> None:
+    """T-REP-MONTH-01: the January fixture's period 1 and Today figures."""
+    result = read(
+        files,
+        {"operation": "month_report", "year": 2026, "month": 1},
+        local_date=LOCAL_DATE,
+    )["result"]
+    assert result["year"] == 2026 and result["month"] == 1
+    assert len(result["periods"]) == 2
+    period1 = result["periods"][0]
+    assert period1["start"] == "2026-01-11"
+    assert period1["end"] == "2026-01-24"
+    assert period1["payday"] == "2026-01-30"
+    assert period1["earned"]["annual"] == 6.0
+    assert period1["used"]["annual"] == 14.0
+    assert period1["close"]["annual"] == 92.0
+    assert period1["close"]["sick"] == 24.0
+    assert result["today"]["annual"] == 90.0
+    assert result["today"]["sick"] == 20.0
+    _assert_unchanged(files)
+
+
+def test_month_report_rejects_a_bad_month(files: dict[str, dict]) -> None:
+    with pytest.raises(ReadApiError):
+        read(files, {"operation": "month_report", "year": 2026, "month": 13}, local_date=LOCAL_DATE)
+
+
+def test_year_over_year_clamps_the_day_and_matches(files: dict[str, dict]) -> None:
+    """T-REP-YOY-01: 19 h on Feb 29 2024 and 28 h on Feb 28 2025."""
+    yoy_files = dict(files)
+    for year, opening, used in [(2024, 20.0, "2024-02-29"), (2025, 30.0, "2025-02-28")]:
+        yoy_files[f"leave_years/{year}.json"] = {
+            "leave_year_start": f"{year}-01-01",
+            "leave_year_end": f"{year}-12-31",
+            "starting_balances": {"annual": opening},
+            "pay_periods": [],
+            "transactions": [
+                {
+                    "id": f"tx-{year}",
+                    "date": used,
+                    "category": "annual",
+                    "direction": "used",
+                    "hours": 1.0 if year == 2024 else 2.0,
+                    "status": "approved",
+                }
+            ],
+        }
+    result = read(
+        yoy_files,
+        {"operation": "year_over_year", "month": 2, "day": 29, "category": "annual"},
+        local_date="2026-01-16",
+    )["result"]
+    rows = {row["year"]: row for row in result["rows"]}
+    assert rows[2024]["date"] == "2024-02-29" and rows[2024]["hours"] == 19.0
+    assert rows[2025]["date"] == "2025-02-28" and rows[2025]["hours"] == 28.0
+    _assert_unchanged(files)

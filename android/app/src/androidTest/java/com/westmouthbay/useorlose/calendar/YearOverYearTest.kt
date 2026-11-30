@@ -1,0 +1,94 @@
+package com.westmouthbay.useorlose.calendar
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.platform.app.InstrumentationRegistry
+import com.westmouthbay.useorlose.storage.StorePaths
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+
+/**
+ * I15 acceptance for the year-over-year comparison (T-REP-YOY-01): 19 h on
+ * Feb 29 2024 and 28 h on Feb 28 2025, with the day clamped per year.
+ */
+class YearOverYearTest : CalendarUiTestBase() {
+
+    override val importFixtureStore: Boolean = true
+
+    @Before
+    fun addTheTwoPriorYears() {
+        // 2024 opens with 20 h annual and uses 1 h on Feb 29; 2025 opens
+        // with 30 h and uses 2 h on Feb 28 (zero accrual in both).
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = StorePaths.forContext(context)
+        // The active store is a generation; add the prior years beside the
+        // fixture's files in that generation so open() sees them.
+        val pointer = org.json.JSONObject(File(root, "active.json").readText(Charsets.UTF_8))
+        val generationId = pointer.getString("generation_id")
+        val generationRoot = File(root, "generations/$generationId")
+        fun ledger(year: Int, opening: Double, usedOn: String, hours: Double): String = """
+            {
+              "schema_version": 1,
+              "leave_year": $year,
+              "leave_year_start": "$year-01-01",
+              "leave_year_end": "$year-12-31",
+              "starting_balances": {"annual": $opening},
+              "carryover_from_previous_year": {},
+              "pay_periods": [],
+              "transactions": [
+                {"id": "yoy-$year", "date": "$usedOn", "category": "annual",
+                 "direction": "used", "hours": $hours, "status": "approved"}
+              ]
+            }
+        """.trimIndent()
+        File(generationRoot, "leave_years/2024.json").apply {
+            parentFile.mkdirs()
+            writeText(ledger(2024, 20.0, "2024-02-29", 1.0))
+        }
+        File(generationRoot, "leave_years/2025.json").apply {
+            parentFile.mkdirs()
+            writeText(ledger(2025, 30.0, "2025-02-28", 2.0))
+        }
+    }
+
+    @Test
+    fun comparisonShowsNineteenAndTwentyEightHoursForFebTwentyNine() {
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("tab_reports").performClick()
+        composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
+        composeRule.onNodeWithTag("reports_yoy").performClick()
+        // The default comparison is Feb 29 on annual.
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("yoy_row_2024").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("yoy_row_2024").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("19 h", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("yoy_row_2025").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("28 h", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun changingTheCategoryUpdatesTheValues() {
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("tab_reports").performClick()
+        composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
+        composeRule.onNodeWithTag("reports_yoy").performClick()
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("yoy_row_2024").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("yoy_category").performClick()
+        composeRule.onNodeWithText("Sick leave").performClick()
+        // Sick has zero opening and zero use in both years: 0 h rows.
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("yoy_row_2024").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("2024 \u00b7 2024-02-29 \u00b7 0 h", substring = true).assertIsDisplayed()
+    }
+}

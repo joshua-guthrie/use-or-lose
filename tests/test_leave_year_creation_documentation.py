@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_readme_advertises_and_links_the_documentation(text):
     """The public README is an advertisement; the detailed contract prose
     moved to the GitHub wiki, and every element below must stay present."""
-    assert text in (ROOT / "README.md").read_text()
+    assert text in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_DOC_014_documented_examples_execute_in_isolated_store(tmp_path):
@@ -85,8 +85,8 @@ def test_cli_help_exposes_modes_and_review_options(command, terms):
 
 
 def test_DOC_015_GUI_help_and_architecture_agree():
-    gui = (ROOT / "help/useorlose-calendar-help.html").read_text()
-    architecture = (ROOT / "docs/ARCHITECTURE.md").read_text()
+    gui = (ROOT / "help/useorlose-calendar-help.html").read_text(encoding="utf-8")
+    architecture = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
     assert "Manual Starting Balances" in gui and "Carry Over From Previous Leave Year" in gui
     assert "GUI warns" in gui and "carryover-reconcile" in gui
     assert "cross_year.py" in architecture and "categories.py" in architecture
@@ -96,10 +96,10 @@ def test_DOC_015_GUI_help_and_architecture_agree():
 def test_GUI_025_PKG_005_no_GUI_ledger_writer():
     # New-year workflow and adapter must contain only CLI calls, never raw store
     # access. Settings/report export writes elsewhere in Qt remain legitimate.
-    main = (ROOT / "src/useorlose_gui/main_window.py").read_text()
+    main = (ROOT / "src/useorlose_gui/main_window.py").read_text(encoding="utf-8")
     dialog = main[main.index("class StartYearDialog") : main.index("class SelectMonthDialog")]
     create = main[main.index("    def _ensure_leave_year") : main.index("    def validate_data")]
-    backend = (ROOT / "src/useorlose_gui/backend.py").read_text()
+    backend = (ROOT / "src/useorlose_gui/backend.py").read_text(encoding="utf-8")
     for source in (dialog, create, backend):
         assert "write_json" not in source and "leave_years/" not in source
         assert "write_text" not in source

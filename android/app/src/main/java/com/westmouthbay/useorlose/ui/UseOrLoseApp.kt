@@ -52,7 +52,11 @@ import com.westmouthbay.useorlose.calendar.PreferencesViewModel
 import com.westmouthbay.useorlose.calendar.ReportsScreen
 import com.westmouthbay.useorlose.calendar.ChartScreen
 import com.westmouthbay.useorlose.calendar.ChartViewModel
+import com.westmouthbay.useorlose.calendar.MonthReportScreen
+import com.westmouthbay.useorlose.calendar.MonthReportViewModel
 import com.westmouthbay.useorlose.calendar.ReportsViewModel
+import com.westmouthbay.useorlose.calendar.YearOverYearScreen
+import com.westmouthbay.useorlose.calendar.YearOverYearViewModel
 import com.westmouthbay.useorlose.ui.MaintenanceSettingsScreen
 import com.westmouthbay.useorlose.calendar.DayEditViewModel
 import com.westmouthbay.useorlose.calendar.DayScreen
@@ -64,6 +68,7 @@ import com.westmouthbay.useorlose.calendar.SetupViewModel
 import com.westmouthbay.useorlose.calendar.WelcomeScreen
 import com.westmouthbay.useorlose.core.AppDependencies
 import java.time.LocalDate
+import java.time.YearMonth
 
 /**
  * The app root: bottom bar with the three destinations from the mockups
@@ -114,6 +119,14 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     val chartViewModel: ChartViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = ChartViewModel.factory(dependencies),
+    )
+    val monthReportViewModel: MonthReportViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = MonthReportViewModel.factory(dependencies),
+    )
+    val yearOverYearViewModel: YearOverYearViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = YearOverYearViewModel.factory(dependencies),
     )
     val calendarState by calendarViewModel.state.collectAsState()
 
@@ -426,7 +439,43 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     val today = calendarViewModel.state.value.today ?: LocalDate.now()
                     reportsViewModel.begin(year, today)
                 }
-                ReportsScreen(viewModel = reportsViewModel)
+                ReportsScreen(
+                    viewModel = reportsViewModel,
+                    onOpenMonthReport = {
+                        val month = calendarViewModel.state.value.displayMonth
+                            ?: YearMonth.from(calendarViewModel.state.value.today ?: LocalDate.now())
+                        navController.navigate(AppRoutes.monthReport(month.year, month.monthValue))
+                    },
+                    onOpenYearOverYear = { navController.navigate(AppRoutes.YEAR_OVER_YEAR) },
+                )
+            }
+            composable(
+                route = AppRoutes.MONTH_REPORT,
+                arguments = listOf(
+                    navArgument("year") { type = NavType.IntType },
+                    navArgument("month") { type = NavType.IntType },
+                ),
+            ) { entry ->
+                val year = entry.arguments?.getInt("year") ?: 0
+                val month = entry.arguments?.getInt("month") ?: 1
+                LaunchedEffect(year, month) {
+                    val today = calendarViewModel.state.value.today ?: LocalDate.now()
+                    monthReportViewModel.begin(year, month, today)
+                }
+                MonthReportScreen(
+                    viewModel = monthReportViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(AppRoutes.YEAR_OVER_YEAR) {
+                LaunchedEffect(Unit) {
+                    val today = calendarViewModel.state.value.today ?: LocalDate.now()
+                    yearOverYearViewModel.load(2, 29, "annual", today)
+                }
+                YearOverYearScreen(
+                    viewModel = yearOverYearViewModel,
+                    onBack = { navController.popBackStack() },
+                )
             }
             composable(AppRoutes.SETTINGS) {
                 MaintenanceSettingsScreen(

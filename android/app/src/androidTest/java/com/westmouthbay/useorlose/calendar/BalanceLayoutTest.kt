@@ -61,6 +61,24 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         ): com.westmouthbay.useorlose.core.CumulativeUsageResult =
             com.westmouthbay.useorlose.core.CumulativeUsageResult(year, categories, emptyList())
 
+
+        override suspend fun monthReport(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            year: Int,
+            month: Int,
+            localDate: LocalDate,
+        ): com.westmouthbay.useorlose.core.MonthReportResult =
+            com.westmouthbay.useorlose.core.MonthReportResult(year, month, emptyList(), emptyMap())
+
+        override suspend fun yearOverYear(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            month: Int,
+            day: Int,
+            category: String,
+            localDate: LocalDate,
+        ): com.westmouthbay.useorlose.core.YearOverYearResult =
+            com.westmouthbay.useorlose.core.YearOverYearResult(month, day, category, emptyList())
+
         override suspend fun reports(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             year: Int,
@@ -207,6 +225,7 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
             store = StoreCoordinator(StorePaths.forContext(context)),
             timeSource = CalendarDeveloperConfig.fixtureTimeSource,
             displaySettings = displaySettings(),
+            appContext = context,
         )
     }
 

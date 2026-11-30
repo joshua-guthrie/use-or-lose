@@ -59,6 +59,21 @@ interface CoreRead {
         localDate: LocalDate,
     ): BalanceSeriesResult
 
+    suspend fun monthReport(
+        snapshot: StorageSnapshot,
+        year: Int,
+        month: Int,
+        localDate: LocalDate,
+    ): MonthReportResult
+
+    suspend fun yearOverYear(
+        snapshot: StorageSnapshot,
+        month: Int,
+        day: Int,
+        category: String,
+        localDate: LocalDate,
+    ): YearOverYearResult
+
     suspend fun cumulativeUsage(
         snapshot: StorageSnapshot,
         year: Int,
@@ -117,6 +132,40 @@ class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
             JSONObject()
                 .put("operation", "balance_series")
                 .put("year", year)
+                .put("category", category),
+            localDate,
+        ),
+    )
+
+    override suspend fun monthReport(
+        snapshot: StorageSnapshot,
+        year: Int,
+        month: Int,
+        localDate: LocalDate,
+    ): MonthReportResult = MonthReportResult.fromJson(
+        call(
+            snapshot,
+            JSONObject()
+                .put("operation", "month_report")
+                .put("year", year)
+                .put("month", month),
+            localDate,
+        ),
+    )
+
+    override suspend fun yearOverYear(
+        snapshot: StorageSnapshot,
+        month: Int,
+        day: Int,
+        category: String,
+        localDate: LocalDate,
+    ): YearOverYearResult = YearOverYearResult.fromJson(
+        call(
+            snapshot,
+            JSONObject()
+                .put("operation", "year_over_year")
+                .put("month", month)
+                .put("day", day)
                 .put("category", category),
             localDate,
         ),

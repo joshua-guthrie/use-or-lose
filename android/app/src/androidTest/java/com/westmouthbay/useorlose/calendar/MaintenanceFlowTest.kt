@@ -52,15 +52,23 @@ class MaintenanceFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("carryover_warning")).fetchSemanticsNodes().isEmpty()
         }
-        // The acknowledgment marker landed on the 2027 ledger.
+        // The acknowledgment marker lands on the 2027 ledger; the card hides
+        // before the publish completes, so poll the store for the marker.
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val coordinator = StoreCoordinator(StorePaths.forContext(context))
-        val files = runBlocking {
-            val opened = coordinator.open()
-            (opened as com.westmouthbay.useorlose.storage.OpenResult.Ready).snapshot.files
+        val deadline = System.currentTimeMillis() + 20_000L
+        var acked = ""
+        while (System.currentTimeMillis() < deadline && acked.isBlank()) {
+            val files = runBlocking {
+                val opened = coordinator.open()
+                (opened as com.westmouthbay.useorlose.storage.OpenResult.Ready).snapshot.files
+            }
+            val target = JSONObject(files.getValue("leave_years/2027.json"))
+            acked = target.getJSONObject("initialization").optString("acknowledged_source_fingerprint")
+            if (acked.isBlank()) {
+                Thread.sleep(250)
+            }
         }
-        val target = JSONObject(files.getValue("leave_years/2027.json"))
-        val acked = target.getJSONObject("initialization").optString("acknowledged_source_fingerprint")
         assertTrue(acked.isNotBlank())
     }
 

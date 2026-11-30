@@ -18,6 +18,7 @@ class AppDependencies(
     val store: StoreCoordinator,
     val timeSource: TimeSource,
     val displaySettings: CalendarDisplaySettings,
+    val appContext: Context? = null,
 ) {
     companion object {
         fun create(context: Context): AppDependencies {
@@ -30,6 +31,7 @@ class AppDependencies(
                 store = StoreCoordinator(StorePaths.forContext(applicationContext)),
                 timeSource = TimeSource.system(),
                 displaySettings = CalendarDisplaySettings(),
+                appContext = applicationContext,
             )
         }
     }

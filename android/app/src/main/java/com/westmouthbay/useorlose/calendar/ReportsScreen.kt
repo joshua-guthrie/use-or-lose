@@ -1,5 +1,6 @@
 package com.westmouthbay.useorlose.calendar
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +36,8 @@ import java.time.LocalDate
 @Composable
 fun ReportsScreen(
     viewModel: ReportsViewModel,
+    onOpenMonthReport: () -> Unit,
+    onOpenYearOverYear: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
@@ -50,6 +53,26 @@ fun ReportsScreen(
                 text = stringResource(R.string.reports_title),
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.padding(vertical = 12.dp),
+            )
+            Text(
+                text = stringResource(R.string.report_month_open),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenMonthReport)
+                    .padding(vertical = 8.dp)
+                    .testTag("reports_month_report"),
+            )
+            Text(
+                text = stringResource(R.string.report_yoy_open),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenYearOverYear)
+                    .padding(vertical = 8.dp)
+                    .testTag("reports_yoy"),
             )
             val result = state.result
             if (result == null) {
@@ -164,13 +187,17 @@ private fun HeatmapCard(result: ReportsResult, context: android.content.Context)
 }
 
 @Composable
-private fun ReportRow(
+fun ReportRow(
     context: android.content.Context,
     label: String,
     value: String,
+    testTag: String? = null,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

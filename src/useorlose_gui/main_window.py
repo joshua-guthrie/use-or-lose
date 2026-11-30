@@ -18,7 +18,6 @@ from PySide6.QtGui import QAction, QColor, QFont, QPageLayout, QPainter, QPixmap
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter, QPrintPreviewDialog
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QFrame,
     QCheckBox,
     QComboBox,
     QDateEdit,
@@ -27,6 +26,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -1279,9 +1279,7 @@ class LeaveTransactionsDialog(QDialog):
         layout.addWidget(QLabel(f"Transactions from {start.isoformat()} to {end.isoformat()}"))
 
         self.table = QTableWidget(len(transactions), 8)
-        self.table.setHorizontalHeaderLabels(
-            ["Date", "Type", "Direction", "Hours", "Status", "Source", "Description"]
-        )
+        self.table.setHorizontalHeaderLabels(["Date", "Type", "Direction", "Hours", "Status", "Source", "Description"])
         self.table.verticalHeader().setVisible(False)
         _set_table_header_alignments(
             self.table,
@@ -1773,8 +1771,7 @@ class MainWindow(QMainWindow):
                 lines.append(f"  {category} recomputed starting balance: {hours} h")
             for reduction in row.get("reductions") or []:
                 lines.append(
-                    f"  reduction: {reduction.get('category')} {reduction.get('hours')} h "
-                    f"({reduction.get('reason')})"
+                    f"  reduction: {reduction.get('category')} {reduction.get('hours')} h ({reduction.get('reason')})"
                 )
         lines.append("")
         lines.append("Applying the change opens the carryover reconciliation review.")
