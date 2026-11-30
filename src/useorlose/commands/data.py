@@ -302,14 +302,24 @@ def export_data(
         console.print(f"[red]ERROR:[/red] Data directory not found: {base}")
         raise typer.Exit(code=1)
 
-    archive = {
-        "schema_version": 1,
-        "exported_at": _datetime.now().isoformat(),
-        "source_data_dir": str(base),
-        "config": load_json(base / "config.json") if (base / "config.json").exists() else None,
-        "leave_years": _read_json_files_by_stem(base / "leave_years"),
-        "holiday_cache": _read_json_files_by_stem(base / "holiday_cache"),
+    files = {
+        "config.json": load_json(base / "config.json") if (base / "config.json").exists() else None,
     }
+    files.update(
+        {
+            f"leave_years/{name}.json": payload
+            for name, payload in _read_json_files_by_stem(base / "leave_years").items()
+        }
+    )
+    files.update(
+        {
+            f"holiday_cache/{name}.json": payload
+            for name, payload in _read_json_files_by_stem(base / "holiday_cache").items()
+        }
+    )
+    from ..import_storage import build_archive
+
+    archive = build_archive(files, source_label=str(base), exported_at=_datetime.now().isoformat())
 
     output.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_json(output, archive)

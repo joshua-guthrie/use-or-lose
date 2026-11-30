@@ -5,10 +5,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 from .cross_year import AccountingError
-from .importing import ImportPlan, canonical_json, valid_cache_key, valid_year_key
 from .storage import atomic_write_bytes, atomic_write_json, backup_file, ensure_data_dir, load_json
 from .storage_guard import check_write
 
@@ -23,6 +23,8 @@ def check_pending_import(base: Path) -> None:
 
 def import_path(base: Path, key: str) -> Path:
     """Use validated paths from an archive, store listing, or recovery journal."""
+    from .importing import valid_cache_key, valid_year_key
+
     parts = key.split("/")
     valid = key == "config.json"
     if len(parts) == 2 and parts[1].endswith(".json"):
@@ -40,6 +42,8 @@ def import_path(base: Path, key: str) -> Path:
 
 
 def read_store(base: Path) -> tuple[dict[str, dict], str]:
+    from .importing import canonical_json
+
     check_pending_import(base)
     if (base / "carryover-reconciliation.json").exists():
         raise AccountingError("RECOVERY_REQUIRED", "Interrupted reconciliation; run carryover-reconcile --recover")
@@ -97,7 +101,7 @@ def recover_import(base: Path) -> dict:
     return {"status": "recovered", "restored_files": sorted(originals)}
 
 
-def publish_import(base: Path, plan: ImportPlan) -> None:
+def publish_import(base: Path, plan) -> None:
     """Publish a ready plan after locked revalidation and keep recovery bytes."""
     check_pending_import(base)
     if plan.conflicts:
@@ -128,3 +132,36 @@ def publish_import(base: Path, plan: ImportPlan) -> None:
             raise AccountingError("RECOVERY_REQUIRED", "Import interrupted. Run import-data --recover.") from recovery
         raise AccountingError("IMPORT_ROLLED_BACK", "Import failed and the prior datastore was restored.") from exc
     journal.unlink()
+
+
+def build_archive(
+    files: Mapping[str, object],
+    *,
+    source_label: str,
+    exported_at: str,
+) -> dict[str, object]:
+    """Build the schema-v1 portable archive from canonical store files.
+
+    The shared envelope builder for the desktop ``export-data`` command and
+    the Android Share backup workflow: one implementation guarantees
+    byte-compatible archives on both platforms (I16 D1).
+    """
+    config = files.get("config.json")
+    leave_years = {}
+    holiday_cache = {}
+    for name, payload in files.items():
+        parts = str(name).split("/")
+        if len(parts) == 2 and parts[1].endswith(".json"):
+            parent, filename = parts
+            if parent == "leave_years":
+                leave_years[filename[:-5]] = payload
+            elif parent == "holiday_cache":
+                holiday_cache[filename[:-5]] = payload
+    return {
+        "schema_version": 1,
+        "exported_at": exported_at,
+        "source_data_dir": source_label,
+        "config": config,
+        "leave_years": leave_years,
+        "holiday_cache": holiday_cache,
+    }

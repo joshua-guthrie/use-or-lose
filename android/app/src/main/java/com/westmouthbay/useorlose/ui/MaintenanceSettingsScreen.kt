@@ -12,12 +12,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -25,6 +32,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
+import com.westmouthbay.useorlose.calendar.ShareBackupUiState
 
 /**
  * The Settings tab's leave-year maintenance entries (I10): Force Balance,
@@ -40,8 +48,14 @@ fun MaintenanceSettingsScreen(
     onAccrualChange: () -> Unit,
     onStartingBalance: () -> Unit,
     onCarryoverReview: () -> Unit,
+    onShareBackup: () -> Unit = {},
+    shareBackupState: ShareBackupUiState? = null,
+    onConfirmShareBackup: () -> Unit = {},
+    onDismissShareBackupNotice: () -> Unit = {},
+    onConsumeShareIntent: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    var shareBackupNoticeVisible by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -85,7 +99,64 @@ fun MaintenanceSettingsScreen(
             MaintenanceRow(stringResource(R.string.settings_expirations), onExpirations, "settings_expirations")
             MaintenanceRow(stringResource(R.string.settings_parental), onParental, "settings_parental")
             MaintenanceRow(stringResource(R.string.settings_preferences), onPreferences, "settings_preferences")
+            Text(
+                text = stringResource(R.string.settings_data_heading),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+            MaintenanceRow(stringResource(R.string.settings_share_backup), {
+                shareBackupNoticeVisible = true
+                onShareBackup()
+            }, "settings_share_backup")
         }
+    }
+    val shareIntent = shareBackupState?.shareIntent
+    LaunchedEffect(shareIntent) {
+        if (shareIntent != null) {
+            context.startActivity(shareIntent)
+            onConsumeShareIntent()
+        }
+    }
+    if (shareBackupNoticeVisible) {
+        AlertDialog(
+            onDismissRequest = {
+                shareBackupNoticeVisible = false
+                onDismissShareBackupNotice()
+            },
+            title = { Text(stringResource(R.string.settings_share_backup)) },
+            text = { Text(stringResource(R.string.share_backup_notice)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        shareBackupNoticeVisible = false
+                        onConfirmShareBackup()
+                    },
+                    modifier = Modifier.testTag("share_backup_confirm"),
+                ) {
+                    Text(stringResource(R.string.share_backup_continue))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        shareBackupNoticeVisible = false
+                        onDismissShareBackupNotice()
+                    },
+                    modifier = Modifier.testTag("share_backup_cancel"),
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+            modifier = Modifier.testTag("share_backup_notice"),
+        )
+    }
+    if (shareBackupState?.shareError == true) {
+        Text(
+            text = stringResource(R.string.share_retry),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
     }
 }
 

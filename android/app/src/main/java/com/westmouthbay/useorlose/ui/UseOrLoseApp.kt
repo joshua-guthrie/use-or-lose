@@ -55,6 +55,7 @@ import com.westmouthbay.useorlose.calendar.ChartViewModel
 import com.westmouthbay.useorlose.calendar.MonthReportScreen
 import com.westmouthbay.useorlose.calendar.MonthReportViewModel
 import com.westmouthbay.useorlose.calendar.ReportsViewModel
+import com.westmouthbay.useorlose.calendar.ShareBackupViewModel
 import com.westmouthbay.useorlose.calendar.YearOverYearScreen
 import com.westmouthbay.useorlose.calendar.YearOverYearViewModel
 import com.westmouthbay.useorlose.ui.MaintenanceSettingsScreen
@@ -128,6 +129,11 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
         viewModelStoreOwner = activity,
         factory = YearOverYearViewModel.factory(dependencies),
     )
+    val shareBackupViewModel: ShareBackupViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = ShareBackupViewModel.factory(dependencies),
+    )
+    val shareBackupState by shareBackupViewModel.state.collectAsState()
     val calendarState by calendarViewModel.state.collectAsState()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -513,6 +519,13 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onPreferences = {
                         navController.navigate(AppRoutes.PREFERENCES)
                     },
+                    onShareBackup = {
+                        val today = calendarViewModel.state.value.today ?: LocalDate.now()
+                        shareBackupViewModel.prepare(today)
+                    },
+                    shareBackupState = shareBackupState,
+                    onConfirmShareBackup = shareBackupViewModel::share,
+                    onConsumeShareIntent = shareBackupViewModel::consumeShareIntent,
                 )
             }
         }

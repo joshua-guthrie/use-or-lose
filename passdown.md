@@ -61,6 +61,11 @@
 - **CI repaired** (was red since I11): ruff format/lint/mypy drift, a duplicated broken `expiration_extend` CLI command, and the Windows README test's cp1252 `read_text` now fixed with explicit UTF-8.
 - Next Android milestone: I16 (sharing lifecycle + the deferred visual compares).
 
+## Android I16 (November 30, 2026)
+
+- **I16 (Share backup)** is complete: the shared `build_archive` envelope serves both the desktop CLI and the Android facade op `export_backup`; the Android Settings Data section gains Share backup with the pre-handoff notice, five-copy retention, and the Sharesheet handoff. Desktop 1082/3, Android 60 JVM + 102 device green. QA in `android/qa/reports/I16.md`, passdown in `android/implementation/passdowns/I16.md`.
+- Next Android milestone: I17 (Restore backup) over `useorlose.importing.plan_import`.
+
 ## Where to resume
 
 I05 is complete on `c1cd9fe` (specification v1.1): I05-01 typed bridge and state machine, I05-02 Calendar screens and markers with the owner's grid revision (uniform stretched cells, fixed-size grid text, manual Full list toggle, scroll instead of clip), and I05-03 balance detail and date selection. All Calendar acceptance cases (`T-CAL-BAL-01…08`, `T-CAL-NAV-01`, `T-CAL-MARK-01`, `T-CAL-MENU-01`) pass with QA, the mockup visual loop (captures embedded in the reports) and independent reviews recorded. I06, open or create a leave year, is complete on `a4c3be4`: the creation bridge reuses the pure core builders with a pydantic-free row mirror (parity-gated against the desktop CLI), the welcome/method/start-of-year/Today setup screens pass the three-iteration visual loop, and the publish/resume/stale/duplicate/recoverable guards are regression-tested. Next is I07, carryover, from the [I06 passdown](android/implementation/passdowns/I06.md) and the [I06 brief](android/implementation/briefs/I06-leave-year-setup.md). The brief's binding decisions P-D1…P-D6 are owner-reviewed; P-D4 landed on navigation-compose 2.9.8 (2.10.2 required AGP 9.1/compileSdk 37, recorded in the brief) and P-D6 extended the fixture builder with the marker fixture (digests `03e9e175…` and `d60bd8d0…`). I04's records: [I04 passdown](android/implementation/passdowns/I04.md) · [I04 brief](android/implementation/briefs/I04-private-store.md)

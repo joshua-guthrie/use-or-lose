@@ -79,6 +79,14 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         ): com.westmouthbay.useorlose.core.YearOverYearResult =
             com.westmouthbay.useorlose.core.YearOverYearResult(month, day, category, emptyList())
 
+
+        override suspend fun exportBackup(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            exportedAt: String,
+            sourceLabel: String,
+            localDate: LocalDate,
+        ): String = "{}"
+
         override suspend fun reports(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             year: Int,

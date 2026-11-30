@@ -59,6 +59,14 @@ interface CoreRead {
         localDate: LocalDate,
     ): BalanceSeriesResult
 
+    /** The portable schema-v1 archive text (I16 D1-D3). */
+    suspend fun exportBackup(
+        snapshot: StorageSnapshot,
+        exportedAt: String,
+        sourceLabel: String,
+        localDate: LocalDate,
+    ): String
+
     suspend fun monthReport(
         snapshot: StorageSnapshot,
         year: Int,
@@ -135,6 +143,20 @@ class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
                 .put("category", category),
             localDate,
         ),
+    )
+
+    override suspend fun exportBackup(
+        snapshot: StorageSnapshot,
+        exportedAt: String,
+        sourceLabel: String,
+        localDate: LocalDate,
+    ): String = rawCall(
+        snapshot,
+        JSONObject()
+            .put("operation", "export_backup")
+            .put("exported_at", exportedAt)
+            .put("source_label", sourceLabel),
+        localDate,
     )
 
     override suspend fun monthReport(
@@ -300,6 +322,38 @@ class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
             request.put("year", year)
         }
         return request
+    }
+
+    private suspend fun rawCall(
+        snapshot: StorageSnapshot,
+        request: JSONObject,
+        localDate: LocalDate,
+    ): String = withContext(Dispatchers.IO) {
+        val files = JSONObject()
+        for ((name, text) in snapshot.files) {
+            files.put(name, text)
+        }
+        val payload = JSONObject()
+            .put("schema_version", 1)
+            .put("local_date", localDate.toString())
+            .put("files", files)
+            .put("request", request)
+        val raw = try {
+            python.getModule("useorlose_probe").callAttr("call", payload.toString()).toString()
+        } catch (error: Throwable) {
+            throw CoreError.Unexpected("Bridge call failed: ${error.message}", error)
+        }
+        val envelope = try {
+            JSONObject(raw)
+        } catch (error: Exception) {
+            throw CoreError.Unexpected("Bridge returned non-JSON text.", error)
+        }
+        if (envelope.optBoolean("ok")) {
+            envelope.optJSONObject("result")?.toString()
+                ?: throw CoreError.Unexpected("Bridge returned ok=true without a result object.")
+        } else {
+            throw CoreError.fromErrorObject(envelope.optJSONObject("error") ?: JSONObject())
+        }
     }
 
     private suspend fun call(

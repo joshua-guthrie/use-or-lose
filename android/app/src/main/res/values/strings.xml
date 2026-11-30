@@ -195,6 +195,11 @@
     <string name="report_month_today">Today\u2019s balances</string>
     <string name="category">Category</string>
     <string name="month_label">Month</string>
+    <string name="settings_data_heading">Data</string>
+    <string name="settings_share_backup">Share backup</string>
+    <string name="share_backup_notice">Share backup prepares a complete copy of your leave records, including comments, as a portable archive. The receiving app can open or store it.</string>
+    <string name="share_backup_continue">Continue</string>
+    <string name="share_backup_chooser">Share the backup</string>
     <string name="day_label">Day</string>
     <string name="back">Back</string>
     <string name="maintenance_accrual_title">Change accrual</string>

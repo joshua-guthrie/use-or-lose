@@ -750,6 +750,23 @@ def year_over_year(files: Mapping[str, Any], request: Mapping[str, Any], *, loca
     return {"month": month, "day": day, "category": category, "rows": rows}
 
 
+def export_backup(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
+    """The portable schema-v1 archive of the complete canonical store (I16).
+
+    Pure: the active ledger is unchanged. The archive shape mirrors the
+    desktop ``export-data`` envelope via ``build_archive``.
+    """
+    exported_at = request.get("exported_at")
+    if not isinstance(exported_at, str) or not exported_at:
+        exported_at = local_date
+    source_label = request.get("source_label")
+    if not isinstance(source_label, str) or not source_label:
+        source_label = "android"
+    from .import_storage import build_archive
+
+    return build_archive(files, source_label=source_label, exported_at=exported_at)
+
+
 def reports(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
     """The read-only report inputs: the summary, series and heatmap data (I13)."""
 
@@ -911,6 +928,7 @@ _OPERATIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "cumulative_usage": cumulative_usage,
     "month_report": month_report,
     "year_over_year": year_over_year,
+    "export_backup": export_backup,
 }
 
 
