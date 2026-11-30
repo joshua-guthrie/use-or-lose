@@ -92,6 +92,26 @@ class CalendarViewModelTest {
         )
 
     private class FakeMaintenance : com.westmouthbay.useorlose.core.MaintenanceRead {
+        override suspend fun restorePreview(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            archiveText: String,
+            mode: String,
+            archiveIdentity: String,
+        ): com.westmouthbay.useorlose.core.RestoreSummary = com.westmouthbay.useorlose.core.RestoreSummary(
+            status = "ready", mode = mode, token = "t", affectedYears = emptyList(),
+            changes = emptyList(), warnings = emptyList(), conflicts = emptyList(), files = emptyMap(),
+        )
+
+        override suspend fun restoreApply(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            archiveText: String,
+            mode: String,
+            archiveIdentity: String,
+        ): com.westmouthbay.useorlose.core.RestoreSummary = com.westmouthbay.useorlose.core.RestoreSummary(
+            status = "ready", mode = mode, token = "t", affectedYears = emptyList(),
+            changes = emptyList(), warnings = emptyList(), conflicts = emptyList(), files = emptyMap(),
+        )
+
         override suspend fun carryoverStatus(
             year: Int?,
             store: com.westmouthbay.useorlose.core.StoreFiles,

@@ -316,7 +316,59 @@ def _set_rules(body: dict) -> tuple[dict, dict]:
     return files, preview
 
 
+def _restore_plan(body: dict, apply: bool):
+    """Run the shared import planner for the restore review or the apply (I17)."""
+    import hashlib
+
+    from useorlose.importing import plan_import
+
+    files = _parse_files(body)
+    archive_raw = body.get("archive")
+    if not isinstance(archive_raw, str):
+        raise AccountingError("INVALID_REQUEST", "archive must be a JSON string.")
+    try:
+        archive = json.loads(archive_raw)
+    except ValueError as exc:
+        raise AccountingError("INVALID_REQUEST", "archive is not valid JSON.") from exc
+    mode = body.get("mode", "merge")
+    if mode not in {"merge", "replace"}:
+        raise AccountingError("INVALID_REQUEST", "mode must be merge or replace.")
+    current_identity = body.get("current_identity")
+    if not isinstance(current_identity, str):
+        current_identity = ""
+    archive_identity = body.get("archive_identity")
+    if not isinstance(archive_identity, str):
+        archive_identity = hashlib.sha256(archive_raw.encode("utf-8")).hexdigest()
+    plan = plan_import(
+        files,
+        archive,
+        mode,
+        current_identity=current_identity,
+        archive_identity=archive_identity,
+    )
+    if apply and plan.conflicts:
+        raise AccountingError("RESTORE_BLOCKED", "request", "The restore plan is blocked by conflicts.")
+    summary = plan.summary()
+    summary["token"] = plan.preview_fingerprint
+    summary["archive_kind"] = "archive"
+    if apply:
+        writes = {name: json.dumps(payload, sort_keys=True) for name, payload in plan.writes.items()}
+    else:
+        writes = {}
+    return writes, summary
+
+
+def _restore_preview(body: dict):
+    return _restore_plan(body, apply=False)
+
+
+def _restore_apply(body: dict):
+    return _restore_plan(body, apply=True)
+
+
 _OPERATIONS = {
+    "restore_preview": _restore_preview,
+    "restore_apply": _restore_apply,
     "carryover_status": _carryover_status,
     "expiration_extend": _expiration_extend,
     "set_rules": _set_rules,

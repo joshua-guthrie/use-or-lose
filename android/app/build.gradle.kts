@@ -26,6 +26,7 @@ val prepareBridgePython by tasks.registering(Sync::class) {
         include("transaction_model.py")
         include("editing.py")
         include("import_storage.py")
+        include("importing.py")
         into("useorlose")
     }
     from(rootProject.file("bridge/src")) {

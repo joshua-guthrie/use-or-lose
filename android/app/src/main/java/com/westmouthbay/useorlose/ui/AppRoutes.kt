@@ -24,6 +24,7 @@ object AppRoutes {
     const val CHART = "chart/{year}/{category}"
     const val MONTH_REPORT = "reports/month/{year}/{month}"
     const val YEAR_OVER_YEAR = "reports/year-over-year"
+    const val RESTORE_REVIEW = "restore/review"
     const val DAY_EDIT = "day_edit/{date}"
     const val DAY_ADD = "day_add/{date}"
     const val REPORTS = "reports"

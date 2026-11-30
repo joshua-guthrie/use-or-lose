@@ -200,6 +200,14 @@
     <string name="share_backup_notice">Share backup prepares a complete copy of your leave records, including comments, as a portable archive. The receiving app can open or store it.</string>
     <string name="share_backup_continue">Continue</string>
     <string name="share_backup_chooser">Share the backup</string>
+    <string name="restore_review_title">Restore review</string>
+    <string name="restore_mode_merge">Merge</string>
+    <string name="restore_mode_replace">Replace</string>
+    <string name="restore_apply">Apply</string>
+    <string name="restore_blocked_title">Restore blocked</string>
+    <string name="restore_blocked_body">The backup conflicts with the current data. Nothing has changed; choose Replace or review the conflicts.</string>
+    <string name="restore_changes_title">Planned changes</string>
+    <string name="restore_pick">Restore backup</string>
     <string name="day_label">Day</string>
     <string name="back">Back</string>
     <string name="maintenance_accrual_title">Change accrual</string>

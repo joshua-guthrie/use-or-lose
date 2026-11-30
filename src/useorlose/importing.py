@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 from datetime import date
 from math import isclose, isfinite
 
-from .config import Config
 from .cross_year import AccountingError, Snapshot, checked_ledger, effective_rules, resolve_snapshot_from
 from .expirations import EPSILON, synchronize_expirations
 from .ledger import TRANSACTION_CATEGORIES, calculate_balances
@@ -518,6 +517,10 @@ def plan_import(
 
         if not plan.conflicts:
             if "config.json" in plan.writes:
+                # Lazy import: the desktop-only config module (rich/holidays)
+                # stays out of the Android bridge bundle (I17 D1).
+                from .config import Config
+
                 Config.model_validate(candidate["config.json"])
                 effective_rules(candidate["config.json"])
             for name, value in plan.writes.items():

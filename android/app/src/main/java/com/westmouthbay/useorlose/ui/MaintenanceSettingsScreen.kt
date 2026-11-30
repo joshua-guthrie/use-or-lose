@@ -49,6 +49,7 @@ fun MaintenanceSettingsScreen(
     onStartingBalance: () -> Unit,
     onCarryoverReview: () -> Unit,
     onShareBackup: () -> Unit = {},
+    onRestoreBackup: () -> Unit = {},
     shareBackupState: ShareBackupUiState? = null,
     onConfirmShareBackup: () -> Unit = {},
     onDismissShareBackupNotice: () -> Unit = {},
@@ -108,6 +109,7 @@ fun MaintenanceSettingsScreen(
                 shareBackupNoticeVisible = true
                 onShareBackup()
             }, "settings_share_backup")
+            MaintenanceRow(stringResource(R.string.restore_pick), onRestoreBackup, "settings_restore_backup")
         }
     }
     val shareIntent = shareBackupState?.shareIntent

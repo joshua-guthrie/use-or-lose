@@ -38,6 +38,16 @@ class SetupFlowTest : CalendarUiTestBase() {
     }
 
     @Test
+    fun welcomeOffersBothSetupAndRestore() {
+        setAppContent()
+        waitForWelcome()
+        // T-DATA-RESTORE-02: the Welcome offers Set up leave year and
+        // Restore backup side by side.
+        composeRule.onNodeWithTag("welcome_setup").assertIsDisplayed()
+        composeRule.onNodeWithTag("welcome_restore").assertIsDisplayed()
+    }
+
+    @Test
     fun firstUseWelcomeCreatesAManualYearAndOpensTheCalendar() {
         setAppContent()
         waitForWelcome()

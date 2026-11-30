@@ -1,6 +1,7 @@
 package com.westmouthbay.useorlose.core
 
 import com.chaquo.python.Python
+import com.westmouthbay.useorlose.storage.StorageSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -71,8 +72,55 @@ data class MaintenanceResult(
     val preview: JSONObject,
 )
 
+/** The restore-review conflict row (T-DATA-RESTORE-01). */
+data class RestoreConflict(
+    val code: String,
+    val message: String,
+    val date: String?,
+    val category: String?,
+    val currentHours: Double?,
+    val incomingHours: Double?,
+)
+
+/** One planned restore change. */
+data class RestoreChange(
+    val file: String,
+    val action: String,
+    val year: Int?,
+    val addedRecords: Int?,
+    val removedRecords: Int?,
+)
+
+/** The planner summary for the restore review. */
+data class RestoreSummary(
+    val status: String,
+    val mode: String,
+    val token: String,
+    val affectedYears: List<Int>,
+    val changes: List<RestoreChange>,
+    val warnings: List<String>,
+    val conflicts: List<RestoreConflict>,
+    val files: Map<String, String>,
+) {
+    val blocked: Boolean get() = status == "blocked"
+}
+
 /** The maintenance surface (fakes in tests). */
 interface MaintenanceRead {
+    suspend fun restorePreview(
+        snapshot: StorageSnapshot,
+        archiveText: String,
+        mode: String,
+        archiveIdentity: String,
+    ): RestoreSummary
+
+    suspend fun restoreApply(
+        snapshot: StorageSnapshot,
+        archiveText: String,
+        mode: String,
+        archiveIdentity: String,
+    ): RestoreSummary
+
     suspend fun carryoverStatus(year: Int?, store: StoreFiles, configJson: String?): CarryoverStatusResult
     suspend fun acknowledgeCarryover(year: Int, store: StoreFiles, configJson: String?): MaintenanceResult
     suspend fun reconcilePreview(year: Int, store: StoreFiles, configJson: String?): ReconcilePreview
@@ -144,6 +192,92 @@ class MaintenanceBridge : MaintenanceRead {
         }
         MaintenanceResult(files = files, preview = result.optJSONObject("preview") ?: JSONObject())
     }
+
+    private suspend fun restore(
+        snapshot: StorageSnapshot,
+        archiveText: String,
+        mode: String,
+        archiveIdentity: String,
+        apply: Boolean,
+    ): RestoreSummary = withContext(Dispatchers.IO) {
+        val request = JSONObject()
+            .put("operation", if (apply) "restore_apply" else "restore_preview")
+            .put("files", StoreFiles(snapshot.files).toJson())
+            .put("archive", archiveText)
+            .put("mode", mode)
+            .put("current_identity", snapshot.generationId)
+            .put("archive_identity", archiveIdentity)
+        val result = invoke(request)
+        parseSummary(result)
+    }
+
+    private fun parseSummary(result: MaintenanceResult): RestoreSummary {
+        val preview = result.preview
+        val conflicts = mutableListOf<RestoreConflict>()
+        preview.optJSONArray("conflicts")?.let { array ->
+            for (index in 0 until array.length()) {
+                val row = array.getJSONObject(index)
+                conflicts += RestoreConflict(
+                    code = row.optString("code"),
+                    message = row.optString("message"),
+                    date = row.optString("date", "").takeIf { it.isNotBlank() },
+                    category = row.optString("category", "").takeIf { it.isNotBlank() },
+                    currentHours = if (row.has("current_hours")) row.optDouble("current_hours") else null,
+                    incomingHours = if (row.has("incoming_hours")) row.optDouble("incoming_hours") else null,
+                )
+            }
+        }
+        val changes = mutableListOf<RestoreChange>()
+        preview.optJSONArray("changes")?.let { array ->
+            for (index in 0 until array.length()) {
+                val row = array.getJSONObject(index)
+                changes += RestoreChange(
+                    file = row.optString("file"),
+                    action = row.optString("action"),
+                    year = if (row.has("year")) row.optInt("year") else null,
+                    addedRecords = if (row.has("added_records")) row.optInt("added_records") else null,
+                    removedRecords = if (row.has("removed_records")) row.optInt("removed_records") else null,
+                )
+            }
+        }
+        val warnings = mutableListOf<String>()
+        preview.optJSONArray("warnings")?.let { array ->
+            for (index in 0 until array.length()) {
+                val row = array.getJSONObject(index)
+                warnings += row.optString("code") + ": " + row.optString("message")
+            }
+        }
+        val years = mutableListOf<Int>()
+        preview.optJSONArray("affected_years")?.let { array ->
+            for (index in 0 until array.length()) {
+                years += array.getInt(index)
+            }
+        }
+        return RestoreSummary(
+            status = preview.optString("status"),
+            mode = preview.optString("mode"),
+            token = preview.optString("token"),
+            affectedYears = years,
+            changes = changes,
+            warnings = warnings,
+            conflicts = conflicts,
+            files = result.files,
+        )
+    }
+
+    override suspend fun restorePreview(
+        snapshot: StorageSnapshot,
+        archiveText: String,
+        mode: String,
+        archiveIdentity: String,
+    ): RestoreSummary = restore(snapshot, archiveText, mode, archiveIdentity, apply = false)
+
+    override suspend fun restoreApply(
+        snapshot: StorageSnapshot,
+        archiveText: String,
+        mode: String,
+        archiveIdentity: String,
+    ): RestoreSummary = restore(snapshot, archiveText, mode, archiveIdentity, apply = true)
 
     override suspend fun carryoverStatus(year: Int?, store: StoreFiles, configJson: String?): CarryoverStatusResult =
         withContext(Dispatchers.IO) {

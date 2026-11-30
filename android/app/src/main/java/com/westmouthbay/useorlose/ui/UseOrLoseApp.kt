@@ -19,12 +19,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -33,6 +37,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.calendar.BalanceDatePicker
 import com.westmouthbay.useorlose.calendar.BalanceScreen
@@ -54,6 +60,8 @@ import com.westmouthbay.useorlose.calendar.ChartScreen
 import com.westmouthbay.useorlose.calendar.ChartViewModel
 import com.westmouthbay.useorlose.calendar.MonthReportScreen
 import com.westmouthbay.useorlose.calendar.MonthReportViewModel
+import com.westmouthbay.useorlose.calendar.RestoreReviewScreen
+import com.westmouthbay.useorlose.calendar.RestoreViewModel
 import com.westmouthbay.useorlose.calendar.ReportsViewModel
 import com.westmouthbay.useorlose.calendar.ShareBackupViewModel
 import com.westmouthbay.useorlose.calendar.YearOverYearScreen
@@ -70,6 +78,8 @@ import com.westmouthbay.useorlose.calendar.WelcomeScreen
 import com.westmouthbay.useorlose.core.AppDependencies
 import java.time.LocalDate
 import java.time.YearMonth
+
+private const val MAX_RESTORE_BYTES = 20 * 1024 * 1024
 
 /**
  * The app root: bottom bar with the three destinations from the mockups
@@ -134,9 +144,44 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
         factory = ShareBackupViewModel.factory(dependencies),
     )
     val shareBackupState by shareBackupViewModel.state.collectAsState()
+    val restoreViewModel: RestoreViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = RestoreViewModel.factory(dependencies),
+    )
     val calendarState by calendarViewModel.state.collectAsState()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
+
+    // The Restore backup picker (I17): ACTION_OPEN_DOCUMENT for JSON feeds
+    // the decoded text to the restore review.
+    val pickerLauncher = rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri: android.net.Uri? ->
+        if (uri != null) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                val text = runCatching {
+                    dependencies.appContext?.contentResolver?.openInputStream(uri)?.use { input ->
+                        val bytes = input.readBytes()
+                        require(bytes.size <= MAX_RESTORE_BYTES) { "The backup is too large." }
+                        String(bytes, Charsets.UTF_8)
+                    }
+                }.getOrNull()
+                if (text != null) {
+                    restoreViewModel.beginWithText(text)
+                    withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        navController.navigate(AppRoutes.RESTORE_REVIEW)
+                    }
+                }
+            }
+        }
+    }
+    var pickerRequested by remember { mutableStateOf(false) }
+    LaunchedEffect(pickerRequested) {
+        if (pickerRequested) {
+            pickerRequested = false
+            pickerLauncher.launch(arrayOf("application/json"))
+        }
+    }
     val currentRoute = backStackEntry?.destination?.route
 
     LaunchedEffect(Unit) {
@@ -218,6 +263,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
             }
             composable(AppRoutes.WELCOME) {
                 WelcomeScreen(
+                    onOpenRestore = { pickerRequested = true },
                     onOpenSetup = {
                         val today = calendarViewModel.state.value.today ?: LocalDate.now()
                         setupViewModel.begin(
@@ -473,6 +519,18 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onBack = { navController.popBackStack() },
                 )
             }
+            composable(AppRoutes.RESTORE_REVIEW) {
+                RestoreReviewScreen(
+                    viewModel = restoreViewModel,
+                    onBack = { navController.popBackStack() },
+                    onApplied = {
+                        navController.navigate(AppRoutes.CALENDAR) {
+                            popUpTo(AppRoutes.CALENDAR) { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
             composable(AppRoutes.YEAR_OVER_YEAR) {
                 LaunchedEffect(Unit) {
                     val today = calendarViewModel.state.value.today ?: LocalDate.now()
@@ -523,6 +581,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         val today = calendarViewModel.state.value.today ?: LocalDate.now()
                         shareBackupViewModel.prepare(today)
                     },
+                    onRestoreBackup = { pickerRequested = true },
                     shareBackupState = shareBackupState,
                     onConfirmShareBackup = shareBackupViewModel::share,
                     onConsumeShareIntent = shareBackupViewModel::consumeShareIntent,

@@ -30,8 +30,8 @@ import com.westmouthbay.useorlose.R
 @Composable
 fun WelcomeScreen(
     onOpenSetup: () -> Unit,
+    onOpenRestore: () -> Unit = {},
 ) {
-    var restoreNote by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -72,17 +72,9 @@ fun WelcomeScreen(
             Spacer(Modifier.height(12.dp))
             PrimaryAction(
                 text = stringResource(R.string.welcome_restore),
-                onClick = { restoreNote = true },
+                onClick = onOpenRestore,
                 modifier = Modifier.padding(vertical = 4.dp).testTag("welcome_restore"),
             )
-            if (restoreNote) {
-                Text(
-                    text = stringResource(R.string.restore_placeholder_note),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 4.dp),
-                )
-            }
             Spacer(Modifier.height(8.dp))
             SecondaryAction(
                 text = stringResource(R.string.welcome_setup),
