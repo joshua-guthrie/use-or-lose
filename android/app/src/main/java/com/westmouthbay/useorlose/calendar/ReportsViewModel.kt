@@ -25,6 +25,8 @@ data class ReportsUiState(
     val result: ReportsResult? = null,
     val loading: Boolean = false,
     val error: CoreError? = null,
+    /** The report-year selector (T-PREF-YEAR-01): the available years. */
+    val years: List<Int> = emptyList(),
 )
 
 /**
@@ -62,6 +64,28 @@ class ReportsViewModel(
     }
 
     fun begin(year: Int, localDate: LocalDate) {
+        _state.update { it.copy(loading = true, error = null) }
+        launchRead {
+            val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
+            val years = snapshot?.files?.keys
+                ?.filter { it.startsWith("leave_years/") && it.endsWith(".json") }
+                ?.mapNotNull { it.removePrefix("leave_years/").removeSuffix(".json").toIntOrNull() }
+                ?.sorted()
+                ?: emptyList()
+            _state.update { it.copy(years = years) }
+        }
+        load(year, localDate)
+    }
+
+    /** Switches the report year without changing any ledger data. */
+    fun selectYear(year: Int, localDate: LocalDate) {
+        if (year == _state.value.result?.year) {
+            return
+        }
+        load(year, localDate)
+    }
+
+    private fun load(year: Int, localDate: LocalDate) {
         _state.update { it.copy(loading = true, error = null) }
         launchRead {
             val snapshot = (store.open() as? OpenResult.Ready)?.snapshot

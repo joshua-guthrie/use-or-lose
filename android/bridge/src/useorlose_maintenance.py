@@ -358,6 +358,42 @@ def _restore_plan(body: dict, apply: bool):
     return writes, summary
 
 
+def _repair_plan(body: dict, apply: bool):
+    """The legacy-opening repair (T-DATA-REPAIR-01) over the shared
+    normalization; preview lists the changed files, apply returns them."""
+    files = _parse_files(body)
+    from useorlose.storage import remove_legacy_transaction_history
+
+    writes = {}
+    preview_rows = []
+    for name in sorted(files):
+        if not name.startswith("leave_years/") or not name.endswith(".json"):
+            continue
+        import copy
+
+        ledger = copy.deepcopy(files[name])
+        if remove_legacy_transaction_history(ledger):
+            writes[name] = json.dumps(ledger, sort_keys=True)
+            preview_rows.append({"file": name, "action": "normalize"})
+    preview = {
+        "kind": "repair",
+        "changes": preview_rows,
+        "ready": True,
+        "token": "repair",
+    }
+    if not apply:
+        writes = {}
+    return writes, preview
+
+
+def _repair_preview(body: dict):
+    return _repair_plan(body, apply=False)
+
+
+def _repair_apply(body: dict):
+    return _repair_plan(body, apply=True)
+
+
 def _restore_preview(body: dict):
     return _restore_plan(body, apply=False)
 
@@ -367,6 +403,8 @@ def _restore_apply(body: dict):
 
 
 _OPERATIONS = {
+    "repair_preview": _repair_preview,
+    "repair_apply": _repair_apply,
     "restore_preview": _restore_preview,
     "restore_apply": _restore_apply,
     "carryover_status": _carryover_status,

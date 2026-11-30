@@ -228,6 +228,13 @@
     <string name="help_about_title">About</string>
     <string name="help_about_body">Use or Lose tracks federal leave. This is the Android app.</string>
     <string name="help_website">Project website (opens externally)</string>
+    <string name="repair_title">Repair legacy data</string>
+    <string name="repair_body">Legacy backups can carry superseded opening history. The repair removes only that generated representation and keeps genuine activity.</string>
+    <string name="repair_will_normalize">will normalize</string>
+    <string name="repair_apply">Apply repair</string>
+    <string name="repair_done">The repair is complete.</string>
+    <string name="repair_nothing">Nothing to repair.</string>
+    <string name="reports_year_label">Year %1$d</string>
     <string name="day_label">Day</string>
     <string name="back">Back</string>
     <string name="maintenance_accrual_title">Change accrual</string>

@@ -51,6 +51,7 @@ fun MaintenanceSettingsScreen(
     onShareBackup: () -> Unit = {},
     onRestoreBackup: () -> Unit = {},
     onDataCheck: () -> Unit = {},
+    onRepair: () -> Unit = {},
     onHelp: () -> Unit = {},
     shareBackupState: ShareBackupUiState? = null,
     onConfirmShareBackup: () -> Unit = {},
@@ -113,6 +114,7 @@ fun MaintenanceSettingsScreen(
             }, "settings_share_backup")
             MaintenanceRow(stringResource(R.string.restore_pick), onRestoreBackup, "settings_restore_backup")
             MaintenanceRow(stringResource(R.string.data_check_title), onDataCheck, "settings_data_check")
+            MaintenanceRow(stringResource(R.string.repair_title), onRepair, "settings_repair")
             MaintenanceRow(stringResource(R.string.help_title), onHelp, "settings_help")
         }
     }

@@ -121,6 +121,10 @@ interface MaintenanceRead {
         archiveIdentity: String,
     ): RestoreSummary
 
+    suspend fun repairPreview(snapshot: StorageSnapshot): MaintenanceResult
+
+    suspend fun repairApply(snapshot: StorageSnapshot): MaintenanceResult
+
     suspend fun carryoverStatus(year: Int?, store: StoreFiles, configJson: String?): CarryoverStatusResult
     suspend fun acknowledgeCarryover(year: Int, store: StoreFiles, configJson: String?): MaintenanceResult
     suspend fun reconcilePreview(year: Int, store: StoreFiles, configJson: String?): ReconcilePreview
@@ -263,6 +267,20 @@ class MaintenanceBridge : MaintenanceRead {
             conflicts = conflicts,
             files = result.files,
         )
+    }
+
+    override suspend fun repairPreview(snapshot: StorageSnapshot): MaintenanceResult = withContext(Dispatchers.IO) {
+        val request = JSONObject()
+            .put("operation", "repair_preview")
+            .put("files", StoreFiles(snapshot.files).toJson())
+        invoke(request)
+    }
+
+    override suspend fun repairApply(snapshot: StorageSnapshot): MaintenanceResult = withContext(Dispatchers.IO) {
+        val request = JSONObject()
+            .put("operation", "repair_apply")
+            .put("files", StoreFiles(snapshot.files).toJson())
+        invoke(request)
     }
 
     override suspend fun restorePreview(

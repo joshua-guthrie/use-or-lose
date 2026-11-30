@@ -92,6 +92,16 @@ class CalendarViewModelTest {
         )
 
     private class FakeMaintenance : com.westmouthbay.useorlose.core.MaintenanceRead {
+        override suspend fun repairPreview(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+        ): com.westmouthbay.useorlose.core.MaintenanceResult =
+            com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject().put("changes", org.json.JSONArray()))
+
+        override suspend fun repairApply(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+        ): com.westmouthbay.useorlose.core.MaintenanceResult =
+            com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject().put("changes", org.json.JSONArray()))
+
         override suspend fun restorePreview(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             archiveText: String,

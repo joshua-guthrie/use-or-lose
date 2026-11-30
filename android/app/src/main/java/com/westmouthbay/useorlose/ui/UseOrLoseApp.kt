@@ -63,6 +63,8 @@ import com.westmouthbay.useorlose.calendar.MonthReportViewModel
 import com.westmouthbay.useorlose.calendar.RestoreReviewScreen
 import com.westmouthbay.useorlose.calendar.DataScreen
 import com.westmouthbay.useorlose.calendar.DataViewModel
+import com.westmouthbay.useorlose.calendar.RepairScreen
+import com.westmouthbay.useorlose.calendar.RepairViewModel
 import com.westmouthbay.useorlose.calendar.RestoreViewModel
 import com.westmouthbay.useorlose.calendar.ReportsViewModel
 import com.westmouthbay.useorlose.calendar.ShareBackupViewModel
@@ -154,6 +156,10 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     val dataViewModel: DataViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = DataViewModel.factory(dependencies),
+    )
+    val repairViewModel: RepairViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = RepairViewModel.factory(dependencies),
     )
     val calendarState by calendarViewModel.state.collectAsState()
 
@@ -534,6 +540,12 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onBack = { navController.popBackStack() },
                 )
             }
+            composable(AppRoutes.REPAIR) {
+                RepairScreen(
+                    viewModel = repairViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(AppRoutes.HELP) {
                 HelpScreen(
                     onBack = { navController.popBackStack() },
@@ -605,6 +617,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         navController.navigate(AppRoutes.PREFERENCES)
                     },
                     onDataCheck = { navController.navigate(AppRoutes.DATA_CHECK) },
+                    onRepair = { navController.navigate(AppRoutes.REPAIR) },
                     onHelp = { navController.navigate(AppRoutes.HELP) },
                     onShareBackup = {
                         val today = calendarViewModel.state.value.today ?: LocalDate.now()
