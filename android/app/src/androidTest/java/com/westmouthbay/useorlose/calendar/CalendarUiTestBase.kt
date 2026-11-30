@@ -51,6 +51,7 @@ abstract class CalendarUiTestBase {
             timeSource = CalendarDeveloperConfig.fixtureTimeSource,
             displaySettings = displaySettings(),
             appContext = context,
+            displayPrefs = com.westmouthbay.useorlose.calendar.DisplayPrefsStore(context),
         )
 
     @Before

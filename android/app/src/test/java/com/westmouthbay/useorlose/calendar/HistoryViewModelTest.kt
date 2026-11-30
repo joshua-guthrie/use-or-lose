@@ -117,6 +117,12 @@ class HistoryViewModelTest {
             localDate: LocalDate,
         ): String = "{}"
 
+
+        override suspend fun validate(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+        ): com.westmouthbay.useorlose.core.ValidationResult =
+            com.westmouthbay.useorlose.core.ValidationResult(emptyList())
+
         override suspend fun reports(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             year: Int,

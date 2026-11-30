@@ -25,6 +25,8 @@ object AppRoutes {
     const val MONTH_REPORT = "reports/month/{year}/{month}"
     const val YEAR_OVER_YEAR = "reports/year-over-year"
     const val RESTORE_REVIEW = "restore/review"
+    const val DATA_CHECK = "settings/data-check"
+    const val HELP = "settings/help"
     const val DAY_EDIT = "day_edit/{date}"
     const val DAY_ADD = "day_add/{date}"
     const val REPORTS = "reports"

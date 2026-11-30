@@ -59,6 +59,9 @@ interface CoreRead {
         localDate: LocalDate,
     ): BalanceSeriesResult
 
+    /** The read-only Data check (T-DATA-VALIDATE-01). */
+    suspend fun validate(snapshot: StorageSnapshot): ValidationResult
+
     /** The portable schema-v1 archive text (I16 D1-D3). */
     suspend fun exportBackup(
         snapshot: StorageSnapshot,
@@ -144,6 +147,26 @@ class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
             localDate,
         ),
     )
+
+    override suspend fun validate(snapshot: StorageSnapshot): ValidationResult {
+        val files = JSONObject()
+        for ((name, text) in snapshot.files) {
+            files.put(name, text)
+        }
+        val payload = JSONObject().put("schema_version", 1).put("files", files)
+        val raw = withContext(Dispatchers.IO) {
+            try {
+                python.getModule("useorlose_probe").callAttr("validate", payload.toString()).toString()
+            } catch (error: Throwable) {
+                throw CoreError.Unexpected("Validate call failed: ${error.message}", error)
+            }
+        }
+        val envelope = JSONObject(raw)
+        if (!envelope.optBoolean("ok")) {
+            throw CoreError.fromErrorObject(envelope.optJSONObject("error") ?: JSONObject())
+        }
+        return ValidationResult.fromJson(envelope.optJSONObject("result") ?: JSONObject())
+    }
 
     override suspend fun exportBackup(
         snapshot: StorageSnapshot,

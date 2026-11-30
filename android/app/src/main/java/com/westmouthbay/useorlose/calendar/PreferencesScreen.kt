@@ -18,7 +18,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,10 +43,15 @@ import com.westmouthbay.useorlose.R
 @Composable
 fun PreferencesScreen(
     viewModel: PreferencesViewModel,
+    displayPrefs: DisplayPrefsStore?,
+    onDisplaySettingsChanged: (CalendarDisplaySettings) -> Unit,
     onBack: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    var displaySettings by remember { mutableStateOf(displayPrefs?.load() ?: CalendarDisplaySettings()) }
+    var reminderOne by remember { mutableStateOf(displayPrefs?.loadReminderThresholds()?.contains(1) ?: true) }
+    var reminderThree by remember { mutableStateOf(displayPrefs?.loadReminderThresholds()?.contains(3) ?: true) }
 
     LaunchedEffect(state.published) {
         if (state.published) {
@@ -94,8 +104,45 @@ fun PreferencesScreen(
             if (state.loading) {
                 CircularProgressIndicator(modifier = Modifier.padding(vertical = 12.dp).height(20.dp))
             }
+            Text(
+                text = stringResource(R.string.preferences_display_heading),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+            )
+            DisplaySwitch(displaySettings.showHolidays, R.string.preferences_show_holidays, "preferences_show_holidays") {
+                displaySettings = displaySettings.copy(showHolidays = it)
+            }
+            DisplaySwitch(displaySettings.showPaydays, R.string.preferences_show_paydays, "preferences_show_paydays") {
+                displaySettings = displaySettings.copy(showPaydays = it)
+            }
+            DisplaySwitch(displaySettings.showPayPeriodEnds, R.string.preferences_show_period_ends, "preferences_show_period_ends") {
+                displaySettings = displaySettings.copy(showPayPeriodEnds = it)
+            }
+            DisplaySwitch(displaySettings.showAccruals, R.string.preferences_show_accruals, "preferences_show_accruals") {
+                displaySettings = displaySettings.copy(showAccruals = it)
+            }
+            Text(
+                text = stringResource(R.string.preferences_reminder_heading),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+            )
+            DisplaySwitch(reminderOne, R.string.preferences_reminder_one, "preferences_reminder_one") {
+                reminderOne = it
+            }
+            DisplaySwitch(reminderThree, R.string.preferences_reminder_three, "preferences_reminder_three") {
+                reminderThree = it
+            }
             Button(
-                onClick = viewModel::save,
+                onClick = {
+                    val thresholds = buildList {
+                        if (reminderOne) add(1)
+                        if (reminderThree) add(3)
+                    }
+                    displayPrefs?.save(displaySettings)
+                    displayPrefs?.saveReminderThresholds(thresholds)
+                    onDisplaySettingsChanged(displaySettings)
+                    viewModel.save()
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 8.dp)
@@ -105,6 +152,32 @@ fun PreferencesScreen(
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+@Composable
+private fun DisplaySwitch(
+    checked: Boolean,
+    labelRes: Int,
+    tag: String,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+    ) {
+        Text(
+            text = stringResource(labelRes),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        androidx.compose.material3.Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            modifier = Modifier.testTag(tag),
+        )
     }
 }
 

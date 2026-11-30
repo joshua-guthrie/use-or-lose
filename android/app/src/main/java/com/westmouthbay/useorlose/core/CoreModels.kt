@@ -451,6 +451,46 @@ data class YearOverYearResult(
     }
 }
 
+data class ValidationIssue(
+    val code: String,
+    val path: String,
+    val message: String,
+)
+
+data class YearValidation(
+    val year: Int,
+    val ok: Boolean,
+    val issues: List<ValidationIssue>,
+)
+
+data class ValidationResult(
+    val years: List<YearValidation>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ValidationResult = ValidationResult(
+            years = json.optJSONArray("years")?.let { array ->
+                (0 until array.length()).map { index ->
+                    val row = array.getJSONObject(index)
+                    YearValidation(
+                        year = row.getInt("year"),
+                        ok = row.optBoolean("ok"),
+                        issues = row.optJSONArray("issues")?.let { issueArray ->
+                            (0 until issueArray.length()).map { issueIndex ->
+                                val issue = issueArray.getJSONObject(issueIndex)
+                                ValidationIssue(
+                                    code = issue.optString("code"),
+                                    path = issue.optString("path"),
+                                    message = issue.optString("message"),
+                                )
+                            }
+                        } ?: emptyList(),
+                    )
+                }
+            } ?: emptyList(),
+        )
+    }
+}
+
 data class CategoryTotals(
     val earned: Double,
     val used: Double,

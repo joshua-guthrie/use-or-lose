@@ -61,11 +61,14 @@ import com.westmouthbay.useorlose.calendar.ChartViewModel
 import com.westmouthbay.useorlose.calendar.MonthReportScreen
 import com.westmouthbay.useorlose.calendar.MonthReportViewModel
 import com.westmouthbay.useorlose.calendar.RestoreReviewScreen
+import com.westmouthbay.useorlose.calendar.DataScreen
+import com.westmouthbay.useorlose.calendar.DataViewModel
 import com.westmouthbay.useorlose.calendar.RestoreViewModel
 import com.westmouthbay.useorlose.calendar.ReportsViewModel
 import com.westmouthbay.useorlose.calendar.ShareBackupViewModel
 import com.westmouthbay.useorlose.calendar.YearOverYearScreen
 import com.westmouthbay.useorlose.calendar.YearOverYearViewModel
+import com.westmouthbay.useorlose.ui.HelpScreen
 import com.westmouthbay.useorlose.ui.MaintenanceSettingsScreen
 import com.westmouthbay.useorlose.calendar.DayEditViewModel
 import com.westmouthbay.useorlose.calendar.DayScreen
@@ -147,6 +150,10 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     val restoreViewModel: RestoreViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = RestoreViewModel.factory(dependencies),
+    )
+    val dataViewModel: DataViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = DataViewModel.factory(dependencies),
     )
     val calendarState by calendarViewModel.state.collectAsState()
 
@@ -450,6 +457,8 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                 }
                 PreferencesScreen(
                     viewModel = preferencesViewModel,
+                    displayPrefs = dependencies.displayPrefs,
+                    onDisplaySettingsChanged = calendarViewModel::onDisplaySettingsChanged,
                     onBack = { navController.popBackStack() },
                 )
             }
@@ -519,6 +528,24 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onBack = { navController.popBackStack() },
                 )
             }
+            composable(AppRoutes.DATA_CHECK) {
+                DataScreen(
+                    viewModel = dataViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(AppRoutes.HELP) {
+                HelpScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenWebsite = {
+                        val intent = android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://www.westmouthbay.com/UseOrLose-application/"),
+                        )
+                        runCatching { activity.startActivity(intent) }
+                    },
+                )
+            }
             composable(AppRoutes.RESTORE_REVIEW) {
                 RestoreReviewScreen(
                     viewModel = restoreViewModel,
@@ -577,6 +604,8 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onPreferences = {
                         navController.navigate(AppRoutes.PREFERENCES)
                     },
+                    onDataCheck = { navController.navigate(AppRoutes.DATA_CHECK) },
+                    onHelp = { navController.navigate(AppRoutes.HELP) },
                     onShareBackup = {
                         val today = calendarViewModel.state.value.today ?: LocalDate.now()
                         shareBackupViewModel.prepare(today)

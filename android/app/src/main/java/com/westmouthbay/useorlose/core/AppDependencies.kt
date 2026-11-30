@@ -19,6 +19,7 @@ class AppDependencies(
     val timeSource: TimeSource,
     val displaySettings: CalendarDisplaySettings,
     val appContext: Context? = null,
+    val displayPrefs: com.westmouthbay.useorlose.calendar.DisplayPrefsStore? = null,
 ) {
     companion object {
         fun create(context: Context): AppDependencies {
@@ -26,12 +27,14 @@ class AppDependencies(
             if (!Python.isStarted()) {
                 Python.start(AndroidPlatform(applicationContext))
             }
+            val prefs = com.westmouthbay.useorlose.calendar.DisplayPrefsStore(applicationContext)
             return AppDependencies(
                 bridge = CoreBridge(Python.getInstance()),
                 store = StoreCoordinator(StorePaths.forContext(applicationContext)),
                 timeSource = TimeSource.system(),
-                displaySettings = CalendarDisplaySettings(),
+                displaySettings = prefs.load(),
                 appContext = applicationContext,
+                displayPrefs = prefs,
             )
         }
     }

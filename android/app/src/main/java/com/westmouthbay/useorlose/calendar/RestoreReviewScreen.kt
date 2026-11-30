@@ -65,7 +65,7 @@ fun RestoreReviewScreen(
         }
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {

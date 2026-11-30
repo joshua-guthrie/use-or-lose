@@ -234,7 +234,7 @@ fun CalendarScreen(
                     displayMonth = state.displayMonth,
                     selectedDay = state.selectedDay,
                     today = state.today,
-                    settings = viewModel.displaySettings,
+                    settings = state.displaySettings,
                     fullListMode = fullListMode,
                     periodNumberFor = { date -> month.payPeriods.firstOrNull { it.end == date }?.number },
                     yearEndFor = { date -> viewModel.leaveYearEndFor(date) },

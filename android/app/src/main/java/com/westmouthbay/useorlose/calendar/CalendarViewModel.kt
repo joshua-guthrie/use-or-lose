@@ -54,7 +54,9 @@ class CalendarViewModel(
 
     private val scope: CoroutineScope by lazy { providedScope ?: viewModelScope }
 
-    private val _state = MutableStateFlow(CalendarUiState())
+    private val _state = MutableStateFlow(
+        CalendarUiState(displaySettings = displaySettings),
+    )
     val state: StateFlow<CalendarUiState> = _state.asStateFlow()
 
     /** Jobs launched by [launchRead]; appended on the action thread and drained by [awaitIdle]. */
@@ -783,6 +785,11 @@ class CalendarViewModel(
                 )
             }
         }
+    }
+
+    /** Applies the edited calendar display preferences (I18 T-PREF-CAL-01). */
+    fun onDisplaySettingsChanged(settings: CalendarDisplaySettings) {
+        _state.update { it.copy(displaySettings = settings) }
     }
 
     /** Clears the one-shot Sharesheet handoff after the UI launches it. */

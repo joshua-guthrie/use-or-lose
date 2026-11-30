@@ -118,6 +118,8 @@ data class CalendarUiState(
     /** The Sharesheet handoff for the displayed month (T-CAL-SHARE-01). */
     val shareIntent: android.content.Intent? = null,
     val shareError: Boolean = false,
+    /** The live calendar display preferences (I18 T-PREF-CAL-01). */
+    val displaySettings: CalendarDisplaySettings = CalendarDisplaySettings(),
 ) {
     /** True when the committed cutoff is later than today; a UI label only. */
     val isProjected: Boolean
