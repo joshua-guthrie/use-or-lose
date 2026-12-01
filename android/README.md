@@ -4,21 +4,21 @@ The phone app for Use or Lose. It shares the desktop accounting core, keeps its 
 
 ## Status
 
-The product specification, acceptance plan, orchestration rules and the first implementation briefs are complete. I01 has landed: `android/` is a working Gradle project with the single `app` module, pinned toolchain, launch screen and device smoke test. Open the directory in Android Studio to work on it.
+The specification, acceptance plan and orchestration rules are complete, and the Android milestone board **I01–I20 is complete** (calendar, editing, history, maintenance, expirations, parental, preferences, reports, charts, share, share backup and restore). The release sits at the owner gate: the Play test-track manifest DRAFT is at `deliverables/0.1.0-test-draft.md`, and nothing has been signed or uploaded.
 
 | Track | State |
 | --- | --- |
-| Product specification and parity | Specification v1.3 (November 26, 2026: internal-identifier rename). Menu review approved November 23, 2026 |
+| Product specification and parity | Specification v1.4 (I19 rehearsal). Menu review approved November 23, 2026 |
 | Orchestration specification | Complete; OR01 pilot not started |
-| Implementation briefs | I01–I08 complete; next is I09 (history and corrections) |
-| Android project | I08 complete — day editing (group editor, save review with exact IDs, add entry, editor resume after setup). 56 unit and 87 device tests pass; visual loop PASS on every screen through I08 |
-| Fixtures | Calendar 2026 store, Carryover source, Editable day store, golden outputs, malformed-store variants and the marker overlap fixture under `qa/` (builder emits each; digests pinned in the per-fixture manifests) |
+| Implementation briefs | I01–I20 complete |
+| Android project | I20 complete. 112 device + 60 JVM tests and the T-NAV-MENU-01 walkthrough green; desktop 1082/3. Pending pre-release gates: physical handset (TalkBack, large text, airplane mode, Sharesheet receivers), Windows-GUI round trip, mockup visual compares |
+| Fixtures | Calendar 2026, Carryover, Editable day, History, Marker overlap, golden outputs and malformed-store variants under `qa/` (builder emits each; digests pinned in the per-fixture manifests) |
 
 Keep this file current. Each milestone replaces planned commands and toolchain values with the tested values from its report.
 
 ## Open and run in Android Studio
 
-Step-by-step, verified on this host (Ubuntu x86-64). The project is pre-Play maturity (I08 of I20): it opens, builds and runs in the emulator today, but release builds, signing and Play uploads belong to I19/I20.
+Step-by-step, verified on this host (Ubuntu x86-64). The project is feature-complete (I20 of I20): it opens, builds and runs in the emulator today. Release builds, signing and Play uploads wait on the owner's approval (see `deliverables/0.1.0-test-draft.md`).
 
 ### 1. One-time prerequisites
 
@@ -49,20 +49,20 @@ The first build creates the local Python venv only if it doesn't exist — the r
 
 The app's frozen-clock developer config and the pinned fixtures are wired for the test harness; a plain interactive run starts from an **empty store** and walks the real first-use flow (Welcome → Set up leave year → Calendar).
 
-1. **Create the development AVD** (name, device and profile are pinned so tests and captures match):
+1. **Create the development AVD if it does not exist** (name, device and profile are pinned so tests and captures match). It already exists on this host — check with `~/Android/Sdk/emulator/emulator -list-avds` and skip to step 2 if `fedleave_test` is listed. Otherwise:
    - Android Studio: **Device Manager → Create Virtual Device** → *Pixel 5* → system image **API 36, google_apis, x86_64** → name it **`fedleave_test`**.
    - Or from the terminal: `avdmanager create avd -n fedleave_test -k "system-images;android-36;google_apis;x86_64" -d pixel_5`.
-2. **Boot it** (from a terminal; stop the Gradle daemon first on memory-constrained hosts like this one):
+2. **Boot it with a visible window** (stop the Gradle daemon first on memory-constrained hosts like this one):
    ```bash
    ./gradlew --stop
-   ~/Android/Sdk/emulator/emulator -avd fedleave_test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect &
+   ~/Android/Sdk/emulator/emulator -avd fedleave_test &
    ```
-   Wait until `adb shell getprop sys.boot_completed` prints `1`.
+   Wait until `adb shell getprop sys.boot_completed` prints `1`. (The headless flags `-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect` are for CI/capture runs only — leave them off when you want to see and touch the app.)
 3. **Run the app**:
    - In Studio: select the `app` configuration and the booted device, press **Run ▸**.
    - Or from the terminal: `./gradlew :app:installDebug && adb shell am start -n com.westmouthbay.useorlose/.MainActivity`.
-4. **What you'll see**: the Welcome screen (**Set up leave year**; Restore backup arrives in I17). Walk the setup (start-of-year or Today balances; carryover appears when a prior year exists) and land on the Calendar. Tap a day for the read-only day route and **Edit activity / Add entry** for the I08 editor.
-5. **See the fixture data instead of an empty store**: the pinned fixtures (Calendar 2026, Carryover, Editable day) are imported by the connected tests, not by the interactive app. Run the device suite to exercise them end-to-end, or `adb pull` the app-private store after a test run (`android/qa/pull-evidence.sh`) to inspect the exact bytes.
+4. **What you'll see**: the Welcome screen (**Set up leave year**). Walk the setup (start-of-year or Today balances; carryover appears when a prior year exists) and land on the Calendar. From there you can exercise the whole feature set: tap a day for the day route, **Edit activity / Add entry**, the Transactions history and correction, the Calendar menu (Share, Force Balance, expiring-leave reminders), the Reports tab (month report, year-over-year, charts), and Settings (parental details, accounting preferences, display preferences, Data: share backup / restore backup / data check, Help and about).
+5. **See the fixture data instead of an empty store**: the pinned fixtures (Calendar 2026, Carryover, Editable day, History, Marker overlap) are imported by the connected tests, not by the interactive app. Run the device suite to exercise them end-to-end, or `adb pull` the app-private store after a test run (`android/qa/pull-evidence.sh`) to inspect the exact bytes. The evidence screenshots the suite captures are the same screens the interactive app shows.
 
 ### 5. Run the tests
 
@@ -73,9 +73,9 @@ The app's frozen-clock developer config and the pinned fixtures are wired for th
 
 Device evidence screenshots land in the app files dir; refresh the local copies with `android/qa/pull-evidence.sh` after each run (keep `android.injected.androidTest.leaveApksInstalledAfterRun=true` in `gradle.properties`).
 
-## Compile and test## Compile and test
+## Compile and test
 
-Run from `android/` with `JAVA_HOME` pointing at the pinned JDK and the repository virtual environment on `PATH` (Chaquopy's host Python must match the app's Python 3.13). On Windows use `gradlew.bat` for the same tasks. All of these passed in I01 and I02:
+Run from `android/` with `JAVA_HOME` pointing at the pinned JDK and the repository virtual environment on `PATH` (Chaquopy's host Python must match the app's Python 3.13). On Windows use `gradlew.bat` for the same tasks. All of these pass on the current I20 candidate:
 
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
@@ -110,7 +110,7 @@ Rebuild the pinned Android fixtures instead of editing them by hand:
 
 The builder prints the fixture tree digest. It must stay `03e9e1757f73015b356b900703a13a88390e854f274c7bce78bd2f9f00c7aea9`; see [the manifest](qa/fixtures/calendar-2026.manifest.json). The builder also emits the marker overlap fixture under `qa/fixtures/marker-fixture/` (digest `d60bd8d0…`, manifest `qa/fixtures/calendar-markers.manifest.json`). Device evidence captures land in the app files dir during the connected suite; keep `android.injected.androidTest.leaveApksInstalledAfterRun=true` and refresh them with `android/qa/pull-evidence.sh` after every run so the local evidence always matches the latest build.
 
-Release builds, signing, Play uploads and device release rehearsal belong to I19 and I20. Do not commit `local.properties`, keystores, APKs, AABs or machine-specific SDK paths. [Google Play delivery](specification/chapters/06-delivery/06-01-google-play.md)
+Release builds, signing and Play uploads are owner-gated — the candidate shape and pending gates are in `deliverables/0.1.0-test-draft.md`. Do not commit `local.properties`, keystores, APKs, AABs or machine-specific SDK paths. [Google Play delivery](specification/chapters/06-delivery/06-01-google-play.md)
 
 ## Architecture
 
