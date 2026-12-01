@@ -6,10 +6,12 @@ import com.westmouthbay.useorlose.core.DatedBalanceRequest
 import com.westmouthbay.useorlose.core.DatedBalanceResult
 import com.westmouthbay.useorlose.core.DateRequest
 import com.westmouthbay.useorlose.core.DayActivityResult
+import com.westmouthbay.useorlose.core.MaintenanceResult
 import com.westmouthbay.useorlose.core.MonthViewRequest
 import com.westmouthbay.useorlose.core.MonthViewResult
 import com.westmouthbay.useorlose.core.PayPeriodDetailResult
 import com.westmouthbay.useorlose.core.PeriodInfo
+import com.westmouthbay.useorlose.core.StoreFiles
 import com.westmouthbay.useorlose.core.TimeSource
 import com.westmouthbay.useorlose.storage.PublishResult
 import com.westmouthbay.useorlose.storage.StorageSnapshot
@@ -20,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -122,7 +125,69 @@ class CalendarViewModelTest {
         )
     }
 
-    private class FakeMaintenance : com.westmouthbay.useorlose.core.MaintenanceRead {
+    @Test
+    fun forceBalanceRequiresASecondReviewWhenTheLedgerChanges() = runBlocking {
+        val (root, store) = publishedStore()
+        val first = (store.open() as com.westmouthbay.useorlose.storage.OpenResult.Ready).snapshot
+        val path = "leave_years/2026.json"
+        val maintenance = object : FakeMaintenance() {
+            override suspend fun forceBalance(
+                year: Int,
+                date: LocalDate,
+                category: String,
+                hours: Double,
+                comment: String,
+                store: StoreFiles,
+            ): MaintenanceResult {
+                val ledger = JSONObject(store.files.getValue(path))
+                val current = if (ledger.toString().contains("intervening-entry")) 88.0 else 90.0
+                val delta = hours - current
+                ledger.put("synthetic_reviewed_adjustment", delta)
+                return MaintenanceResult(mapOf(path to ledger.toString()), JSONObject().put("adjustment", delta))
+            }
+        }
+        val vm = MaintenanceViewModel(
+            maintenance = maintenance,
+            bridge = standardBridge(),
+            store = store,
+            providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+        )
+        vm.beginForceBalance(2026)
+        vm.onDateChanged(jan16.toString())
+        vm.onCategoryChanged("annual")
+        vm.onHoursChanged("80")
+        vm.onReasonChanged("Synthetic reviewed target")
+        vm.submit()
+        vm.awaitIdle()
+        assertEquals(-10.0, checkNotNull(vm.state.value.preview).preview.getDouble("adjustment"), 0.0)
+
+        val concurrentLedger = JSONObject(first.files.getValue(path))
+        concurrentLedger.getJSONArray("transactions").put(
+            JSONObject().put("id", "intervening-entry").put("date", jan16.toString())
+                .put("category", "annual").put("direction", "used").put("hours", 2.0),
+        )
+        val concurrent = StoreCandidate(first.files).put(path, concurrentLedger.toString())
+        val second = store.publish(concurrent, first.generationId, "concurrent") as PublishResult.Published
+        val before = storeTree(root)
+
+        vm.applyReviewed()
+        vm.awaitIdle()
+        assertFalse(vm.state.value.published)
+        assertTrue(vm.state.value.stale)
+        assertEquals(second.generationId, vm.state.value.previewedBase)
+        assertEquals(-8.0, checkNotNull(vm.state.value.preview).preview.getDouble("adjustment"), 0.0)
+        assertEquals(before, storeTree(root))
+
+        vm.applyReviewed()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.published)
+        val after = (store.open() as com.westmouthbay.useorlose.storage.OpenResult.Ready).snapshot
+        val applied = after.files.getValue(path)
+        assertTrue(applied.contains("intervening-entry"))
+        assertEquals(-8.0, JSONObject(applied).getDouble("synthetic_reviewed_adjustment"), 0.0)
+    }
+
+    private open class FakeMaintenance : com.westmouthbay.useorlose.core.MaintenanceRead {
         override suspend fun repairPreview(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
         ): com.westmouthbay.useorlose.core.MaintenanceResult =

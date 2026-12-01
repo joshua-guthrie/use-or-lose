@@ -16,10 +16,13 @@ import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.PublishResult
 import com.westmouthbay.useorlose.storage.StoreCandidate
 import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StoreDigest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -80,9 +83,12 @@ class SetupViewModelTest {
         val requests = mutableListOf<Pair<String, String>>()
         var failPreview = false
         var includeConfig = false
+        var beforeManual: suspend (ManualCreateRequest) -> Unit = {}
+        var beforeToday: (TodayCreateRequest) -> Unit = {}
 
         override suspend fun previewManual(request: ManualCreateRequest): CreationResult {
             requests += "manual" to request.leaveYearStart.toString()
+            beforeManual(request)
             if (failPreview) {
                 throw com.westmouthbay.useorlose.core.CoreError.Read(
                     "INVALID_HOURS",
@@ -114,6 +120,7 @@ class SetupViewModelTest {
 
         override suspend fun previewToday(request: TodayCreateRequest): CreationResult {
             requests += "today" to request.today.toString()
+            beforeToday(request)
             return CreationResult(
                 files = mapOf(
                     "leave_years/${request.year}.json" to testLedger(request.year, request.leaveYearStart.toString()),
@@ -426,6 +433,109 @@ class SetupViewModelTest {
         assertTrue(vm.state.value.stale)
         val files = (coordinator.open() as OpenResult.Ready).snapshot.files
         assertFalse(files.containsKey("leave_years/2027.json"))
+        assertEquals(StoreDigest.treeOfStrings(files), vm.state.value.previewedBase)
+        assertEquals(2, bridge.requests.size)
+        vm.onConfirm()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.published)
+        val after = (coordinator.open() as OpenResult.Ready).snapshot.files
+        assertEquals(files.getValue("config.json"), after.getValue("config.json"))
+        assertTrue(after.containsKey("leave_years/2027.json"))
+    }
+
+    @Test
+    fun manualPreviewCannotAdoptANewerBaseOrOverwriteItsDestination() = runBlocking {
+        val root = tmp.newFolder("store")
+        val store = StoreCoordinator(root)
+        val original = mapOf(
+            "config.json" to """{"schema_version":1,"defaults":{}}""",
+            "leave_years/2026.json" to testLedger(2026, "2026-01-11"),
+        )
+        val first = store.publish(StoreCandidate(original), null, "base") as PublishResult.Published
+        val started = CompletableDeferred<ManualCreateRequest>()
+        val finish = CompletableDeferred<Unit>()
+        val bridge = FakeCreation().apply {
+            beforeManual = {
+                started.complete(it)
+                finish.await()
+            }
+        }
+        val vm = viewModel(store, bridge)
+        vm.begin(proposal(), resumeDate = null)
+        vm.onChooseStartOfYear()
+        vm.onPreview()
+        assertEquals(original.getValue("config.json"), withTimeout(5_000) { started.await() }.configJson)
+
+        val concurrent = StoreCandidate(original)
+            .put("config.json", """{"schema_version":1,"marker":"competing"}""")
+            .put("leave_years/2027.json", testLedger(2027, "2027-01-10"))
+        assertTrue(store.publish(concurrent, first.generationId, "competing") is PublishResult.Published)
+        val before = storeTree(root)
+        finish.complete(Unit)
+        vm.awaitIdle()
+        assertEquals(first.generationId, vm.state.value.previewedBase)
+
+        vm.onConfirm()
+        vm.awaitIdle()
+        assertFalse(vm.state.value.published)
+        assertEquals("DESTINATION_EXISTS", vm.state.value.error?.code)
+        assertNull(vm.state.value.previewedFiles)
+        assertEquals(before, storeTree(root))
+    }
+
+    @Test
+    fun cancelledManualPreviewDoesNotReopenItsReview() = runBlocking {
+        val root = tmp.newFolder("store")
+        val store = StoreCoordinator(root)
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val bridge = FakeCreation().apply {
+            beforeManual = {
+                started.complete(Unit)
+                finish.await()
+            }
+        }
+        val vm = viewModel(store, bridge)
+        vm.begin(proposal(), resumeDate = null)
+        vm.onChooseStartOfYear()
+        vm.onPreview()
+        withTimeout(5_000) { started.await() }
+        vm.onCancel()
+        finish.complete(Unit)
+        vm.awaitIdle()
+        vm.onConfirm()
+
+        assertEquals(SetupStep.METHOD, vm.state.value.step)
+        assertNull(vm.state.value.previewedFiles)
+        assertEquals(OpenResult.Empty, store.open())
+    }
+
+    @Test
+    fun midnightDuringTodayPreviewKeepsTheDateAndInputsBoundToTheReview() = runBlocking {
+        val store = StoreCoordinator(tmp.newFolder("store"))
+        var today = "2026-02-10"
+        val bridge = FakeCreation().apply { beforeToday = { today = "2026-02-11" } }
+        val vm = SetupViewModel(
+            creation = bridge,
+            store = store,
+            timeSource = TimeSource { LocalDate.parse(today) },
+            providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+        )
+        vm.begin(proposal(), resumeDate = null)
+        vm.onChooseToday()
+        vm.onTargetChanged("annual", "80")
+        vm.onTargetChanged("sick", "24")
+        vm.onTargetChanged("credit", "2.25")
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals("2026-02-10", vm.state.value.previewedToday)
+
+        vm.onConfirm()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.stale)
+        assertEquals("2026-02-11", vm.state.value.previewedToday)
+        assertEquals(mapOf("annual" to 80.0, "sick" to 24.0, "credit" to 2.25), vm.state.value.preview?.openings)
+        assertEquals(OpenResult.Empty, store.open())
     }
 
     @Test

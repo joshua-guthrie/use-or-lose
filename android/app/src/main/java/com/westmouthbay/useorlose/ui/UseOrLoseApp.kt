@@ -328,7 +328,10 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                 }
                 SetupScreen(
                     viewModel = setupViewModel,
-                    onExit = { navController.popBackStack() },
+                    onExit = {
+                        setupViewModel.onCancel()
+                        navController.popBackStack()
+                    },
                     onCreated = {
                         calendarViewModel.refreshAfterSetup()
                         navController.popBackStack(AppRoutes.CALENDAR, inclusive = false)
@@ -445,7 +448,10 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                 }
                 MaintenanceScreen(
                     viewModel = maintenanceViewModel,
-                    onBack = { navController.popBackStack() },
+                    onBack = {
+                        if (kind == "force") maintenanceViewModel.backToForm()
+                        navController.popBackStack()
+                    },
                     onCreated = {
                         calendarViewModel.refreshAfterSetup()
                         navController.popBackStack(AppRoutes.CALENDAR, inclusive = false)

@@ -1,5 +1,6 @@
 package com.westmouthbay.useorlose.calendar
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,6 +62,7 @@ fun SetupScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    BackHandler(onBack = onExit)
 
     LaunchedEffect(state.published) {
         if (state.published) {
@@ -575,11 +577,13 @@ private fun ReviewStep(
         }
         null, SetupKind.CARRYOVER -> Unit
     }
-    PrimaryAction(
-        text = stringResource(R.string.setup_create),
-        onClick = viewModel::onConfirm,
-        modifier = Modifier.padding(vertical = 4.dp).testTag("setup_create"),
-    )
+    if (!state.loading && state.previewedFiles != null) {
+        PrimaryAction(
+            text = stringResource(R.string.setup_create),
+            onClick = viewModel::onConfirm,
+            modifier = Modifier.padding(vertical = 4.dp).testTag("setup_create"),
+        )
+    }
     SecondaryAction(
         text = if (state.previewKind == SetupKind.TODAY) {
             stringResource(R.string.setup_back_balances)

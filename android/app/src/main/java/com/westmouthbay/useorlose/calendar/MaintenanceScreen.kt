@@ -1,5 +1,6 @@
 package com.westmouthbay.useorlose.calendar
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +48,7 @@ fun MaintenanceScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    BackHandler(onBack = onBack)
 
     LaunchedEffect(state.published) {
         if (state.published) {
@@ -208,11 +210,13 @@ private fun ForceBalanceForm(viewModel: MaintenanceViewModel, state: Maintenance
                 }
             }
         }
-        MaintenanceAction(
-            text = stringResource(R.string.maintenance_apply),
-            onClick = viewModel::applyReviewed,
-            modifier = Modifier.padding(vertical = 4.dp).testTag("maintenance_apply"),
-        )
+        if (!state.loading) {
+            MaintenanceAction(
+                text = stringResource(R.string.maintenance_apply),
+                onClick = viewModel::applyReviewed,
+                modifier = Modifier.padding(vertical = 4.dp).testTag("maintenance_apply"),
+            )
+        }
         SecondaryAction(
             text = stringResource(R.string.history_back_details),
             onClick = viewModel::backToForm,

@@ -16,6 +16,7 @@ import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.PublishResult
 import com.westmouthbay.useorlose.storage.StoreCandidate
 import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StorePaths
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +48,7 @@ class SetupViewModel(
     val state: StateFlow<SetupUiState> = _state.asStateFlow()
 
     private val trackedJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
+    private var manualRequestId = 0
 
     private fun launchRead(block: suspend () -> Unit) {
         val job = scope.launch { block() }
@@ -57,7 +59,7 @@ class SetupViewModel(
     /** Test-only: wait for launched work to finish. */
     suspend fun awaitIdle() {
         while (true) {
-            val pending = trackedJobs.toList()
+            val pending = synchronized(trackedJobs) { trackedJobs.toList() }
             if (pending.isEmpty()) {
                 return
             }
@@ -65,12 +67,9 @@ class SetupViewModel(
         }
     }
 
-    /** The current store's config.json, when present, for the core builders. */
-    private suspend fun currentConfig(): String? =
-        (store.open() as? OpenResult.Ready)?.snapshot?.files?.get("config.json")
-
     /** Enter the flow from the welcome screen (resumeDate null) or an uncovered date. */
     fun begin(proposal: SetupProposal, resumeDate: String?) {
+        manualRequestId++
         // A fresh entry resets everything, including a prior published year:
         // consecutive missing years are created one flow at a time.
         val sourceYear = proposal.year - 1
@@ -91,25 +90,28 @@ class SetupViewModel(
         launchRead {
             val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
             val available = snapshot?.files?.containsKey("leave_years/$sourceYear.json") == true
-            _state.update { it.copy(carryoverSourceYear = sourceYear.takeIf { available }) }
+            _state.update {
+                if (it.year == proposal.year.toString()) it.copy(carryoverSourceYear = sourceYear.takeIf { available })
+                else it
+            }
         }
     }
 
-    fun onYearChanged(value: String) = _state.update { it.copy(year = value) }
+    fun onYearChanged(value: String) = changeManualDraft { it.copy(year = value) }
 
-    fun onStartChanged(value: String) = _state.update { it.copy(leaveYearStart = value) }
+    fun onStartChanged(value: String) = changeManualDraft { it.copy(leaveYearStart = value) }
 
-    fun onPayPeriodsChanged(value: Int) = _state.update { it.copy(payPeriods = value) }
+    fun onPayPeriodsChanged(value: Int) = changeManualDraft { it.copy(payPeriods = value) }
 
-    fun onAnnualAccrualChanged(value: String) = _state.update { it.copy(annualAccrual = value) }
+    fun onAnnualAccrualChanged(value: String) = changeManualDraft { it.copy(annualAccrual = value) }
 
-    fun onSickAccrualChanged(value: String) = _state.update { it.copy(sickAccrual = value) }
+    fun onSickAccrualChanged(value: String) = changeManualDraft { it.copy(sickAccrual = value) }
 
-    fun onOpeningChanged(category: String, value: String) = _state.update {
+    fun onOpeningChanged(category: String, value: String) = changeManualDraft {
         it.copy(openings = it.openings + (category to value))
     }
 
-    fun onTargetChanged(category: String, value: String) = _state.update {
+    fun onTargetChanged(category: String, value: String) = changeManualDraft {
         it.copy(todayTargets = it.todayTargets + (category to value))
     }
 
@@ -117,15 +119,15 @@ class SetupViewModel(
 
     fun onShowOtherTargets() = _state.update { it.copy(showOtherTargets = !it.showOtherTargets) }
 
-    fun onChooseStartOfYear() = _state.update {
+    fun onChooseStartOfYear() = changeManualDraft {
         it.copy(step = SetupStep.START_FORM, error = null, stale = false)
     }
 
-    fun onChooseToday() = _state.update {
+    fun onChooseToday() = changeManualDraft {
         it.copy(step = SetupStep.TODAY_FORM, error = null, stale = false)
     }
 
-    fun onBackToMethod() = _state.update {
+    fun onBackToMethod() = changeManualDraft {
         it.copy(
             step = SetupStep.METHOD,
             preview = null,
@@ -137,7 +139,7 @@ class SetupViewModel(
         )
     }
 
-    fun onBackToForm() = _state.update {
+    fun onBackToForm() = changeManualDraft {
         it.copy(
             step = if (it.previewKind == SetupKind.TODAY) SetupStep.TODAY_FORM else SetupStep.START_FORM,
             preview = null,
@@ -148,8 +150,14 @@ class SetupViewModel(
     }
 
     fun onCancel() {
+        manualRequestId++
         val resumeDate = _state.value.resumeDate
         _state.update { SetupUiState(resumeDate = resumeDate) }
+    }
+
+    private fun changeManualDraft(change: (SetupUiState) -> SetupUiState) {
+        manualRequestId++
+        _state.update { change(it).copy(loading = false, previewedFiles = null, previewedBase = null) }
     }
 
     /** Today is offered only when the proposed schedule contains it. */
@@ -380,31 +388,62 @@ class SetupViewModel(
 
     fun onPreview() {
         val state = _state.value
+        val kind = when (state.step) {
+            SetupStep.START_FORM -> SetupKind.MANUAL
+            SetupStep.TODAY_FORM -> SetupKind.TODAY
+            SetupStep.REVIEW -> state.previewKind ?: return
+            else -> return
+        }
+        if (state.loading || state.published || kind == SetupKind.CARRYOVER) return
+
         val year = state.year.toIntOrNull()
         val start = runCatching { LocalDate.parse(state.leaveYearStart) }.getOrNull()
         val annual = state.annualAccrual.toDoubleOrNull()
         val sick = state.sickAccrual.toDoubleOrNull()
         if (year == null || start == null || annual == null || sick == null) {
-            _state.update {
-                it.copy(error = CoreError.Read("INVALID_REQUEST", "request", "Check the schedule fields."))
-            }
+            stopManualReview(CoreError.Read("INVALID_REQUEST", "request", "Check the schedule fields."))
             return
         }
-        val kind = state.previewKind
-            ?: if (state.step == SetupStep.TODAY_FORM) SetupKind.TODAY else SetupKind.MANUAL
         val hours = parseHours(if (kind == SetupKind.TODAY) state.todayTargets else state.openings)
         if (hours == null) {
-            _state.update {
-                it.copy(error = CoreError.Read("INVALID_REQUEST", "hours", "Enter valid nonnegative hours."))
-            }
+            stopManualReview(CoreError.Read("INVALID_REQUEST", "hours", "Enter valid nonnegative hours."))
             return
         }
-        _state.update { it.copy(loading = true, error = null) }
+
+        val today = timeSource.today()
+        val requestId = ++manualRequestId
+        _state.update { it.copy(loading = true, error = null, previewedFiles = null, previewedBase = null) }
         launchRead {
-            val config = currentConfig()
+            val opened = store.open()
+            if (requestId != manualRequestId) return@launchRead
+            if (opened is OpenResult.Recoverable) {
+                stopManualReview(unavailableStore())
+                return@launchRead
+            }
+            val snapshot = (opened as? OpenResult.Ready)?.snapshot
+            if (snapshot?.files?.containsKey(StorePaths.yearFile(year)) == true) {
+                stopManualReview(destinationExists(year))
+                return@launchRead
+            }
+
+            val config = snapshot?.files?.get(StorePaths.CONFIG)
             val result = runCatching {
-                when (kind) {
-                    SetupKind.MANUAL -> creation.previewManual(
+                if (kind == SetupKind.TODAY) {
+                    creation.previewToday(
+                        TodayCreateRequest(
+                            year = year,
+                            leaveYearStart = start,
+                            payPeriods = state.payPeriods,
+                            annualAccrual = annual,
+                            sickAccrual = sick,
+                            today = today,
+                            targets = hours,
+                            configJson = config,
+                            timezone = timezone,
+                        ),
+                    )
+                } else {
+                    creation.previewManual(
                         ManualCreateRequest(
                             year = year,
                             leaveYearStart = start,
@@ -416,133 +455,91 @@ class SetupViewModel(
                             timezone = timezone,
                         ),
                     )
-                    SetupKind.TODAY -> creation.previewToday(
-                        TodayCreateRequest(
-                            year = year,
-                            leaveYearStart = start,
-                            payPeriods = state.payPeriods,
-                            annualAccrual = annual,
-                            sickAccrual = sick,
-                            today = timeSource.today(),
-                            targets = hours,
-                            configJson = config,
-                            timezone = timezone,
-                        ),
-                    )
-                    SetupKind.CARRYOVER -> null
                 }
             }
+            if (requestId != manualRequestId) return@launchRead
             result.fold(
-                onSuccess = { creationResult ->
-                    if (creationResult == null) {
-                        _state.update {
-                            it.copy(
-                                loading = false,
-                                error = CoreError.Read(
-                                    "INVALID_REQUEST",
-                                    "request",
-                                    "Carryover previews use the carryover flow.",
-                                ),
-                            )
-                        }
-                        return@fold
-                    }
-                    val base = (store.open() as? OpenResult.Ready)?.snapshot?.generationId
+                onSuccess = { review ->
                     _state.update {
                         it.copy(
                             step = SetupStep.REVIEW,
-                            preview = creationResult.preview,
-                            previewedFiles = creationResult.files,
+                            preview = review.preview,
+                            previewedFiles = review.files,
                             previewKind = kind,
-                            previewedToday = timeSource.today().toString(),
-                            previewedBase = base,
+                            previewedToday = today.toString(),
+                            previewedBase = snapshot?.generationId,
+                            todayIso = today.toString(),
                             loading = false,
                             error = null,
                         )
                     }
                 },
-                onFailure = { error ->
-                    _state.update {
-                        it.copy(loading = false, error = error.toCoreError())
-                    }
-                },
+                onFailure = { error -> stopManualReview(error.toCoreError()) },
             )
         }
     }
 
     fun onConfirm() {
         val state = _state.value
-        val files = state.previewedFiles
-        val year = state.year.toIntOrNull()
-        if (files == null || year == null || state.published) {
-            return
-        }
-        // A midnight rollover invalidates the preview: refresh and require a
-        // new confirmation.
-        if (state.previewedToday != timeSource.today().toString()) {
-            _state.update { it.copy(stale = true) }
-            onPreview()
-            return
-        }
+        val files = state.previewedFiles ?: return
+        val year = state.year.toIntOrNull() ?: return
+        if (state.step != SetupStep.REVIEW || state.loading || state.published) return
+
+        val requestId = ++manualRequestId
         _state.update { it.copy(loading = true, error = null) }
         launchRead {
             val opened = store.open()
+            if (requestId != manualRequestId) return@launchRead
             if (opened is OpenResult.Recoverable) {
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        error = CoreError.Read(
-                            "STORE_UNAVAILABLE",
-                            "store",
-                            "The existing data needs review before a new year can be created.",
-                        ),
-                    )
-                }
+                stopManualReview(unavailableStore())
                 return@launchRead
             }
-            val snapshot = opened as? OpenResult.Ready
-            val candidate = StoreCandidate()
-            // A generation is the complete store: carry the existing files
-            // forward and overlay the created ones.
-            snapshot?.snapshot?.files?.forEach { (name, text) ->
-                candidate.put(name, text)
+            val snapshot = (opened as? OpenResult.Ready)?.snapshot
+            if (snapshot?.files?.containsKey(StorePaths.yearFile(year)) == true) {
+                stopManualReview(destinationExists(year))
+                return@launchRead
             }
-            for ((name, text) in files) {
-                candidate.put(name, text)
+            if (snapshot?.generationId != state.previewedBase || state.previewedToday != timeSource.today().toString()) {
+                refreshManualReview()
+                return@launchRead
             }
-            // The expected base is the generation captured at preview time:
-            // any competing change (or a same-year creation) is stale.
-            val published = store.publish(
-                candidate,
-                expectedBase = state.previewedBase,
-                fingerprint = "setup:$year",
-            )
-            when (published) {
+
+            val candidate = StoreCandidate(snapshot?.files.orEmpty())
+            files.forEach { (name, text) -> candidate.put(name, text) }
+            val result = store.publish(candidate, expectedBase = state.previewedBase, fingerprint = "setup:$year")
+            if (requestId != manualRequestId) return@launchRead
+            when (result) {
                 is PublishResult.Published -> _state.update {
                     it.copy(loading = false, published = true, error = null, stale = false)
                 }
-                PublishResult.StaleBase -> _state.update {
-                    it.copy(loading = false, stale = true)
-                }
-                is PublishResult.Rejected -> _state.update {
-                    it.copy(
-                        loading = false,
-                        error = CoreError.Read(
-                            "REJECTED",
-                            "store",
-                            published.issues.joinToString("; ") { it.message },
-                        ),
-                    )
-                }
+                PublishResult.StaleBase -> refreshManualReview()
+                is PublishResult.Rejected -> stopManualReview(
+                    CoreError.Read("REJECTED", "store", result.issues.joinToString("; ") { it.message }),
+                )
                 is PublishResult.Failed -> _state.update {
                     it.copy(
                         loading = false,
-                        error = CoreError.Unexpected("Store publish failed: ${published.reason}"),
+                        error = CoreError.Unexpected("Store publish failed: ${result.reason}"),
                     )
                 }
             }
         }
     }
+
+    private fun refreshManualReview() {
+        _state.update { it.copy(loading = false, stale = true) }
+        onPreview()
+    }
+
+    private fun stopManualReview(error: CoreError) {
+        _state.update { it.copy(loading = false, previewedFiles = null, previewedBase = null, error = error) }
+    }
+
+    private fun unavailableStore() =
+        CoreError.Read("STORE_UNAVAILABLE", "store", "The existing data needs review before a new year can be created.")
+
+    private fun destinationExists(year: Int) =
+        CoreError.Read("DESTINATION_EXISTS", "year", "The $year leave year already exists.")
 
     /** Returns null when any non-blank entry is not a finite number. */
     private fun parseHours(values: Map<String, String>): Map<String, Double>? {

@@ -75,6 +75,7 @@ class MaintenanceViewModel(
     val state: StateFlow<MaintenanceUiState> = _state.asStateFlow()
 
     private val trackedJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
+    private var formRequestId = 0
 
     private fun launchRead(block: suspend () -> Unit) {
         val job = scope.launch { block() }
@@ -85,7 +86,7 @@ class MaintenanceViewModel(
     /** Test-only: wait for launched work to finish. */
     suspend fun awaitIdle() {
         while (true) {
-            val pending = trackedJobs.toList()
+            val pending = synchronized(trackedJobs) { trackedJobs.toList() }
             if (pending.isEmpty()) {
                 return
             }
@@ -218,18 +219,28 @@ class MaintenanceViewModel(
         }
     }
 
-    private suspend fun publish(snapshot: StorageSnapshot, result: MaintenanceResult, fingerprint: String) {
-        val candidate = StoreCandidate()
-        snapshot.files.forEach { (name, text) -> candidate.put(name, text) }
+    private suspend fun publish(
+        snapshot: StorageSnapshot,
+        result: MaintenanceResult,
+        fingerprint: String,
+        requestId: Int? = null,
+        refreshOnStale: Boolean = false,
+    ) {
+        val candidate = StoreCandidate(snapshot.files)
         for ((name, text) in result.files) {
             candidate.put(name, text)
         }
         val published = store.publish(candidate, expectedBase = snapshot.generationId, fingerprint = fingerprint)
+        if (requestId != null && requestId != formRequestId) return
         when (published) {
             is PublishResult.Published -> _state.update {
                 it.copy(loading = false, published = true, error = null, stale = false)
             }
-            PublishResult.StaleBase -> _state.update { it.copy(loading = false, stale = true) }
+            PublishResult.StaleBase -> if (refreshOnStale) {
+                refreshForceBalanceReview()
+            } else {
+                _state.update { it.copy(loading = false, stale = true) }
+            }
             is PublishResult.Rejected -> _state.update {
                 it.copy(
                     loading = false,
@@ -245,32 +256,32 @@ class MaintenanceViewModel(
         }
     }
 
-    fun beginForceBalance(year: Int) = _state.update {
-        it.copy(kind = MaintenanceKind.FORCE_BALANCE, year = year, date = "", category = "", hours = "", reason = "", error = null, published = false)
-    }
+    fun beginForceBalance(year: Int) = changeForm { MaintenanceUiState(kind = MaintenanceKind.FORCE_BALANCE, year = year) }
 
-    fun beginAccrualChange(year: Int) = _state.update {
-        it.copy(kind = MaintenanceKind.ACCRUAL_CHANGE, year = year, date = "", category = "", hours = "", reason = "", error = null, published = false)
-    }
+    fun beginAccrualChange(year: Int) = changeForm { MaintenanceUiState(kind = MaintenanceKind.ACCRUAL_CHANGE, year = year) }
 
-    fun beginStartingBalance(year: Int) = _state.update {
-        it.copy(kind = MaintenanceKind.STARTING_BALANCE, year = year, category = "", hours = "", reason = "", error = null, published = false)
-    }
+    fun beginStartingBalance(year: Int) = changeForm { MaintenanceUiState(kind = MaintenanceKind.STARTING_BALANCE, year = year) }
 
-    fun onDateChanged(value: String) = _state.update { it.copy(date = value) }
+    fun onDateChanged(value: String) = changeForm { it.copy(date = value) }
 
     fun onCategoryChanged(value: String) {
-        _state.update { it.copy(category = value, currentBalanceLoaded = false) }
+        changeForm { it.copy(category = value, currentBalanceLoaded = false) }
         refreshCurrentBalance()
     }
 
-    fun onHoursChanged(value: String) = _state.update { it.copy(hours = value) }
+    fun onHoursChanged(value: String) = changeForm { it.copy(hours = value) }
 
-    fun onReasonChanged(value: String) = _state.update { it.copy(reason = value) }
+    fun onReasonChanged(value: String) = changeForm { it.copy(reason = value) }
+
+    private fun changeForm(change: (MaintenanceUiState) -> MaintenanceUiState) {
+        formRequestId++
+        _state.update { change(it).copy(loading = false, preview = null, previewedBase = null) }
+    }
 
     fun submit() {
         val state = _state.value
         val year = state.year ?: return
+        if (state.loading || state.published) return
         val hours = state.hours.trim().toDoubleOrNull()
         if (hours == null || !hours.isFinite() || hours < 0) {
             _state.update { it.copy(error = CoreError.Read("INVALID_HOURS", "hours", "Enter valid nonnegative hours.")) }
@@ -280,9 +291,11 @@ class MaintenanceViewModel(
             _state.update { it.copy(error = CoreError.Read("INVALID_REQUEST", "reason", "A reason is required.")) }
             return
         }
+        val requestId = ++formRequestId
         _state.update { it.copy(loading = true, error = null) }
         launchRead {
             val snapshot = snapshotOrNull()
+            if (requestId != formRequestId) return@launchRead
             if (snapshot == null) {
                 _state.update {
                     it.copy(
@@ -314,6 +327,7 @@ class MaintenanceViewModel(
                     else -> null
                 }
             }
+            if (requestId != formRequestId) return@launchRead
             result.fold(
                 onSuccess = { maintenanceResult ->
                     if (maintenanceResult == null) {
@@ -337,7 +351,7 @@ class MaintenanceViewModel(
                             )
                         }
                     } else {
-                        publish(snapshot, maintenanceResult, "maintenance:${state.kind}:$year")
+                        publish(snapshot, maintenanceResult, "maintenance:${state.kind}:$year", requestId)
                     }
                 },
                 onFailure = { error ->
@@ -351,9 +365,14 @@ class MaintenanceViewModel(
     fun applyReviewed() {
         val state = _state.value
         val preview = state.preview ?: return
+        val base = state.previewedBase ?: return
+        val year = state.year ?: return
+        if (state.kind != MaintenanceKind.FORCE_BALANCE || state.loading || state.published) return
+        val requestId = ++formRequestId
         _state.update { it.copy(loading = true, error = null) }
         launchRead {
             val snapshot = snapshotOrNull()
+            if (requestId != formRequestId) return@launchRead
             if (snapshot == null) {
                 _state.update {
                     it.copy(
@@ -363,12 +382,21 @@ class MaintenanceViewModel(
                 }
                 return@launchRead
             }
-            publish(snapshot, preview, "maintenance:${state.kind}:${state.year ?: 0}")
+            if (snapshot.generationId != base) {
+                refreshForceBalanceReview()
+                return@launchRead
+            }
+            publish(snapshot, preview, "maintenance:${state.kind}:$year", requestId, refreshOnStale = true)
         }
     }
 
+    private fun refreshForceBalanceReview() {
+        _state.update { it.copy(loading = false, preview = null, previewedBase = null, stale = true) }
+        submit()
+    }
+
     /** Back from the review to the form, preserving the draft. */
-    fun backToForm() = _state.update { it.copy(preview = null, previewedBase = null, error = null, stale = false) }
+    fun backToForm() = changeForm { it.copy(error = null, stale = false) }
 
     /** Load the current balance for the chosen category and date. */
     fun refreshCurrentBalance() {
