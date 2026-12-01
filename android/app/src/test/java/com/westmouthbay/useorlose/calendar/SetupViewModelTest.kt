@@ -85,6 +85,8 @@ class SetupViewModelTest {
         var includeConfig = false
         var beforeManual: suspend (ManualCreateRequest) -> Unit = {}
         var beforeToday: (TodayCreateRequest) -> Unit = {}
+        var canonicalCarryoverPeriods = 26
+        val carryoverOverrides = mutableListOf<Int?>()
 
         override suspend fun previewManual(request: ManualCreateRequest): CreationResult {
             requests += "manual" to request.leaveYearStart.toString()
@@ -141,9 +143,11 @@ class SetupViewModelTest {
 
         override suspend fun previewCarryover(request: CarryoverCreateRequest): CarryoverCreationResult {
             requests += "carryover" to request.sourceYear.toString()
+            carryoverOverrides += request.payPeriods
             // The fake mirrors the fingerprint contract: it changes when the
             // source changes, so a stale confirm re-derives a new value.
-            val fingerprint = "fp:" + request.sourceJson.hashCode()
+            val fingerprint = "fp:" + request.store.files.getValue("leave_years/${request.sourceYear}.json").hashCode()
+            val count = request.payPeriods ?: canonicalCarryoverPeriods
             val start = LocalDate.parse("2027-01-10")
             return CarryoverCreationResult(
                 files = mapOf(
@@ -155,8 +159,8 @@ class SetupViewModelTest {
                     sourceStart = LocalDate.parse("2026-01-11"),
                     sourceEnd = LocalDate.parse("2027-01-09"),
                     start = start,
-                    end = start.plusDays(26 * 14 - 1),
-                    payPeriodCount = request.payPeriods ?: 26,
+                    end = start.plusDays(count * 14L - 1),
+                    payPeriodCount = count,
                     firstPayPeriod = start,
                     openings = mapOf("annual" to 240.0, "sick" to 600.0, "credit" to 24.0),
                     reductions = listOf(
@@ -347,6 +351,41 @@ class SetupViewModelTest {
         vm.onCarryoverConfirm()
         vm.awaitIdle()
         assertTrue(vm.state.value.published)
+    }
+
+    @Test
+    fun carryoverRefreshesForAnUnrelatedGenerationChangeAndKeepsTheCanonicalSchedule() = runBlocking {
+        val store = StoreCoordinator(tmp.newFolder("store"))
+        val initial = StoreCandidate()
+            .put("config.json", """{"schema_version":1}""")
+            .put("leave_years/2026.json", testLedger(2026, "2026-01-11"))
+        val first = store.publish(initial, null, "base") as PublishResult.Published
+        val bridge = FakeCreation().apply { canonicalCarryoverPeriods = 27 }
+        val vm = viewModel(store, bridge)
+        vm.begin(proposal(), resumeDate = null)
+        vm.awaitIdle()
+        vm.onChooseCarryover()
+        vm.awaitIdle()
+        val review = checkNotNull(vm.state.value.carryoverPreview)
+        assertEquals(27, review.payPeriodCount)
+
+        val concurrent = StoreCandidate(initial.files())
+            .put("holiday_cache/unrelated.json", """{"schema_version":1,"holidays":[]}""")
+        val second = store.publish(concurrent, first.generationId, "concurrent") as PublishResult.Published
+        vm.onCarryoverConfirm()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.stale)
+        assertEquals(review.previewFingerprint, vm.state.value.carryoverPreview?.previewFingerprint)
+        assertEquals(second.generationId, vm.state.value.previewedBase)
+        assertEquals(concurrent.files(), (store.open() as OpenResult.Ready).snapshot.files)
+
+        vm.onCarryoverPayPeriodsChanged(26)
+        vm.awaitIdle()
+        assertEquals(26, vm.state.value.carryoverPreview?.payPeriodCount)
+        vm.onCarryoverConfirm()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.published)
+        assertEquals(listOf(null, null, 26, 26), bridge.carryoverOverrides)
     }
 
     @Test

@@ -711,14 +711,27 @@ def creation_plan(
     if path.exists() or path.is_symlink():
         raise AccountingError("DESTINATION_EXISTS", f"{path}; use carryover-reconcile for an existing linked year")
     config = load_json(base / "config.json") if (base / "config.json").exists() else {}
-    source = resolve_snapshot(base, from_year, config)
+    return creation_plan_from(
+        lambda year: read_raw(base, year), config, from_year, to_year, start=start, pay_periods=pay_periods
+    )
+
+
+def creation_plan_from(
+    read_year: Callable[[int], dict],
+    config: dict,
+    from_year: int,
+    to_year: int,
+    *,
+    start: str | None = None,
+    pay_periods: int | None = None,
+) -> tuple[dict, dict]:
+    """Plan a new linked year from an explicit snapshot shared by both clients."""
+    source = resolve_snapshot_from(read_year, from_year, config)
     target, summary = derive_carryover(source, to_year, config, start=start, pay_periods=pay_periods)
     summary["warnings"].extend(source.warnings)
     summary.update(
         {
-            "preview_fingerprint": fingerprint(
-                {"target": target, "source": read_raw(base, from_year), "config": config}
-            ),
+            "preview_fingerprint": fingerprint({"target": target, "source": read_year(from_year), "config": config}),
             "created_file": None,
             "created_transaction_ids": [],
         }

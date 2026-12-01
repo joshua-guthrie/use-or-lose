@@ -15,7 +15,7 @@ from copy import deepcopy
 
 import useorlose.cross_year as cross_year
 
-from useorlose.cross_year import AccountingError, checked_ledger, derive_carryover, fingerprint
+from useorlose.cross_year import AccountingError, checked_ledger, creation_plan_from
 from useorlose.ledger import (
     accrual_hours_for_date,
     calculate_balances,
@@ -190,24 +190,29 @@ def _manual_create(body: dict) -> dict:
     return files, _preview(ledger)
 
 
-def _carryover_create(body: dict) -> dict:
-    """Preview a carryover from the adjacent source ledger (YEAR-CARRY-01).
-
-    Delegates entirely to the bundled pure cross_year builders and
-    reproduces creation_plan's preview fingerprint tuple, so the phone and
-    the CLI derive identical candidates from identical inputs.
-    """
+def _carryover_create(body: dict) -> tuple[dict, dict]:
+    """Preview a carryover from the same verified store snapshot as the CLI."""
     year = _require_int(body, "year")
     source_year = _require_int(body, "source_year")
-    source_raw = body.get("source")
-    if not isinstance(source_raw, str):
-        raise AccountingError("INVALID_REQUEST", "source must be the source ledger JSON string.")
-    try:
-        parsed = json.loads(source_raw)
-    except ValueError as exc:
-        raise AccountingError("INVALID_REQUEST", f"source is not valid JSON: {exc}") from exc
-    source = checked_ledger(parsed, source_year)
-    config = _config(body) or {}
+    store = body.get("files")
+    if not isinstance(store, dict):
+        raise AccountingError("INVALID_REQUEST", "files must be an object of JSON strings.")
+    if f"leave_years/{year}.json" in store:
+        raise AccountingError("DESTINATION_EXISTS", f"The {year} leave year already exists.")
+    config = _config({"config": store.get("config.json")}) or {}
+
+    def read_year(requested: int) -> dict:
+        if not 1 <= requested <= 9998:
+            raise AccountingError("INVALID_YEAR", "Leave-year identifier must be between 1 and 9998")
+        raw = store.get(f"leave_years/{requested}.json")
+        if raw is None:
+            raise AccountingError("MISSING_SOURCE_YEAR", f"Leave year {requested} is missing.")
+        try:
+            payload = json.loads(raw)
+        except (TypeError, ValueError) as exc:
+            raise AccountingError("INVALID_LEDGER", f"Cannot load leave year {requested}.") from exc
+        return checked_ledger(payload, requested)
+
     pay_periods = body.get("pay_periods")
     if pay_periods is not None and (isinstance(pay_periods, bool) or not isinstance(pay_periods, int)):
         raise AccountingError("INVALID_REQUEST", "pay_periods must be an integer or null.")
@@ -215,14 +220,7 @@ def _carryover_create(body: dict) -> dict:
     if start is not None and not isinstance(start, str):
         raise AccountingError("INVALID_REQUEST", "leave_year_start must be an ISO date string or null.")
 
-    target, summary = derive_carryover(source, year, config, start=start, pay_periods=pay_periods)
-    summary.update(
-        {
-            "preview_fingerprint": fingerprint({"target": target, "source": source, "config": config}),
-            "created_file": None,
-            "created_transaction_ids": [],
-        }
-    )
+    target, summary = creation_plan_from(read_year, config, source_year, year, start=start, pay_periods=pay_periods)
     files = {f"leave_years/{year}.json": json.dumps(target, sort_keys=True)}
     preview = {
         "kind": "carryover",

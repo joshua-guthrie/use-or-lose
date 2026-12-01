@@ -2,15 +2,41 @@
 
 import json
 from datetime import date, timedelta
+from pathlib import Path
+from runpy import run_path
 
 import pytest
 from typer.testing import CliRunner
 
-from leave_year_support import store, tree, tx
+from leave_year_support import save, store, tree, tx
 from useorlose.cli import app
 from useorlose.cross_year import apply_creation, creation_plan, derive_carryover
 from useorlose.ledger import calculate_balances
 from useorlose.payperiods import validate_pay_periods
+
+
+def test_android_creation_resolves_stale_ancestry_like_the_cli(tmp_path):
+    source, _ = store(tmp_path, balances={"annual": 280.0})
+    linked, summary = creation_plan(tmp_path, 2026, 2027)
+    assert summary["opening_balances"]["annual"] == 240.0
+    save(tmp_path, 2027, linked)
+    source["transactions"].append(tx("late-use", "2026-10-01", "annual", "used", 50.0))
+    save(tmp_path, 2026, source)
+    before = tree(tmp_path)
+    cli_ledger, cli_preview = creation_plan(tmp_path, 2027, 2028)
+
+    bridge = Path(__file__).resolve().parents[1] / "android/bridge/src/useorlose_creation.py"
+    create = run_path(str(bridge))["create"]
+    files = {path.relative_to(tmp_path).as_posix(): path.read_text() for path in tmp_path.rglob("*.json")}
+    request = {"schema_version": 1, "operation": "carryover_create", "source_year": 2027, "year": 2028, "files": files}
+    reply = json.loads(create(json.dumps(request)))
+    assert reply["ok"], reply
+    result = reply["result"]
+    assert result["preview"]["openings"]["annual"] == 230.0
+    assert result["preview"]["warnings"] == cli_preview["warnings"]
+    assert result["preview"]["preview_fingerprint"] == cli_preview["preview_fingerprint"]
+    assert json.loads(result["files"]["leave_years/2028.json"]) == cli_ledger
+    assert tree(tmp_path) == before
 
 
 @pytest.mark.parametrize(

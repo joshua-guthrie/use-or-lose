@@ -167,7 +167,7 @@ private fun MethodStep(viewModel: SetupViewModel, state: SetupUiState, onExit: (
         onChange = viewModel::onStartChanged,
         tag = "setup_start_date",
     )
-    PayPeriodRow(viewModel, state)
+    PayPeriodRow(state.payPeriods, viewModel::onPayPeriodsChanged)
     SetupFieldRow(
         label = stringResource(R.string.setup_annual_accrual),
         value = state.annualAccrual,
@@ -227,7 +227,7 @@ private fun MethodStep(viewModel: SetupViewModel, state: SetupUiState, onExit: (
 }
 
 @Composable
-private fun PayPeriodRow(viewModel: SetupViewModel, state: SetupUiState) {
+private fun PayPeriodRow(selectedCount: Int, onSelect: (Int) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -241,8 +241,8 @@ private fun PayPeriodRow(viewModel: SetupViewModel, state: SetupUiState) {
         )
         listOf(26, 27).forEach { count ->
             FilterChip(
-                selected = state.payPeriods == count,
-                onClick = { viewModel.onPayPeriodsChanged(count) },
+                selected = selectedCount == count,
+                onClick = { onSelect(count) },
                 label = { Text(count.toString()) },
                 modifier = Modifier.padding(start = 4.dp),
             )
@@ -309,7 +309,7 @@ private fun StartFormStep(viewModel: SetupViewModel, state: SetupUiState) {
         onChange = viewModel::onStartChanged,
         tag = "setup_start_date",
     )
-    PayPeriodRow(viewModel, state)
+    PayPeriodRow(state.payPeriods, viewModel::onPayPeriodsChanged)
     SetupFieldRow(
         label = stringResource(R.string.setup_annual_accrual),
         value = state.annualAccrual,
@@ -735,15 +735,17 @@ private fun CarryoverReviewStep(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Spacer(Modifier.height(4.dp))
-                PayPeriodRow(viewModel, state)
+                PayPeriodRow(state.carryoverPayPeriods ?: preview.payPeriodCount, viewModel::onCarryoverPayPeriodsChanged)
             }
         }
     }
-    PrimaryAction(
-        text = stringResource(R.string.setup_create),
-        onClick = viewModel::onCarryoverConfirm,
-        modifier = Modifier.padding(vertical = 4.dp).testTag("carryover_create"),
-    )
+    if (!state.loading && state.previewedFiles != null) {
+        PrimaryAction(
+            text = stringResource(R.string.setup_create),
+            onClick = viewModel::onCarryoverConfirm,
+            modifier = Modifier.padding(vertical = 4.dp).testTag("carryover_create"),
+        )
+    }
     SecondaryAction(
         text = stringResource(R.string.setup_back_date),
         onClick = viewModel::onCarryoverBack,

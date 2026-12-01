@@ -64,9 +64,8 @@ data class CreationResult(
 data class CarryoverCreateRequest(
     val year: Int,
     val sourceYear: Int,
-    val sourceJson: String,
+    val store: StoreFiles,
     val payPeriods: Int?,
-    val configJson: String?,
 )
 
 data class CarryoverReduction(
@@ -148,9 +147,8 @@ class CreationBridge() : CreationRead {
                     .put("operation", "carryover_create")
                     .put("year", request.year)
                     .put("source_year", request.sourceYear)
-                    .put("source", request.sourceJson)
-                    .put("pay_periods", request.payPeriods ?: JSONObject.NULL)
-                    .apply { request.configJson?.let { put("config", it) } },
+                    .put("files", request.store.toJson())
+                    .put("pay_periods", request.payPeriods ?: JSONObject.NULL),
             )
             val result = envelope.optJSONObject("result")
                 ?: throw CoreError.Unexpected("Creation bridge returned ok=true without a result.")
