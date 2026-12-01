@@ -1,6 +1,7 @@
 package com.westmouthbay.useorlose.core
 
 import android.content.Context
+import androidx.annotation.MainThread
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.westmouthbay.useorlose.calendar.CalendarDisplaySettings
@@ -22,15 +23,21 @@ class AppDependencies(
     val displayPrefs: com.westmouthbay.useorlose.calendar.DisplayPrefsStore? = null,
 ) {
     companion object {
+        private var processStore: StoreCoordinator? = null
+
+        @MainThread
         fun create(context: Context): AppDependencies {
             val applicationContext = context.applicationContext
             if (!Python.isStarted()) {
                 Python.start(AndroidPlatform(applicationContext))
             }
             val prefs = com.westmouthbay.useorlose.calendar.DisplayPrefsStore(applicationContext)
+            val store = processStore ?: StoreCoordinator(StorePaths.forContext(applicationContext)).also {
+                processStore = it
+            }
             return AppDependencies(
                 bridge = CoreBridge(Python.getInstance()),
-                store = StoreCoordinator(StorePaths.forContext(applicationContext)),
+                store = store,
                 timeSource = TimeSource.system(),
                 displaySettings = prefs.load(),
                 appContext = applicationContext,

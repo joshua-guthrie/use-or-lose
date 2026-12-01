@@ -91,6 +91,37 @@ class CalendarViewModelTest {
             providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
         )
 
+    @Test
+    fun recoverableStartupSkipsWelcomeAndOpensTheChosenGeneration() = runBlocking {
+        val (root, store) = publishedStore()
+        File(root, "active.json").writeText("{")
+        val recoveryTree = storeTree(root)
+        val vm = viewModel(store, standardBridge())
+
+        vm.onLaunch()
+        vm.awaitIdle()
+
+        val state = vm.state.value
+        assertFalse(state.storeOpening)
+        assertFalse(state.setupRequired)
+        assertNull(state.today)
+        val choice = checkNotNull(state.recovery).choices.single()
+        assertEquals(listOf(2026), choice.years)
+        assertEquals(recoveryTree, storeTree(root))
+
+        vm.recoverStore(choice.generationId)
+        vm.awaitIdle()
+
+        assertNull(vm.state.value.recovery)
+        assertTrue(vm.state.value.openedAfterRecovery)
+        assertEquals(jan16, vm.state.value.balanceDate)
+        assertEquals(90.0, checkNotNull(vm.state.value.balance).balances.getValue("annual"), 0.001)
+        assertEquals(
+            recoveryTree.filterKeys { !it.endsWith("active.json") },
+            storeTree(root).filterKeys { !it.endsWith("active.json") },
+        )
+    }
+
     private class FakeMaintenance : com.westmouthbay.useorlose.core.MaintenanceRead {
         override suspend fun repairPreview(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
@@ -813,6 +844,25 @@ class CalendarViewModelTest {
         val state = vm.state.value
         assertTrue(state.balanceError is CoreError.Unexpected)
         assertTrue(state.monthError is CoreError.Unexpected)
+        assertTrue(state.setupRequired)
+        assertNull(state.recovery)
+    }
+
+    @Test
+    fun firstSetupRefreshClearsWelcomeBeforeTheStoreReloads() = runBlocking {
+        val store = StoreCoordinator(tmp.newFolder("first-setup"))
+        val vm = viewModel(store, standardBridge())
+        vm.onLaunch()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.setupRequired)
+
+        val candidate = StoreCandidate(fixtureNames.associateWith(::resource))
+        assertTrue(store.publish(candidate, null, "setup") is PublishResult.Published)
+        vm.refreshAfterSetup()
+        assertFalse(vm.state.value.setupRequired)
+        vm.awaitIdle()
+        assertEquals(jan16, vm.state.value.balanceDate)
+        assertFalse(vm.state.value.setupRequired)
     }
 
     @Test

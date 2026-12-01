@@ -8,6 +8,7 @@ data class StorageSnapshot(
 data class GenerationRef(
     val generationId: String,
     val committedAt: String?,
+    val years: List<Int>,
 )
 
 sealed interface OpenResult {

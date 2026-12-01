@@ -2,16 +2,19 @@ package com.westmouthbay.useorlose.ui
 
 import androidx.activity.compose.LocalActivity
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -19,8 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,12 +99,41 @@ private const val MAX_RESTORE_BYTES = 20 * 1024 * 1024
  */
 @Composable
 fun UseOrLoseApp(dependencies: AppDependencies) {
-    val navController = rememberNavController()
     val activity = checkNotNull(LocalActivity.current) as ComponentActivity
     val calendarViewModel: CalendarViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = CalendarViewModel.factory(dependencies),
     )
+    val calendarState by calendarViewModel.state.collectAsState()
+    LaunchedEffect(calendarViewModel) { calendarViewModel.onLaunch() }
+
+    val recovery = calendarState.recovery
+    if (calendarState.storeOpening || recovery != null) {
+        var helpOpen by rememberSaveable { mutableStateOf(false) }
+        BackHandler(enabled = helpOpen) { helpOpen = false }
+        Scaffold { padding ->
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                when {
+                    recovery == null -> CircularProgressIndicator(
+                        modifier = Modifier.testTag("store_opening"),
+                    )
+                    helpOpen -> HelpScreen(
+                        onBack = { helpOpen = false },
+                        onOpenWebsite = { openProjectWebsite(activity) },
+                    )
+                    else -> StoreRecoveryScreen(
+                        state = recovery,
+                        onRecover = calendarViewModel::recoverStore,
+                        onRetry = calendarViewModel::retryStoreOpen,
+                        onHelp = { helpOpen = true },
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val navController = key(calendarState.openedAfterRecovery) { rememberNavController() }
     val setupViewModel: SetupViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = SetupViewModel.factory(dependencies),
@@ -161,8 +195,6 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
         viewModelStoreOwner = activity,
         factory = RepairViewModel.factory(dependencies),
     )
-    val calendarState by calendarViewModel.state.collectAsState()
-
     val backStackEntry by navController.currentBackStackEntryAsState()
 
     // The Restore backup picker (I17): ACTION_OPEN_DOCUMENT for JSON feeds
@@ -197,11 +229,6 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     }
     val currentRoute = backStackEntry?.destination?.route
 
-    LaunchedEffect(Unit) {
-        calendarViewModel.onLaunch()
-    }
-
-    // A store that cannot open (first use) routes to the setup welcome.
     LaunchedEffect(currentRoute, calendarState.setupRequired) {
         if (currentRoute == AppRoutes.CALENDAR && calendarState.setupRequired) {
             navController.navigate(AppRoutes.WELCOME) { launchSingleTop = true }
@@ -549,13 +576,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
             composable(AppRoutes.HELP) {
                 HelpScreen(
                     onBack = { navController.popBackStack() },
-                    onOpenWebsite = {
-                        val intent = android.content.Intent(
-                            android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://www.westmouthbay.com/UseOrLose-application/"),
-                        )
-                        runCatching { activity.startActivity(intent) }
-                    },
+                    onOpenWebsite = { openProjectWebsite(activity) },
                 )
             }
             composable(AppRoutes.RESTORE_REVIEW) {
@@ -631,6 +652,14 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
             }
         }
     }
+}
+
+private fun openProjectWebsite(activity: ComponentActivity) {
+    val intent = android.content.Intent(
+        android.content.Intent.ACTION_VIEW,
+        android.net.Uri.parse("https://www.westmouthbay.com/UseOrLose-application/"),
+    )
+    runCatching { activity.startActivity(intent) }
 }
 
 private fun NavHostController.navigateToTab(route: String) {

@@ -4,6 +4,7 @@ import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.DatedBalanceResult
 import com.westmouthbay.useorlose.core.MonthViewResult
 import com.westmouthbay.useorlose.core.PayPeriodDetailResult
+import com.westmouthbay.useorlose.storage.GenerationRef
 import com.westmouthbay.useorlose.storage.StorageSnapshot
 import org.json.JSONObject
 import java.time.LocalDate
@@ -72,6 +73,12 @@ internal fun parseYearMetadata(snapshot: StorageSnapshot): Map<Int, YearMetadata
     return result
 }
 
+data class StoreRecoveryUiState(
+    val choices: List<GenerationRef>,
+    val busy: Boolean = false,
+    val failed: Boolean = false,
+)
+
 /**
  * The full Calendar screen state. Month and balance results are paired with
  * the keys they were requested for; stale responses are filtered by request
@@ -109,7 +116,10 @@ data class CalendarUiState(
     val period: PayPeriodDetailResult? = null,
     val periodLoading: Boolean = false,
     val periodError: CoreError? = null,
-    /** First use or a store that cannot open: route to the setup welcome. */
+    val storeOpening: Boolean = true,
+    val recovery: StoreRecoveryUiState? = null,
+    val openedAfterRecovery: Boolean = false,
+    /** An empty store opens the setup welcome. */
     val setupRequired: Boolean = false,
     /** The 02-02 carryover warning for the displayed linked year, when stale. */
     val carryoverWarning: com.westmouthbay.useorlose.core.CarryoverStatusRow? = null,

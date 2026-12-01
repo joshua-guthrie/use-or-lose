@@ -1,11 +1,17 @@
 package com.westmouthbay.useorlose.storage
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.File
 import java.io.IOException
 import java.time.Clock
+import java.util.Collections
+import java.util.UUID
 
 class StoreCoordinator(
     private val root: File,
@@ -14,168 +20,209 @@ class StoreCoordinator(
 ) {
 
     private val mutex = Mutex()
+    private val generationsDir = StorePaths.generationsDir(root)
+    private val candidatesDir = StorePaths.candidatesDir(root)
+    private val pointerFile = StorePaths.pointerFile(root)
 
-    suspend fun open(): OpenResult = mutex.withLock { openLocked() }
+    suspend fun open(): OpenResult = withStore { openLocked() }
 
-    suspend fun beginCandidate(baseGenerationId: String?): StoreCandidate {
+    suspend fun beginCandidate(baseGenerationId: String?): StoreCandidate = withStore {
         if (baseGenerationId != null) {
-            val snapshot = openLocked()
-            require(snapshot is OpenResult.Ready && snapshot.snapshot.generationId == baseGenerationId) {
+            val opened = openLocked()
+            require(opened is OpenResult.Ready && opened.snapshot.generationId == baseGenerationId) {
                 "Base generation $baseGenerationId is not the active generation."
             }
         }
-        return StoreCandidate()
+        StoreCandidate()
     }
 
     suspend fun publish(
         candidate: StoreCandidate,
         expectedBase: String?,
         fingerprint: String,
-    ): PublishResult = mutex.withLock {
-        val current = activeGenerationId()
+    ): PublishResult = withStore {
+        val current = when (val opened = openLocked()) {
+            OpenResult.Empty -> null
+            is OpenResult.Ready -> opened.snapshot.generationId
+            is OpenResult.Recoverable -> return@withStore PublishResult.Rejected(
+                listOf(ValidationIssue("RECOVERY_REQUIRED", StorePaths.POINTER, "Recover saved data before writing.")),
+            )
+        }
         if (expectedBase != current) {
-            return@withLock PublishResult.StaleBase
+            return@withStore PublishResult.StaleBase
         }
         val files = candidate.files()
         val issues = StoreValidator.validate(files)
         if (issues.isNotEmpty()) {
-            return@withLock PublishResult.Rejected(issues)
+            return@withStore PublishResult.Rejected(issues)
         }
         val generationId = StoreDigest.treeOfStrings(files)
-        try {
-            val generationDir = StorePaths.generationDir(root, generationId)
-            for ((name, text) in files) {
-                io.write(File(generationDir, name), text.toByteArray(Charsets.UTF_8))
-            }
-            val pointer = JSONObject()
-                .put("schema_version", 1)
-                .put("generation_id", generationId)
-                .put("committed_at", clock.instant().toString())
-                .put("fingerprint", fingerprint)
-                .toString()
-            val temporary = File(root, "active.json.tmp")
-            io.write(temporary, pointer.toByteArray(Charsets.UTF_8))
-            io.move(temporary, StorePaths.pointerFile(root))
-        } catch (error: IOException) {
-            return@withLock PublishResult.Failed(error.message ?: "store write failed")
+        if (generationId == current) {
+            return@withStore PublishResult.Published(generationId)
         }
-        cleanupLocked(keep = listOfNotNull(current, generationId))
+
+        try {
+            stageGeneration(generationId, files)
+            writePointer(generationId, fingerprint)
+        } catch (error: IOException) {
+            return@withStore PublishResult.Failed(error.message ?: "store write failed")
+        }
+        try {
+            cleanupLocked(keep = setOfNotNull(current, generationId))
+        } catch (_: IOException) {
+            // The new pointer is already durable. Cleanup can wait for another publish.
+        }
         PublishResult.Published(generationId)
     }
 
-    suspend fun recover(generationId: String): OpenResult = mutex.withLock {
-        val generationDir = StorePaths.generationDir(root, generationId)
-        val files = loadGeneration(generationDir)
-        if (files == null) {
-            return@withLock OpenResult.Recoverable(completeGenerations())
+    suspend fun recover(generationId: String): OpenResult = withStore {
+        val opened = openLocked()
+        if (opened is OpenResult.Recoverable && opened.choices.any { it.generationId == generationId }) {
+            writePointer(generationId, fingerprint = "")
+            openLocked()
+        } else {
+            opened
         }
+    }
+
+    private fun stageGeneration(generationId: String, files: Map<String, String>) {
+        val destination = StorePaths.generationDir(root, generationId)
+        if (io.exists(destination)) {
+            if (loadGeneration(destination, generationId) != files) {
+                throw IOException("A saved copy with this identity is damaged.")
+            }
+        } else {
+            val staging = File(candidatesDir, UUID.randomUUID().toString())
+            for ((name, text) in files) {
+                io.write(File(staging, name), text.toByteArray(Charsets.UTF_8))
+            }
+            if (loadGeneration(staging, generationId) != files) {
+                throw IOException("The staged copy failed verification.")
+            }
+            files.keys.asSequence().filter { '/' in it }.map { it.substringBefore('/') }.distinct()
+                .forEach { io.syncDirectory(File(staging, it)) }
+            io.syncDirectory(staging)
+            io.move(staging, destination)
+            io.syncDirectory(candidatesDir)
+        }
+        io.syncDirectory(generationsDir)
+        // The no-backup directory must also retain the root entry on first publication.
+        root.parentFile?.let(io::syncDirectory)
+    }
+
+    private fun writePointer(generationId: String, fingerprint: String) {
         val pointer = JSONObject()
             .put("schema_version", 1)
             .put("generation_id", generationId)
             .put("committed_at", clock.instant().toString())
-            .put("fingerprint", "")
-            .toString()
+            .put("fingerprint", fingerprint)
         val temporary = File(root, "active.json.tmp")
-        io.write(temporary, pointer.toByteArray(Charsets.UTF_8))
-        io.move(temporary, StorePaths.pointerFile(root))
-        openLocked()
+        io.write(temporary, pointer.toString().toByteArray(Charsets.UTF_8))
+        // Flush the generation and temporary pointer entries before switching the active pointer.
+        io.syncDirectory(root)
+        io.move(temporary, pointerFile)
+        io.syncDirectory(root)
     }
 
-    private fun openLocked(): OpenResult {
-        val pointerFile = StorePaths.pointerFile(root)
-        if (!io.exists(pointerFile)) {
-            val generations = completeGenerations()
-            return if (generations.isEmpty()) OpenResult.Empty else OpenResult.Recoverable(generations)
-        }
-        val pointer = readPointer()
-        val generationId = pointer?.optString("generation_id", "")?.takeIf { it.isNotEmpty() }
-        if (generationId == null) {
-            return OpenResult.Recoverable(completeGenerations())
-        }
-        val files = loadGeneration(StorePaths.generationDir(root, generationId))
-        if (files == null) {
-            return OpenResult.Recoverable(completeGenerations())
-        }
-        return OpenResult.Ready(StorageSnapshot(generationId, files))
-    }
-
-    private fun loadGeneration(generationDir: File): Map<String, String>? {
-        if (!io.exists(generationDir)) return null
-        val files = mutableMapOf<String, String>()
-        for (entry in io.list(generationDir)) {
-            val name = entry.name
-            if (!StorePaths.isCanonical(name)) continue
-            try {
-                files[name] = StoreValidator.decodeUtf8Strict(io.read(entry))
-            } catch (error: Exception) {
-                return null
+    private fun openLocked(): OpenResult = try {
+        if (io.exists(pointerFile)) {
+            val pointer = readPointer()
+            val snapshot = pointer?.let {
+                loadGeneration(StorePaths.generationDir(root, it.generationId), it.generationId)
+                    ?.let { files -> StorageSnapshot(it.generationId, files) }
             }
+            if (snapshot == null) {
+                OpenResult.Recoverable(recoveryChoices(io.list(generationsDir), pointer))
+            } else {
+                OpenResult.Ready(snapshot)
+            }
+        } else {
+            val generations = io.list(generationsDir)
+            if (generations.isEmpty()) OpenResult.Empty
+            else OpenResult.Recoverable(recoveryChoices(generations, pointer = null))
         }
-        for (sub in io.list(generationDir)) {
-            val directoryName = sub.name
-            if (directoryName != "leave_years" && directoryName != "holiday_cache") continue
-            for (entry in io.list(sub)) {
-                val name = "$directoryName/${entry.name}"
-                if (!StorePaths.isCanonical(name)) continue
-                try {
-                    files[name] = StoreValidator.decodeUtf8Strict(io.read(entry))
-                } catch (error: Exception) {
-                    return null
+    } catch (_: IOException) {
+        OpenResult.Recoverable(emptyList())
+    }
+
+    private fun loadGeneration(directory: File, generationId: String): Map<String, String>? {
+        return try {
+            val files = linkedMapOf<String, String>()
+            for (entry in io.list(directory)) {
+                when (entry.name) {
+                    StorePaths.CONFIG -> files[entry.name] = StoreValidator.decodeUtf8Strict(io.read(entry))
+                    "leave_years", "holiday_cache" -> {
+                        for (file in io.list(entry)) {
+                            val name = "${entry.name}/${file.name}"
+                            if (StorePaths.isCanonical(name)) {
+                                files[name] = StoreValidator.decodeUtf8Strict(io.read(file))
+                            }
+                        }
+                    }
                 }
             }
-        }
-        if (files.isEmpty()) return null
-        val issues = StoreValidator.validate(files)
-        return if (issues.isEmpty()) files else null
-    }
-
-    private fun completeGenerations(): List<GenerationRef> {
-        val generationsDir = StorePaths.generationsDir(root)
-        if (!io.exists(generationsDir)) return emptyList()
-        return io.list(generationsDir)
-            .mapNotNull { dir ->
-                val files = loadGeneration(dir)
-                if (files == null) null else GenerationRef(dir.name, committedAtOf(dir.name))
+            if (StoreDigest.treeOfStrings(files) == generationId && StoreValidator.validate(files).isEmpty()) {
+                Collections.unmodifiableMap(files)
+            } else {
+                null
             }
-            .sortedByDescending { it.generationId }
-    }
-
-    private fun committedAtOf(generationId: String): String? {
-        val pointer = readPointer()
-        return if (pointer?.optString("generation_id") == generationId) {
-            pointer.optString("committed_at", null)
-        } else {
+        } catch (_: IOException) {
             null
         }
     }
 
-    private fun activeGenerationId(): String? {
-        val pointer = readPointer() ?: return null
-        val id = pointer.optString("generation_id", "")
-        return id.ifEmpty { null }
-    }
+    private fun recoveryChoices(generations: List<File>, pointer: Pointer?): List<GenerationRef> =
+        generations.mapNotNull { directory ->
+            val id = directory.name
+            if (!GENERATION_ID.matches(id)) return@mapNotNull null
+            val files = loadGeneration(directory, id) ?: return@mapNotNull null
+            GenerationRef(
+                generationId = id,
+                committedAt = pointer?.takeIf { it.generationId == id }?.committedAt ?: try {
+                    io.lastModified(directory).toString()
+                } catch (_: IOException) {
+                    null
+                },
+                years = files.keys.mapNotNull(StorePaths::yearOf).sorted(),
+            )
+        }.sortedWith(compareByDescending<GenerationRef> { it.committedAt }.thenBy { it.generationId })
 
-    private fun readPointer(): JSONObject? {
-        val pointerFile = StorePaths.pointerFile(root)
-        if (!io.exists(pointerFile)) return null
+    private data class Pointer(val generationId: String, val committedAt: String?)
+
+    private fun readPointer(): Pointer? {
         return try {
-            JSONObject(StoreValidator.decodeUtf8Strict(io.read(pointerFile)))
-        } catch (error: Exception) {
+            val tokener = JSONTokener(StoreValidator.decodeUtf8Strict(io.read(pointerFile)))
+            val value = tokener.nextValue() as? JSONObject ?: return null
+            val id = value.opt("generation_id") as? String ?: return null
+            if (tokener.nextClean() == '\u0000' && value.opt("schema_version") == 1 && GENERATION_ID.matches(id)) {
+                Pointer(id, value.opt("committed_at") as? String)
+            } else {
+                null
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: JSONException) {
             null
         }
     }
 
-    private fun cleanupLocked(keep: List<String>) {
-        val keepSet = keep.filterNotNull().toSet()
-        val generationsDir = StorePaths.generationsDir(root)
-        if (io.exists(generationsDir)) {
-            for (dir in io.list(generationsDir)) {
-                if (dir.name !in keepSet) io.delete(dir)
+    private fun cleanupLocked(keep: Set<String>) {
+        for (directory in io.list(generationsDir)) {
+            if (directory.name !in keep && GENERATION_ID.matches(directory.name) &&
+                loadGeneration(directory, directory.name) != null
+            ) {
+                io.delete(directory)
             }
         }
-        val candidatesDir = StorePaths.candidatesDir(root)
-        if (io.exists(candidatesDir)) {
-            for (file in io.list(candidatesDir)) io.delete(file)
+        for (candidate in io.list(candidatesDir)) {
+            io.delete(candidate)
         }
+    }
+
+    private suspend fun <T> withStore(block: () -> T): T =
+        withContext(Dispatchers.IO) { mutex.withLock { block() } }
+
+    private companion object {
+        val GENERATION_ID = Regex("[0-9a-f]{64}")
     }
 }

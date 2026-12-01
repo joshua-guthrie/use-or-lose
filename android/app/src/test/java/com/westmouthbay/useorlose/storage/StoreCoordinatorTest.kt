@@ -37,6 +37,12 @@ class StoreCoordinatorTest {
             File(fixtureRoot(), "holiday_cache/federal_holidays_2026.json").readText(Charsets.UTF_8),
     )
 
+    private fun twoYearFiles(): Map<String, String> {
+        val qa = checkNotNull(fixtureRoot().parentFile)
+        val second = File(qa, "history-fixture/history-2027/leave_years/2027.json")
+        return fixtureFiles() + ("leave_years/2027.json" to second.readText(Charsets.UTF_8))
+    }
+
     private fun defectFiles(variant: String): Map<String, String> {
         val base = File(storageRoot(), variant)
         val names = listOf("config.json", "leave_years/2026.json", "holiday_cache/federal_holidays_2026.json")
@@ -89,6 +95,99 @@ class StoreCoordinatorTest {
             assertTrue(opened is OpenResult.Ready)
         }
         assertEquals(before, tree(File(root, "generations")))
+    }
+
+    @Test
+    fun missingLedgerCannotOpenUnderTheOriginalGenerationId() = runBlocking {
+        val root = temporary.newFolder()
+        val store = coordinator(root)
+        store.publish(candidate(fixtureFiles()), null, "first")
+        val second = store.publish(candidate(twoYearFiles()), pinnedDigest, "second") as PublishResult.Published
+        val generation = File(root, "generations/${second.generationId}")
+        Files.delete(File(generation, "leave_years/2027.json").toPath())
+        val before = tree(root)
+
+        val opened = coordinator(root).open() as OpenResult.Recoverable
+        assertEquals(listOf(pinnedDigest), opened.choices.map { it.generationId })
+        for (base in listOf(null, pinnedDigest, second.generationId)) {
+            val result = store.publish(candidate(fixtureFiles()), base, "blocked")
+            assertEquals("RECOVERY_REQUIRED", (result as PublishResult.Rejected).issues.single().code)
+        }
+        assertEquals(opened, store.recover(second.generationId))
+        assertEquals(before, tree(root))
+    }
+
+    @Test
+    fun malformedPointerDoesNotAllowAnOrdinaryNullBaseWrite() = runBlocking {
+        val root = temporary.newFolder()
+        val store = coordinator(root)
+        store.publish(candidate(fixtureFiles()), null, "first")
+        val second = store.publish(candidate(twoYearFiles()), pinnedDigest, "second") as PublishResult.Published
+        File(root, "active.json").writeText("{")
+        val before = tree(root)
+
+        val result = store.publish(candidate(fixtureFiles()), null, "blocked")
+        assertEquals("RECOVERY_REQUIRED", (result as PublishResult.Rejected).issues.single().code)
+        assertEquals(before, tree(root))
+        val opened = coordinator(root).open() as OpenResult.Recoverable
+        assertEquals(setOf(pinnedDigest, second.generationId), opened.choices.map { it.generationId }.toSet())
+        assertEquals(pinnedDigest, (store.recover(pinnedDigest) as OpenResult.Ready).snapshot.generationId)
+        assertTrue(File(root, "generations/${second.generationId}/leave_years/2027.json").isFile)
+
+        val recoveredTree = tree(root)
+        assertEquals(pinnedDigest, (store.recover(second.generationId) as OpenResult.Ready).snapshot.generationId)
+        assertEquals(recoveredTree, tree(root))
+    }
+
+    @Test
+    fun unsupportedPointerSchemaRequiresRecovery() = runBlocking {
+        val root = temporary.newFolder()
+        val store = coordinator(root)
+        store.publish(candidate(fixtureFiles()), null, "first")
+        File(root, "active.json").writeText("""{"schema_version":2,"generation_id":"$pinnedDigest"}""")
+        val before = tree(root)
+
+        val opened = store.open() as OpenResult.Recoverable
+        assertEquals(listOf(pinnedDigest), opened.choices.map { it.generationId })
+        assertEquals(before, tree(root))
+    }
+
+    @Test
+    fun stageOnlyFilesDoNotMakeAStoreRecoverable() = runBlocking {
+        val root = temporary.newFolder()
+        val staged = File(root, "candidates/unfinished/config.json")
+        staged.parentFile?.mkdirs()
+        staged.writeText(fixtureFiles().getValue("config.json"))
+        val before = tree(root)
+
+        assertEquals(OpenResult.Empty, coordinator(root).open())
+        assertEquals(before, tree(root))
+    }
+
+    @Test
+    fun damagedFinalizedGenerationNeedsRecoveryEvenWithoutAPointer() = runBlocking {
+        val root = temporary.newFolder()
+        val store = coordinator(root)
+        store.publish(candidate(fixtureFiles()), null, "first")
+        Files.delete(File(root, "generations/$pinnedDigest/leave_years/2026.json").toPath())
+        Files.delete(File(root, "active.json").toPath())
+        val before = tree(root)
+
+        assertEquals(OpenResult.Recoverable(emptyList()), coordinator(root).open())
+        assertTrue(store.publish(candidate(fixtureFiles()), null, "blocked") is PublishResult.Rejected)
+        assertEquals(before, tree(root))
+    }
+
+    @Test
+    fun identicalCandidateLeavesPointerAndGenerationsAlone() = runBlocking {
+        val root = temporary.newFolder()
+        val store = coordinator(root)
+        val first = store.publish(candidate(fixtureFiles()), null, "first")
+        val before = tree(root)
+
+        val repeated = store.publish(candidate(fixtureFiles()), pinnedDigest, "repeat")
+        assertEquals(first, repeated)
+        assertEquals(before, tree(root))
     }
 
     @Test
@@ -163,9 +262,13 @@ class StoreCoordinatorTest {
         val crashAfterPointer = coordinator(root, FaultyStoreIo(moveThenThrow = true))
         val postPointerFailure = crashAfterPointer.publish(second, pinnedDigest, "")
         assertTrue(postPointerFailure is PublishResult.Failed)
-        val reopened = crashAfterPointer.open()
-        assertTrue(reopened is OpenResult.Ready)
-        assertTrue((reopened as OpenResult.Ready).snapshot.generationId != pinnedDigest)
+        val restarted = coordinator(root)
+        val reopened = restarted.open() as OpenResult.Ready
+        assertEquals(StoreDigest.treeOfStrings(changed), reopened.snapshot.generationId)
+        assertEquals(changed, reopened.snapshot.files)
+        val beforeRetry = tree(root)
+        assertEquals(PublishResult.StaleBase, restarted.publish(second, pinnedDigest, "retry"))
+        assertEquals(beforeRetry, tree(root))
     }
 
     @Test
@@ -264,11 +367,11 @@ class StoreCoordinatorTest {
         }
 
         override fun move(source: File, target: File) {
-            if (moveThenThrow) {
+            if (target.name == StorePaths.POINTER && moveThenThrow) {
                 delegate.move(source, target)
                 throw IOException("injected post-move failure")
             }
-            if (failMove) throw IOException("injected move failure")
+            if (target.name == StorePaths.POINTER && failMove) throw IOException("injected pointer move failure")
             delegate.move(source, target)
         }
     }

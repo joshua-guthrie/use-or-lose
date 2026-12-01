@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -64,6 +65,7 @@ class CalendarViewModel(
 
     private var snapshot: StorageSnapshot? = null
     private var years: Map<Int, YearMetadata> = emptyMap()
+    private var started = false
 
     private var monthRequestId = 0
     private var balanceRequestId = 0
@@ -74,39 +76,9 @@ class CalendarViewModel(
 
     /** Fresh Calendar launch: open the store, then read today's month and balance. */
     fun onLaunch() {
-        if (_state.value.today != null) {
-            return
-        }
-        launchRead {
-            val open = store.open()
-            val ready = open as? OpenResult.Ready
-            if (ready == null) {
-                val error = CoreError.Unexpected("Store did not open: ${open.javaClass.simpleName}.")
-                _state.update {
-                    it.copy(
-                        monthError = error,
-                        balanceError = error,
-                        setupRequired = true,
-                    )
-                }
-                return@launchRead
-            }
-            snapshot = ready.snapshot
-            years = parseYearMetadata(ready.snapshot)
-            val today = timeSource.today()
-            val month = YearMonth.from(today)
-            _state.update {
-                it.copy(
-                    today = today,
-                    displayMonth = month,
-                    balanceDate = today,
-                    followsToday = true,
-                    setupRequired = false,
-                )
-            }
-            loadMonth(month)
-            loadBalance(today)
-        }
+        if (started) return
+        started = true
+        refreshAfterSetup()
     }
 
     /**
@@ -177,44 +149,73 @@ class CalendarViewModel(
     }
 
     fun refreshAfterSetup() {
+        // The setup route can return to Calendar while the new snapshot opens.
+        _state.update { it.copy(setupRequired = false) }
+        launchRead { presentStore(store.open()) }
+    }
+
+    fun retryStoreOpen() {
+        val recovery = _state.value.recovery ?: return
+        if (recovery.busy) return
+        _state.update { it.copy(recovery = recovery.copy(busy = true, failed = false)) }
+        refreshAfterSetup()
+    }
+
+    fun recoverStore(generationId: String) {
+        val recovery = _state.value.recovery ?: return
+        if (recovery.busy || recovery.choices.none { it.generationId == generationId }) return
+        _state.update { it.copy(recovery = recovery.copy(busy = true, failed = false)) }
         launchRead {
-            val open = store.open()
-            val ready = open as? OpenResult.Ready
-            if (ready == null) {
-                val error = CoreError.Unexpected("Store did not open: ${open.javaClass.simpleName}.")
-                _state.update {
-                    it.copy(
-                        monthError = error,
-                        balanceError = error,
-                        setupRequired = true,
-                    )
-                }
-                return@launchRead
+            val result = try {
+                store.recover(generationId)
+            } catch (_: IOException) {
+                store.open()
             }
-            snapshot = ready.snapshot
-            years = parseYearMetadata(ready.snapshot)
-            val today = timeSource.today()
-            _state.update {
-                if (it.today == null) {
-                    // First use: the launch never initialized, so start fresh
-                    // on today.
-                    it.copy(
-                        today = today,
-                        displayMonth = YearMonth.from(today),
-                        balanceDate = today,
-                        followsToday = true,
-                        setupRequired = false,
-                    )
-                } else {
-                    // Resume the interrupted lookup for the committed cutoff.
-                    it.copy(setupRequired = false)
-                }
-            }
-            val month = _state.value.displayMonth ?: YearMonth.from(today)
-            val balance = _state.value.balanceDate ?: today
-            loadMonth(month)
-            loadBalance(balance)
+            presentStore(result, recoveryFailed = result is OpenResult.Recoverable)
         }
+    }
+
+    private suspend fun presentStore(opened: OpenResult, recoveryFailed: Boolean = false) {
+        if (opened !is OpenResult.Ready) {
+            snapshot = null
+            years = emptyMap()
+            monthRequestId++
+            balanceRequestId++
+            periodRequestId++
+            pickerMonthRequestId++
+            val recovery = (opened as? OpenResult.Recoverable)?.let {
+                StoreRecoveryUiState(it.choices, failed = recoveryFailed)
+            }
+            val unavailable = CoreError.Unexpected("Store did not open: ${opened.javaClass.simpleName}.")
+            _state.update {
+                CalendarUiState(
+                    displaySettings = it.displaySettings,
+                    storeOpening = false,
+                    setupRequired = opened is OpenResult.Empty,
+                    recovery = recovery,
+                    monthError = unavailable,
+                    balanceError = unavailable,
+                )
+            }
+            return
+        }
+
+        snapshot = opened.snapshot
+        years = parseYearMetadata(opened.snapshot)
+        val today = timeSource.today()
+        _state.update {
+            it.copy(
+                today = it.today ?: today,
+                displayMonth = it.displayMonth ?: YearMonth.from(today),
+                balanceDate = it.balanceDate ?: today,
+                storeOpening = false,
+                setupRequired = false,
+                openedAfterRecovery = it.openedAfterRecovery || it.recovery != null,
+                recovery = null,
+            )
+        }
+        loadMonth(_state.value.displayMonth ?: YearMonth.from(today))
+        loadBalance(_state.value.balanceDate ?: today)
     }
 
     /**
@@ -735,7 +736,7 @@ class CalendarViewModel(
     /** Wait until every read launched so far has completed (test-only). */
     suspend fun awaitIdle() {
         while (true) {
-            val pending = trackedJobs.toList()
+            val pending = synchronized(trackedJobs) { trackedJobs.toList() }
             if (pending.isEmpty()) {
                 return
             }

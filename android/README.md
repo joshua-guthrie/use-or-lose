@@ -61,7 +61,7 @@ The app's frozen-clock developer config and the pinned fixtures are wired for th
 3. **Run the app**:
    - In Studio: select the `app` configuration and the booted device, press **Run ▸**.
    - Or from the terminal: `./gradlew :app:installDebug && adb shell am start -n com.westmouthbay.useorlose/.MainActivity`.
-4. **What you'll see**: the Welcome screen (**Set up leave year**). Walk the setup (start-of-year or Today balances; carryover appears when a prior year exists) and land on the Calendar. From there you can exercise the whole feature set: tap a day for the day route, **Edit activity / Add entry**, the Transactions history and correction, the Calendar menu (Share, Force Balance, expiring-leave reminders), the Reports tab (month report, year-over-year, charts), and Settings (parental details, accounting preferences, display preferences, Data: share backup / restore backup / data check, Help and about).
+4. **What you'll see**: a fresh install opens **Welcome** and offers to set up a leave year. With a verified store the app opens Calendar. If the active store is damaged, **Recover leave data** lists verified saved copies and an explicit **Open saved copy** action. When no verified copy is available, the screen offers a recheck and Help.
 5. **See the fixture data instead of an empty store**: the pinned fixtures (Calendar 2026, Carryover, Editable day, History, Marker overlap) are imported by the connected tests, not by the interactive app. Run the device suite to exercise them end-to-end, or `adb pull` the app-private store after a test run (`android/qa/pull-evidence.sh`) to inspect the exact bytes. The evidence screenshots the suite captures are the same screens the interactive app shows.
 
 ### 5. Run the tests
@@ -75,7 +75,7 @@ Device evidence screenshots land in the app files dir; refresh the local copies 
 
 ## Compile and test
 
-Run from `android/` with `JAVA_HOME` pointing at the pinned JDK and the repository virtual environment on `PATH` (Chaquopy's host Python must match the app's Python 3.13). On Windows use `gradlew.bat` for the same tasks. All of these pass on the current I20 candidate:
+Run from `android/` with `JAVA_HOME` pointing at the pinned JDK and the repository virtual environment on `PATH` (Chaquopy's host Python must match the app's Python 3.13). On Windows use `gradlew.bat` for the same tasks. The QA reports record the candidate and environment for each verified result.
 
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
@@ -128,7 +128,7 @@ flowchart LR
 | Compose UI | Screens, navigation, accessibility, view state, lifecycle, clock injection, chart rendering, Sharesheet and document picker. | [Calendar](specification/chapters/01-calendar/01-01-main-screen.md) and [Reports](specification/chapters/03-reports-data/03-02-report-screens.md) |
 | Kotlin bridge | One typed in-process interface to the Python core: `app/src/main/java/com/westmouthbay/useorlose/core/` (`CoreBridge`, `CoreModels`, `CoreError`, `TimeSource`, `AppDependencies`) over the Chaquopy module `useorlose_probe`. Writes go through `CreationBridge`/`EditingBridge`, thin request adapters over the same shared pure core the CLI uses (`cross_year.manual_ledger`/`derive_carryover`, `editing.replace_day_group`/`append_entry`, `ledger.create_transaction`) — no duplicated accounting code. The Calendar state machine lives in `.../calendar/` (`CalendarViewModel`, `CalendarUiState`, `CalendarDisplaySettings`), the screens in `calendar/` and the navigation host in `ui/`. | [Core and compatibility](specification/chapters/04-architecture/04-01-core-and-compatibility.md) |
 | Shared Python core | Accounting rules, eligibility, accrual, leave-year boundaries, carryover, lots, parental windows, report inputs. Lives in the repository's root `src/`. | [Responsibilities and data flow](specification/chapters/04-architecture/04-01-core-and-compatibility.md#responsibilities-and-data-flow) |
-| Private store | Canonical `config.json`, `leave_years/<year>.json` and `holiday_cache/*.json` in internal no-backup storage. One serialized writer, immutable read snapshots, candidate validation and generation recovery. | [Device storage](specification/chapters/04-architecture/04-02-device-storage.md) |
+| Private store | Canonical `config.json`, `leave_years/<year>.json` and `holiday_cache/*.json` under `noBackupFilesDir/useorlose/`. The process shares one coordinator. It verifies each opened generation against its persisted digest and gives readers immutable snapshots. | [Device storage](specification/chapters/04-architecture/04-02-device-storage.md) |
 | Desktop | Existing CLI and GUI entry points remain the compatibility baseline and share the same accounting rules and datastore schema. | [Architecture](../docs/ARCHITECTURE.md) |
 
 The shared core is pure standard-library Python — no pydantic or compiled dependencies — and runs identically on Linux, Windows and Android.
@@ -136,7 +136,7 @@ The shared core is pure standard-library Python — no pydantic or compiled depe
 Rules that every change must respect:
 
 - Reads use an immutable snapshot. Previews and confirmations share a fingerprint; a changed store forces a new review.
-- One writer publishes complete candidate generations. A crash leaves the prior or new complete store, never a partial one.
+- The writer validates and flushes a staged generation, promotes it under its digest, then atomically replaces and flushes the active pointer. A recoverable store blocks normal publication until the user opens a verified copy. The prior complete generation is retained after publication.
 - The phone is offline-first. No terminal, MCP, AI, Qt or desktop chart packages enter the Android dependency graph.
 - Calendar PDF and report sharing are user-initiated Sharesheet handoffs. Printing is out of scope.
 - The canonical store stays desktop-compatible; restore is the only inbound file workflow.

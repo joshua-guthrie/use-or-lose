@@ -228,6 +228,15 @@
     <string name="help_about_title">About</string>
     <string name="help_about_body">Use or Lose tracks federal leave. This is the Android app.</string>
     <string name="help_website">Project website (opens externally)</string>
+    <string name="recovery_title">Recover leave data</string>
+    <string name="recovery_explanation">Use or Lose couldn’t open your current leave data. A saved copy may be missing recent changes.</string>
+    <string name="recovery_no_copy">No complete saved copy is available on this phone. Your files have been kept.</string>
+    <string name="recovery_copy">Saved copy %1$d</string>
+    <string name="recovery_years">Leave years %1$s</string>
+    <string name="recovery_confirm">Open saved copy</string>
+    <string name="recovery_checking">Checking saved data…</string>
+    <string name="recovery_failed">That copy couldn’t be opened. Check the available copies and try again.</string>
+    <string name="recovery_retry">Check again</string>
     <string name="repair_title">Repair legacy data</string>
     <string name="repair_body">Legacy backups can carry superseded opening history. The repair removes only that generated representation and keeps genuine activity.</string>
     <string name="repair_will_normalize">will normalize</string>
