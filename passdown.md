@@ -102,6 +102,48 @@
 - The owner requested a full code review by Sol 6.2 of the Android candidate at the I20 closeout. `android/reviews/code/` stops at I06, so I07–I20 have no reviews; the planner structures the review (per milestone or full candidate) against the final candidate. Caveat: `.opencode/agents/planner.md` still routes the planner to DeepSeek V4 Pro while the OpenAI Pro usage limit is exhausted — flip both model lines when usage resets, otherwise the review runs on DeepSeek, not Sol 6.2.
 - The owner noted the I20 QA report contains nothing to review or approve; it is evidence-only and owner review applies to the release manifest at the publication gate. The report now says so.
 
+## Independent Android final-candidate review (November 30, 2026)
+
+The I07–I20 review backlog is complete and the I01–I06 files contain
+supplements. All verdicts below apply to source revision `2fe230d` with the
+documentation-only `6afb02e` closeout. The QA reports link to the new reviews.
+The 60 Android JVM tests passed and lint reported zero errors. The desktop
+sandbox run passed 1,078 tests with three skips and four MCP timeouts. The host
+retry passed all 16 tests in the MCP protocol file. The I19 review records the
+exact test and fixture scope. [Candidate verification](android/reviews/code/I19.md#candidate-verification)
+
+| Milestone | Verdict | Finding IDs |
+| --- | --- | --- |
+| [I01](android/reviews/code/I01-01.md) | Blocked | I01-FC01 |
+| [I02](android/reviews/code/I02.md) | Blocked | I02-FC01 |
+| [I03](android/reviews/code/I03.md) | Fail | I03-FC01 |
+| [I04](android/reviews/code/I04.md) | Fail | I04-FC01, I04-FC02 |
+| [I05](android/reviews/code/I05-01.md) | Fail | I05-01-FC01, [I05-02-FC01](android/reviews/code/I05-02.md) (Blocked), [I05-03-FC01](android/reviews/code/I05-03.md) |
+| [I06](android/reviews/code/I06.md) | Fail | I06-FC01 |
+| [I07](android/reviews/code/I07.md) | Fail | I07-01 through I07-03 |
+| [I08](android/reviews/code/I08.md) | Fail | I08-01 through I08-03 |
+| [I09](android/reviews/code/I09.md) | Fail | I09-01 through I09-03 |
+| [I10](android/reviews/code/I10.md) | Fail | I10-01, I10-02 |
+| [I11](android/reviews/code/I11.md) | Fail | I11-01, I11-02 |
+| [I12](android/reviews/code/I12.md) | Fail | I12-01, I12-02 |
+| [I13](android/reviews/code/I13.md) | Fail | I13-01, I13-02 |
+| [I14](android/reviews/code/I14.md) | Fail | I14-01, I14-02 |
+| [I15](android/reviews/code/I15.md) | Fail | I15-01, I15-02 |
+| [I16](android/reviews/code/I16.md) | Fail | I16-01, I16-02 |
+| [I17](android/reviews/code/I17.md) | Fail | I17-01 through I17-04 |
+| [I18](android/reviews/code/I18.md) | Fail | I18-01 through I18-03 |
+| [I19](android/reviews/code/I19.md) | Fail | I19-01 through I19-03 |
+| [I20](android/reviews/code/I20.md) | Blocked | I20-01, I20-02 |
+
+**Resume with planner dispositions.** Start with shared accounting and
+generation integrity (I04-FC01, I06-FC01, I07-03, I10-01/02), then backup and
+restore (I16-01, I17-01 through I17-04) and the owner-directed legacy migration
+(I19-03). Use the findings in each review for targeted regressions and the
+scope revisions that need owner decisions. The handset, TalkBack, large-text,
+airplane-mode, receiver, Linux and Windows GUI, signed update, 16 KB and
+mockup evidence remain open. The Play test-track draft remains at the owner
+gate. [Release rehearsal](android/reviews/code/I19.md) · [Manifest review](android/reviews/code/I20.md)
+
 ## Where to resume
 
 I05 is complete on `c1cd9fe` (specification v1.1): I05-01 typed bridge and state machine, I05-02 Calendar screens and markers with the owner's grid revision (uniform stretched cells, fixed-size grid text, manual Full list toggle, scroll instead of clip), and I05-03 balance detail and date selection. All Calendar acceptance cases (`T-CAL-BAL-01…08`, `T-CAL-NAV-01`, `T-CAL-MARK-01`, `T-CAL-MENU-01`) pass with QA, the mockup visual loop (captures embedded in the reports) and independent reviews recorded. I06, open or create a leave year, is complete on `a4c3be4`: the creation bridge reuses the pure core builders with a pydantic-free row mirror (parity-gated against the desktop CLI), the welcome/method/start-of-year/Today setup screens pass the three-iteration visual loop, and the publish/resume/stale/duplicate/recoverable guards are regression-tested. Next is I07, carryover, from the [I06 passdown](android/implementation/passdowns/I06.md) and the [I06 brief](android/implementation/briefs/I06-leave-year-setup.md). The brief's binding decisions P-D1…P-D6 are owner-reviewed; P-D4 landed on navigation-compose 2.9.8 (2.10.2 required AGP 9.1/compileSdk 37, recorded in the brief) and P-D6 extended the fixture builder with the marker fixture (digests `03e9e175…` and `d60bd8d0…`). I04's records: [I04 passdown](android/implementation/passdowns/I04.md) · [I04 brief](android/implementation/briefs/I04-private-store.md)
