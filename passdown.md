@@ -144,6 +144,34 @@ airplane-mode, receiver, Linux and Windows GUI, signed update, 16 KB and
 mockup evidence remain open. The Play test-track draft remains at the owner
 gate. [Release rehearsal](android/reviews/code/I19.md) · [Manifest review](android/reviews/code/I20.md)
 
+## Android remediation planning (December 1, 2026)
+
+The planner dispositions map the original findings to ten repair and evidence
+steps. The four leading briefs cover generation recovery, reviewed ledger
+writes, backup and restore, and desktop upgrade and fixture parity. They pin
+the reviewed source and the installed desktop reference independently.
+[Finding dispositions and baseline](android/implementation/briefs/final-candidate-dispositions.md) ·
+[Storage compatibility design](android/specification/detailed-design/DD-I04-01-storage-compatibility.md)
+
+The baseline passed 128 focused desktop tests and 60 Android JVM tests.
+A disposable compiled-coordinator probe confirmed I04-FC01. Removing one
+ledger from a two-year generation leaves it marked Ready. A malformed
+pointer then lets an ordinary null-base publish replace the active pointer
+and purge the damaged directory. A separate desktop probe found both
+historical years through the explicit legacy path and zero through the
+current default, confirming I19-03. CLI archive interchange preserved the
+synthetic two-year store in both directions with desktop release sources
+1.0.0, 1.1.0 and 1.1.1.
+
+Resume at [I04 recovery hardening](android/implementation/briefs/I04-recovery-hardening.md).
+Add the verified-generation and recoverable-publish regressions first,
+then wire the recovery state through the startup path. Follow the storage,
+accounting and restore dependency order. The desktop activation exception,
+first-use legacy restore config, physical write serialization, and prior
+Android package inventory are the outstanding product decisions. The
+original review verdicts still apply, and the release remains at the owner
+gate.
+
 ## Where to resume
 
 I05 is complete on `c1cd9fe` (specification v1.1): I05-01 typed bridge and state machine, I05-02 Calendar screens and markers with the owner's grid revision (uniform stretched cells, fixed-size grid text, manual Full list toggle, scroll instead of clip), and I05-03 balance detail and date selection. All Calendar acceptance cases (`T-CAL-BAL-01…08`, `T-CAL-NAV-01`, `T-CAL-MARK-01`, `T-CAL-MENU-01`) pass with QA, the mockup visual loop (captures embedded in the reports) and independent reviews recorded. I06, open or create a leave year, is complete on `a4c3be4`: the creation bridge reuses the pure core builders with a pydantic-free row mirror (parity-gated against the desktop CLI), the welcome/method/start-of-year/Today setup screens pass the three-iteration visual loop, and the publish/resume/stale/duplicate/recoverable guards are regression-tested. Next is I07, carryover, from the [I06 passdown](android/implementation/passdowns/I06.md) and the [I06 brief](android/implementation/briefs/I06-leave-year-setup.md). The brief's binding decisions P-D1…P-D6 are owner-reviewed; P-D4 landed on navigation-compose 2.9.8 (2.10.2 required AGP 9.1/compileSdk 37, recorded in the brief) and P-D6 extended the fixture builder with the marker fixture (digests `03e9e175…` and `d60bd8d0…`). I04's records: [I04 passdown](android/implementation/passdowns/I04.md) · [I04 brief](android/implementation/briefs/I04-private-store.md)
