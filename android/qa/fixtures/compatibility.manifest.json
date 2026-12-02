@@ -1,0 +1,136 @@
+{
+  "archive_exported_at": "2026-01-16T00:00:00",
+  "archive_source_label": "historical-fixture",
+  "cases": {
+    "legacy_transaction_audit": {
+      "expected": "Original ledger with the surviving record and all established IDs",
+      "input_sha256": "7ce5a02f02bc8267197bb38cd7408e9bcdec5095b643eca8c4ad7d891249cedf",
+      "normalization_expected": true,
+      "oracle": "desktop-1.0.0",
+      "original_format": "Synthetic schema-v1 single-year archive with the archived storage module’s void and audit fields",
+      "overlays": {
+        "retired_rows": [
+          {
+            "category": "annual",
+            "date": "2026-01-13",
+            "direction": "voided",
+            "hours": 16.0,
+            "id": "fixture-legacy-voided",
+            "source": "manual",
+            "status": "approved"
+          },
+          {
+            "category": "annual",
+            "date": "2026-01-13",
+            "direction": "used",
+            "hours": 4.0,
+            "id": "fixture-legacy-superseded",
+            "source": "manual",
+            "status": "approved",
+            "void": true,
+            "void_reason": "Replaced"
+          }
+        ],
+        "starting_balance_history": [
+          {
+            "new_hours": 104.0,
+            "old_hours": 100.0
+          }
+        ],
+        "surviving_fields": {
+          "reconcile_history": [
+            {
+              "old": {
+                "hours": 16.0
+              }
+            }
+          ],
+          "void": false,
+          "void_reason": null
+        },
+        "surviving_id": "20260113-001"
+      }
+    },
+    "linked_successor_additive_field": {
+      "expected_affected_years": [
+        2026,
+        2027
+      ],
+      "input_sha256": "98bace13ebfd9e3246a377ed2de7da12dc8eef7b15f929ffe6543a0c35f96d5b",
+      "normalization_expected": false,
+      "oracle": "android-I20",
+      "original_format": "Schema-v1 portable archive with a linked successor and a synthetic additive field",
+      "overlays": {
+        "field": "fixture_future_metadata",
+        "file": "leave_years/2027.json",
+        "value": {
+          "label": "Café",
+          "quantity_hours": 2.25
+        }
+      },
+      "store": {
+        "files": {
+          "config.json": "af661f09d1e11368202bd278d6538fe9f609959db63649f02c4d32fb92302aaf",
+          "holiday_cache/federal_holidays_2026.json": "f252e13278065cf60000966accddc8d567e138448924862030545eb9458f5341",
+          "leave_years/2026.json": "2c608cecbfa5b1bdbc83dcf39507d90d8c68aeb3d393b1fa1715189aa3562e44",
+          "leave_years/2027.json": "3a436acef918c3fffac6e33b11197a4783eb522d4589f3ec211180f536427bb8"
+        },
+        "path": "android/qa/fixtures/history-fixture/history-2027",
+        "tree_digest": "f888acc3aea0235570bc0a4c9729ed12ed537886ecfc82401b20d4ac2343959f"
+      }
+    },
+    "pre_rename_store_and_single_year": {
+      "expected_balances": {
+        "annual": 90.0,
+        "sick": 20.0
+      },
+      "legacy_default_leaf": "fedleave",
+      "normalization_expected": false,
+      "oracle": "desktop-1.0.0",
+      "original_format": "Schema-v1 desktop files under the former fedleave default directory and a bare leave-year archive",
+      "single_year_file": "leave_years/2026.json",
+      "store": {
+        "files": {
+          "config.json": "af661f09d1e11368202bd278d6538fe9f609959db63649f02c4d32fb92302aaf",
+          "holiday_cache/federal_holidays_2026.json": "f252e13278065cf60000966accddc8d567e138448924862030545eb9458f5341",
+          "leave_years/2026.json": "c361f5afac82c494876088e399940b8c04b58cadc50c21086e6f4191d000e2be"
+        },
+        "path": "android/qa/fixtures/calendar-2026",
+        "tree_digest": "03e9e1757f73015b356b900703a13a88390e854f274c7bce78bd2f9f00c7aea9"
+      }
+    },
+    "unsupported_archive_schema": {
+      "expected_conflict": "INVALID_LEDGER",
+      "input_schema_version": 2,
+      "input_sha256": "7bfdb54a7893fc6d09cf5570ed264a90d7bed94e64f9731402f7d6d0a917343d",
+      "normalization_expected": false,
+      "oracle": "android-I20",
+      "original_format": "Synthetic portable archive with a future schema identifier"
+    }
+  },
+  "frozen_local_date": "2026-01-16",
+  "references": {
+    "android-I20": {
+      "source_archive_sha256": "c1267f21cd0051548e767d278d5e22bb86323d50b2b43bbfd5d0a3e21beeb23b",
+      "source_import": "src/useorlose/__init__.py",
+      "source_revision": "2fe230d1d6ba35849d6a333718996ffbba11ea20"
+    },
+    "desktop-1.0.0": {
+      "source_archive_sha256": "d6e3973d9b1a0d41953b7bee51429871b7fae5f7b5c4c774d0583f0b203c1937",
+      "source_import": "src/fedleave/__init__.py",
+      "source_revision": "e05adafd632a216e700901e17ffef68f1284bdba"
+    },
+    "desktop-1.1.0": {
+      "source_archive_sha256": "9776aa032c90e9840ba10e2a8f1e0f380d5a68e5a6c780dbf5d158f6169d95cc",
+      "source_import": "src/useorlose/__init__.py",
+      "source_revision": "ea196b6fc16eea8030ce5da5728d4e678ac398b0"
+    },
+    "desktop-1.1.1": {
+      "source_archive_sha256": "0ce84230ddeb9d0eb75f1bb57a7b29112937f9e6247f5c8267ef26e21aa9dcef",
+      "source_import": "src/useorlose/__init__.py",
+      "source_revision": "97d10bc97f7e69647e57b56e39ed52fc8cd1f893"
+    }
+  },
+  "schema_version": 1,
+  "timezone": "America/New_York"
+}

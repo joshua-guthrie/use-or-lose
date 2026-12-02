@@ -226,8 +226,17 @@ legacy no-config first-use policy is still pending. The real picker and
 installed-round-trip gates remain open.
 [I17 QA](android/qa/reports/I17.md#reviewed-restore-follow-up-december-1-2026)
 
-Continue with the fixture and historical format work from I19 Change B.
-[I19 brief](android/implementation/briefs/I19-storage-upgrade-and-parity.md#change-b--verify-portable-format-across-releases)
+`f116265` repairs I19 fixture regeneration in disposable output. The
+historical compatibility manifest and tests pin the old store, bare
+ledger, audit normalization, additive linked field and future-schema
+rejection. Four archived sources reproduced all applicable fixture
+hashes. The current CLI and three archived releases matched in both
+directions. Desktop activation and prior Android package data remain open.
+[I19 QA](android/qa/reports/I19.md#fixture-and-interchange-follow-up-december-1-2026)
+
+Continue with the Day editor and History findings in row 5. The physical
+write-serialization decision still covers I08-03.
+[Remediation order](android/implementation/briefs/final-candidate-dispositions.md#repair-in-dependency-order)
 
 ## Where to resume
 
