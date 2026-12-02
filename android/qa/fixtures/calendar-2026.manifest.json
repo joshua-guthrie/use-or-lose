@@ -132,7 +132,7 @@
         }
       },
       "expected_file": "android/qa/golden/calendar-2026/pay-period-2026-01-24.json",
-      "operation": "pay_period_detail",
+      "operation": "pay_period",
       "request": {
         "date": "2026-01-24",
         "local_date": "2026-01-16"

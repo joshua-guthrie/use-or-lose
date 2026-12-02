@@ -3,36 +3,39 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
+from dataclasses import dataclass
 from datetime import date as DateClass
+from importlib import import_module
 from importlib.metadata import version
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "src"
+QA = Path("android/qa")
 FIXTURE_ID = "calendar-2026"
-FIXTURE_DIR = ROOT / "android" / "qa" / "fixtures" / FIXTURE_ID
-GOLDEN_DIR = ROOT / "android" / "qa" / "golden" / FIXTURE_ID
-STORAGE_DIR = ROOT / "android" / "qa" / "fixtures" / "storage"
+FIXTURE_DIR = QA / "fixtures" / FIXTURE_ID
+GOLDEN_DIR = QA / "golden" / FIXTURE_ID
+STORAGE_DIR = QA / "fixtures" / "storage"
 EDITABLE_FIXTURE_ID = "editable-day-2026"
-EDITABLE_FIXTURE_DIR = ROOT / "android" / "qa" / "fixtures" / "editable-fixture" / EDITABLE_FIXTURE_ID
+EDITABLE_FIXTURE_DIR = QA / "fixtures" / "editable-fixture" / EDITABLE_FIXTURE_ID
 HISTORY_FIXTURE_ID = "history-2027"
-HISTORY_FIXTURE_DIR = ROOT / "android" / "qa" / "fixtures" / "history-fixture" / HISTORY_FIXTURE_ID
+HISTORY_FIXTURE_DIR = QA / "fixtures" / "history-fixture" / HISTORY_FIXTURE_ID
 CARRYOVER_FIXTURE_ID = "carryover-2026"
-CARRYOVER_FIXTURE_DIR = ROOT / "android" / "qa" / "fixtures" / "carryover-fixture" / CARRYOVER_FIXTURE_ID
+CARRYOVER_FIXTURE_DIR = QA / "fixtures" / "carryover-fixture" / CARRYOVER_FIXTURE_ID
 MARKER_FIXTURE_ID = "calendar-markers"
-MARKER_FIXTURE_DIR = ROOT / "android" / "qa" / "fixtures" / "marker-fixture" / MARKER_FIXTURE_ID
+MARKER_FIXTURE_DIR = QA / "fixtures" / "marker-fixture" / MARKER_FIXTURE_ID
 FROZEN_DATE = "2026-01-16"
 TIMEZONE = "America/New_York"
 NORMALIZED_TIMESTAMP = "2026-01-16T00:00:00"
-DESKTOP_SOURCE_REVISION = "7041ce9e9921dd4c407595ed3269de1aca43e699"
-DESKTOP_REFERENCE_BUILD = "0.2.2.dev0+g7041ce9e"
 STORED_FILES = (
     "config.json",
     "leave_years/2026.json",
@@ -60,15 +63,49 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def git_head() -> str:
-    result = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
+def git(*args: str) -> bytes:
+    return subprocess.run(
+        ["git", *args],
         cwd=ROOT,
         check=True,
         capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip()
+    ).stdout
+
+
+@dataclass(frozen=True)
+class Oracle:
+    source: Path
+    package: str
+    revision: str
+    archive_sha256: str
+
+    @classmethod
+    def extract(cls, reference: str, directory: Path) -> Oracle:
+        revision = git("rev-parse", "--verify", "--end-of-options", f"{reference}^{{commit}}").decode().strip()
+        archive = git("archive", "--format=tar", revision, "src")
+        with tarfile.open(fileobj=io.BytesIO(archive)) as contents:
+            contents.extractall(directory, filter="data")
+        source = directory / "src"
+        package = "useorlose" if (source / "useorlose").is_dir() else "fedleave"
+        if not (source / package / "__init__.py").is_file():
+            raise ValueError(f"No desktop Python package at {revision}")
+        return cls(source, package, revision, hashlib.sha256(archive).hexdigest())
+
+    def provenance(self) -> dict:
+        pointer = (ROOT / "installers/BUILD.txt").read_text(encoding="utf-8").splitlines()
+        release = dict(line.split("=", 1) for line in pointer if "=" in line)
+        return {
+            "generated_by": "android/qa/fixtures/build_calendar_fixture.py",
+            "generator_source_revision": git("rev-parse", "HEAD").decode().strip(),
+            "generator_sha256": sha256(Path(__file__)),
+            "desktop_reference": {
+                "source_revision": self.revision,
+                "source_import": f"src/{self.package}/__init__.py",
+                "source_archive_sha256": self.archive_sha256,
+                "published_release": release,
+            },
+            "generator_environment": {"python": sys.version.split()[0], "holidays": version("holidays")},
+        }
 
 
 def write_json(path: Path, value: object) -> None:
@@ -76,17 +113,11 @@ def write_json(path: Path, value: object) -> None:
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def cli_env() -> dict[str, str]:
-    env = dict(os.environ)
-    env["PYTHONPATH"] = str(SRC)
-    return env
-
-
-def run_cli(*args: str, data_dir: Path) -> None:
+def run_cli(oracle: Oracle, *args: str, data_dir: Path) -> None:
     subprocess.run(
-        [sys.executable, "-m", "useorlose", *args, "--data-dir", str(data_dir)],
-        cwd=ROOT,
-        env=cli_env(),
+        [sys.executable, "-m", oracle.package, *args, "--data-dir", str(data_dir)],
+        cwd=oracle.source,
+        env={**os.environ, "PYTHONPATH": str(oracle.source)},
         check=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
@@ -94,9 +125,9 @@ def run_cli(*args: str, data_dir: Path) -> None:
     )
 
 
-def build_temp_store() -> Path:
-    data_dir = Path(tempfile.mkdtemp(prefix="fedleave-android-fixture-"))
+def build_temp_store(oracle: Oracle, data_dir: Path) -> None:
     run_cli(
+        oracle,
         "init",
         "--year",
         "2026",
@@ -120,6 +151,7 @@ def build_temp_store() -> Path:
     )
     for day, category, direction, hours, status in entries:
         run_cli(
+            oracle,
             "add",
             "--year",
             "2026",
@@ -133,14 +165,13 @@ def build_temp_store() -> Path:
             status,
             data_dir=data_dir,
         )
-    return data_dir
 
 
-def build_carryover_store() -> Path:
+def build_carryover_store(oracle: Oracle, data_dir: Path) -> None:
     """The YEAR-CARRY-01 source: annual 280 h with zero accrual, sick 496 h
     accruing 4 h per period (closing 600 h), credit 30 h, and no usage."""
-    data_dir = Path(tempfile.mkdtemp(prefix="use-or-lose-android-fixture-"))
     run_cli(
+        oracle,
         "init",
         "--year",
         "2026",
@@ -158,16 +189,27 @@ def build_carryover_store() -> Path:
         "30",
         data_dir=data_dir,
     )
-    return data_dir
 
 
-def build_editable_store() -> Path:
+def build_editable_store(oracle: Oracle, data_dir: Path) -> None:
     """The Editable day fixture for T-CAL-DAY-01: the calendar store plus a
     second Jan 16 annual-use row and 1 h of sick use (annual 89 h, sick 19 h)."""
-    data_dir = Path(tempfile.mkdtemp(prefix="use-or-lose-android-fixture-"))
     run_cli(
-        "init", "--year", "2026", "--leave-year-start", "2026-01-11", "--pay-periods", "26",
-        "--annual-accrual", "6", "--annual-start", "100", "--sick-start", "20", data_dir=data_dir,
+        oracle,
+        "init",
+        "--year",
+        "2026",
+        "--leave-year-start",
+        "2026-01-11",
+        "--pay-periods",
+        "26",
+        "--annual-accrual",
+        "6",
+        "--annual-start",
+        "100",
+        "--sick-start",
+        "20",
+        data_dir=data_dir,
     )
     entries = (
         ("2026-01-13", "annual", "used", "8", "approved"),
@@ -179,37 +221,80 @@ def build_editable_store() -> Path:
     )
     for day, category, direction, hours, status in entries:
         run_cli(
-            "add", "--year", "2026", "--date", day, "--category", category,
-            "--used", hours, "--status", status, data_dir=data_dir,
+            oracle,
+            "add",
+            "--year",
+            "2026",
+            "--date",
+            day,
+            "--category",
+            category,
+            "--used",
+            hours,
+            "--status",
+            status,
+            data_dir=data_dir,
         )
-    return data_dir
 
 
-def build_history_store() -> Path:
+def build_history_store(oracle: Oracle, data_dir: Path) -> None:
     """The T-CAL-HISTORY-01 fixture: a 2026 year carried into 2027 with
     genuine rows on the adjacent boundary dates (Jan 9 in 2026, Jan 10 in 2027)."""
-    data_dir = Path(tempfile.mkdtemp(prefix="use-or-lose-android-fixture-"))
     run_cli(
-        "init", "--year", "2026", "--leave-year-start", "2026-01-11", "--pay-periods", "26",
-        "--annual-accrual", "6", "--annual-start", "100", "--sick-start", "20", data_dir=data_dir,
+        oracle,
+        "init",
+        "--year",
+        "2026",
+        "--leave-year-start",
+        "2026-01-11",
+        "--pay-periods",
+        "26",
+        "--annual-accrual",
+        "6",
+        "--annual-start",
+        "100",
+        "--sick-start",
+        "20",
+        data_dir=data_dir,
     )
-    run_cli("init", "--from-year", "2026", "--year", "2027", data_dir=data_dir)
+    run_cli(oracle, "init", "--from-year", "2026", "--year", "2027", data_dir=data_dir)
     run_cli(
-        "add", "--year", "2026", "--date", "2027-01-09", "--category", "annual",
-        "--used", "2", "--status", "approved", data_dir=data_dir,
+        oracle,
+        "add",
+        "--year",
+        "2026",
+        "--date",
+        "2027-01-09",
+        "--category",
+        "annual",
+        "--used",
+        "2",
+        "--status",
+        "approved",
+        data_dir=data_dir,
     )
     run_cli(
-        "add", "--year", "2027", "--date", "2027-01-10", "--category", "sick",
-        "--used", "4", "--status", "approved", data_dir=data_dir,
+        oracle,
+        "add",
+        "--year",
+        "2027",
+        "--date",
+        "2027-01-10",
+        "--category",
+        "sick",
+        "--used",
+        "4",
+        "--status",
+        "approved",
+        data_dir=data_dir,
     )
-    return data_dir
 
 
-def normalize_store(data_dir: Path) -> None:
-    for name in STORED_FILES:
+def normalize_store(data_dir: Path, names: tuple[str, ...]) -> None:
+    for name in names:
         path = data_dir / name
         value = json.loads(path.read_text(encoding="utf-8"))
-        if name == "leave_years/2026.json":
+        if name.startswith("leave_years/"):
             for transaction in value["transactions"]:
                 if transaction.get("source") == "manual":
                     transaction["created_at"] = NORMALIZED_TIMESTAMP
@@ -219,10 +304,8 @@ def normalize_store(data_dir: Path) -> None:
         write_json(path, value)
 
 
-def copy_store(source: Path, destination: Path) -> None:
-    if destination.exists():
-        shutil.rmtree(destination)
-    for name in STORED_FILES:
+def copy_store(source: Path, destination: Path, names: tuple[str, ...] = STORED_FILES) -> None:
+    for name in names:
         target = destination / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source / name, target)
@@ -255,11 +338,15 @@ def assert_expected(case_id: str, actual: object, expected: object) -> None:
         raise AssertionError(f"{case_id}: expected {expected!r}, observed {actual!r}")
 
 
-def write_goldens(data_dir: Path) -> list[dict]:
+def write_goldens(oracle: Oracle, data_dir: Path, golden_dir: Path) -> list[dict]:
     import typer.testing
 
-    import fedleave.commands.balances as balances
-    from fedleave.cli_app import app
+    sys.path.insert(0, str(oracle.source))
+    balances = import_module(f"{oracle.package}.commands.balances")
+    app_module = import_module(f"{oracle.package}.cli_app")
+    if not Path(app_module.__file__).resolve().is_relative_to(oracle.source):
+        raise RuntimeError("The parity command loaded outside the archived oracle source.")
+    app = app_module.app
 
     balances._date = FrozenDate
     runner = typer.testing.CliRunner()
@@ -270,7 +357,7 @@ def write_goldens(data_dir: Path) -> list[dict]:
         for category, expected in EXPECTED_BALANCES[day].items():
             assert_expected(f"{case_id} {category}", payload["balances"][category], expected)
         relative = f"balance-{day}.json"
-        write_json(GOLDEN_DIR / relative, payload)
+        write_json(golden_dir / relative, payload)
         cases.append(
             {
                 "case_id": case_id,
@@ -291,11 +378,11 @@ def write_goldens(data_dir: Path) -> list[dict]:
     assert_expected("period used annual", period["activity"]["used"]["annual"], 14.0)
     assert_expected("period ending annual", period["ending_balances"]["annual"], 92.0)
     assert_expected("period ending sick", period["ending_balances"]["sick"], 24.0)
-    write_json(GOLDEN_DIR / "pay-period-2026-01-24.json", period)
+    write_json(golden_dir / "pay-period-2026-01-24.json", period)
     cases.append(
         {
             "case_id": "T-CAL-BAL-03",
-            "operation": "pay_period_detail",
+            "operation": "pay_period",
             "request": {"date": "2026-01-24", "local_date": FROZEN_DATE},
             "expected_file": f"android/qa/golden/{FIXTURE_ID}/pay-period-2026-01-24.json",
             "expected": {
@@ -309,7 +396,7 @@ def write_goldens(data_dir: Path) -> list[dict]:
 
     activity = invoke_json(app, runner, "activity", "--year", "2026", "--date", "2026-01-16", data_dir=data_dir)
     assert_expected("day used annual", activity["activity"]["used"]["annual"], 2.0)
-    write_json(GOLDEN_DIR / "activity-2026-01-16.json", activity)
+    write_json(golden_dir / "activity-2026-01-16.json", activity)
     cases.append(
         {
             "case_id": "T-CAL-NAV-01",
@@ -330,7 +417,7 @@ def write_goldens(data_dir: Path) -> list[dict]:
     assert_expected("month today annual", month["balance_as_of_today"]["balances"]["annual"], 90.0)
     assert_expected("month today sick", month["balance_as_of_today"]["balances"]["sick"], 20.0)
     assert_expected("month today marker", [day["date"] for day in month["days"] if day["is_today"]], [FROZEN_DATE])
-    write_json(GOLDEN_DIR / "month-2026-01.json", month)
+    write_json(golden_dir / "month-2026-01.json", month)
     cases.append(
         {
             "case_id": "T-CAL-NAV-01",
@@ -346,14 +433,6 @@ def write_goldens(data_dir: Path) -> list[dict]:
         }
     )
     return cases
-
-
-def make_variant(source: Path, name: str, mutate) -> None:
-    destination = STORAGE_DIR / name
-    if destination.exists():
-        shutil.rmtree(destination)
-    shutil.copytree(source, destination)
-    mutate(destination)
 
 
 def mutate_utf8(store: Path) -> None:
@@ -394,7 +473,7 @@ def mutate_malformed_json(store: Path) -> None:
     path.write_bytes(path.read_bytes()[:120])
 
 
-def build_marker_fixture(source: Path) -> str:
+def build_marker_fixture(oracle: Oracle, source: Path, output: Path, provenance: dict) -> str:
     """Build the developer-only marker overlap fixture.
 
     Same store as calendar-2026, but every stored ``pay_date`` equals its
@@ -402,22 +481,18 @@ def build_marker_fixture(source: Path) -> str:
     January 9, 2027 entry, so January 9 carries all four events: holiday,
     payday, pay-period end 26, and the leave-year end. Returns the tree digest.
     """
-    if MARKER_FIXTURE_DIR.exists():
-        shutil.rmtree(MARKER_FIXTURE_DIR)
-    for name in STORED_FILES:
-        target = MARKER_FIXTURE_DIR / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source / name, target)
+    marker_dir = output / MARKER_FIXTURE_DIR
+    copy_store(source, marker_dir)
 
-    ledger_path = MARKER_FIXTURE_DIR / "leave_years" / "2026.json"
+    ledger_path = marker_dir / "leave_years/2026.json"
     ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
     for period in ledger["pay_periods"]:
         period["pay_date"] = period["end_date"]
     write_json(ledger_path, ledger)
 
-    holiday_temp = Path(tempfile.mkdtemp(prefix="fedleave-marker-holidays-"))
-    try:
-        run_cli("holidays", "--action", "generate", "--year", "2027", data_dir=holiday_temp)
+    with tempfile.TemporaryDirectory(prefix="use-or-lose-marker-holidays-") as directory:
+        holiday_temp = Path(directory)
+        run_cli(oracle, "holidays", "--action", "generate", "--year", "2027", data_dir=holiday_temp)
         cache_path = holiday_temp / "holiday_cache" / "federal_holidays_2027.json"
         cache = json.loads(cache_path.read_text(encoding="utf-8"))
         synthetic = dict(cache["holidays"][0])
@@ -436,13 +511,11 @@ def build_marker_fixture(source: Path) -> str:
         cache["holidays"].append(synthetic)
         cache["holidays"].sort(key=lambda row: str(row.get("display_date") or row.get("observed_date") or ""))
         cache["generated_at"] = NORMALIZED_TIMESTAMP
-        write_json(MARKER_FIXTURE_DIR / "holiday_cache" / "federal_holidays_2027.json", cache)
-    finally:
-        shutil.rmtree(holiday_temp, ignore_errors=True)
+        write_json(marker_dir / "holiday_cache/federal_holidays_2027.json", cache)
 
-    files = tree_hashes(MARKER_FIXTURE_DIR)
+    files = tree_hashes(marker_dir)
     write_json(
-        ROOT / "android" / "qa" / "fixtures" / f"{MARKER_FIXTURE_ID}.manifest.json",
+        output / QA / "fixtures" / f"{MARKER_FIXTURE_ID}.manifest.json",
         {
             "schema_version": 1,
             "fixture_id": MARKER_FIXTURE_ID,
@@ -453,8 +526,7 @@ def build_marker_fixture(source: Path) -> str:
                 "one synthetic January 9, 2027 entry, so January 9 carries all "
                 "four events: holiday, payday, pay-period end 26, leave-year end."
             ),
-            "generated_by": "android/qa/fixtures/build_calendar_fixture.py",
-            "generator_source_revision": git_head(),
+            **provenance,
             "base_fixture": FIXTURE_ID,
             "frozen_local_date": FROZEN_DATE,
             "timezone": TIMEZONE,
@@ -483,9 +555,7 @@ def build_marker_fixture(source: Path) -> str:
     return tree_digest(files)
 
 
-def build_storage_fixtures(source: Path) -> None:
-    if STORAGE_DIR.exists():
-        shutil.rmtree(STORAGE_DIR)
+def build_storage_fixtures(source: Path, output: Path, provenance: dict) -> None:
     variants = {
         "invalid-utf8": mutate_utf8,
         "future-schema": mutate_future_schema,
@@ -496,7 +566,9 @@ def build_storage_fixtures(source: Path) -> None:
     }
     cases = []
     for name, mutate in variants.items():
-        make_variant(source, name, mutate)
+        destination = output / STORAGE_DIR / name
+        shutil.copytree(source, destination)
+        mutate(destination)
         cases.append(
             {
                 "case_id": f"STORE-INVALID-{name.upper().replace('-', '_')}",
@@ -508,13 +580,12 @@ def build_storage_fixtures(source: Path) -> None:
             }
         )
     write_json(
-        STORAGE_DIR / "manifest.json",
+        output / STORAGE_DIR / "manifest.json",
         {
             "schema_version": 1,
             "fixture_id": "storage-invalid",
             "base_fixture": FIXTURE_ID,
-            "generated_by": "android/qa/fixtures/build_calendar_fixture.py",
-            "generator_source_revision": git_head(),
+            **provenance,
             "frozen_local_date": FROZEN_DATE,
             "timezone": TIMEZONE,
             "cases": cases,
@@ -527,148 +598,94 @@ def build_storage_fixtures(source: Path) -> None:
     )
 
 
-def _write_manifest(fixture_id: str, fixture_dir: Path, description: str) -> None:
-    files = tree_hashes(fixture_dir)
-    write_json(
-        ROOT / "android" / "qa" / "fixtures" / fixture_dir.parent.name / f"{fixture_id}.manifest.json",
-        {
-            "schema_version": 1,
-            "fixture_id": fixture_id,
-            "description": description,
-            "generated_by": "android/qa/fixtures/build_calendar_fixture.py",
-            "desktop_reference": {
-                "published_build": DESKTOP_REFERENCE_BUILD,
-                "source_revision": DESKTOP_SOURCE_REVISION,
-                "generator_source_revision": git_head(),
-            },
-            "generator_environment": {
-                "python": sys.version.split()[0],
-                "use-or-lose": version("use-or-lose"),
-                "holidays": version("holidays"),
-            },
-            "frozen_local_date": FROZEN_DATE,
-            "timezone": TIMEZONE,
-            "store": {
-                "path": f"android/qa/fixtures/{fixture_dir.parent.name}/{fixture_id}",
-                "files": files,
-                "tree_digest": tree_digest(files),
-                "notes": [
-                    "Manual transaction and holiday-cache timestamps are normalized to the frozen local date.",
-                    "Automatic accrual rows keep their date-derived audit timestamps.",
-                    "Local lock files and backup directories are excluded.",
-                ],
-            },
+def write_fixture_manifest(
+    output: Path,
+    fixture_dir: Path,
+    description: str,
+    provenance: dict,
+    cases: list[dict] | None = None,
+) -> str:
+    fixture = output / fixture_dir
+    files = tree_hashes(fixture)
+    digest = tree_digest(files)
+    manifest = {
+        "schema_version": 1,
+        "fixture_id": fixture.name,
+        "description": description,
+        **provenance,
+        "frozen_local_date": FROZEN_DATE,
+        "timezone": TIMEZONE,
+        "store": {
+            "path": fixture_dir.as_posix(),
+            "files": files,
+            "tree_digest": digest,
+            "notes": [
+                "Manual transaction and holiday-cache timestamps are normalized to the frozen local date.",
+                "Automatic accrual rows keep their date-derived audit timestamps.",
+                "Local lock files and backup directories are excluded.",
+            ],
         },
-    )
-
-
-def build_editable_fixture() -> None:
-    editable_store = build_editable_store()
-    normalize_store(editable_store)
-    copy_store(editable_store, EDITABLE_FIXTURE_DIR)
-    _write_manifest(
-        EDITABLE_FIXTURE_ID,
-        EDITABLE_FIXTURE_DIR,
-        "Pinned synthetic Editable day fixture for the T-CAL-DAY-01 acceptance case.",
-    )
-    print(f"editable fixture: {EDITABLE_FIXTURE_DIR}")
-
-
-def build_history_fixture() -> None:
-    history_store = build_history_store()
-    normalize_store(history_store)
-    copy_store(history_store, HISTORY_FIXTURE_DIR)
-    # The boundary rows live in the 2027 successor ledger too; copy and
-    # normalize it so the fixture stays deterministic.
-    for name in ("leave_years/2027.json",):
-        value = json.loads((history_store / name).read_text(encoding="utf-8"))
-        for transaction in value.get("transactions", []):
-            if transaction.get("source") == "manual":
-                transaction["created_at"] = NORMALIZED_TIMESTAMP
-                transaction["updated_at"] = NORMALIZED_TIMESTAMP
-        write_json(HISTORY_FIXTURE_DIR / name, value)
-    _write_manifest(
-        HISTORY_FIXTURE_ID,
-        HISTORY_FIXTURE_DIR,
-        "Pinned synthetic history fixture for the T-CAL-HISTORY-01 acceptance case.",
-    )
-    print(f"history fixture: {HISTORY_FIXTURE_DIR}")
-
-
-def build_carryover_fixture() -> None:
-    carryover_store = build_carryover_store()
-    normalize_store(carryover_store)
-    copy_store(carryover_store, CARRYOVER_FIXTURE_DIR)
-    _write_manifest(
-        CARRYOVER_FIXTURE_ID,
-        CARRYOVER_FIXTURE_DIR,
-        "Pinned synthetic Carryover source fixture for the YEAR-CARRY-01 acceptance case.",
-    )
-    print(f"carryover fixture: {CARRYOVER_FIXTURE_DIR}")
+    }
+    if cases is not None:
+        manifest["cases"] = cases
+    write_json(fixture.with_name(f"{fixture.name}.manifest.json"), manifest)
+    return digest
 
 
 def main() -> None:
-    sys.path.insert(0, str(SRC))
-    if "--only" in sys.argv:
-        target = sys.argv[sys.argv.index("--only") + 1]
-        if target == "carryover":
-            build_carryover_fixture()
-            return
-        if target == "editable":
-            build_editable_fixture()
-            return
-        if target == "history":
-            build_history_fixture()
-            return
-        raise SystemExit("Unknown --only target; supported: carryover, editable, history")
-    temp_store = build_temp_store()
-    try:
-        normalize_store(temp_store)
-        copy_store(temp_store, FIXTURE_DIR)
-        golden_cases = write_goldens(FIXTURE_DIR)
-        files = tree_hashes(FIXTURE_DIR)
-        write_json(
-            ROOT / "android" / "qa" / "fixtures" / f"{FIXTURE_ID}.manifest.json",
-            {
-                "schema_version": 1,
-                "fixture_id": FIXTURE_ID,
-                "description": "Pinned synthetic Calendar balance fixture for Android bridge, core and store milestones.",
-                "generated_by": "android/qa/fixtures/build_calendar_fixture.py",
-                "desktop_reference": {
-                    "published_build": DESKTOP_REFERENCE_BUILD,
-                    "source_revision": DESKTOP_SOURCE_REVISION,
-                    "generator_source_revision": git_head(),
-                },
-                "generator_environment": {
-                    "python": sys.version.split()[0],
-                    "use-or-lose": version("use-or-lose"),
-                        "holidays": version("holidays"),
-                },
-                "frozen_local_date": FROZEN_DATE,
-                "timezone": TIMEZONE,
-                "store": {
-                    "path": f"android/qa/fixtures/{FIXTURE_ID}",
-                    "files": files,
-                    "tree_digest": tree_digest(files),
-                    "notes": [
-                        "Manual transaction and holiday-cache timestamps are normalized to the frozen local date.",
-                        "Automatic accrual rows keep their date-derived audit timestamps.",
-                        "Local lock files and backup directories are excluded.",
-                    ],
-                },
-                "cases": golden_cases,
-            },
-        )
-        build_storage_fixtures(FIXTURE_DIR)
-        marker_digest = build_marker_fixture(FIXTURE_DIR)
-        print(f"fixture: {FIXTURE_DIR}")
-        print(f"golden:  {GOLDEN_DIR}")
-        print(f"storage: {STORAGE_DIR}")
-        print(f"marker:  {MARKER_FIXTURE_DIR}")
-        print(f"tree:    {tree_digest(files)}")
-        print(f"marker tree: {marker_digest}")
-    finally:
-        shutil.rmtree(temp_store, ignore_errors=True)
+    fixtures = {
+        "calendar": (
+            build_temp_store,
+            FIXTURE_DIR,
+            "Pinned synthetic Calendar balance fixture for Android bridge, core and store milestones.",
+        ),
+        "carryover": (
+            build_carryover_store,
+            CARRYOVER_FIXTURE_DIR,
+            "Pinned synthetic Carryover source fixture for the YEAR-CARRY-01 acceptance case.",
+        ),
+        "editable": (
+            build_editable_store,
+            EDITABLE_FIXTURE_DIR,
+            "Pinned synthetic Editable day fixture for the T-CAL-DAY-01 acceptance case.",
+        ),
+        "history": (
+            build_history_store,
+            HISTORY_FIXTURE_DIR,
+            "Pinned synthetic history fixture for the T-CAL-HISTORY-01 acceptance case.",
+        ),
+    }
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output-dir", type=Path, help="Empty output directory. Defaults to a new temporary directory."
+    )
+    parser.add_argument("--oracle-revision", default="HEAD", help="Git revision of the desktop CLI source to archive.")
+    parser.add_argument("--only", choices=fixtures, help="Reproduce just one fixture family.")
+    args = parser.parse_args()
+    output = args.output_dir or Path(tempfile.mkdtemp(prefix="use-or-lose-fixtures-"))
+    output = output.resolve()
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        parser.error("--output-dir must be a new or empty directory")
+
+    print(f"output: {output}")
+    with tempfile.TemporaryDirectory(prefix="use-or-lose-fixture-work-") as directory:
+        work = Path(directory).resolve()
+        oracle = Oracle.extract(args.oracle_revision, work / "oracle")
+        provenance = oracle.provenance()
+        for target in [args.only] if args.only else fixtures:
+            build, fixture_dir, description = fixtures[target]
+            store = work / target
+            build(oracle, store)
+            names = (*STORED_FILES, "leave_years/2027.json") if target == "history" else STORED_FILES
+            normalize_store(store, names)
+            copy_store(store, output / fixture_dir, names)
+            cases = write_goldens(oracle, store, output / GOLDEN_DIR) if target == "calendar" else None
+            digest = write_fixture_manifest(output, fixture_dir, description, provenance, cases)
+            print(f"{fixture_dir.name}: {digest}")
+            if target == "calendar":
+                build_storage_fixtures(output / fixture_dir, output, provenance)
+                marker_digest = build_marker_fixture(oracle, output / fixture_dir, output, provenance)
+                print(f"{MARKER_FIXTURE_ID}: {marker_digest}")
 
 
 if __name__ == "__main__":

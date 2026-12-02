@@ -102,13 +102,17 @@ make test             # behavior suite
 make package          # Python sdist and wheel
 ```
 
-Rebuild the pinned Android fixtures instead of editing them by hand:
+Run the fixture generator in a temporary directory.
 
 ```bash
-.venv/bin/python android/qa/fixtures/build_calendar_fixture.py
+fixture_output=$(mktemp -d)
+.venv/bin/python android/qa/fixtures/build_calendar_fixture.py \
+  --oracle-revision 2fe230d --output-dir "$fixture_output"
 ```
 
-The builder prints the fixture tree digest. It must stay `03e9e1757f73015b356b900703a13a88390e854f274c7bce78bd2f9f00c7aea9`; see [the manifest](qa/fixtures/calendar-2026.manifest.json). The builder also emits the marker overlap fixture under `qa/fixtures/marker-fixture/` (digest `d60bd8d0…`, manifest `qa/fixtures/calendar-markers.manifest.json`). Device evidence captures land in the app files dir during the connected suite; keep `android.injected.androidTest.leaveApksInstalledAfterRun=true` and refresh them with `android/qa/pull-evidence.sh` after every run so the local evidence always matches the latest build.
+The builder uses an archived Git source tree and writes its revision, import path, and digest to each reproduction manifest. The Calendar fixture should reproduce `03e9e1757f73015b356b900703a13a88390e854f274c7bce78bd2f9f00c7aea9` and the marker fixture should reproduce `d60bd8d0…`. [Calendar manifest](qa/fixtures/calendar-2026.manifest.json) · [Marker manifest](qa/fixtures/calendar-markers.manifest.json)
+
+Device evidence captures land in the app files dir during the connected suite; keep `android.injected.androidTest.leaveApksInstalledAfterRun=true` and refresh them with `android/qa/pull-evidence.sh` after every run so the local evidence always matches the latest build.
 
 Release builds, signing and Play uploads are owner-gated — the candidate shape and pending gates are in `deliverables/0.1.0-test-draft.md`. Do not commit `local.properties`, keystores, APKs, AABs or machine-specific SDK paths. [Google Play delivery](specification/chapters/06-delivery/06-01-google-play.md)
 
