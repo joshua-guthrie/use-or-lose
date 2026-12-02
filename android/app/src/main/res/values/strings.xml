@@ -209,6 +209,9 @@
     <string name="share_backup_notice">Share backup prepares a complete copy of your leave records, including comments, as a portable archive. The receiving app can open or store it.</string>
     <string name="share_backup_continue">Continue</string>
     <string name="share_backup_chooser">Share the backup</string>
+    <string name="share_backup_export_failed">The backup could not be prepared.</string>
+    <string name="share_backup_launch_failed">The Sharesheet could not open.</string>
+    <string name="share_backup_retry_action">Retry</string>
     <string name="restore_review_title">Restore review</string>
     <string name="restore_mode_merge">Merge</string>
     <string name="restore_mode_replace">Replace</string>

@@ -1,5 +1,6 @@
 package com.westmouthbay.useorlose.share
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -100,13 +101,24 @@ class ReportExporter(private val context: Context) {
     }
 
     fun shareUri(file: File): Intent {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.share", file)
+        val uri = fileUri(file)
         return Intent(Intent.ACTION_SEND).apply {
-            type = if (file.name.endsWith(".png")) "image/png" else "application/pdf"
+            type = when (file.extension) {
+                "json" -> "application/json"
+                "png" -> "image/png"
+                else -> "application/pdf"
+            }
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(file.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
+
+    fun revokeReadGrant(file: File) {
+        context.revokeUriPermission(fileUri(file), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
+    private fun fileUri(file: File) = FileProvider.getUriForFile(context, "${context.packageName}.share", file)
 
     private fun shareDirectory(): File {
         val directory = File(context.cacheDir, "share")

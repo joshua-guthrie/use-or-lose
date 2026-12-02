@@ -10,17 +10,17 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreError
+import com.westmouthbay.useorlose.core.CoreRead
 import com.westmouthbay.useorlose.share.ReportExporter
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.StoreCoordinator
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -30,11 +30,9 @@ import java.time.format.DateTimeFormatter
 
 /** The Share backup state (I16). */
 data class ShareBackupUiState(
-    val ready: Boolean = false,
     val loading: Boolean = false,
     val error: CoreError? = null,
     val shareIntent: Intent? = null,
-    val shareError: Boolean = false,
 )
 
 /**
@@ -45,143 +43,78 @@ data class ShareBackupUiState(
  * the five most recent.
  */
 class ShareBackupViewModel(
-    private val bridge: com.westmouthbay.useorlose.core.CoreRead,
+    private val bridge: CoreRead,
     private val store: StoreCoordinator,
     private val application: Context,
-    private val providedScope: CoroutineScope? = null,
 ) : ViewModel() {
-
-    private val scope: CoroutineScope by lazy { providedScope ?: viewModelScope }
 
     private val _state = MutableStateFlow(ShareBackupUiState())
     val state: StateFlow<ShareBackupUiState> = _state.asStateFlow()
 
-    private val trackedJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
+    private var exportJob: Job? = null
 
-    private fun launchWork(block: suspend () -> Unit) {
-        val job = scope.launch { block() }
-        trackedJobs += job
-        job.invokeOnCompletion { trackedJobs.remove(job) }
-    }
-
-    /** Test-only: wait for launched work to finish. */
-    suspend fun awaitIdle() {
-        while (true) {
-            val pending = trackedJobs.toList()
-            if (pending.isEmpty()) {
-                return
-            }
-            pending.joinAll()
-        }
-    }
-
-    /** Prepares the archive text from the current generation (read-only). */
-    fun prepare(localDate: LocalDate) {
-        _state.update { it.copy(loading = true, error = null, ready = false) }
-        launchWork {
-            val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
-            if (snapshot == null) {
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
-                    )
-                }
-                return@launchWork
-            }
-            val outcome = runCatching {
-                bridge.exportBackup(
-                    snapshot,
-                    LocalDateTime.now().toString(),
-                    "android",
-                    localDate,
-                )
-            }
-            if (outcome.isSuccess) {
-                archiveText = outcome.getOrThrow()
-                _state.update { it.copy(loading = false, ready = true) }
-            } else {
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        error = outcome.exceptionOrNull()?.let { throwable ->
-                            if (throwable is CoreError) throwable else CoreError.Unexpected(throwable.message ?: "backup", throwable)
-                        },
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * Prepares (if needed) and writes the archive, then hands the Sharesheet
-     * intent to the UI. One atomic path so a quick confirm cannot outrun the
-     * preparation (T-DATA-SHARE-01).
-     */
-    fun share() {
-        _state.update { it.copy(shareError = false, shareIntent = null, loading = true) }
-        launchWork {
-            val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
-            if (snapshot == null) {
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
-                    )
-                }
-                return@launchWork
-            }
-            val outcome = runCatching {
-                val text = archiveText ?: bridge.exportBackup(
-                    snapshot,
-                    LocalDateTime.now().toString(),
-                    "android",
-                    LocalDate.now(),
-                ).also { archiveText = it }
-                val stamp = LocalDateTime.now().format(BACKUP_STAMP)
-                val fileName = "use-or-lose-backup-$stamp.json"
-                val directory = backupDirectory()
-                val file = File(directory, fileName)
-                file.writeText(text, Charsets.UTF_8)
-                purgeOldBackups(directory, keep = MAX_BACKUPS, current = file)
-                val exporter = ReportExporter(application)
-                ReportExporter.chooser(application, exporter.shareUri(file), R.string.share_backup_chooser)
-            }
-            _state.update {
-                it.copy(
-                    ready = true,
-                    loading = false,
-                    shareIntent = outcome.getOrNull(),
-                    shareError = outcome.isFailure,
+    /** Capture and export one verified generation when the notice is confirmed. */
+    fun share(localDate: LocalDate) {
+        if (_state.value.loading || _state.value.shareIntent != null) return
+        _state.value = ShareBackupUiState(loading = true)
+        val createdAt = LocalDateTime.now()
+        exportJob = viewModelScope.launch {
+            try {
+                val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
+                    ?: throw CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read.")
+                val archive = bridge.exportBackup(snapshot, createdAt.toString(), "android", localDate)
+                val intent = saveBackup(archive, createdAt)
+                ensureActive()
+                _state.value = ShareBackupUiState(shareIntent = intent)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                ensureActive()
+                _state.value = ShareBackupUiState(
+                    error = if (error is CoreError) error else CoreError.Unexpected("Backup export failed.", error),
                 )
             }
         }
     }
 
-    fun consumeShareIntent() {
-        _state.update { it.copy(shareIntent = null) }
+    fun cancel() {
+        exportJob?.cancel()
+        exportJob = null
+        _state.value = ShareBackupUiState()
     }
 
-    private fun backupDirectory(): File {
+    fun completeHandoff(intent: Intent, started: Boolean) {
+        if (_state.value.shareIntent !== intent) return
+        _state.value = ShareBackupUiState(
+            error = if (started) null else CoreError.Read("SHARE_UNAVAILABLE", null, "The Sharesheet could not open."),
+        )
+    }
+
+    private suspend fun saveBackup(archive: String, createdAt: LocalDateTime): Intent = withContext(Dispatchers.IO) {
         val directory = File(application.cacheDir, "backup")
-        if (!directory.exists()) {
-            check(directory.mkdirs()) { "Cannot create the backup cache directory." }
+        check(directory.isDirectory || directory.mkdirs()) { "Cannot create the backup cache directory." }
+        val file = File.createTempFile("$BACKUP_PREFIX${createdAt.format(BACKUP_STAMP)}-", ".json", directory)
+        try {
+            file.writeText(archive, Charsets.UTF_8)
+            ensureActive()
+            val exporter = ReportExporter(application)
+            val intent = ReportExporter.chooser(application, exporter.shareUri(file), R.string.share_backup_chooser)
+            val backups = directory.listFiles { other ->
+                other.isFile && other.name.startsWith(BACKUP_PREFIX) && other.extension == "json" && other != file
+            }.orEmpty()
+            backups.sortedByDescending { it.lastModified() }.drop(MAX_BACKUPS - 1).forEach { expired ->
+                exporter.revokeReadGrant(expired)
+                expired.delete()
+            }
+            intent
+        } catch (error: Exception) {
+            file.delete()
+            throw error
         }
-        return directory
     }
-
-    private fun purgeOldBackups(directory: File, keep: Int, current: File) {
-        val backups = directory.listFiles { file ->
-            file.isFile && file.name.startsWith("use-or-lose-backup-") && file != current
-        } ?: emptyArray()
-        backups.sortedBy { it.lastModified() }
-            .dropLast((keep - 1).coerceAtLeast(0))
-            .forEach { it.delete() }
-    }
-
-    private var archiveText: String? = null
 
     companion object {
+        private const val BACKUP_PREFIX = "use-or-lose-backup-"
         private val BACKUP_STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
         private const val MAX_BACKUPS = 5
 

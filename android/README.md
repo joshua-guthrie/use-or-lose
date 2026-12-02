@@ -140,6 +140,7 @@ Rules that every change must respect:
 - The writer validates and flushes a staged generation, promotes it under its digest, then atomically replaces and flushes the active pointer. A recoverable store blocks normal publication until the user opens a verified copy. The prior complete generation is retained after publication.
 - The phone is offline-first. No terminal, MCP, AI, Qt or desktop chart packages enter the Android dependency graph.
 - Calendar PDF and report sharing are user-initiated Sharesheet handoffs. Printing is out of scope.
+- Share backup exports the verified generation selected at confirmation. The handoff uses a unique JSON attachment in the separate backup cache, which retains the five newest copies.
 - The canonical store stays desktop-compatible; restore is the only inbound file workflow.
 
 ## Repository organization

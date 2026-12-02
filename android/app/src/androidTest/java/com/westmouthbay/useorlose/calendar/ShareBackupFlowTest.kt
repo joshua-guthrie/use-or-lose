@@ -1,5 +1,7 @@
 package com.westmouthbay.useorlose.calendar
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -10,12 +12,18 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.PublishResult
+import com.westmouthbay.useorlose.storage.StoreCandidate
 import com.westmouthbay.useorlose.storage.StoreCoordinator
 import com.westmouthbay.useorlose.storage.StoreDigest
 import com.westmouthbay.useorlose.storage.StorePaths
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -31,6 +39,8 @@ class ShareBackupFlowTest : CalendarUiTestBase() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        val directory = File(context.cacheDir, "backup")
+        val existingFiles = directory.list().orEmpty().toSet()
         val before = runBlocking {
             (coordinator.open() as OpenResult.Ready).snapshot.files
         }
@@ -47,15 +57,15 @@ class ShareBackupFlowTest : CalendarUiTestBase() {
 
         // One tap opens the native Sharesheet.
         val chooser = device.wait(Until.hasObject(By.text("Share the backup")), 15_000)
-        assert(chooser != null) { "The Sharesheet did not open." }
+        assertTrue("The Sharesheet did not open.", chooser == true)
 
         // The share cache holds the schema-v1 archive with matching IDs.
-        val directory = File(context.cacheDir, "backup")
         val deadline = System.currentTimeMillis() + 10_000L
         var artifacts: Array<File> = emptyArray()
         while (System.currentTimeMillis() < deadline && artifacts.isEmpty()) {
             artifacts = directory.listFiles { file ->
-                file.isFile && file.name.startsWith("use-or-lose-backup-") && file.name.endsWith(".json")
+                file.isFile && file.name.startsWith("use-or-lose-backup-") && file.extension == "json" &&
+                    file.name !in existingFiles
             } ?: emptyArray()
             if (artifacts.isEmpty()) {
                 Thread.sleep(200)
@@ -93,5 +103,64 @@ class ShareBackupFlowTest : CalendarUiTestBase() {
 
         device.pressBack()
         device.wait(Until.gone(By.text("Share the backup")), 10_000)
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun eachConfirmedBackupProvidesItsOwnJsonStreamAfterTheStoreChanges() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val viewModel = ShareBackupViewModel(dependencies.bridge, dependencies.store, context)
+        val date = dependencies.timeSource.today()
+        val path = "leave_years/2026.json"
+
+        fun share(): Uri {
+            instrumentation.runOnMainSync { viewModel.share(date) }
+            val handoff = runBlocking {
+                withTimeout(20_000) { viewModel.state.first { it.shareIntent != null || it.error != null } }
+            }
+            val chooser = checkNotNull(handoff.shareIntent) { handoff.error?.message.orEmpty() }
+            val send = checkNotNull(chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))
+            val uri = checkNotNull(send.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+            assertEquals(Intent.ACTION_SEND, send.action)
+            assertEquals("application/json", send.type)
+            assertEquals("application/json", context.contentResolver.getType(uri))
+            assertEquals(uri, send.clipData?.getItemAt(0)?.uri)
+            assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+            instrumentation.runOnMainSync { viewModel.completeHandoff(chooser, started = true) }
+            return uri
+        }
+
+        fun read(uri: Uri): ByteArray = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() }
+
+        val firstGeneration = runBlocking { (dependencies.store.open() as OpenResult.Ready).snapshot }
+        val first = share()
+        val firstBytes = read(first)
+        val revised = JSONObject(firstGeneration.files.getValue(path))
+        revised.getJSONArray("transactions").put(
+            JSONObject()
+                .put("id", "backup-intervening-entry")
+                .put("date", date.toString())
+                .put("category", "annual")
+                .put("direction", "used")
+                .put("hours", 1.0)
+                .put("status", "approved")
+                .put("source", "manual"),
+        )
+        val secondGeneration = runBlocking {
+            val candidate = StoreCandidate(firstGeneration.files).put(path, revised.toString())
+            dependencies.store.publish(candidate, firstGeneration.generationId, "backup-edit") as PublishResult.Published
+        }
+        val second = share()
+
+        assertNotEquals(first, second)
+        assertTrue(read(first).contentEquals(firstBytes))
+        val sharedRows = JSONObject(read(second).toString(Charsets.UTF_8))
+            .getJSONObject("leave_years").getJSONObject("2026").getJSONArray("transactions")
+        assertTrue((0 until sharedRows.length()).any { index ->
+            sharedRows.getJSONObject(index).getString("id") == "backup-intervening-entry"
+        })
+        val current = runBlocking { (dependencies.store.open() as OpenResult.Ready).snapshot }
+        assertEquals(secondGeneration.generationId, current.generationId)
     }
 }

@@ -652,14 +652,11 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onDataCheck = { navController.navigate(AppRoutes.DATA_CHECK) },
                     onRepair = { navController.navigate(AppRoutes.REPAIR) },
                     onHelp = { navController.navigate(AppRoutes.HELP) },
-                    onShareBackup = {
-                        val today = calendarViewModel.state.value.today ?: LocalDate.now()
-                        shareBackupViewModel.prepare(today)
-                    },
                     onRestoreBackup = { pickerRequested = true },
                     shareBackupState = shareBackupState,
-                    onConfirmShareBackup = shareBackupViewModel::share,
-                    onConsumeShareIntent = shareBackupViewModel::consumeShareIntent,
+                    onConfirmShareBackup = { shareBackupViewModel.share(dependencies.timeSource.today()) },
+                    onCancelShareBackup = shareBackupViewModel::cancel,
+                    onCompleteShareHandoff = shareBackupViewModel::completeHandoff,
                 )
             }
         }
