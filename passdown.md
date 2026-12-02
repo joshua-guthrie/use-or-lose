@@ -172,6 +172,36 @@ Android package inventory are the outstanding product decisions. The
 original review verdicts still apply, and the release remains at the owner
 gate.
 
+## Android remediation implementation checkpoint (December 1, 2026)
+
+Owner authorized the recovery implementation and continued work on approved
+behavior. The five-hour window reached 20% during I07. This checkpoint
+finishes the current carryover change and records the next unstarted unit.
+
+| Candidate | Scope | Evidence |
+| --- | --- | --- |
+| `c70c297` | I04-FC01. Verify exact stored bytes and pointer schema, block ordinary writes during recovery, stage and flush before publication, and open a recovery route ahead of the standard app screens. | [I04 recovery follow-up](android/qa/reports/I04.md#i04-recovery-follow-up-december-1-2026) |
+| `c95b0c3` | I06-FC01 and I10-02. Bind manual/Today setup and Force Balance to one reviewed generation and require another confirmation after a concurrent change. | [I06 follow-up](android/qa/reports/I06.md#reviewed-setup-follow-up-december-1-2026) · [I10 follow-up](android/qa/reports/I10.md#force-balance-follow-up-december-1-2026) |
+| `3c53938` | I07-01/02/03. Carryover resolves full lineage through the shared CLI planner, defaults to the canonical schedule, and refreshes after an unrelated generation change. | [I07 follow-up](android/qa/reports/I07.md#carryover-follow-up-december-1-2026) |
+
+**Resume with I10-01, full-chain reconciliation.** Extract a portable
+planner from `src/useorlose/cross_year.py::reconciliation_plan`, following
+the `creation_plan_from` pattern now used by I07. Keep desktop lock, journal
+and CLI outputs in their existing adapter. Replace the separate Android
+loop in `useorlose_maintenance.py`. Have each revised successor feed the
+next, bind the displayed plan and confirmation to the same Android
+generation, and publish only the reviewed write set. The two-successor
+fixture must update 2027 and 2028 together, preserve the 2026 source and
+genuine rows, and produce a no-op on repeat.
+[Reviewed ledger writes brief](android/implementation/briefs/I06-I10-reviewed-ledger-writes.md#change-b--shared-carryover-and-reconciliation-planning)
+
+I16 backup and I17 restore follow reconciliation. The desktop activation,
+first-use legacy config, physical write serialization and Android
+old-package inventory decisions are still recorded in the dispositions.
+The emulator was left available for owner use. Fresh device, visual and
+accessibility evidence and independent review remain pending for the
+changed flows. Signing and release remain owner-gated.
+
 ## Where to resume
 
 I05 is complete on `c1cd9fe` (specification v1.1): I05-01 typed bridge and state machine, I05-02 Calendar screens and markers with the owner's grid revision (uniform stretched cells, fixed-size grid text, manual Full list toggle, scroll instead of clip), and I05-03 balance detail and date selection. All Calendar acceptance cases (`T-CAL-BAL-01…08`, `T-CAL-NAV-01`, `T-CAL-MARK-01`, `T-CAL-MENU-01`) pass with QA, the mockup visual loop (captures embedded in the reports) and independent reviews recorded. I06, open or create a leave year, is complete on `a4c3be4`: the creation bridge reuses the pure core builders with a pydantic-free row mirror (parity-gated against the desktop CLI), the welcome/method/start-of-year/Today setup screens pass the three-iteration visual loop, and the publish/resume/stale/duplicate/recoverable guards are regression-tested. Next is I07, carryover, from the [I06 passdown](android/implementation/passdowns/I06.md) and the [I06 brief](android/implementation/briefs/I06-leave-year-setup.md). The brief's binding decisions P-D1…P-D6 are owner-reviewed; P-D4 landed on navigation-compose 2.9.8 (2.10.2 required AGP 9.1/compileSdk 37, recorded in the brief) and P-D6 extended the fixture builder with the marker fixture (digests `03e9e175…` and `d60bd8d0…`). I04's records: [I04 passdown](android/implementation/passdowns/I04.md) · [I04 brief](android/implementation/briefs/I04-private-store.md)
