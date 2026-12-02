@@ -234,11 +234,42 @@ hashes. The current CLI and three archived releases matched in both
 directions. Desktop activation and prior Android package data remain open.
 [I19 QA](android/qa/reports/I19.md#fixture-and-interchange-follow-up-december-1-2026)
 
-Continue with the Day editor and History findings in row 5. The physical
-write-serialization decision still covers I08-03.
-[Remediation order](android/implementation/briefs/final-candidate-dispositions.md#repair-in-dependency-order)
+## Android remediation cutoff (December 1, 2026)
+
+The five-hour usage check reached 20% remaining while finishing I09-01.
+The preceding reset section links the I10, I16, I17 and I19 changes and
+their exact evidence. The most recent changes are below.
+
+| Candidate | Scope | Evidence |
+| --- | --- | --- |
+| `c630b37` | I08-01/02. Add offers supported leave types and directions on empty and populated days. Group replacement preserves inactive rows. | [I08 QA](android/qa/reports/I08.md#day-editor-eligibility-follow-up-december-1-2026) |
+| `caf13ad` | I09-01. Correction and deletion use the reviewed generation. A change refreshes the selected row and requires another confirmation. | [I09 QA](android/qa/reports/I09.md#reviewed-history-writes-follow-up-december-1-2026) |
+
+Android host verification passed 81 JVM tests, debug assembly,
+instrumentation compilation and lint on `caf13ad`. Full desktop
+`make check` passed with 1,091 tests and 3 skips on the shared-core change
+in `c630b37`.
+
+**Resume with I09-02 and I09-03.** Use descriptive rows and internal keys
+in mixed-group review. Connect each compatible row to individual correction
+and each generated source to its relevant workflow. Add the approved
+correction fields and reject dates outside the stored leave year. Show the
+projected post-delete balance from the shared accounting core before
+confirmation. Reuse the reviewed-generation guard for both paths.
+[I09 findings](android/reviews/code/I09.md#findings) ·
+[I09 brief](android/implementation/briefs/I09-history-and-corrections.md)
+
+The pending decisions cover I08-03 physical serialization, first-use
+legacy restore without settings, desktop default-directory activation and
+prior Android package data. Preserve the installed-device, external
+receiver, accessibility, visual and independent review gates. The
+connected emulator was left available for the owner’s interactive use.
+[Remediation order and decisions](android/implementation/briefs/final-candidate-dispositions.md)
 
 ## Where to resume
+
+The [Android remediation cutoff](#android-remediation-cutoff-december-1-2026)
+records the current Android implementation state.
 
 I05 is complete on `c1cd9fe` (specification v1.1): I05-01 typed bridge and state machine, I05-02 Calendar screens and markers with the owner's grid revision (uniform stretched cells, fixed-size grid text, manual Full list toggle, scroll instead of clip), and I05-03 balance detail and date selection. All Calendar acceptance cases (`T-CAL-BAL-01…08`, `T-CAL-NAV-01`, `T-CAL-MARK-01`, `T-CAL-MENU-01`) pass with QA, the mockup visual loop (captures embedded in the reports) and independent reviews recorded. I06, open or create a leave year, is complete on `a4c3be4`: the creation bridge reuses the pure core builders with a pydantic-free row mirror (parity-gated against the desktop CLI), the welcome/method/start-of-year/Today setup screens pass the three-iteration visual loop, and the publish/resume/stale/duplicate/recoverable guards are regression-tested. Next is I07, carryover, from the [I06 passdown](android/implementation/passdowns/I06.md) and the [I06 brief](android/implementation/briefs/I06-leave-year-setup.md). The brief's binding decisions P-D1…P-D6 are owner-reviewed; P-D4 landed on navigation-compose 2.9.8 (2.10.2 required AGP 9.1/compileSdk 37, recorded in the brief) and P-D6 extended the fixture builder with the marker fixture (digests `03e9e175…` and `d60bd8d0…`). I04's records: [I04 passdown](android/implementation/passdowns/I04.md) · [I04 brief](android/implementation/briefs/I04-private-store.md)
 
