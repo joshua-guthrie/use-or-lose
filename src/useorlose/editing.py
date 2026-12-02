@@ -12,6 +12,7 @@ direction only). ``append_entry`` reproduces the CLI's ``add`` row append.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from datetime import datetime as _datetime
 from typing import Any
@@ -30,7 +31,7 @@ from .transaction_effects import transaction_is_effective
 from .transaction_model import Transaction
 
 
-def is_protected(tx: dict, *, protected_sources: set[str] | None = None) -> bool:
+def is_protected(tx: Mapping[str, Any], *, protected_sources: set[str] | None = None) -> bool:
     """Rows a replacement never consolidates."""
     return (
         tx.get("carryover_generated") is True
@@ -39,11 +40,11 @@ def is_protected(tx: dict, *, protected_sources: set[str] | None = None) -> bool
     )
 
 
-def is_effective_day_row(tx: dict) -> bool:
+def is_effective_day_row(tx: Mapping[str, Any]) -> bool:
     return tx.get("direction") != "voided" and transaction_is_effective(tx)
 
 
-def is_editable_day_row(tx: dict, *, protected_sources: set[str] | None = None) -> bool:
+def is_editable_day_row(tx: Mapping[str, Any], *, protected_sources: set[str] | None = None) -> bool:
     return not is_protected(tx, protected_sources=protected_sources) and is_effective_day_row(tx)
 
 

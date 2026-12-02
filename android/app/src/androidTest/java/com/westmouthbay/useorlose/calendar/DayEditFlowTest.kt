@@ -8,14 +8,19 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.test.platform.app.InstrumentationRegistry
 import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StorePaths
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -40,6 +45,14 @@ class DayEditFlowTest : CalendarUiTestBase() {
         }
     }
 
+    /** Open the edit form and wait until the group selector has rendered. */
+    private fun openEditForm() {
+        composeRule.onNodeWithTag("day_edit_entry").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_group")).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     private fun waitForBalance(value: String) {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty()
@@ -58,7 +71,13 @@ class DayEditFlowTest : CalendarUiTestBase() {
                 composeRule.onAllNodes(hasTestTag("day_add_type") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithTag("day_add_type").performClick()
+            composeRule.waitUntil(timeoutMillis = 20_000) {
+                composeRule.onAllNodesWithText("Sick leave").fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithText("Sick leave").performClick()
+            composeRule.waitUntil(timeoutMillis = 20_000) {
+                composeRule.onAllNodes(hasTestTag("day_add_submit")).fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithTag("day_add_hours").performTextInput("1")
             composeRule.onNodeWithTag("day_add_submit").performScrollTo().performClick()
             composeRule.waitUntil(timeoutMillis = 20_000) {
@@ -82,12 +101,12 @@ class DayEditFlowTest : CalendarUiTestBase() {
     }
 
     @Test
-    fun editDayReplacesTheGroupShowsExactIdsAndSaves() {
+    fun editDayReplacesOnlyTheReviewedGroupAndSaves() {
         setAppContent()
         waitForBalance("89 h")
         openDay(LocalDate.parse("2026-01-16"))
 
-        composeRule.onNodeWithTag("day_edit_entry").performClick()
+        openEditForm()
         composeRule.onNodeWithTag("day_edit_group").performClick()
         composeRule.onNodeWithText("Annual leave · Use").performClick()
         composeRule.onNodeWithTag("day_edit_hours").performTextClearance()
@@ -95,7 +114,7 @@ class DayEditFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("day_edit_comment").performTextInput("Appointment \"quoted\" 'x'")
         composeRule.onNodeWithTag("day_edit_review").performScrollTo().performClick()
 
-        // The review shows the exact IDs and the 3 h -> 3.5 h change.
+        // The review shows the group replacement without any visible id.
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Replace 2 entries.", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
@@ -111,11 +130,86 @@ class DayEditFlowTest : CalendarUiTestBase() {
     }
 
     @Test
+    fun mixedReviewShowsDescriptiveRowsAndOpensChosenCorrection() {
+        setAppContent()
+        waitForBalance("89 h")
+        // A test-only generation: give one of the two annual-use rows a
+        // different comment and add same-day protected activity.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        runBlocking {
+            val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+            val ledger = JSONObject(snapshot.files.getValue("leave_years/2026.json"))
+            val rows = ledger.getJSONArray("transactions")
+            for (index in 0 until rows.length()) {
+                val row = rows.getJSONObject(index)
+                if (row.getString("id") == "20260116-002") {
+                    row.put("description", "Payroll fix")
+                }
+            }
+            rows.put(
+                JSONObject()
+                    .put("id", "20260116-090").put("date", "2026-01-16").put("category", "annual")
+                    .put("direction", "used").put("hours", 4.0).put("description", "")
+                    .put("status", "approved").put("source", "manual").put("void", true),
+            )
+            rows.put(
+                JSONObject()
+                    .put("id", "20260116-091").put("date", "2026-01-16").put("category", "annual")
+                    .put("direction", "earned").put("hours", 6.0).put("description", "Accrual")
+                    .put("status", "reconciled").put("source", "auto_accrual"),
+            )
+            val candidate = com.westmouthbay.useorlose.storage.StoreCandidate(snapshot.files)
+                .put("leave_years/2026.json", ledger.toString())
+            val published = coordinator.publish(candidate, snapshot.generationId, "mixed-fixture")
+            assertTrue(published is com.westmouthbay.useorlose.storage.PublishResult.Published)
+        }
+
+        openDay(LocalDate.parse("2026-01-16"))
+        openEditForm()
+        composeRule.onNodeWithTag("day_edit_group").performClick()
+        composeRule.onNodeWithText("Annual leave · Use").performClick()
+        composeRule.onNodeWithTag("day_edit_hours").performTextClearance()
+        composeRule.onNodeWithTag("day_edit_hours").performTextInput("3.5")
+        composeRule.onNodeWithTag("day_edit_review").performScrollTo().performClick()
+
+        // The mixed review describes each entry and never renders an id.
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("These entries cannot be combined", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_mixed_row_20260116-001").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("day_mixed_row_20260116-002").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Comment: Payroll fix").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("20260116", substring = true).assertDoesNotExist()
+
+        // The protected section separates the void row and the generated
+        // accrual; only the generated row links to its workflow.
+        composeRule.onNodeWithText("Not part of this change").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("day_mixed_origin_20260116-091").performScrollTo().assertIsDisplayed()
+
+        // The per-row action opens the individual correction form.
+        composeRule.onNodeWithTag("day_mixed_correct_20260116-002").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("history_save_correction")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("history_corrected_hours").assertIsDisplayed()
+
+        // Back to day review returns to the intact mixed review and draft.
+        composeRule.onNodeWithTag("history_back_details").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_mixed_row_20260116-001")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Back to draft").performScrollTo().performClick()
+        composeRule.onNodeWithTag("day_edit_hours").assertIsDisplayed()
+    }
+
+    @Test
     fun backFromReviewPreservesTheDraft() {
         setAppContent()
         waitForBalance("89 h")
         openDay(LocalDate.parse("2026-01-16"))
-        composeRule.onNodeWithTag("day_edit_entry").performClick()
+        openEditForm()
         composeRule.onNodeWithTag("day_edit_group").performClick()
         composeRule.onNodeWithText("Annual leave · Use").performClick()
         composeRule.onNodeWithTag("day_edit_hours").performTextClearance()
@@ -208,6 +302,9 @@ class DayEditVisualCaptureTest : CalendarUiTestBase() {
             composeRule.onAllNodes(hasTestTag("day_edit_entry")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("day_edit_entry").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_group")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("day_edit_group").performClick()
         composeRule.onNodeWithText("Annual leave · Use").performClick()
         composeRule.onNodeWithTag("day_edit_hours").performTextClearance()

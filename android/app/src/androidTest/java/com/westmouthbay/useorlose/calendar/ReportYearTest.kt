@@ -13,9 +13,9 @@ import com.westmouthbay.useorlose.storage.StoreDigest
 import com.westmouthbay.useorlose.storage.StorePaths
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
 
 /**
  * I18 Phase 2 (T-PREF-YEAR-01 core): the report-year selector switches the
@@ -26,9 +26,7 @@ class ReportYearTest : CalendarUiTestBase() {
     @Before
     fun addAPriorYear() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val root = StorePaths.forContext(context)
-        val pointer = org.json.JSONObject(File(root, "active.json").readText(Charsets.UTF_8))
-        val generationRoot = File(root, "generations/${pointer.getString("generation_id")}")
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
         val ledger = """
             {
               "schema_version": 1,
@@ -41,9 +39,14 @@ class ReportYearTest : CalendarUiTestBase() {
               "transactions": []
             }
         """.trimIndent()
-        File(generationRoot, "leave_years/2025.json").apply {
-            parentFile.mkdirs()
-            writeText(ledger)
+        runBlocking {
+            val opened = coordinator.open()
+            assertTrue(opened is OpenResult.Ready)
+            val snapshot = (opened as OpenResult.Ready).snapshot
+            val candidate = com.westmouthbay.useorlose.storage.StoreCandidate(snapshot.files)
+                .put("leave_years/2025.json", ledger)
+            val published = coordinator.publish(candidate, snapshot.generationId, "prior-year-fixture")
+            assertTrue(published is com.westmouthbay.useorlose.storage.PublishResult.Published)
         }
     }
 

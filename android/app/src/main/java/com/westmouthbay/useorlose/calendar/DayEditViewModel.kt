@@ -50,6 +50,9 @@ class DayEditViewModel(
     private val trackedJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
     private var beginRequestId = 0
 
+    /** The back-stack entry identity the editor was started for. */
+    private var entryId: Any? = null
+
     private fun launchRead(block: suspend () -> Unit) {
         val job = scope.launch { block() }
         trackedJobs += job
@@ -72,9 +75,17 @@ class DayEditViewModel(
 
     /**
      * Enter the editor for a date. When [draft] is present (a resume after
-     * setup), the draft values are restored.
+     * setup), the draft values are restored. [entryId] is the back-stack
+     * entry identity: returning to the same entry refreshes the review
+     * instead of resetting the editor, so a routed History correction never
+     * loses the draft.
      */
-    fun begin(date: LocalDate, draft: EditorDraft? = null, mode: EditMode? = null) {
+    fun begin(date: LocalDate, draft: EditorDraft? = null, mode: EditMode? = null, entryId: Any? = null) {
+        if (entryId != null && entryId == this.entryId) {
+            refreshReturnedReview()
+            return
+        }
+        this.entryId = entryId
         val requestId = ++beginRequestId
         _state.update {
             DayEditUiState(
@@ -86,6 +97,53 @@ class DayEditViewModel(
                 comment = draft?.comment ?: "",
             )
         }
+        loadDay(date, requestId)
+    }
+
+    /**
+     * After a return to the same editor entry: keep the mixed review when
+     * the generation is unchanged; otherwise reload the day with the draft
+     * intact and ask for a new review.
+     */
+    fun refreshReturnedReview() {
+        val state = _state.value
+        if (state.step != DayEditStep.REVIEW || state.preview !is EditPreview.Mixed) {
+            return
+        }
+        val date = state.date ?: return
+        val requestId = ++beginRequestId
+        launchRead {
+            val snapshot = snapshotOrNull()
+            if (requestId != beginRequestId) return@launchRead
+            if (snapshot == null || snapshot.generationId == state.previewedBase) {
+                return@launchRead
+            }
+            val selected = state.selectedCategory
+            val direction = state.selectedDirection
+            loadDay(
+                date,
+                requestId,
+                afterLoad = {
+                    val updated = _state.value
+                    val keptGroup = selected != null && direction != null &&
+                        updated.groups.any { it.category == selected && it.direction == direction }
+                    _state.update {
+                        it.copy(
+                            step = DayEditStep.FORM,
+                            preview = null,
+                            previewedFiles = null,
+                            previewedBase = null,
+                            reviewChanged = true,
+                            selectedCategory = if (keptGroup) selected else it.selectedCategory,
+                            selectedDirection = if (keptGroup) direction else it.selectedDirection,
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    private fun loadDay(date: LocalDate, requestId: Int, afterLoad: () -> Unit = {}) {
         launchRead {
             val snapshot = snapshotOrNull()
             if (requestId != beginRequestId) return@launchRead
@@ -124,6 +182,7 @@ class DayEditViewModel(
                     error = result.exceptionOrNull()?.toCoreError(),
                 )
             }
+            afterLoad()
         }
     }
 
@@ -159,6 +218,7 @@ class DayEditViewModel(
                 previewedFiles = null,
                 error = null,
                 stale = false,
+                reviewChanged = false,
                 entryDetails = emptyList(),
             )
         }
@@ -169,7 +229,7 @@ class DayEditViewModel(
     fun onCommentChanged(value: String) = _state.update { it.copy(comment = value) }
 
     fun onBackToDraft() = _state.update {
-        it.copy(step = DayEditStep.FORM, preview = null, previewedFiles = null, error = null, stale = false)
+        it.copy(step = DayEditStep.FORM, preview = null, previewedFiles = null, error = null, stale = false, reviewChanged = false)
     }
 
     fun onPreview() {
@@ -232,9 +292,10 @@ class DayEditViewModel(
                                     step = DayEditStep.REVIEW,
                                     preview = editResult.preview,
                                     previewedFiles = null,
-                                    previewedBase = null,
+                                    previewedBase = snapshot.generationId,
                                     dayRows = rows,
                                     groups = editableGroups(rows),
+                                    reviewChanged = false,
                                     error = null,
                                 )
                             }

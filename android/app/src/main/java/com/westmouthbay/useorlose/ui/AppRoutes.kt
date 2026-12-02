@@ -17,6 +17,7 @@ object AppRoutes {
     const val WELCOME = "welcome"
     const val SETUP = "setup/{for_date}"
     const val HISTORY = "history"
+    const val HISTORY_ENTRY = "history/entry/{year}/{date}/{transaction_id}"
     const val MAINTENANCE = "maintenance/{kind}/{year}"
     const val EXPIRATIONS = "expirations/{year}"
     const val PARENTAL = "parental/{year}"
@@ -53,6 +54,10 @@ object AppRoutes {
     fun chart(year: Int, category: String): String = "chart/$year/$category"
 
     fun monthReport(year: Int, month: Int): String = "reports/month/$year/$month"
+
+    /** The day editor's direct correction route; not a public deep link. */
+    fun historyEntry(year: Int, date: LocalDate, transactionId: String): String =
+        "history/entry/$year/$date/$transactionId"
 
     const val SETUP_FOR_WELCOME = "welcome"
 }

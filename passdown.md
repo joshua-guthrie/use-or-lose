@@ -1,5 +1,35 @@
 # Use or Lose Android planning passdown
 
+## Android I09-02/I09-03 remediation (December 2, 2026)
+
+The planner dispositions (recorded in the
+[I09 brief](android/implementation/briefs/I09-history-and-corrections.md#remediation-dispositions-for-i09-02-and-i09-03-december-1-2026))
+are implemented on the current `master` tip: descriptive mixed-review rows
+with per-row correction through the private `HISTORY_ENTRY` route, origin
+links for generated rows (expirations, force balance, carryover
+reconciliation, accrual editor), the approved correction fields (date with
+strict format check, direction via the Python adapter policy, the single
+reason-as-comment field), and the reviewed two-cutoff delete balance
+preview (90 h as of the entry date / 239 h at the stored year end on the
+pinned Editable fixture) published from the exact previewed generation.
+
+Checks: desktop `make check` 1096 passed / 3 skipped (5 new bridge
+contract tests); Android 93 JVM + debug assembly + lint green; the device
+sweep passes 121/123. `ReportYearTest` and `YearOverYearTest` were repaired
+to publish proper generations (their hand-edits of the active generation
+are correctly rejected as Recoverable by the I04 hardening), and the shared
+test harness now dismisses the emulator's ANR dialogs at setUp/wait points.
+
+Remaining: the **R3 shared-core correction-date validation** (out-of-year
+rejection in `editing.correct_entry` + CLI preview/apply, with its device
+and host boundary tests) stays a separately reviewable Sol-led change; the
+**Sharesheet receiver gate** (`ShareBackupFlowTest` on-device) stays open
+on this RAM-constrained emulator and needs a healthy host or handset run.
+Fresh visual, accessibility and independent review evidence for the
+changed flows is still pending. QA in
+`android/qa/reports/I09.md`, passdown in
+`android/implementation/passdowns/I09.md`.
+
 ## Agent routing and the Sol usage guardrail (December 1, 2026)
 
 - The three project agents now switch automatically by task type (`.opencode/agents/`): `coder` (DeepSeek V4 Pro at max, default primary) spawns `planner` for design, architecture, milestone planning, brief approval, storage/accounting/R3 questions and independent review, and `image` for visual comparisons. `planner` is `mode: all` so the task tool can spawn it; its standing model is Sol 6.2 (`openai/gpt-6.2-sol`) at `xhigh`.

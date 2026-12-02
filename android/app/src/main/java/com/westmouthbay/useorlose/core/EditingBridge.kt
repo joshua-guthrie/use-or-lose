@@ -68,6 +68,8 @@ data class MixedMetadataRow(
     val status: String?,
     val source: String?,
     val description: String,
+    /** True when the row is generated carryover provenance. */
+    val carryoverGenerated: Boolean = false,
 )
 
 data class MixedMetadataPreview(
@@ -76,6 +78,8 @@ data class MixedMetadataPreview(
     val category: String,
     val direction: String,
     val rows: List<MixedMetadataRow>,
+    /** The blocked group's non-editable rows and same-date generated activity. */
+    val protectedRows: List<MixedMetadataRow> = emptyList(),
 )
 
 data class CorrectEntryRequest(
@@ -93,6 +97,8 @@ data class DeleteEntryRequest(
     val year: Int,
     val transactionId: String,
     val ledgerJson: String,
+    /** The verified snapshot's files, used for the reviewed balance preview. */
+    val files: Map<String, String> = emptyMap(),
 )
 
 data class CorrectEntryPreview(
@@ -105,6 +111,11 @@ data class CorrectEntryPreview(
 data class DeleteEntryPreview(
     val year: Int,
     val transactionId: String,
+    val category: String?,
+    val entryDate: LocalDate?,
+    val entryDateBalanceHours: Double?,
+    val leaveYearEnd: LocalDate?,
+    val yearEndBalanceHours: Double?,
 )
 
 sealed interface EditPreview {
@@ -139,6 +150,7 @@ interface EditingRead {
     suspend fun dayOptions(year: Int, date: LocalDate, ledgerJson: String): DayEditorOptions
     suspend fun previewEditDay(request: EditDayRequest): EditResult
     suspend fun previewAddEntry(request: AddEntryRequest): EditResult
+    suspend fun correctOptions(year: Int, transactionId: String, ledgerJson: String): List<String>
     suspend fun previewCorrectEntry(request: CorrectEntryRequest): EditResult
     suspend fun previewDeleteEntry(request: DeleteEntryRequest): EditResult
 }
@@ -217,14 +229,35 @@ class EditingBridge : EditingRead {
             )
         }
 
+    override suspend fun correctOptions(year: Int, transactionId: String, ledgerJson: String): List<String> =
+        withContext(Dispatchers.IO) {
+            val envelope = invoke(
+                JSONObject()
+                    .put("operation", "correct_options")
+                    .put("year", year)
+                    .put("transaction_id", transactionId)
+                    .put("ledger", ledgerJson),
+            )
+            val preview = envelope.optJSONObject("result")?.optJSONObject("preview")
+                ?: throw CoreError.Unexpected("Editing bridge returned ok=true without a result.")
+            preview.optJSONArray("directions")?.let { array ->
+                (0 until array.length()).map { array.getString(it) }
+            } ?: emptyList()
+        }
+
     override suspend fun previewDeleteEntry(request: DeleteEntryRequest): EditResult =
         withContext(Dispatchers.IO) {
+            val filesPayload = JSONObject()
+            for ((name, text) in request.files) {
+                filesPayload.put(name, text)
+            }
             val envelope = invoke(
                 JSONObject()
                     .put("operation", "delete_entry")
                     .put("year", request.year)
                     .put("transaction_id", request.transactionId)
-                    .put("ledger", request.ledgerJson),
+                    .put("ledger", request.ledgerJson)
+                    .put("files", filesPayload),
             )
             val result = envelope.optJSONObject("result")
                 ?: throw CoreError.Unexpected("Editing bridge returned ok=true without a result.")
@@ -235,6 +268,11 @@ class EditingBridge : EditingRead {
                     DeleteEntryPreview(
                         year = preview.getInt("year"),
                         transactionId = preview.getString("transaction_id"),
+                        category = preview.optString("category").takeIf { it.isNotEmpty() },
+                        entryDate = preview.optString("entry_date").takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
+                        entryDateBalanceHours = preview.optDoubleOrNull("entry_date_balance"),
+                        leaveYearEnd = preview.optString("leave_year_end").takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
+                        yearEndBalanceHours = preview.optDoubleOrNull("year_end_balance"),
                     ),
                 ),
             )
@@ -284,6 +322,23 @@ class EditingBridge : EditingRead {
         return files
     }
 
+    private fun JSONObject.mixedRows(key: String): List<MixedMetadataRow> =
+        optJSONArray(key)?.let { array ->
+            (0 until array.length()).map { index ->
+                val row = array.getJSONObject(index)
+                MixedMetadataRow(
+                    id = row.nullableString("id"),
+                    category = row.getString("category"),
+                    direction = row.nullableString("direction"),
+                    hours = row.getDouble("hours"),
+                    status = row.nullableString("status"),
+                    source = row.nullableString("source"),
+                    description = row.optString("description", ""),
+                    carryoverGenerated = row.optBoolean("carryover_generated", false),
+                )
+            }
+        } ?: emptyList()
+
     private fun parseResult(envelope: JSONObject): EditResult {
         val result = envelope.optJSONObject("result")
             ?: throw CoreError.Unexpected("Editing bridge returned ok=true without a result.")
@@ -327,20 +382,8 @@ class EditingBridge : EditingRead {
                     date = LocalDate.parse(previewObject.getString("date")),
                     category = previewObject.getString("category"),
                     direction = previewObject.getString("direction"),
-                    rows = previewObject.optJSONArray("rows")?.let { array ->
-                        (0 until array.length()).map { index ->
-                            val row = array.getJSONObject(index)
-                            MixedMetadataRow(
-                                id = row.nullableString("id"),
-                                category = row.getString("category"),
-                                direction = row.nullableString("direction"),
-                                hours = row.getDouble("hours"),
-                                status = row.nullableString("status"),
-                                source = row.nullableString("source"),
-                                description = row.optString("description", ""),
-                            )
-                        }
-                    } ?: emptyList(),
+                    rows = previewObject.mixedRows("rows"),
+                    protectedRows = previewObject.mixedRows("protected_rows"),
                 ),
             )
             else -> throw CoreError.Unexpected("Editing bridge returned an unknown preview kind.")
@@ -351,3 +394,8 @@ class EditingBridge : EditingRead {
 
 private fun JSONObject.nullableString(key: String): String? =
     if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+private fun JSONObject.optDoubleOrNull(key: String): Double? = when {
+    !has(key) || isNull(key) -> null
+    else -> optDouble(key).takeIf { it.isFinite() }
+}

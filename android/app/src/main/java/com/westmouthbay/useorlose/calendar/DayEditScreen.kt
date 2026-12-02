@@ -57,6 +57,8 @@ fun DayEditScreen(
     onSetUp: (LocalDate) -> Unit,
     onCreated: () -> Unit,
     onAddEntry: (() -> Unit)? = null,
+    onCorrectEntry: (year: Int, row: com.westmouthbay.useorlose.core.MixedMetadataRow) -> Unit = { _, _ -> },
+    onOpenOrigin: (year: Int, row: com.westmouthbay.useorlose.core.MixedMetadataRow) -> Unit = { _, _ -> },
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
@@ -142,7 +144,7 @@ fun DayEditScreen(
                 } else {
                     EditDayForm(viewModel, state, context)
                 }
-                DayEditStep.REVIEW -> ReviewStep(viewModel, state, context)
+                DayEditStep.REVIEW -> ReviewStep(viewModel, state, context, onCorrectEntry, onOpenOrigin)
             }
 
             if (state.stale) {
@@ -450,6 +452,8 @@ private fun ReviewStep(
     viewModel: DayEditViewModel,
     state: DayEditUiState,
     context: android.content.Context,
+    onCorrectEntry: (year: Int, row: com.westmouthbay.useorlose.core.MixedMetadataRow) -> Unit,
+    onOpenOrigin: (year: Int, row: com.westmouthbay.useorlose.core.MixedMetadataRow) -> Unit,
 ) {
     Text(
         text = stringResource(R.string.day_review_title),
@@ -578,6 +582,14 @@ private fun ReviewStep(
         }
         is EditPreview.Correct, is EditPreview.Delete -> Unit
         is EditPreview.Mixed -> {
+            if (state.reviewChanged) {
+                Text(
+                    text = stringResource(R.string.day_mixed_review_changed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
             Text(
                 text = stringResource(R.string.day_edit_mixed),
                 style = MaterialTheme.typography.bodyMedium,
@@ -585,13 +597,40 @@ private fun ReviewStep(
                 modifier = Modifier.padding(vertical = 8.dp),
             )
             preview.value.rows.forEach { row ->
-                Text(
-                    text = "${row.id} · ${BalancePresentation.fullLabel(context, row.category)} · " +
-                        "${BalancePresentation.formatHours(row.hours)} · ${row.status}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 2.dp),
+                MixedRowCard(
+                    context = context,
+                    row = row,
+                    year = preview.value.year,
+                    title = context.getString(
+                        R.string.history_row_title,
+                        preview.value.date.format(DAY_EDIT_DATE_FORMAT),
+                        BalancePresentation.fullLabel(context, row.category),
+                    ),
+                    onCorrect = { onCorrectEntry(preview.value.year, row) },
                 )
+            }
+            val protectedRows = preview.value.protectedRows
+            if (protectedRows.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.day_mixed_protected),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                protectedRows.forEach { row ->
+                    MixedRowCard(
+                        context = context,
+                        row = row,
+                        year = preview.value.year,
+                        title = context.getString(
+                            R.string.history_row_title,
+                            preview.value.date.format(DAY_EDIT_DATE_FORMAT),
+                            BalancePresentation.fullLabel(context, row.category),
+                        ),
+                        onCorrect = null,
+                        onOpenOrigin = { onOpenOrigin(preview.value.year, row) },
+                    )
+                }
             }
             SecondaryAction(
                 text = stringResource(R.string.day_back_draft),
@@ -602,4 +641,95 @@ private fun ReviewStep(
         null -> Unit
     }
 }
+
+/** One descriptive mixed-review row; the internal id is never displayed. */
+@Composable
+private fun MixedRowCard(
+    context: android.content.Context,
+    row: com.westmouthbay.useorlose.core.MixedMetadataRow,
+    year: Int,
+    title: String,
+    onCorrect: (() -> Unit)?,
+    onOpenOrigin: (() -> Unit)? = null,
+) {
+    val rowTag = row.id?.let { "day_mixed_row_$it" } ?: "day_mixed_row"
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .testTag(rowTag),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = context.getString(
+                    R.string.history_row_activity,
+                    BalancePresentation.formatHours(row.hours),
+                    row.direction?.let { directionWord(context, it) } ?: "",
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = context.getString(
+                    R.string.day_mixed_status,
+                    row.status?.let { BalancePresentation.statusLabel(context, it) }
+                        ?: context.getString(R.string.entry_value_not_recorded),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = context.getString(
+                    R.string.day_mixed_source,
+                    row.source?.replace("_", " ")?.replaceFirstChar { it.uppercase() }
+                        ?.takeIf { it.isNotBlank() } ?: context.getString(R.string.entry_value_not_recorded),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (row.description.isNotBlank()) {
+                Text(
+                    text = context.getString(R.string.day_mixed_comment, row.description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (onCorrect != null) {
+                SecondaryAction(
+                    text = stringResource(R.string.day_mixed_correct),
+                    onClick = onCorrect,
+                    modifier = Modifier
+                        .padding(vertical = 4.dp)
+                        .testTag(row.id?.let { "day_mixed_correct_$it" } ?: "day_mixed_correct"),
+                )
+            } else {
+                val origin = resolveHistoryOrigin(
+                    row.source,
+                    year,
+                    generated = row.carryoverGenerated ||
+                        row.source in setOf("auto_accrual", "forced-balance", "expiration-engine", "expiration-rollover"),
+                )
+                if (origin != null && onOpenOrigin != null) {
+                    SecondaryAction(
+                        text = stringResource(origin.labelRes),
+                        onClick = onOpenOrigin,
+                        modifier = Modifier
+                            .padding(vertical = 4.dp)
+                            .testTag(row.id?.let { "day_mixed_origin_$it" } ?: "day_mixed_origin"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun directionWord(context: android.content.Context, direction: String): String =
+    BalancePresentation.directionLabel(context, direction)
 

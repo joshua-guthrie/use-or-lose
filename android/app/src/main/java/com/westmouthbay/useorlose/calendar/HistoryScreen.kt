@@ -15,6 +15,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.CoreError
+import com.westmouthbay.useorlose.core.EditPreview
 import com.westmouthbay.useorlose.core.HistoryRow
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -43,6 +46,44 @@ import java.util.Locale
 
 private val HISTORY_DATE_FORMAT: DateTimeFormatter =
     DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
+
+/** The maintenance workflow a generated row links back to. */
+enum class HistoryOriginKind {
+    EXPIRATIONS,
+    FORCE_BALANCE,
+    CARRYOVER,
+    ACCRUAL,
+}
+
+/** The resolved origin of a generated row, or null when unknown/unmapped. */
+data class HistoryOrigin(
+    val kind: HistoryOriginKind,
+    val year: Int,
+    val labelRes: Int,
+    val tag: String,
+)
+
+/** Map a generated row's provenance to its maintenance workflow. */
+fun resolveHistoryOrigin(source: String?, year: Int?, generated: Boolean): HistoryOrigin? {
+    if (year == null) return null
+    return when (source) {
+        "expiration-engine", "expiration-rollover" -> HistoryOrigin(
+            HistoryOriginKind.EXPIRATIONS, year, R.string.history_origin_expirations, "history_origin_expirations",
+        )
+        "forced-balance" -> HistoryOrigin(
+            HistoryOriginKind.FORCE_BALANCE, year, R.string.history_origin_force_balance, "history_origin_force_balance",
+        )
+        "carryover" -> if (generated) {
+            HistoryOrigin(HistoryOriginKind.CARRYOVER, year, R.string.history_origin_carryover, "history_origin_carryover")
+        } else {
+            null
+        }
+        "auto_accrual" -> HistoryOrigin(
+            HistoryOriginKind.ACCRUAL, year, R.string.history_origin_accrual, "history_origin_accrual",
+        )
+        else -> null
+    }
+}
 
 /**
  * The Transactions history (I09): the inclusive date range, every entry in
@@ -54,6 +95,7 @@ fun HistoryScreen(
     viewModel: HistoryViewModel,
     onBack: () -> Unit,
     onCreated: () -> Unit,
+    onOpenOrigin: (HistoryRow) -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
@@ -80,7 +122,9 @@ fun HistoryScreen(
             IconButton(onClick = leaveHistory) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = context.getString(R.string.back_to_calendar),
+                    contentDescription = context.getString(
+                        if (state.directEntry) R.string.history_back_day_review else R.string.back_to_calendar,
+                    ),
                 )
             }
             Text(
@@ -97,8 +141,8 @@ fun HistoryScreen(
         ) {
             when (state.step) {
                 HistoryStep.LIST -> HistoryListStep(viewModel, state, context)
-                HistoryStep.DETAIL -> HistoryDetailStep(viewModel, state, context)
-                HistoryStep.CORRECT -> HistoryCorrectStep(viewModel, state, context)
+                HistoryStep.DETAIL -> HistoryDetailStep(viewModel, state, context, onOpenOrigin)
+                HistoryStep.CORRECT -> HistoryCorrectStep(viewModel, state, context, leaveHistory)
                 HistoryStep.DELETE -> HistoryDeleteStep(viewModel, state, context)
             }
             if (state.stale) {
@@ -309,6 +353,7 @@ private fun HistoryDetailStep(
     viewModel: HistoryViewModel,
     state: HistoryUiState,
     context: android.content.Context,
+    onOpenOrigin: (HistoryRow) -> Unit,
 ) {
     val row = state.selected ?: return
     Text(
@@ -332,8 +377,14 @@ private fun HistoryDetailStep(
     )
     DetailRow(
         context = context,
+        label = context.getString(R.string.history_detail_status),
+        value = row.status?.let { BalancePresentation.statusLabel(context, it) } ?: context.getString(R.string.entry_value_not_recorded),
+    )
+    DetailRow(
+        context = context,
         label = context.getString(R.string.history_detail_source),
-        value = (row.source ?: "").replace("_", " ").replaceFirstChar { it.uppercase() },
+        value = (row.source ?: "").replace("_", " ").replaceFirstChar { it.uppercase() }
+            .ifBlank { context.getString(R.string.entry_value_not_recorded) },
     )
     if (row.description.isNotBlank()) {
         DetailRow(
@@ -349,7 +400,14 @@ private fun HistoryDetailStep(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 8.dp),
         )
-    } else {
+        resolveHistoryOrigin(row.source, row.year, generated = true)?.let { origin ->
+            SecondaryAction(
+                text = stringResource(origin.labelRes),
+                onClick = { onOpenOrigin(row) },
+                modifier = Modifier.padding(vertical = 4.dp).testTag(origin.tag),
+            )
+        }
+    } else if (row.editable) {
         PrimaryAction(
             text = stringResource(R.string.history_correct),
             onClick = viewModel::onOpenCorrect,
@@ -360,6 +418,13 @@ private fun HistoryDetailStep(
             onClick = viewModel::onOpenDelete,
             modifier = Modifier.padding(vertical = 4.dp).testTag("history_delete"),
         )
+    } else {
+        Text(
+            text = stringResource(R.string.history_system_notice),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
     }
 }
 
@@ -368,6 +433,7 @@ private fun HistoryCorrectStep(
     viewModel: HistoryViewModel,
     state: HistoryUiState,
     context: android.content.Context,
+    onDirectBack: () -> Unit,
 ) {
     val row = state.selected ?: return
     Text(
@@ -396,6 +462,13 @@ private fun HistoryCorrectStep(
             directionWord(row.direction),
         ),
     )
+    if (row.description.isNotBlank()) {
+        DetailRow(
+            context = context,
+            label = context.getString(R.string.history_current_comment),
+            value = row.description,
+        )
+    }
     OutlinedTextField(
         value = state.correctedHours,
         onValueChange = viewModel::onCorrectedHoursChanged,
@@ -408,9 +481,33 @@ private fun HistoryCorrectStep(
             .testTag("history_corrected_hours"),
     )
     OutlinedTextField(
+        value = state.correctedDate,
+        onValueChange = viewModel::onCorrectedDateChanged,
+        label = { Text(stringResource(R.string.history_correct_date)) },
+        isError = state.correctedDateError != null,
+        supportingText = state.correctedDateError?.let { error ->
+            { Text(error) }
+        },
+        singleLine = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .testTag("history_corrected_date"),
+    )
+    if (state.directionChoices.size > 1) {
+        DirectionSelector(viewModel, state, context)
+    } else {
+        DetailRow(
+            context = context,
+            label = context.getString(R.string.history_correct_direction),
+            value = BalancePresentation.directionLabel(context, row.direction.orEmpty()),
+        )
+    }
+    OutlinedTextField(
         value = state.reason,
         onValueChange = viewModel::onReasonChanged,
         label = { Text(stringResource(R.string.history_reason)) },
+        supportingText = { Text(stringResource(R.string.history_reason_replaces_comment)) },
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
@@ -422,11 +519,64 @@ private fun HistoryCorrectStep(
         modifier = Modifier.padding(vertical = 4.dp).testTag("history_save_correction"),
     )
     SecondaryAction(
-        text = stringResource(R.string.history_back_details),
-        onClick = viewModel::onBackToDetails,
-        modifier = Modifier.padding(vertical = 4.dp),
+        text = stringResource(
+            if (state.directEntry) R.string.history_back_day_review else R.string.history_back_details,
+        ),
+        onClick = {
+            if (state.directEntry) {
+                viewModel.onBackToList()
+                // Direct-entry Back returns to the day editor's review.
+                onDirectBack()
+            } else {
+                viewModel.onBackToDetails()
+            }
+        },
+        modifier = Modifier.padding(vertical = 4.dp).testTag("history_back_details"),
     )
+}
 
+@Composable
+private fun DirectionSelector(
+    viewModel: HistoryViewModel,
+    state: HistoryUiState,
+    context: android.content.Context,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = stringResource(R.string.history_correct_direction),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            androidx.compose.material3.TextButton(
+                onClick = { expanded = true },
+                modifier = Modifier.fillMaxWidth().testTag("history_corrected_direction"),
+            ) {
+                Text(
+                    text = BalancePresentation.directionLabel(context, state.correctedDirection.ifBlank { "used" }),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                state.directionChoices.forEach { direction ->
+                    DropdownMenuItem(
+                        text = { Text(BalancePresentation.directionLabel(context, direction)) },
+                        onClick = {
+                            expanded = false
+                            viewModel.onCorrectedDirectionChanged(direction)
+                        },
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -436,6 +586,7 @@ private fun HistoryDeleteStep(
     context: android.content.Context,
 ) {
     val row = state.selected ?: return
+    val deletePreview = (state.preview as? EditPreview.Delete)?.value
     Text(
         text = stringResource(R.string.history_delete_title),
         style = MaterialTheme.typography.headlineMedium,
@@ -482,9 +633,76 @@ private fun HistoryDeleteStep(
             )
         }
     }
+    DetailRow(
+        context = context,
+        label = context.getString(R.string.history_detail_status),
+        value = row.status?.let { BalancePresentation.statusLabel(context, it) } ?: context.getString(R.string.entry_value_not_recorded),
+    )
+    DetailRow(
+        context = context,
+        label = context.getString(R.string.history_detail_source),
+        value = (row.source ?: "").replace("_", " ").replaceFirstChar { it.uppercase() }
+            .ifBlank { context.getString(R.string.entry_value_not_recorded) },
+    )
+    if (row.description.isNotBlank()) {
+        DetailRow(
+            context = context,
+            label = context.getString(R.string.history_detail_comment),
+            value = row.description,
+        )
+    }
+    if (state.deleteBalanceUnavailable) {
+        Text(
+            text = stringResource(R.string.history_delete_balance_unavailable),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+    }
+    deletePreview?.let { preview ->
+        preview.entryDateBalanceHours?.let { hours ->
+            Text(
+                text = context.getString(
+                    R.string.history_delete_balance_on_entry_date,
+                    (preview.entryDate ?: row.date).format(HISTORY_DATE_FORMAT),
+                    BalancePresentation.formatHours(hours),
+                    BalancePresentation.fullLabel(context, row.category),
+                ),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier
+                    .padding(vertical = 6.dp)
+                    .testTag("history_delete_balance_on_entry_date"),
+            )
+        }
+        preview.yearEndBalanceHours?.let { hours ->
+            Text(
+                text = context.getString(
+                    R.string.history_delete_balance_year_end,
+                    (preview.leaveYearEnd ?: row.date).format(HISTORY_DATE_FORMAT),
+                    BalancePresentation.formatHours(hours),
+                    BalancePresentation.fullLabel(context, row.category),
+                ),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier
+                    .padding(vertical = 6.dp)
+                    .testTag("history_delete_balance_year_end"),
+            )
+        }
+        Text(
+            text = stringResource(R.string.history_delete_linked_year_note),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+    }
+    val canConfirm = !state.loading &&
+        !state.deleteBalanceUnavailable &&
+        state.previewedFiles != null &&
+        state.previewedBase != null
     PrimaryAction(
         text = stringResource(R.string.history_delete),
         onClick = viewModel::onDelete,
+        enabled = canConfirm,
         modifier = Modifier.padding(vertical = 4.dp).testTag("history_delete"),
     )
     SecondaryAction(

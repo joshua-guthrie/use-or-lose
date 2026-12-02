@@ -16,6 +16,7 @@ from datetime import timedelta as _timedelta
 from typing import Any
 
 from .cross_year import AccountingError, resolve_snapshot_from
+from .editing import is_editable_day_row, is_effective_day_row
 from .ledger import (
     _parse_iso_date,
     calculate_balances,
@@ -579,6 +580,14 @@ def history(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date:
                         if tx.get("carryover_generated") is True
                         or source in {"auto_accrual", "forced-balance", "expiration-engine", "expiration-rollover"}
                         else "ordinary"
+                    ),
+                    # Correction/deletion eligibility follows the shared
+                    # day-row rule (protected sources, carryover provenance,
+                    # and effective/void handling) so the UI refuses
+                    # ineligible targets without an id-bearing message.
+                    "effective": is_effective_day_row(tx),
+                    "editable": is_editable_day_row(
+                        tx, protected_sources={"auto_accrual", "forced-balance", "expiration-engine"}
                     ),
                 }
             )

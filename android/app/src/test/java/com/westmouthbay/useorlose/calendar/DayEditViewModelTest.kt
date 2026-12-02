@@ -106,6 +106,9 @@ class DayEditViewModelTest {
     private class FakeEditing : EditingRead {
         val requests = mutableListOf<String>()
 
+        /** When true, previewEditDay returns the mixed-metadata preview. */
+        var mixed = false
+
         override suspend fun dayOptions(year: Int, date: LocalDate, ledgerJson: String): DayEditorOptions {
             val stored = JSONObject(ledgerJson).getJSONArray("transactions")
             val rows = (0 until stored.length()).map { stored.getJSONObject(it) }
@@ -122,6 +125,39 @@ class DayEditViewModelTest {
 
         override suspend fun previewEditDay(request: EditDayRequest): EditResult {
             requests += "edit:${request.category}/${request.direction}=${request.hours}"
+            if (mixed) {
+                val ledger = JSONObject(request.ledgerJson)
+                val rows = ledger.getJSONArray("transactions")
+                val mixedRows = (0 until rows.length()).map { rows.getJSONObject(it) }
+                    .filter {
+                        it.optString("date") == request.date.toString() &&
+                            it.optString("category") == request.category &&
+                            it.optString("direction") == request.direction
+                    }
+                    .map { row ->
+                        com.westmouthbay.useorlose.core.MixedMetadataRow(
+                            id = row.getString("id"),
+                            category = row.getString("category"),
+                            direction = row.optString("direction", ""),
+                            hours = row.getDouble("hours"),
+                            status = row.optString("status", "planned"),
+                            source = row.optString("source", ""),
+                            description = row.optString("description", ""),
+                        )
+                    }
+                return EditResult(
+                    files = emptyMap(),
+                    preview = EditPreview.Mixed(
+                        com.westmouthbay.useorlose.core.MixedMetadataPreview(
+                            year = request.year,
+                            date = request.date,
+                            category = request.category,
+                            direction = request.direction,
+                            rows = mixedRows,
+                        ),
+                    ),
+                )
+            }
             val ledger = JSONObject(request.ledgerJson)
             val rows = ledger.getJSONArray("transactions")
             val kept = JSONArray()
@@ -187,6 +223,9 @@ class DayEditViewModelTest {
             )
         }
 
+        override suspend fun correctOptions(year: Int, transactionId: String, ledgerJson: String): List<String> =
+            listOf("used", "earned", "worked", "adjusted")
+
         override suspend fun previewDeleteEntry(
             request: com.westmouthbay.useorlose.core.DeleteEntryRequest,
         ): EditResult {
@@ -197,6 +236,11 @@ class DayEditViewModelTest {
                     com.westmouthbay.useorlose.core.DeleteEntryPreview(
                         year = request.year,
                         transactionId = request.transactionId,
+                        category = "annual",
+                        entryDate = LocalDate.parse("2026-01-16"),
+                        entryDateBalanceHours = 90.0,
+                        leaveYearEnd = LocalDate.parse("2027-01-09"),
+                        yearEndBalanceHours = 239.0,
                     ),
                 ),
             )
@@ -263,7 +307,7 @@ class DayEditViewModelTest {
     }
 
     @Test
-    fun editPreviewShowsExactIdsAndConfirmPublishesOnce() = runBlocking {
+    fun editDayReplacesOnlyTheReviewedGroupAndSaves() = runBlocking {
         val root = tmp.newFolder("store")
         val coordinator = seededStore(root)
         val vm = viewModel(coordinator, FakeEditing())
@@ -391,6 +435,71 @@ class DayEditViewModelTest {
         vm.onConfirm()
         vm.awaitIdle()
         assertTrue(vm.state.value.published)
+    }
+
+    @Test
+    fun mixedReviewHasNoPublishableFilesAndPreservesDraftOnReturn() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val editing = FakeEditing().apply { mixed = true }
+        val vm = viewModel(coordinator, editing)
+        vm.begin(LocalDate.parse("2026-01-16"), entryId = "entry-1")
+        vm.awaitIdle()
+        vm.onSelectGroup("annual", "used")
+        vm.onHoursChanged("3.5")
+        vm.onCommentChanged("Draft comment")
+        vm.onPreview()
+        vm.awaitIdle()
+
+        val state = vm.state.value
+        assertEquals(DayEditStep.REVIEW, state.step)
+        val preview = state.preview as EditPreview.Mixed
+        assertEquals(2, preview.value.rows.size)
+        assertNull(state.previewedFiles)
+
+        // Returning to the same back-stack entry keeps the review and draft.
+        vm.begin(LocalDate.parse("2026-01-16"), entryId = "entry-1")
+        vm.awaitIdle()
+        assertEquals(DayEditStep.REVIEW, vm.state.value.step)
+        assertEquals(2, (vm.state.value.preview as EditPreview.Mixed).value.rows.size)
+        assertEquals("3.5", vm.state.value.hoursText)
+        assertEquals("Draft comment", vm.state.value.comment)
+        assertEquals("annual", vm.state.value.selectedCategory)
+    }
+
+    @Test
+    fun returnFromChangedHistoryInvalidatesMixedReview() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val editing = FakeEditing().apply { mixed = true }
+        val vm = viewModel(coordinator, editing)
+        vm.begin(LocalDate.parse("2026-01-16"), entryId = "entry-1")
+        vm.awaitIdle()
+        vm.onSelectGroup("annual", "used")
+        vm.onHoursChanged("3.5")
+        vm.onCommentChanged("Draft comment")
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals(DayEditStep.REVIEW, vm.state.value.step)
+
+        // A routed History correction changes the store generation.
+        val base = (coordinator.open() as OpenResult.Ready).snapshot
+        val ledger = JSONObject(base.files.getValue("leave_years/2026.json"))
+        ledger.getJSONArray("transactions").getJSONObject(0).put("hours", 4.0)
+        val candidate = StoreCandidate(base.files).put("leave_years/2026.json", ledger.toString())
+        assertTrue(coordinator.publish(candidate, base.generationId, "history-correct") is PublishResult.Published)
+
+        // Returning to the same entry invalidates the review but keeps the draft.
+        vm.begin(LocalDate.parse("2026-01-16"), entryId = "entry-1")
+        vm.awaitIdle()
+        val returned = vm.state.value
+        assertEquals(DayEditStep.FORM, returned.step)
+        assertTrue(returned.reviewChanged)
+        assertEquals("3.5", returned.hoursText)
+        assertEquals("Draft comment", returned.comment)
+        assertEquals("annual", returned.selectedCategory)
+        assertEquals("used", returned.selectedDirection)
+        assertNull(returned.preview)
     }
 
     private fun assertNull(value: Any?) {

@@ -220,7 +220,7 @@ class HistoryViewModelTest {
                 request.comment, request.status, emptyList())))
 
         override suspend fun previewCorrectEntry(request: CorrectEntryRequest): EditResult {
-            requests += "correct:${request.transactionId}=${request.hours}"
+            requests += "correct:${request.transactionId}=${request.hours}:date=${request.date}:direction=${request.direction}:category=${request.category}"
             return EditResult(
                 mapOf("leave_years/${request.year}.json" to request.ledgerJson),
                 EditPreview.Correct(
@@ -234,14 +234,21 @@ class HistoryViewModelTest {
             )
         }
 
+        override suspend fun correctOptions(year: Int, transactionId: String, ledgerJson: String): List<String> =
+            listOf("used", "earned", "worked", "adjusted")
+
         override suspend fun previewDeleteEntry(request: DeleteEntryRequest): EditResult {
             requests += "delete:${request.transactionId}"
             val ledger = JSONObject(request.ledgerJson)
             val rows = ledger.getJSONArray("transactions")
             val kept = JSONArray()
+            var keptHours = 0.0
             for (index in 0 until rows.length()) {
                 val row = rows.getJSONObject(index)
-                if (row.getString("id") != request.transactionId) kept.put(row)
+                if (row.getString("id") != request.transactionId) {
+                    kept.put(row)
+                    keptHours += row.optDouble("hours", 0.0)
+                }
             }
             ledger.put("transactions", kept)
             return EditResult(
@@ -250,9 +257,58 @@ class HistoryViewModelTest {
                     DeleteEntryPreview(
                         year = request.year,
                         transactionId = request.transactionId,
+                        category = "annual",
+                        entryDate = LocalDate.parse("2026-01-16"),
+                        entryDateBalanceHours = 88.0 + keptHours,
+                        leaveYearEnd = LocalDate.parse("2027-01-09"),
+                        yearEndBalanceHours = 237.0 + keptHours,
                     ),
                 ),
             )
+        }
+    }
+
+    /** A history read derived from the actual store ledgers (two-year aware). */
+    private class StoreBridge : com.westmouthbay.useorlose.core.CoreRead by FakeBridge() {
+        override suspend fun history(
+            snapshot: StorageSnapshot,
+            start: LocalDate,
+            end: LocalDate,
+            localDate: LocalDate,
+        ): HistoryResult {
+            val rows = mutableListOf<HistoryRow>()
+            for ((name, text) in snapshot.files) {
+                if (!name.startsWith("leave_years/") || !name.endsWith(".json")) continue
+                val ledger = JSONObject(text)
+                val year = ledger.getInt("leave_year")
+                val transactions = ledger.optJSONArray("transactions") ?: continue
+                for (index in 0 until transactions.length()) {
+                    val tx = transactions.getJSONObject(index)
+                    val date = LocalDate.parse(tx.getString("date"))
+                    if (date.isBefore(start) || date.isAfter(end)) continue
+                    val source = tx.optString("source", "")
+                    val system = tx.optBoolean("carryover_generated", false) ||
+                        source in setOf("auto_accrual", "forced-balance", "expiration-engine", "expiration-rollover")
+                    val effective = !tx.optBoolean("void", false) &&
+                        tx.optString("status", "planned") !in setOf("denied", "cancelled")
+                    rows += HistoryRow(
+                        year = year,
+                        id = tx.getString("id"),
+                        date = date,
+                        category = tx.getString("category"),
+                        direction = tx.optString("direction", ""),
+                        hours = tx.getDouble("hours"),
+                        status = tx.optString("status", "planned"),
+                        source = source,
+                        description = tx.optString("description", ""),
+                        kind = if (system) "system" else "ordinary",
+                        effective = effective,
+                        editable = !system && effective,
+                    )
+                }
+            }
+            rows.sortWith(compareBy({ it.date }, { it.id }))
+            return HistoryResult(start, end, rows)
         }
     }
 
@@ -267,8 +323,12 @@ class HistoryViewModelTest {
         providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
     )
 
-    private fun validLedger(): String {
-        val startDate = LocalDate.parse("2026-01-11")
+    private fun validLedger(
+        year: Int = 2026,
+        startDateText: String = "2026-01-11",
+        rows: List<JSONObject> = emptyList(),
+    ): String {
+        val startDate = LocalDate.parse(startDateText)
         val periods = JSONArray()
         var current = startDate
         for (number in 1..26) {
@@ -283,9 +343,11 @@ class HistoryViewModelTest {
             )
             current = end.plusDays(1)
         }
+        val transactions = JSONArray()
+        rows.forEach { transactions.put(it) }
         return JSONObject()
             .put("schema_version", 1)
-            .put("leave_year", 2026)
+            .put("leave_year", year)
             .put("leave_year_start", startDate.toString())
             .put("leave_year_end", current.minusDays(1).toString())
             .put("pay_period_count", 26)
@@ -294,7 +356,7 @@ class HistoryViewModelTest {
             .put("sick_leave_accrual_hours", 0.0)
             .put("starting_balances", JSONObject().put("annual", 100.0))
             .put("carryover_from_previous_year", JSONObject())
-            .put("transactions", JSONArray())
+            .put("transactions", transactions)
             .put("initialization", JSONObject().put("mode", "manual"))
             .put("rollover_status", JSONObject())
             .toString()
@@ -309,6 +371,180 @@ class HistoryViewModelTest {
             runBlocking { coordinator.publish(candidate, null, "base") } is PublishResult.Published,
         )
         return coordinator
+    }
+
+    private fun seededStoreWithTransactions(
+        root: File,
+        rows: List<JSONObject>,
+        secondYearRows: List<JSONObject> = emptyList(),
+    ): StoreCoordinator {
+        val coordinator = StoreCoordinator(root)
+        val candidate = StoreCandidate()
+        candidate.put("config.json", "{\"schema_version\":1,\"defaults\":{}}")
+        candidate.put("leave_years/2026.json", validLedger(rows = rows))
+        if (secondYearRows.isNotEmpty()) {
+            candidate.put(
+                "leave_years/2027.json",
+                validLedger(year = 2027, startDateText = "2027-01-10", rows = secondYearRows),
+            )
+        }
+        assertTrue(
+            runBlocking { coordinator.publish(candidate, null, "base") } is PublishResult.Published,
+        )
+        return coordinator
+    }
+
+    private fun ordinaryRow(
+        id: String,
+        date: String,
+        category: String = "annual",
+        direction: String = "used",
+        hours: Double = 2.0,
+        description: String = "",
+        source: String = "manual",
+    ): JSONObject = JSONObject()
+        .put("id", id)
+        .put("date", date)
+        .put("category", category)
+        .put("direction", direction)
+        .put("hours", hours)
+        .put("description", description)
+        .put("status", "approved")
+        .put("source", source)
+
+    @Test
+    fun beginForEntrySelectsStoredYearAndId() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStoreWithTransactions(
+            root,
+            rows = listOf(ordinaryRow("20260116-001", "2026-01-16", hours = 2.0, description = "Payroll")),
+            secondYearRows = listOf(ordinaryRow("20260116-001", "2026-01-16", hours = 5.0)),
+        )
+        val vm = viewModel(coordinator, StoreBridge(), FakeEditing())
+        vm.beginForEntry(2026, "20260116-001", LocalDate.parse("2026-01-16"))
+        vm.awaitIdle()
+
+        val state = vm.state.value
+        assertEquals(HistoryStep.CORRECT, state.step)
+        assertEquals(2026, state.selected?.year)
+        assertEquals("20260116-001", state.selected?.id)
+        assertEquals(2.0, state.selected?.hours ?: -1.0, 0.0)
+        assertEquals("2", state.correctedHours)
+        assertEquals("2026-01-16", state.correctedDate)
+        assertEquals("used", state.correctedDirection)
+        assertTrue(state.directEntry)
+    }
+
+    @Test
+    fun beginForEntryDoesNotSelectMissingOrProtectedRow() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStoreWithTransactions(
+            root,
+            rows = listOf(
+                ordinaryRow("20260116-001", "2026-01-16", hours = 2.0),
+                ordinaryRow("20260116-002", "2026-01-16", hours = 1.0, source = "auto_accrual"),
+            ),
+        )
+        val vm = viewModel(coordinator, StoreBridge(), FakeEditing())
+        vm.beginForEntry(2026, "20260116-099", LocalDate.parse("2026-01-16"))
+        vm.awaitIdle()
+        var state = vm.state.value
+        assertEquals(HistoryStep.LIST, state.step)
+        assertEquals("ENTRY_UNAVAILABLE", state.error?.code)
+
+        vm.beginForEntry(2026, "20260116-002", LocalDate.parse("2026-01-16"))
+        vm.awaitIdle()
+        state = vm.state.value
+        assertEquals(HistoryStep.LIST, state.step)
+        assertEquals("ENTRY_UNAVAILABLE", state.error?.code)
+    }
+
+    @Test
+    fun correctionSendsChangedDateAndDirectionWithoutChangingCategory() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStoreWithTransactions(
+            root,
+            rows = listOf(ordinaryRow("20260116-001", "2026-01-16", hours = 1.0)),
+        )
+        val editing = FakeEditing()
+        val vm = viewModel(coordinator, StoreBridge(), editing)
+        vm.beginForEntry(2026, "20260116-001", LocalDate.parse("2026-01-16"))
+        vm.awaitIdle()
+        vm.onCorrectedHoursChanged("2")
+        vm.onCorrectedDateChanged("2026-01-18")
+        vm.onCorrectedDirectionChanged("earned")
+        vm.onReasonChanged("Payroll review")
+        vm.onSaveCorrection()
+        vm.awaitIdle()
+
+        assertTrue(vm.state.value.published)
+        val request = editing.requests.firstOrNull { it.startsWith("correct:20260116-001") }
+        assertTrue(request != null)
+        assertTrue(checkNotNull(request).contains("date=2026-01-18"))
+        assertTrue(request.contains("direction=earned"))
+        assertTrue(request.contains("category=null"))
+    }
+
+    @Test
+    fun malformedDateShowsFieldErrorWithoutBridgeCall() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStoreWithTransactions(
+            root,
+            rows = listOf(ordinaryRow("20260116-001", "2026-01-16", hours = 1.0)),
+        )
+        val editing = FakeEditing()
+        val vm = viewModel(coordinator, StoreBridge(), editing)
+        vm.beginForEntry(2026, "20260116-001", LocalDate.parse("2026-01-16"))
+        vm.awaitIdle()
+        vm.onCorrectedHoursChanged("2")
+        vm.onReasonChanged("Payroll review")
+        vm.onCorrectedDateChanged("01/18/2026")
+        vm.onSaveCorrection()
+        vm.awaitIdle()
+
+        assertTrue(editing.requests.isEmpty())
+        assertEquals(HistoryStep.CORRECT, vm.state.value.step)
+        assertTrue(vm.state.value.correctedDateError != null)
+        assertTrue(!vm.state.value.published)
+    }
+
+    @Test
+    fun staleCorrectionRefreshesUntouchedDefaultsAndRequiresSecondSave() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStoreWithTransactions(
+            root,
+            rows = listOf(ordinaryRow("20260116-001", "2026-01-16", hours = 1.0)),
+        )
+        val editing = FakeEditing()
+        val vm = viewModel(coordinator, StoreBridge(), editing)
+        vm.beginForEntry(2026, "20260116-001", LocalDate.parse("2026-01-16"))
+        vm.awaitIdle()
+        vm.onCorrectedHoursChanged("3")
+        vm.onReasonChanged("Payroll review")
+        val before = vm.state.value.correctedDate
+
+        val base = (coordinator.open() as OpenResult.Ready).snapshot
+        val ledger = JSONObject(base.files.getValue("leave_years/2026.json"))
+        ledger.getJSONArray("transactions").getJSONObject(0).put("date", "2026-01-17")
+        val candidate = StoreCandidate(base.files).put("leave_years/2026.json", ledger.toString())
+        val concurrent = coordinator.publish(candidate, base.generationId, "history-edit") as PublishResult.Published
+
+        vm.onSaveCorrection()
+        vm.awaitIdle()
+        assertTrue(editing.requests.isEmpty())
+        assertTrue(vm.state.value.stale)
+        assertEquals(HistoryStep.CORRECT, vm.state.value.step)
+        assertEquals("3", vm.state.value.correctedHours)
+        assertEquals("Payroll review", vm.state.value.reason)
+        // The untouched date prefill follows the refreshed row.
+        assertEquals("2026-01-17", vm.state.value.correctedDate)
+        assertTrue(vm.state.value.correctedDate != before)
+        assertEquals(concurrent.generationId, (coordinator.open() as OpenResult.Ready).snapshot.generationId)
+
+        vm.onSaveCorrection()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.published)
+        assertEquals(1, editing.requests.count { it.startsWith("correct:20260116-001") })
     }
 
     @Test
@@ -375,10 +611,22 @@ class HistoryViewModelTest {
         vm.awaitIdle()
         vm.onSelectRow(vm.state.value.rows.first())
         vm.onOpenDelete()
+        vm.awaitIdle()
+
+        // The reviewed balance preview loads before confirmation is possible.
+        val preview = vm.state.value.preview as? EditPreview.Delete
+        assertTrue(preview != null)
+        assertTrue(checkNotNull(preview).value.entryDateBalanceHours != null)
+        assertTrue(preview.value.yearEndBalanceHours != null)
+        assertTrue(vm.state.value.previewedFiles != null)
+        assertTrue(vm.state.value.previewedBase != null)
+        assertTrue(editing.requests.any { it == "delete:20260116-001" })
+
         vm.onDelete()
         vm.awaitIdle()
         assertTrue(vm.state.value.published)
-        assertTrue(editing.requests.any { it == "delete:20260116-001" })
+        // The confirmation publishes the previewed files without a second preview.
+        assertEquals(1, editing.requests.count { it == "delete:20260116-001" })
     }
 
     @Test
@@ -390,6 +638,10 @@ class HistoryViewModelTest {
         val ordinary = JSONObject(empty.files.getValue(path))
         ordinary.getJSONArray("transactions").put(
             JSONObject().put("id", "20260116-001").put("date", "2026-01-16").put("category", "annual")
+                .put("direction", "used").put("status", "approved").put("source", "manual").put("hours", 1.0),
+        )
+        ordinary.getJSONArray("transactions").put(
+            JSONObject().put("id", "20260116-002").put("date", "2026-01-16").put("category", "annual")
                 .put("direction", "used").put("status", "approved").put("source", "manual").put("hours", 2.0),
         )
         val initial = StoreCandidate(empty.files).put(path, ordinary.toString())
@@ -400,29 +652,37 @@ class HistoryViewModelTest {
         vm.awaitIdle()
         vm.onSelectRow(vm.state.value.rows.first())
         vm.onOpenDelete()
-        assertEquals(2.0, checkNotNull(vm.state.value.selected).hours, 0.0)
+        vm.awaitIdle()
+        assertEquals(1.0, checkNotNull(vm.state.value.selected).hours, 0.0)
+        val firstPreview = vm.state.value.preview as? EditPreview.Delete
+        assertTrue(firstPreview != null)
+        assertEquals(90.0, checkNotNull(firstPreview).value.entryDateBalanceHours ?: -1.0, 0.0)
 
         val base = (coordinator.open() as OpenResult.Ready).snapshot
         val revised = JSONObject(base.files.getValue(path))
         revised.getJSONArray("transactions").getJSONObject(0).put("hours", 6.0)
+        revised.getJSONArray("transactions").getJSONObject(1).put("hours", 3.0)
         val candidate = StoreCandidate(base.files).put(path, revised.toString())
         val concurrent = coordinator.publish(candidate, base.generationId, "history-edit") as PublishResult.Published
 
         vm.onDelete()
         vm.awaitIdle()
-        assertTrue(editing.requests.isEmpty())
         assertTrue(vm.state.value.stale)
         assertEquals(HistoryStep.DELETE, vm.state.value.step)
         assertEquals(6.0, checkNotNull(vm.state.value.selected).hours, 0.0)
         val stillReviewed = (coordinator.open() as OpenResult.Ready).snapshot
         assertEquals(concurrent.generationId, stillReviewed.generationId)
         assertEquals(revised.toString(), stillReviewed.files.getValue(path))
+        // The refreshed preview reflects the changed row.
+        val refreshedPreview = vm.state.value.preview as? EditPreview.Delete
+        assertTrue(refreshedPreview != null)
+        assertTrue(refreshedPreview!!.value.entryDateBalanceHours != firstPreview.value.entryDateBalanceHours)
 
         vm.onDelete()
         vm.awaitIdle()
         assertTrue(vm.state.value.published)
-        assertEquals(listOf("delete:20260116-001"), editing.requests)
         val applied = (coordinator.open() as OpenResult.Ready).snapshot
-        assertEquals(0, JSONObject(applied.files.getValue(path)).getJSONArray("transactions").length())
+        assertEquals(1, JSONObject(applied.files.getValue(path)).getJSONArray("transactions").length())
+        assertEquals("20260116-002", JSONObject(applied.files.getValue(path)).getJSONArray("transactions").getJSONObject(0).getString("id"))
     }
 }

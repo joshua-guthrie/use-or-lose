@@ -118,6 +118,10 @@ data class HistoryRow(
     val kind: String,
     /** The internal identity, never shown to the user. */
     val id: String = "",
+    /** Shared transaction-effect rule: whether the row affects calculations. */
+    val effective: Boolean = true,
+    /** Whether correction/deletion accepts this row (see read_api.history). */
+    val editable: Boolean = true,
 ) {
     companion object {
         fun fromJson(json: JSONObject): HistoryRow = HistoryRow(
@@ -131,6 +135,8 @@ data class HistoryRow(
             description = json.optString("description", ""),
             kind = json.optString("kind", "ordinary"),
             id = json.nullableString("id") ?: "",
+            effective = json.optBoolean("effective", true),
+            editable = json.optBoolean("editable", true),
         )
     }
 }

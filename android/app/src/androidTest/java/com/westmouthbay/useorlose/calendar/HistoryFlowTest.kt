@@ -139,11 +139,16 @@ class HistoryFlowTest : CalendarUiTestBase() {
         }
         composeRule.onNodeWithText("3 h used", substring = true).performScrollTo().assertIsDisplayed()
 
-        // Delete the same row, then confirm it is gone.
+        // Delete the same row, then confirm it is gone. The reviewed
+        // balance preview must load before the confirmation is enabled.
         composeRule.onNodeWithTag("history_row_2027-01-09_annual_used").performClick()
         composeRule.onNodeWithTag("history_delete").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("Delete entry?").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("history_delete_balance_on_entry_date"))
+                .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("history_delete").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
@@ -223,6 +228,10 @@ class HistoryVisualCaptureTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("history_delete").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("Delete entry?").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("history_delete_balance_on_entry_date"))
+                .fetchSemanticsNodes().isNotEmpty()
         }
         capture("history-delete")
     }

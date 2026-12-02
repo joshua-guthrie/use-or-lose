@@ -56,6 +56,7 @@ abstract class CalendarUiTestBase {
 
     @Before
     open fun setUp() {
+        dismissAnrDialogs()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             if (!Python.isStarted()) {
@@ -78,6 +79,7 @@ abstract class CalendarUiTestBase {
     }
 
     protected fun setAppContent() {
+        dismissAnrDialogs()
         composeRule.setContent {
             UseOrLoseTheme {
                 UseOrLoseApp(dependencies)
@@ -90,6 +92,10 @@ abstract class CalendarUiTestBase {
 
     /** Wait until the Calendar balance card has loaded the fixture values. */
     protected open fun waitForBalanceCard() {
+        // The RAM-constrained emulator intermittently shows modal ANR
+        // dialogs; dismiss them before waiting so the tap-through stays
+        // unblocked.
+        dismissAnrDialogs()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText(fixtureBalanceText()).fetchSemanticsNodes().isNotEmpty()
         }

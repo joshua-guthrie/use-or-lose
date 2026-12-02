@@ -146,7 +146,22 @@ object BalancePresentation {
         "earned" -> context.getString(R.string.direction_earn)
         "worked" -> context.getString(R.string.direction_worked)
         "paid_out" -> context.getString(R.string.direction_paid_out)
+        "adjusted" -> context.getString(R.string.direction_adjusted)
+        "starting_balance" -> context.getString(R.string.direction_starting_balance)
+        "expired" -> context.getString(R.string.direction_expired)
+        "forfeited" -> context.getString(R.string.direction_forfeited)
         else -> direction
+    }
+
+    /** The human-readable status label ("approved" → "Approved"). */
+    fun statusLabel(context: Context, status: String): String = when (status) {
+        "approved" -> context.getString(R.string.status_approved)
+        "planned" -> context.getString(R.string.status_planned)
+        "reconciled" -> context.getString(R.string.status_reconciled)
+        "voided" -> context.getString(R.string.status_voided)
+        "denied" -> context.getString(R.string.status_denied)
+        "cancelled" -> context.getString(R.string.status_cancelled)
+        else -> status
     }
 
     fun formatHours(hours: Double): String =

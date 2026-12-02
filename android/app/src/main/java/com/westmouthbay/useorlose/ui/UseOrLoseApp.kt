@@ -58,8 +58,11 @@ import com.westmouthbay.useorlose.calendar.BalanceDatePicker
 import com.westmouthbay.useorlose.calendar.BalanceScreen
 import com.westmouthbay.useorlose.calendar.CalendarViewModel
 import com.westmouthbay.useorlose.calendar.DayEditScreen
+import com.westmouthbay.useorlose.calendar.HistoryOrigin
+import com.westmouthbay.useorlose.calendar.HistoryOriginKind
 import com.westmouthbay.useorlose.calendar.HistoryScreen
 import com.westmouthbay.useorlose.calendar.HistoryViewModel
+import com.westmouthbay.useorlose.calendar.resolveHistoryOrigin
 import com.westmouthbay.useorlose.calendar.MaintenanceKind
 import com.westmouthbay.useorlose.calendar.MaintenanceScreen
 import com.westmouthbay.useorlose.calendar.ExpirationsScreen
@@ -238,6 +241,14 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
             }
         }
     }
+    val openOrigin: (HistoryOrigin) -> Unit = { origin ->
+        when (origin.kind) {
+            HistoryOriginKind.EXPIRATIONS -> navController.navigate(AppRoutes.expirations(origin.year))
+            HistoryOriginKind.FORCE_BALANCE -> navController.navigate(AppRoutes.maintenance("force", origin.year))
+            HistoryOriginKind.CARRYOVER -> navController.navigate(AppRoutes.maintenance("reconcile", origin.year))
+            HistoryOriginKind.ACCRUAL -> navController.navigate(AppRoutes.maintenance("accrual", origin.year))
+        }
+    }
     val rootScope = rememberCoroutineScope()
     val restoreSnackbar = remember { SnackbarHostState() }
     val currentRoute = backStackEntry?.destination?.route
@@ -407,8 +418,8 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                 val date = LocalDate.parse(
                     checkNotNull(entry.arguments?.getString(AppRoutes.DAY_ARG)),
                 )
-                LaunchedEffect(date) {
-                    dayEditViewModel.begin(date, calendarViewModel.consumeEditorDraft())
+                LaunchedEffect(entry.id, date) {
+                    dayEditViewModel.begin(date, calendarViewModel.consumeEditorDraft(), entryId = entry.id)
                 }
                 DayEditScreen(
                     viewModel = dayEditViewModel,
@@ -423,6 +434,20 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         calendarViewModel.refreshAfterSetup()
                         navController.popBackStack(AppRoutes.CALENDAR, inclusive = false)
                     },
+                    onCorrectEntry = { year, row ->
+                        row.id?.let { id ->
+                            historyViewModel.beginForEntry(year, id, date)
+                            navController.navigate(AppRoutes.historyEntry(year, date, id)) { launchSingleTop = true }
+                        }
+                    },
+                    onOpenOrigin = { year, row ->
+                        resolveHistoryOrigin(
+                            row.source,
+                            year,
+                            generated = row.carryoverGenerated ||
+                                row.source in setOf("auto_accrual", "forced-balance", "expiration-engine", "expiration-rollover"),
+                        )?.let { origin -> openOrigin(origin) }
+                    },
                 )
             }
             composable(
@@ -432,8 +457,8 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                 val date = LocalDate.parse(
                     checkNotNull(entry.arguments?.getString(AppRoutes.DAY_ARG)),
                 )
-                LaunchedEffect(date) {
-                    dayEditViewModel.begin(date, calendarViewModel.consumeEditorDraft(), EditMode.ADD)
+                LaunchedEffect(entry.id, date) {
+                    dayEditViewModel.begin(date, calendarViewModel.consumeEditorDraft(), EditMode.ADD, entryId = entry.id)
                 }
                 DayEditScreen(
                     viewModel = dayEditViewModel,
@@ -537,6 +562,39 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onCreated = {
                         calendarViewModel.refreshAfterSetup()
                         navController.popBackStack(AppRoutes.CALENDAR, inclusive = false)
+                    },
+                    onOpenOrigin = { row ->
+                        resolveHistoryOrigin(row.source, row.year, generated = row.kind == "system")
+                            ?.let { origin -> openOrigin(origin) }
+                    },
+                )
+            }
+            composable(
+                route = AppRoutes.HISTORY_ENTRY,
+                arguments = listOf(
+                    navArgument("year") { type = NavType.IntType },
+                    navArgument("date") { type = NavType.StringType },
+                    navArgument("transaction_id") { type = NavType.StringType },
+                ),
+            ) { entry ->
+                val year = entry.arguments?.getInt("year") ?: 0
+                val anchorDate = runCatching {
+                    LocalDate.parse(entry.arguments?.getString("date").orEmpty())
+                }.getOrDefault(LocalDate.now())
+                val transactionId = entry.arguments?.getString("transaction_id") ?: ""
+                LaunchedEffect(entry.id) {
+                    historyViewModel.beginForEntry(year, transactionId, anchorDate)
+                }
+                HistoryScreen(
+                    viewModel = historyViewModel,
+                    onBack = { navController.popBackStack() },
+                    onCreated = {
+                        calendarViewModel.refreshAfterSetup()
+                        navController.popBackStack()
+                    },
+                    onOpenOrigin = { row ->
+                        resolveHistoryOrigin(row.source, row.year, generated = row.kind == "system")
+                            ?.let { origin -> openOrigin(origin) }
                     },
                 )
             }

@@ -58,6 +58,8 @@ data class DayEditUiState(
     val error: CoreError? = null,
     val published: Boolean = false,
     val stale: Boolean = false,
+    /** True when a returned mixed review was invalidated by a store change. */
+    val reviewChanged: Boolean = false,
 ) {
     /** Other groups and protected rows stay visible in the edit review. */
     val untouchedRows: List<DayEditorRow>

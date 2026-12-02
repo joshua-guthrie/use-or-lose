@@ -7,10 +7,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
+import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.StoreCandidate
+import com.westmouthbay.useorlose.storage.StoreCoordinator
 import com.westmouthbay.useorlose.storage.StorePaths
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
 
 /**
  * I15 acceptance for the year-over-year comparison (T-REP-YOY-01): 19 h on
@@ -23,14 +27,10 @@ class YearOverYearTest : CalendarUiTestBase() {
     @Before
     fun addTheTwoPriorYears() {
         // 2024 opens with 20 h annual and uses 1 h on Feb 29; 2025 opens
-        // with 30 h and uses 2 h on Feb 28 (zero accrual in both).
+        // with 30 h and uses 2 h on Feb 28 (zero accrual in both). The years
+        // join the active store as one published generation.
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val root = StorePaths.forContext(context)
-        // The active store is a generation; add the prior years beside the
-        // fixture's files in that generation so open() sees them.
-        val pointer = org.json.JSONObject(File(root, "active.json").readText(Charsets.UTF_8))
-        val generationId = pointer.getString("generation_id")
-        val generationRoot = File(root, "generations/$generationId")
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
         fun ledger(year: Int, opening: Double, usedOn: String, hours: Double): String = """
             {
               "schema_version": 1,
@@ -46,13 +46,15 @@ class YearOverYearTest : CalendarUiTestBase() {
               ]
             }
         """.trimIndent()
-        File(generationRoot, "leave_years/2024.json").apply {
-            parentFile.mkdirs()
-            writeText(ledger(2024, 20.0, "2024-02-29", 1.0))
-        }
-        File(generationRoot, "leave_years/2025.json").apply {
-            parentFile.mkdirs()
-            writeText(ledger(2025, 30.0, "2025-02-28", 2.0))
+        runBlocking {
+            val opened = coordinator.open()
+            assertTrue(opened is OpenResult.Ready)
+            val snapshot = (opened as OpenResult.Ready).snapshot
+            val candidate = StoreCandidate(snapshot.files)
+                .put("leave_years/2024.json", ledger(2024, 20.0, "2024-02-29", 1.0))
+                .put("leave_years/2025.json", ledger(2025, 30.0, "2025-02-28", 2.0))
+            val published = coordinator.publish(candidate, snapshot.generationId, "yoy-fixture")
+            assertTrue(published is com.westmouthbay.useorlose.storage.PublishResult.Published)
         }
     }
 

@@ -20,9 +20,11 @@ from useorlose.editing import (
     delete_entry,
     is_editable_day_row,
     is_effective_day_row,
+    is_protected,
     replace_day_group,
 )
-from useorlose.transaction_model import TRANSACTION_CATEGORIES
+from useorlose.read_api import dated_balance
+from useorlose.transaction_model import TRANSACTION_CATEGORIES, TRANSACTION_DIRECTIONS
 from useorlose.validation import sanitize_text
 
 SCHEMA_VERSION = 1
@@ -148,6 +150,14 @@ def _edit_day(body: dict) -> tuple[dict, dict]:
         for tx in editable
     }
     if len(metadata) > 1:
+        generated_elsewhere = [
+            tx
+            for tx in transactions
+            if tx.get("date") == date
+            and tx not in editable
+            and tx not in protected
+            and is_protected(tx, protected_sources=_PROTECTED_SOURCES)
+        ]
         return {}, {
             "kind": "mixed_metadata",
             "year": year,
@@ -155,7 +165,10 @@ def _edit_day(body: dict) -> tuple[dict, dict]:
             "category": category,
             "direction": direction,
             "rows": [dict(tx) for tx in editable],
-            "protected_rows": [dict(tx) for tx in protected],
+            # The blocked group's non-editable rows plus the generated
+            # activity elsewhere on the date: rendered under "Not part of
+            # this change" and never consolidated.
+            "protected_rows": [dict(tx) for tx in [*protected, *generated_elsewhere]],
         }
 
     if comment is not None:
@@ -228,6 +241,48 @@ def _add_entry(body: dict) -> tuple[dict, dict]:
     return files, preview
 
 
+def _correction_direction_choices(target: dict | None) -> list[str]:
+    """The directions an ordinary row may be changed to (I09 D-C1).
+
+    Use/Earn/Worked/Adjust are the ordinary choices; PPL restricts to
+    Use/Earn and FMLA to Use only. A row's existing supported direction is
+    shown when it is not itself a new choice, but only so it can stay
+    unchanged.
+    """
+    category = (target or {}).get("category", "")
+    if category == "fmla":
+        choices = ["used"]
+    elif category == "ppl":
+        choices = ["used", "earned"]
+    else:
+        choices = ["used", "earned", "worked", "adjusted"]
+    current = (target or {}).get("direction")
+    if current in TRANSACTION_DIRECTIONS and current not in choices:
+        choices = [*choices, current]
+    return choices
+
+
+def _require_editable_target(ledger: dict, transaction_id: str) -> dict:
+    target = next((tx for tx in ledger.get("transactions", []) if tx.get("id") == transaction_id), None)
+    if target is None:
+        raise EditRequestError("TRANSACTION_NOT_FOUND", "transaction_id", "This entry no longer exists.")
+    if not _editable(target):
+        raise EditRequestError("ENTRY_NOT_EDITABLE", "transaction_id", "This entry can no longer be changed here.")
+    return target
+
+
+def _correct_options(body: dict) -> tuple[dict, dict]:
+    year, ledger = _parse_ledger(body)
+    transaction_id = _require_str(body, "transaction_id")
+    target = _require_editable_target(ledger, transaction_id)
+    return {}, {
+        "kind": "correct_options",
+        "year": year,
+        "transaction_id": transaction_id,
+        "directions": _correction_direction_choices(target),
+    }
+
+
 def _correct_entry(body: dict) -> tuple[dict, dict]:
     """Correct one ordinary transaction by id (the CLI's correct semantics)."""
     year, ledger = _parse_ledger(body)
@@ -243,6 +298,14 @@ def _correct_entry(body: dict) -> tuple[dict, dict]:
     direction = body.get("direction")
     if direction is not None and not isinstance(direction, str):
         raise AccountingError("INVALID_REQUEST", "direction must be a string or null.")
+    target = _require_editable_target(ledger, transaction_id)
+    if direction is not None and direction != target.get("direction"):
+        if direction not in _correction_direction_choices(target):
+            raise EditRequestError(
+                "INVALID_DIRECTION",
+                "direction",
+                "This direction is not available for this entry.",
+            )
     correct_entry(
         ledger,
         transaction_id=transaction_id,
@@ -264,16 +327,55 @@ def _correct_entry(body: dict) -> tuple[dict, dict]:
     return files, preview
 
 
+def _balance_for(candidate_files: dict, year: int, as_of: str, category: str) -> float | None:
+    try:
+        result = dated_balance(candidate_files, {"year": year, "as_of": as_of}, local_date=as_of)
+    except (ValueError, KeyError, TypeError):
+        return None
+    value = result.get("balances", {}).get(category)
+    if not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
 def _delete_entry(body: dict) -> tuple[dict, dict]:
-    """Delete one ordinary transaction by id (the CLI's void semantics)."""
+    """Delete one ordinary transaction by id (the CLI's void semantics).
+
+    The preview computes the reviewed post-delete balances on the candidate
+    store at two cutoffs (the entry date and the stored leave-year end) via
+    the shared read facade; only the edited ledger is returned as a file.
+    """
     year, ledger = _parse_ledger(body)
     transaction_id = _require_str(body, "transaction_id")
+    raw_files = body.get("files")
+    if not isinstance(raw_files, dict) or not all(
+        isinstance(name, str) and isinstance(text, str) for name, text in raw_files.items()
+    ):
+        raise AccountingError("INVALID_REQUEST", "files must map store file names to JSON strings.")
+    target = _require_editable_target(ledger, transaction_id)
+    category = target.get("category")
+    entry_date = target.get("date")
     delete_entry(ledger, transaction_id=transaction_id)
+    try:
+        candidate_files = {name: json.loads(text) for name, text in raw_files.items()}
+    except ValueError as exc:
+        raise AccountingError("INVALID_REQUEST", f"files contains invalid JSON: {exc}") from exc
+    # Balance reads mutate their snapshot (synthesized accruals); compute on
+    # a copy and serialize only the deleted ledger, never read adjustments.
+    candidate_files[f"leave_years/{year}.json"] = json.loads(json.dumps(ledger))
+    leave_year_end = ledger.get("leave_year_end")
+    entry_balance = _balance_for(candidate_files, year, entry_date, category) if entry_date else None
+    year_end_balance = _balance_for(candidate_files, year, leave_year_end, category) if leave_year_end else None
     files = {f"leave_years/{year}.json": json.dumps(ledger, sort_keys=True)}
     preview = {
         "kind": "delete_entry",
         "year": year,
         "transaction_id": transaction_id,
+        "category": category,
+        "entry_date": entry_date,
+        "entry_date_balance": entry_balance,
+        "leave_year_end": leave_year_end,
+        "year_end_balance": year_end_balance,
     }
     return files, preview
 
@@ -282,6 +384,7 @@ _OPERATIONS = {
     "day_options": _day_options,
     "edit_day": _edit_day,
     "add_entry": _add_entry,
+    "correct_options": _correct_options,
     "correct_entry": _correct_entry,
     "delete_entry": _delete_entry,
 }

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.CorrectEntryRequest
+import com.westmouthbay.useorlose.core.DeleteEntryPreview
 import com.westmouthbay.useorlose.core.DeleteEntryRequest
 import com.westmouthbay.useorlose.core.EditPreview
 import com.westmouthbay.useorlose.core.EditResult
@@ -45,11 +46,21 @@ data class HistoryUiState(
     val step: HistoryStep = HistoryStep.LIST,
     /** The selected row; its internal id is never displayed. */
     val selected: HistoryRow? = null,
+    /** True when opened for one entry from the day editor (no detail step). */
+    val directEntry: Boolean = false,
     val correctedHours: String = "",
+    val correctedDate: String = "",
+    val correctedDateError: String? = null,
+    val dateEdited: Boolean = false,
+    val correctedDirection: String = "",
+    val directionEdited: Boolean = false,
+    val directionChoices: List<String> = emptyList(),
     val reason: String = "",
     val preview: EditPreview? = null,
     val previewedFiles: Map<String, String>? = null,
     val previewedBase: String? = null,
+    /** True when the delete preview could not compute both balances. */
+    val deleteBalanceUnavailable: Boolean = false,
     val loading: Boolean = false,
     val error: CoreError? = null,
     val published: Boolean = false,
@@ -60,7 +71,10 @@ data class HistoryUiState(
  * The Transactions history: an inclusive date range read through the shared
  * facade, per-row details, and single-row correction or deletion by the
  * internal id (never shown). Writes reuse the recompute + fingerprint
- * publish contract.
+ * publish contract. Correction edits hours, an in-year date, the direction
+ * and one reason (which becomes the stored comment); deletion first previews
+ * the reviewed post-delete balances at two cutoffs and then publishes the
+ * exact previewed files over the reviewed generation.
  */
 class HistoryViewModel(
     private val bridge: com.westmouthbay.useorlose.core.CoreRead,
@@ -99,7 +113,7 @@ class HistoryViewModel(
 
     fun begin(start: LocalDate, end: LocalDate) {
         _state.update {
-            HistoryUiState(start = start, end = end)
+            HistoryUiState(start = start, end = end, directEntry = false)
         }
         load(start, end)
     }
@@ -107,7 +121,89 @@ class HistoryViewModel(
     /** The default range: the displayed month's first and last day. */
     fun beginForMonth(firstDay: LocalDate, lastDay: LocalDate) = begin(firstDay, lastDay)
 
-    private fun load(start: LocalDate, end: LocalDate, review: HistoryUiState? = null) {
+    /**
+     * Open the correction form for one entry (the day editor's mixed-review
+     * route). Loads the anchor month from one verified snapshot, selects the
+     * exact row by stored year + id, and opens CORRECT directly. A missing,
+     * protected or ineligible row shows the loaded month list instead.
+     */
+    fun beginForEntry(year: Int, transactionId: String, anchorDate: LocalDate) {
+        val start = anchorDate.withDayOfMonth(1)
+        val end = anchorDate.withDayOfMonth(anchorDate.lengthOfMonth())
+        val request = ++requestId
+        _state.update {
+            HistoryUiState(start = start, end = end, directEntry = true, loading = true, error = null)
+        }
+        launchRead {
+            val snapshot = snapshotOrNull()
+            if (request != requestId) return@launchRead
+            if (snapshot == null) {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = CoreError.Read(
+                            "STORE_UNAVAILABLE",
+                            "store",
+                            "The existing data needs review before history can be shown.",
+                        ),
+                    )
+                }
+                return@launchRead
+            }
+            val result = runCatching { bridge.history(snapshot, start, end, start) }
+            if (request != requestId) return@launchRead
+            result.fold(
+                onSuccess = { history ->
+                    val match = history.rows.firstOrNull { it.year == year && it.id == transactionId }
+                    val eligible = match != null && match.kind == "ordinary" && match.editable
+                    if (eligible) {
+                        val row = checkNotNull(match)
+                        _state.update {
+                            it.copy(
+                                rows = history.rows,
+                                rowsBase = snapshot.generationId,
+                                loading = false,
+                                error = null,
+                                step = HistoryStep.CORRECT,
+                                selected = row,
+                                stale = false,
+                                correctedHours = BalancePresentation.formatHours(row.hours),
+                                correctedDate = row.date.toString(),
+                                correctedDateError = null,
+                                dateEdited = false,
+                                correctedDirection = row.direction.orEmpty(),
+                                directionEdited = false,
+                                reason = "",
+                                preview = null,
+                                previewedFiles = null,
+                            )
+                        }
+                        loadDirectionChoices(row)
+                    } else {
+                        _state.update {
+                            it.copy(
+                                rows = history.rows,
+                                rowsBase = snapshot.generationId,
+                                loading = false,
+                                step = HistoryStep.LIST,
+                                selected = null,
+                                error = CoreError.Read(
+                                    "ENTRY_UNAVAILABLE",
+                                    "transaction_id",
+                                    "This entry is no longer editable in the selected range.",
+                                ),
+                            )
+                        }
+                    }
+                },
+                onFailure = { error ->
+                    _state.update { it.copy(loading = false, error = error.toCoreError()) }
+                },
+            )
+        }
+    }
+
+    private fun load(start: LocalDate, end: LocalDate, review: HistoryUiState? = null, afterRefresh: (HistoryUiState) -> Unit = {}) {
         val request = ++requestId
         _state.update { it.copy(start = start, end = end, loading = true, error = null) }
         launchRead {
@@ -131,7 +227,7 @@ class HistoryViewModel(
             result.fold(
                 onSuccess = { history ->
                     val current = review?.selected?.let { previous ->
-                        history.rows.firstOrNull { it.id == previous.id && it.year == previous.year && it.kind != "system" }
+                        history.rows.firstOrNull { it.id == previous.id && it.year == previous.year }
                     }
                     val selectionError = if (review != null && current == null) {
                         CoreError.Read("ENTRY_UNAVAILABLE", "transaction_id", "This entry is no longer editable in the selected range.")
@@ -139,7 +235,7 @@ class HistoryViewModel(
                         null
                     }
                     _state.update {
-                        it.copy(
+                        val refreshed = it.copy(
                             rows = history.rows,
                             rowsBase = snapshot.generationId,
                             loading = false,
@@ -148,9 +244,26 @@ class HistoryViewModel(
                             selected = current,
                             preview = null,
                             previewedFiles = null,
+                            deleteBalanceUnavailable = false,
                             stale = current != null,
                         )
+                        // Refresh the untouched prefills from the freshly
+                        // selected row; keep user-edited fields for review.
+                        if (current != null) {
+                            refreshed.copy(
+                                correctedDate = if (refreshed.dateEdited) refreshed.correctedDate else current.date.toString(),
+                                correctedDateError = null,
+                                correctedDirection = if (refreshed.directionEdited) {
+                                    refreshed.correctedDirection
+                                } else {
+                                    current.direction.orEmpty()
+                                },
+                            )
+                        } else {
+                            refreshed
+                        }
                     }
+                    afterRefresh(_state.value)
                 },
                 onFailure = { error ->
                     _state.update { it.copy(loading = false, error = error.toCoreError()) }
@@ -176,33 +289,134 @@ class HistoryViewModel(
     fun onOpenCorrect() {
         val state = _state.value
         val row = state.selected ?: return
-        if (row.kind == "system") {
+        if (row.kind != "ordinary" || !row.editable) {
             return
         }
         changeSelection {
             it.copy(
                 step = HistoryStep.CORRECT,
                 correctedHours = BalancePresentation.formatHours(row.hours),
+                correctedDate = row.date.toString(),
+                correctedDateError = null,
+                dateEdited = false,
+                correctedDirection = row.direction.orEmpty(),
+                directionEdited = false,
                 reason = "",
                 preview = null,
                 previewedFiles = null,
                 stale = false,
             )
         }
+        loadDirectionChoices(row)
+    }
+
+    /** The approved direction choices for the selected row, from the Python adapter. */
+    private fun loadDirectionChoices(row: HistoryRow) {
+        val year = row.year ?: return
+        val request = ++requestId
+        launchRead {
+            val snapshot = snapshotOrNull() ?: return@launchRead
+            if (request != requestId) return@launchRead
+            val ledger = snapshot.files["leave_years/$year.json"] ?: return@launchRead
+            val choices = runCatching { editing.correctOptions(year, row.id, ledger) }
+                .getOrDefault(listOf(row.direction.orEmpty()).filter { it.isNotBlank() })
+            if (request != requestId) return@launchRead
+            _state.update { it.copy(directionChoices = choices) }
+        }
     }
 
     fun onOpenDelete() {
         val state = _state.value
         val row = state.selected ?: return
-        if (row.kind == "system") {
+        if (row.kind != "ordinary" || !row.editable) {
             return
         }
         changeSelection {
-            it.copy(step = HistoryStep.DELETE, preview = null, previewedFiles = null, stale = false)
+            it.copy(step = HistoryStep.DELETE, preview = null, previewedFiles = null, stale = false, error = null, loading = true)
+        }
+        prepareDeletePreview(_state.value)
+    }
+
+    /** Compute the reviewed post-delete balances from the current generation. */
+    private fun prepareDeletePreview(state: HistoryUiState) {
+        val row = state.selected ?: return
+        val year = row.year ?: return
+        val request = ++requestId
+        _state.update { it.copy(loading = true, error = null) }
+        launchRead {
+            val snapshot = snapshotOrNull()
+            if (request != requestId) return@launchRead
+            if (snapshot == null) {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
+                    )
+                }
+                return@launchRead
+            }
+            if (snapshot.generationId != state.rowsBase) {
+                refreshReviewThen(state) { refreshed -> prepareDeletePreview(refreshed) }
+                return@launchRead
+            }
+            val ledger = snapshot.files["leave_years/$year.json"]
+                ?: run {
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            error = CoreError.Read("LEAVE_YEAR_NOT_FOUND", "year", "The leave year is missing."),
+                        )
+                    }
+                    return@launchRead
+                }
+            val result = runCatching {
+                editing.previewDeleteEntry(
+                    DeleteEntryRequest(year, row.id, ledger, snapshot.files),
+                )
+            }
+            if (request != requestId) return@launchRead
+            result.fold(
+                onSuccess = { editResult ->
+                    val preview = editResult.preview as? EditPreview.Delete
+                    val unavailable = preview == null ||
+                        preview.value.entryDateBalanceHours == null ||
+                        preview.value.yearEndBalanceHours == null
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            error = null,
+                            preview = preview,
+                            previewedFiles = editResult.files,
+                            previewedBase = snapshot.generationId,
+                            deleteBalanceUnavailable = unavailable,
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            error = error.toCoreError(),
+                            preview = null,
+                            previewedFiles = null,
+                            previewedBase = null,
+                            deleteBalanceUnavailable = false,
+                        )
+                    }
+                },
+            )
         }
     }
 
     fun onCorrectedHoursChanged(value: String) = changeSelection { it.copy(correctedHours = value) }
+
+    fun onCorrectedDateChanged(value: String) = changeSelection {
+        it.copy(correctedDate = value, correctedDateError = null, dateEdited = true)
+    }
+
+    fun onCorrectedDirectionChanged(value: String) = changeSelection {
+        it.copy(correctedDirection = value, directionEdited = true)
+    }
 
     fun onReasonChanged(value: String) = changeSelection { it.copy(reason = value) }
 
@@ -215,6 +429,8 @@ class HistoryViewModel(
         _state.update { change(it).copy(loading = false) }
     }
 
+    private val ISO_DATE = Regex("""\d{4}-\d{2}-\d{2}""")
+
     /** Save one correction against the store generation used to display the entry. */
     fun onSaveCorrection() {
         val state = _state.value
@@ -226,33 +442,85 @@ class HistoryViewModel(
             }
             return
         }
+        val row = state.selected ?: return
+        val requestedDate = state.correctedDate.trim()
+        val date = when {
+            requestedDate.isBlank() -> null
+            requestedDate != row.date.toString() -> {
+                if (!ISO_DATE.matches(requestedDate) || runCatching { LocalDate.parse(requestedDate) }.isFailure) {
+                    _state.update {
+                        it.copy(
+                            correctedDateError = "Enter a valid date in YYYY-MM-DD format.",
+                            error = null,
+                        )
+                    }
+                    return
+                }
+                requestedDate
+            }
+            else -> null
+        }
+        val direction = state.correctedDirection.takeIf { it.isNotBlank() && it != row.direction }
         if (state.reason.isBlank()) {
             _state.update {
                 it.copy(error = CoreError.Read("INVALID_REQUEST", "reason", "A reason is required."))
             }
             return
         }
-        applyReviewed(state, "correct") { year, row, ledger ->
+        applyReviewed(state, "correct") { year, currentRow, ledger ->
             editing.previewCorrectEntry(
                 CorrectEntryRequest(
                     year = year,
-                    transactionId = row.id,
+                    transactionId = currentRow.id,
                     hours = hours,
                     reason = state.reason,
-                    date = null,
+                    date = date,
                     category = null,
-                    direction = null,
+                    direction = direction,
                     ledgerJson = ledger,
                 ),
             )
         }
     }
 
+    /**
+     * Publish the reviewed delete: the exact previewed files over the
+     * previewed generation. A changed generation refreshes the row and
+     * prepares a fresh preview instead of writing.
+     */
     fun onDelete() {
         val state = _state.value
-        if (state.step != HistoryStep.DELETE || state.loading) return
-        applyReviewed(state, "delete") { year, row, ledger ->
-            editing.previewDeleteEntry(DeleteEntryRequest(year, row.id, ledger))
+        if (state.step != HistoryStep.DELETE || state.loading || state.published) return
+        if (state.deleteBalanceUnavailable) return
+        val files = state.previewedFiles ?: return
+        val base = state.previewedBase ?: return
+        val row = state.selected ?: return
+        val request = ++requestId
+        _state.update { it.copy(loading = true, error = null) }
+        launchRead {
+            val snapshot = snapshotOrNull()
+            if (request != requestId) return@launchRead
+            if (snapshot == null) {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
+                    )
+                }
+                return@launchRead
+            }
+            if (snapshot.generationId != base) {
+                refreshReviewThen(state) { refreshed -> prepareDeletePreview(refreshed) }
+                return@launchRead
+            }
+            publishFiles(
+                files,
+                snapshot,
+                "history:delete:${row.id}",
+                request,
+                state,
+                onStale = { refreshed -> prepareDeletePreview(refreshed) },
+            )
         }
     }
 
@@ -264,7 +532,7 @@ class HistoryViewModel(
         val row = state.selected ?: return
         val year = row.year ?: return
         val base = state.rowsBase ?: return
-        if (row.kind == "system" || state.published) return
+        if (row.kind != "ordinary" || !row.editable || state.published) return
         val request = ++requestId
         _state.update { it.copy(loading = true, error = null) }
         launchRead {
@@ -310,13 +578,18 @@ class HistoryViewModel(
         load(checkNotNull(state.start), checkNotNull(state.end), review = state)
     }
 
-    /** Publish the recomputed files over the generation used to display the entry. */
+    private fun refreshReviewThen(state: HistoryUiState, then: (HistoryUiState) -> Unit) {
+        load(checkNotNull(state.start), checkNotNull(state.end), review = state, afterRefresh = then)
+    }
+
+    /** Publish the reviewed files over the generation used to display the entry. */
     private suspend fun publishFiles(
         files: Map<String, String>,
         snapshot: StorageSnapshot,
         fingerprint: String,
         request: Int,
         reviewed: HistoryUiState,
+        onStale: (HistoryUiState) -> Unit = { refreshed -> refreshReview(refreshed) },
     ) {
         val candidate = StoreCandidate(snapshot.files)
         for ((name, text) in files) {
@@ -332,7 +605,11 @@ class HistoryViewModel(
             is PublishResult.Published -> _state.update {
                 it.copy(loading = false, published = true, error = null, stale = false)
             }
-            PublishResult.StaleBase -> refreshReview(reviewed)
+            PublishResult.StaleBase -> {
+                val staleState = _state.value.copy(loading = false, stale = true)
+                _state.update { staleState }
+                onStale(staleState)
+            }
             is PublishResult.Rejected -> _state.update {
                 it.copy(
                     loading = false,
