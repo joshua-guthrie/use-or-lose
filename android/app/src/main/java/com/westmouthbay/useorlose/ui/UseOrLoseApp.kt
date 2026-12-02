@@ -258,6 +258,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
             UseOrLoseBottomBar(currentRoute) { route ->
                 when (navController.currentDestination?.route) {
                     AppRoutes.RESTORE_REVIEW -> restoreViewModel.cancel()
+                    AppRoutes.HISTORY -> historyViewModel.onBackToList()
                     AppRoutes.SETTINGS -> if (route != AppRoutes.SETTINGS) shareBackupViewModel.cancel()
                 }
                 navController.navigateToTab(route)

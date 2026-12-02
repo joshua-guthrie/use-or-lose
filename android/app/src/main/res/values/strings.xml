@@ -115,6 +115,7 @@
     <string name="history_delete_title">Delete entry?</string>
     <string name="history_delete_card">%1$s \u00b7 %2$s</string>
     <string name="history_delete_body">Remove this entry from %1$s?</string>
+    <string name="history_entry_stale">The store changed. Review this entry again.</string>
     <string name="history_keep">Keep entry</string>
     <string name="menu_transactions">Transactions</string>    <string name="menu_force_balance">Force Balance</string>
     <string name="maintenance_warning_title">%1$d changed after %2$d was created.</string>

@@ -142,6 +142,7 @@ Rules that every change must respect:
 - Reads use an immutable snapshot. Previews and confirmations share a fingerprint; a changed store forces a new review.
 - Linked-year setup and reconciliation pass the full verified snapshot to the shared CLI planners. Reconciliation reviews all changed successors, then publishes their reviewed ledgers together when the plan token and store generation still match.
 - The day editor gets Add entry choices and editable-row eligibility from the Python bridge. Inactive rows remain visible and stay outside group replacement.
+- History binds corrections and deletions to the generation used to display the selected entry. A store change refreshes the entry and requires confirmation again.
 - The writer validates and flushes a staged generation, promotes it under its digest, then atomically replaces and flushes the active pointer. A recoverable store blocks normal publication until the user opens a verified copy. The prior complete generation is retained after publication.
 - The phone is offline-first. No terminal, MCP, AI, Qt or desktop chart packages enter the Android dependency graph.
 - Calendar PDF and report sharing are user-initiated Sharesheet handoffs. Printing is out of scope.

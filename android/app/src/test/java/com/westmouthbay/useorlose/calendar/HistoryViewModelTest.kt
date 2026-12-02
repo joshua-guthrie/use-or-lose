@@ -166,7 +166,8 @@ class HistoryViewModelTest {
                     date = LocalDate.parse("2026-01-16"),
                     category = "annual",
                     direction = "used",
-                    hours = 2.0,
+                    hours = JSONObject(snapshot.files.getValue("leave_years/2026.json"))
+                        .getJSONArray("transactions").optJSONObject(0)?.optDouble("hours", 2.0) ?: 2.0,
                     status = "approved",
                     source = "manual",
                     description = "Appointment",
@@ -235,8 +236,16 @@ class HistoryViewModelTest {
 
         override suspend fun previewDeleteEntry(request: DeleteEntryRequest): EditResult {
             requests += "delete:${request.transactionId}"
+            val ledger = JSONObject(request.ledgerJson)
+            val rows = ledger.getJSONArray("transactions")
+            val kept = JSONArray()
+            for (index in 0 until rows.length()) {
+                val row = rows.getJSONObject(index)
+                if (row.getString("id") != request.transactionId) kept.put(row)
+            }
+            ledger.put("transactions", kept)
             return EditResult(
-                mapOf("leave_years/${request.year}.json" to request.ledgerJson),
+                mapOf("leave_years/${request.year}.json" to ledger.toString()),
                 EditPreview.Delete(
                     DeleteEntryPreview(
                         year = request.year,
@@ -370,5 +379,50 @@ class HistoryViewModelTest {
         vm.awaitIdle()
         assertTrue(vm.state.value.published)
         assertTrue(editing.requests.any { it == "delete:20260116-001" })
+    }
+
+    @Test
+    fun deletionRequiresAnotherConfirmationWhenTheSameIdChanges() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val path = "leave_years/2026.json"
+        val empty = (coordinator.open() as OpenResult.Ready).snapshot
+        val ordinary = JSONObject(empty.files.getValue(path))
+        ordinary.getJSONArray("transactions").put(
+            JSONObject().put("id", "20260116-001").put("date", "2026-01-16").put("category", "annual")
+                .put("direction", "used").put("status", "approved").put("source", "manual").put("hours", 2.0),
+        )
+        val initial = StoreCandidate(empty.files).put(path, ordinary.toString())
+        assertTrue(coordinator.publish(initial, empty.generationId, "history-fixture") is PublishResult.Published)
+        val editing = FakeEditing()
+        val vm = viewModel(coordinator, FakeBridge(), editing)
+        vm.begin(LocalDate.parse("2026-01-13"), LocalDate.parse("2026-01-24"))
+        vm.awaitIdle()
+        vm.onSelectRow(vm.state.value.rows.first())
+        vm.onOpenDelete()
+        assertEquals(2.0, checkNotNull(vm.state.value.selected).hours, 0.0)
+
+        val base = (coordinator.open() as OpenResult.Ready).snapshot
+        val revised = JSONObject(base.files.getValue(path))
+        revised.getJSONArray("transactions").getJSONObject(0).put("hours", 6.0)
+        val candidate = StoreCandidate(base.files).put(path, revised.toString())
+        val concurrent = coordinator.publish(candidate, base.generationId, "history-edit") as PublishResult.Published
+
+        vm.onDelete()
+        vm.awaitIdle()
+        assertTrue(editing.requests.isEmpty())
+        assertTrue(vm.state.value.stale)
+        assertEquals(HistoryStep.DELETE, vm.state.value.step)
+        assertEquals(6.0, checkNotNull(vm.state.value.selected).hours, 0.0)
+        val stillReviewed = (coordinator.open() as OpenResult.Ready).snapshot
+        assertEquals(concurrent.generationId, stillReviewed.generationId)
+        assertEquals(revised.toString(), stillReviewed.files.getValue(path))
+
+        vm.onDelete()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.published)
+        assertEquals(listOf("delete:20260116-001"), editing.requests)
+        val applied = (coordinator.open() as OpenResult.Ready).snapshot
+        assertEquals(0, JSONObject(applied.files.getValue(path)).getJSONArray("transactions").length())
     }
 }

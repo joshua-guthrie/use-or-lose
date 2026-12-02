@@ -1,5 +1,6 @@
 package com.westmouthbay.useorlose.calendar
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,6 +57,11 @@ fun HistoryScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    val leaveHistory = {
+        viewModel.onBackToList()
+        onBack()
+    }
+    BackHandler(onBack = leaveHistory)
 
     LaunchedEffect(state.published) {
         if (state.published) {
@@ -71,7 +77,7 @@ fun HistoryScreen(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = leaveHistory) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = context.getString(R.string.back_to_calendar),
@@ -97,7 +103,7 @@ fun HistoryScreen(
             }
             if (state.stale) {
                 Text(
-                    text = stringResource(R.string.setup_stale),
+                    text = stringResource(R.string.history_entry_stale),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(vertical = 8.dp),
