@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
+import com.westmouthbay.useorlose.core.DayEditorRow
 import com.westmouthbay.useorlose.core.EditPreview
 import com.westmouthbay.useorlose.core.CoreError
 import java.time.LocalDate
@@ -293,19 +294,7 @@ private fun EditDayForm(
             modifier = Modifier.padding(vertical = 2.dp),
         )
     }
-    state.untouchedRows.forEach { row ->
-        val (category, direction, hoursText) = row.split("|", limit = 3)
-        Text(
-            text = context.getString(
-                R.string.day_edit_untouched,
-                BalancePresentation.fullLabel(context, category),
-                BalancePresentation.formatHours(hoursText.toDoubleOrNull() ?: 0.0) + "",
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 4.dp),
-        )
-    }
+    state.untouchedRows.forEach { row -> UntouchedActivityRow(row) }
     if (selected != null) {
         PrimaryAction(
             text = stringResource(R.string.day_edit_review_action),
@@ -321,14 +310,27 @@ private fun EditDayForm(
 }
 
 @Composable
+private fun UntouchedActivityRow(row: DayEditorRow) {
+    val context = LocalContext.current
+    Text(
+        text = stringResource(
+            if (row.effective) R.string.day_edit_untouched else R.string.day_edit_inactive_untouched,
+            BalancePresentation.fullLabel(context, row.category),
+            BalancePresentation.formatHours(row.hours),
+        ),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(vertical = 4.dp),
+    )
+}
+
+@Composable
 private fun AddTypeDirectionRows(viewModel: DayEditViewModel, state: DayEditUiState) {
     val context = LocalContext.current
     var typeExpanded by remember { mutableStateOf(false) }
     var directionExpanded by remember { mutableStateOf(false) }
-    val categories = state.groups.map { it.category }.distinct()
-    val directions = state.selectedCategory?.let { category ->
-        state.groups.filter { it.category == category }.map { it.direction }.distinct()
-    } ?: emptyList()
+    val categories = state.addDirections.keys.sortedBy { BalancePresentation.fullLabel(context, it) }
+    val directions = state.selectedCategory?.let { state.addDirections[it] }.orEmpty()
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(8.dp),
@@ -344,7 +346,8 @@ private fun AddTypeDirectionRows(viewModel: DayEditViewModel, state: DayEditUiSt
             )
             androidx.compose.material3.TextButton(
                 onClick = { typeExpanded = true },
-                modifier = Modifier.fillMaxWidth(),
+                enabled = categories.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().testTag("day_add_type"),
             ) {
                 Text(
                     text = state.selectedCategory?.let { BalancePresentation.fullLabel(context, it) }
@@ -358,10 +361,9 @@ private fun AddTypeDirectionRows(viewModel: DayEditViewModel, state: DayEditUiSt
                         text = { Text(BalancePresentation.fullLabel(context, category)) },
                         onClick = {
                             typeExpanded = false
-                            val first = state.groups.firstOrNull { it.category == category }
-                            if (first != null) {
-                                viewModel.onSelectGroup(first.category, first.direction)
-                            }
+                            val allowed = state.addDirections.getValue(category)
+                            val direction = state.selectedDirection?.takeIf { it in allowed } ?: allowed.first()
+                            viewModel.onSelectGroup(category, direction)
                         },
                     )
                 }
@@ -373,7 +375,8 @@ private fun AddTypeDirectionRows(viewModel: DayEditViewModel, state: DayEditUiSt
             )
             androidx.compose.material3.TextButton(
                 onClick = { directionExpanded = true },
-                modifier = Modifier.fillMaxWidth(),
+                enabled = directions.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().testTag("day_add_direction"),
             ) {
                 Text(
                     text = state.selectedDirection?.let { BalancePresentation.directionLabel(context, it) }
@@ -522,21 +525,7 @@ private fun ReviewStep(
                     }
                 }
             }
-            state.untouchedRows.forEach { row ->
-                val parts = row.split("|", limit = 3)
-                if (parts.size == 3) {
-                    Text(
-                        text = context.getString(
-                            R.string.day_edit_untouched,
-                            BalancePresentation.fullLabel(context, parts[0]),
-                            BalancePresentation.formatHours(parts[2].toDoubleOrNull() ?: 0.0),
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    )
-                }
-            }
+            state.untouchedRows.forEach { row -> UntouchedActivityRow(row) }
             PrimaryAction(
                 text = stringResource(R.string.day_save),
                 onClick = viewModel::onConfirm,

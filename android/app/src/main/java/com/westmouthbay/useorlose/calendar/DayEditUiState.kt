@@ -1,6 +1,7 @@
 package com.westmouthbay.useorlose.calendar
 
 import com.westmouthbay.useorlose.core.CoreError
+import com.westmouthbay.useorlose.core.DayEditorRow
 import java.time.LocalDate
 
 /** The editor modes: replace one existing group or add a single entry. */
@@ -39,12 +40,12 @@ data class DayEditUiState(
     val mode: EditMode = EditMode.EDIT,
     val step: DayEditStep = DayEditStep.FORM,
     val groups: List<EditGroup> = emptyList(),
+    val addDirections: Map<String, List<String>> = emptyMap(),
+    val dayRows: List<DayEditorRow> = emptyList(),
     val selectedCategory: String? = null,
     val selectedDirection: String? = null,
     val hoursText: String = "",
     val comment: String = "",
-    /** Other activity on the date that the edit leaves untouched. */
-    val untouchedRows: List<String> = emptyList(),
     /** The current group's rows shown by "View the N current entries". */
     val entryDetails: List<String> = emptyList(),
     val incrementHours: Double = 0.25,
@@ -58,6 +59,12 @@ data class DayEditUiState(
     val published: Boolean = false,
     val stale: Boolean = false,
 ) {
+    /** Other groups and protected rows stay visible in the edit review. */
+    val untouchedRows: List<DayEditorRow>
+        get() = dayRows.filterNot {
+            mode == EditMode.EDIT && it.editable && it.category == selectedCategory && it.direction == selectedDirection
+        }
+
     /** True when the tapped date lies outside every stored leave year. */
     val yearMissing: Boolean
         get() = year == null

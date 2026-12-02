@@ -203,6 +203,9 @@ class HistoryViewModelTest {
     private class FakeEditing : EditingRead {
         val requests = mutableListOf<String>()
 
+        override suspend fun dayOptions(year: Int, date: LocalDate, ledgerJson: String): com.westmouthbay.useorlose.core.DayEditorOptions =
+            error("History tests do not use day-editing options.")
+
         private fun filesFor(request: Any): Map<String, String> = emptyMap()
 
         override suspend fun previewEditDay(request: com.westmouthbay.useorlose.core.EditDayRequest): EditResult =

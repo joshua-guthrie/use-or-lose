@@ -91,7 +91,7 @@ class MaintenanceFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("maintenance_apply")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Annual leave opening · 240 h to 240 h").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Annual leave starting balance · 240 h to 240 h").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("maintenance_apply").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("January 2027").fetchSemanticsNodes().isNotEmpty() &&

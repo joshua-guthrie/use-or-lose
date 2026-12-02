@@ -120,8 +120,23 @@ data class EditResult(
     val preview: EditPreview,
 )
 
+data class DayEditorRow(
+    val category: String,
+    val direction: String,
+    val hours: Double,
+    val status: String,
+    val effective: Boolean,
+    val editable: Boolean,
+)
+
+data class DayEditorOptions(
+    val choices: Map<String, List<String>>,
+    val rows: List<DayEditorRow>,
+)
+
 /** The editing surface the day editor consumes (fakes in tests). */
 interface EditingRead {
+    suspend fun dayOptions(year: Int, date: LocalDate, ledgerJson: String): DayEditorOptions
     suspend fun previewEditDay(request: EditDayRequest): EditResult
     suspend fun previewAddEntry(request: AddEntryRequest): EditResult
     suspend fun previewCorrectEntry(request: CorrectEntryRequest): EditResult
@@ -129,6 +144,32 @@ interface EditingRead {
 }
 
 class EditingBridge : EditingRead {
+
+    override suspend fun dayOptions(year: Int, date: LocalDate, ledgerJson: String): DayEditorOptions =
+        withContext(Dispatchers.IO) {
+            val envelope = invoke(
+                JSONObject()
+                    .put("operation", "day_options")
+                    .put("year", year)
+                    .put("date", date.toString())
+                    .put("ledger", ledgerJson),
+            )
+            val preview = envelope.getJSONObject("result").getJSONObject("preview")
+            val choices = preview.getJSONObject("choices")
+            DayEditorOptions(
+                choices = choices.keys().asSequence().associateWith { category -> choices.stringList(category) },
+                rows = preview.objectList("rows") { row ->
+                    DayEditorRow(
+                        category = row.getString("category"),
+                        direction = row.getString("direction"),
+                        hours = row.getDouble("hours"),
+                        status = row.getString("status"),
+                        effective = row.getBoolean("effective"),
+                        editable = row.getBoolean("editable"),
+                    )
+                },
+            )
+        }
 
     override suspend fun previewEditDay(request: EditDayRequest): EditResult =
         withContext(Dispatchers.IO) {

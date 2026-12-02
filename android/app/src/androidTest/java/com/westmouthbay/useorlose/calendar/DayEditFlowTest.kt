@@ -2,6 +2,7 @@ package com.westmouthbay.useorlose.calendar
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -11,6 +12,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import com.westmouthbay.useorlose.storage.OpenResult
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate
 
@@ -38,6 +43,41 @@ class DayEditFlowTest : CalendarUiTestBase() {
     private fun waitForBalance(value: String) {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun addEntryOffersSickLeaveOnAnEmptyDayAndAnAnnualOnlyDay() {
+        setAppContent()
+        waitForBalance("89 h")
+        val dates = listOf(LocalDate.parse("2026-01-18"), LocalDate.parse("2026-01-13"))
+        for (date in dates) {
+            openDay(date)
+            composeRule.onNodeWithTag("day_add_entry").performClick()
+            composeRule.waitUntil(timeoutMillis = 20_000) {
+                composeRule.onAllNodes(hasTestTag("day_add_type") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("day_add_type").performClick()
+            composeRule.onNodeWithText("Sick leave").performClick()
+            composeRule.onNodeWithTag("day_add_hours").performTextInput("1")
+            composeRule.onNodeWithTag("day_add_submit").performScrollTo().performClick()
+            composeRule.waitUntil(timeoutMillis = 20_000) {
+                composeRule.onAllNodes(hasTestTag("day_edit_save")).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("day_edit_save").performScrollTo().performClick()
+            composeRule.waitUntil(timeoutMillis = 20_000) {
+                composeRule.onAllNodes(hasTestTag("calendar_day_$date")).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        val files = runBlocking { (dependencies.store.open() as OpenResult.Ready).snapshot.files }
+        val rows = JSONObject(files.getValue("leave_years/2026.json")).getJSONArray("transactions")
+        for (date in dates) {
+            val added = (0 until rows.length()).map { rows.getJSONObject(it) }.single {
+                it.getString("date") == date.toString() && it.getString("category") == "sick"
+            }
+            assertEquals("used", added.getString("direction"))
+            assertEquals("planned", added.getString("status"))
+            assertEquals(1.0, added.getDouble("hours"), 0.001)
         }
     }
 

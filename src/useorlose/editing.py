@@ -26,6 +26,7 @@ from .ledger import (
     ensure_automatic_accruals,
     upsert_accrual_rate_change,
 )
+from .transaction_effects import transaction_is_effective
 from .transaction_model import Transaction
 
 
@@ -36,6 +37,14 @@ def is_protected(tx: dict, *, protected_sources: set[str] | None = None) -> bool
         or tx.get("source") == "expiration-rollover"
         or tx.get("source") in (protected_sources or set())
     )
+
+
+def is_effective_day_row(tx: dict) -> bool:
+    return tx.get("direction") != "voided" and transaction_is_effective(tx)
+
+
+def is_editable_day_row(tx: dict, *, protected_sources: set[str] | None = None) -> bool:
+    return not is_protected(tx, protected_sources=protected_sources) and is_effective_day_row(tx)
 
 
 def replace_day_group(
@@ -67,8 +76,11 @@ def replace_day_group(
         and tx.get("category") == category
         and (match_direction is None or tx.get("direction") == match_direction)
     ]
-    replaced = [tx for tx in matching if not is_protected(tx, protected_sources=protected_sources)]
-    protected = [tx for tx in matching if is_protected(tx, protected_sources=protected_sources)]
+    if match_direction is None:
+        replaced = [tx for tx in matching if not is_protected(tx, protected_sources=protected_sources)]
+    else:
+        replaced = [tx for tx in matching if is_editable_day_row(tx, protected_sources=protected_sources)]
+    protected = [tx for tx in matching if tx not in replaced]
     existing_comment = next(
         (str(tx.get("description", "")).strip() for tx in replaced if str(tx.get("description", "")).strip()),
         "",

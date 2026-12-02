@@ -125,7 +125,7 @@
     <string name="maintenance_reconcile_stale">The store changed. Review the refreshed carryover before applying.</string>
     <string name="maintenance_reconcile_unchanged">Carryover is up to date.</string>
     <string name="maintenance_reconcile_open_store">Reopen the store</string>
-    <string name="maintenance_reconcile_opening">%1$s opening · %2$s h to %3$s h</string>
+    <string name="maintenance_reconcile_opening">%1$s starting balance · %2$s h to %3$s h</string>
     <string name="maintenance_reconcile_lots_before">Lots before</string>
     <string name="maintenance_reconcile_lots_after">Lots after</string>
     <string name="maintenance_reconcile_no_lots">No carried lots</string>
@@ -305,6 +305,7 @@
     <string name="day_back_draft">Back to draft</string>
     <string name="day_edit_view_entries">View the %1$d current entries</string>
     <string name="day_edit_untouched">An unchanged %1$s entry stays at %2$s h.</string>
+    <string name="day_edit_inactive_untouched">An inactive %1$s entry stays at %2$s h.</string>
     <string name="day_add_group_label">Leave type</string>
     <string name="day_add_direction_label">Direction</string>
     <string name="day_edit_mixed">These entries cannot be combined because their stored status, source or comments differ. Individual correction arrives in a later update.</string>

@@ -2,6 +2,8 @@ package com.westmouthbay.useorlose.calendar
 
 import com.westmouthbay.useorlose.core.AddEntryPreview
 import com.westmouthbay.useorlose.core.AddEntryRequest
+import com.westmouthbay.useorlose.core.DayEditorOptions
+import com.westmouthbay.useorlose.core.DayEditorRow
 import com.westmouthbay.useorlose.core.EditDayPreview
 import com.westmouthbay.useorlose.core.EditDayRequest
 import com.westmouthbay.useorlose.core.EditPreview
@@ -103,6 +105,20 @@ class DayEditViewModelTest {
 
     private class FakeEditing : EditingRead {
         val requests = mutableListOf<String>()
+
+        override suspend fun dayOptions(year: Int, date: LocalDate, ledgerJson: String): DayEditorOptions {
+            val stored = JSONObject(ledgerJson).getJSONArray("transactions")
+            val rows = (0 until stored.length()).map { stored.getJSONObject(it) }
+                .filter { it.getString("date") == date.toString() }
+                .map { row ->
+                    val status = row.optString("status", "planned")
+                    val direction = row.getString("direction")
+                    val effective = status !in setOf("denied", "cancelled") && !row.optBoolean("void") && direction != "voided"
+                    DayEditorRow(row.getString("category"), direction, row.getDouble("hours"), status, effective, effective)
+                }
+            val choices = mapOf("annual" to listOf("used", "earned"), "sick" to listOf("used", "earned"), "fmla" to listOf("used"))
+            return DayEditorOptions(choices, rows)
+        }
 
         override suspend fun previewEditDay(request: EditDayRequest): EditResult {
             requests += "edit:${request.category}/${request.direction}=${request.hours}"
@@ -357,15 +373,20 @@ class DayEditViewModelTest {
         val root = tmp.newFolder("store")
         val coordinator = seededStore(root)
         val vm = viewModel(coordinator, FakeEditing())
-        vm.begin(LocalDate.parse("2026-01-16"), mode = EditMode.ADD)
+        vm.begin(LocalDate.parse("2026-01-18"), mode = EditMode.ADD)
         vm.awaitIdle()
-        vm.onSelectGroup("annual", "used")
+        assertTrue(vm.state.value.groups.isEmpty())
+        assertEquals(listOf("used"), vm.state.value.addDirections["fmla"])
+        vm.onSelectGroup("fmla", "earned")
+        assertNull(vm.state.value.selectedCategory)
+        vm.onSelectGroup("sick", "used")
         vm.onHoursChanged("1")
         vm.onCommentChanged("Follow-up")
         vm.onPreview()
         vm.awaitIdle()
 
         val preview = vm.state.value.preview as EditPreview.Add
+        assertEquals("sick", preview.value.category)
         assertEquals("planned", preview.value.status)
         vm.onConfirm()
         vm.awaitIdle()

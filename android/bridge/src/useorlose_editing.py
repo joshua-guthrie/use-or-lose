@@ -14,7 +14,15 @@ import json
 import math
 
 from useorlose.cross_year import AccountingError
-from useorlose.editing import append_entry, correct_entry, delete_entry, is_protected, replace_day_group
+from useorlose.editing import (
+    append_entry,
+    correct_entry,
+    delete_entry,
+    is_editable_day_row,
+    is_effective_day_row,
+    replace_day_group,
+)
+from useorlose.transaction_model import TRANSACTION_CATEGORIES
 from useorlose.validation import sanitize_text
 
 SCHEMA_VERSION = 1
@@ -23,7 +31,11 @@ SCHEMA_VERSION = 1
 # provenance and system-generated records stay as separate activity.
 _PROTECTED_SOURCES = {"auto_accrual", "forced-balance", "expiration-engine"}
 
-_EDIT_PROTECTED_FIELDS = ("carryover_generated",)
+
+class EditRequestError(AccountingError):
+    def __init__(self, code: str, field: str, message: str):
+        super().__init__(code, message)
+        self.field = field
 
 
 def _error(code: str, field: str, message: str) -> str:
@@ -74,12 +86,31 @@ def _parse_ledger(body: dict) -> tuple[int, dict]:
     if not isinstance(parsed, dict):
         raise AccountingError("INVALID_REQUEST", "ledger must decode to a JSON object.")
     if parsed.get("leave_year") != year:
-        raise AccountingError("YEAR_MISMATCH", "year", "The ledger does not match the requested leave year.")
+        raise EditRequestError("YEAR_MISMATCH", "year", "The ledger does not match the requested leave year.")
     return year, parsed
 
 
-def _is_protected(tx: dict) -> bool:
-    return is_protected(tx, protected_sources=_PROTECTED_SOURCES)
+def _editable(tx: dict) -> bool:
+    return is_editable_day_row(tx, protected_sources=_PROTECTED_SOURCES)
+
+
+def _day_options(body: dict) -> tuple[dict, dict]:
+    _, ledger = _parse_ledger(body)
+    date = _require_str(body, "date")
+    choices = {category: ["used"] if category == "fmla" else ["used", "earned"] for category in TRANSACTION_CATEGORIES}
+    rows = [
+        {
+            "category": row.get("category", ""),
+            "direction": row.get("direction", ""),
+            "hours": row.get("hours", 0.0),
+            "status": "voided" if row.get("void") or row.get("direction") == "voided" else row.get("status", "planned"),
+            "effective": is_effective_day_row(row),
+            "editable": _editable(row),
+        }
+        for row in ledger.get("transactions", [])
+        if row.get("date") == date
+    ]
+    return {}, {"kind": "day_options", "choices": choices, "rows": rows}
 
 
 def _edit_day(body: dict) -> tuple[dict, dict]:
@@ -93,7 +124,7 @@ def _edit_day(body: dict) -> tuple[dict, dict]:
     if comment is not None and not isinstance(comment, str):
         raise AccountingError("INVALID_REQUEST", "comment must be a string or null.")
     if hours < 0:
-        raise AccountingError("INVALID_HOURS", "hours", "Hours must be zero or positive.")
+        raise EditRequestError("INVALID_HOURS", "hours", "Hours must be zero or positive.")
 
     transactions = ledger.setdefault("transactions", [])
     group = [
@@ -101,8 +132,10 @@ def _edit_day(body: dict) -> tuple[dict, dict]:
         for tx in transactions
         if tx.get("date") == date and tx.get("category") == category and tx.get("direction") == direction
     ]
-    protected = [tx for tx in group if _is_protected(tx)]
-    editable = [tx for tx in group if not _is_protected(tx)]
+    editable = [tx for tx in group if _editable(tx)]
+    if not editable:
+        raise EditRequestError("NO_EDITABLE_GROUP", "category", "This group has no editable entries.")
+    protected = [tx for tx in group if tx not in editable]
 
     # Consolidation is only safe when the editable rows agree on stored
     # metadata; otherwise the review routes to individual correction (I09).
@@ -168,7 +201,7 @@ def _add_entry(body: dict) -> tuple[dict, dict]:
     if not isinstance(status, str):
         raise AccountingError("INVALID_REQUEST", "status must be a string.")
     if hours <= 0:
-        raise AccountingError("INVALID_HOURS", "hours", "Hours must be positive.")
+        raise EditRequestError("INVALID_HOURS", "hours", "Hours must be positive.")
 
     row_id = append_entry(
         ledger,
@@ -246,6 +279,7 @@ def _delete_entry(body: dict) -> tuple[dict, dict]:
 
 
 _OPERATIONS = {
+    "day_options": _day_options,
     "edit_day": _edit_day,
     "add_entry": _add_entry,
     "correct_entry": _correct_entry,
