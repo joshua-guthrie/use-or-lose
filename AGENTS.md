@@ -1,5 +1,33 @@
 # Repository working rules
 
+## Agent routing and the Sol usage guardrail
+
+Three project agents handle work by task type (`.opencode/agents/`):
+
+- `coder` (default primary, DeepSeek V4 Pro at max) implements briefs and milestones. It spawns the other two instead of doing their work: `planner` for design, architecture, milestone planning, brief approval, storage/accounting/R3 questions and independent review; `image` for visual and mockup comparisons.
+- `planner` (Sol 6.2, `openai/gpt-6.2-sol` at xhigh) owns design decisions and reviews. It checks the `sol_budget` tool before Sol work and obeys the usage window below.
+- `image` (DeepSeek Flash at max, read-only) reports visual differences in text. Its Sol vision fallback also goes through the guardrail.
+
+The OpenAI 5-hour usage window is guarded by the host-level **sol-guard**
+plugin (`~/.config/opencode/plugins/sol-guard/`, outside this repository).
+It exposes the `sol_budget` tool and injects the window status into every
+session. Rules: warnings from 40% remaining and a hard stop at **20%
+remaining** whenever tracked data exists; regardless of tracking,
+OpenAI **usage-limit errors are the hard-stop signal** for the ChatGPT route
+(which plugins cannot observe directly). On the stop, the agent finishes at a
+good stopping point, writes a dated passdown section in the root
+`passdown.md` (work done, work remaining, budget state), commits it locally,
+and hands off to DeepSeek. Sol work resumes automatically when the window
+resets. The companion proxy (`~/.config/opencode/sol-guard/proxy.py`) tracks
+x-ratelimit headers for any traffic routed through it and hard-blocks at the
+threshold; its emergency override is
+`~/.local/share/opencode/sol-guard-override.json` (`{"allow": true, "note":
+"..."}`). Only counters and timestamps are ever stored — never credentials.
+
+Note: opencode's ChatGPT-plan route talks to `chatgpt.com` directly (like
+codex), so the platform's `api.openai.com` credit state does not apply to
+Sol-through-opencode work.
+
 ## Keep the Android developer README current
 
 `android/README.md` is the entry point for viewing the project in Android Studio, the build and test commands, the architecture and the directory layout. Update it in the same change whenever those facts change. I01 must replace its placeholder toolchain with the tested versions; I02 records the bridge module and runtime. Do not leave stale instructions in it.
