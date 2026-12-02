@@ -154,6 +154,11 @@ class CalendarViewModel(
         launchRead { presentStore(store.open()) }
     }
 
+    fun refreshAfterRestore(verified: StorageSnapshot) {
+        _state.update { it.copy(setupRequired = false) }
+        launchRead { presentStore(OpenResult.Ready(verified)) }
+    }
+
     fun retryStoreOpen() {
         val recovery = _state.value.recovery ?: return
         if (recovery.busy) return

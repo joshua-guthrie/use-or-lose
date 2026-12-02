@@ -142,6 +142,7 @@ Rules that every change must respect:
 - Calendar PDF and report sharing are user-initiated Sharesheet handoffs. Printing is out of scope.
 - Share backup exports the verified generation selected at confirmation. The handoff uses a unique JSON attachment in the separate backup cache, which retains the five newest copies.
 - The canonical store stays desktop-compatible; restore is the only inbound file workflow.
+- Restore reads up to 20 MiB from the selected document and verifies UTF-8 before preview. Apply checks the archive identity, write set and store generation against the review. A full backup can initialize an empty store.
 
 ## Repository organization
 

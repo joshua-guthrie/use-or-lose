@@ -13,13 +13,18 @@ import com.westmouthbay.useorlose.core.PayPeriodDetailResult
 import com.westmouthbay.useorlose.core.PeriodInfo
 import com.westmouthbay.useorlose.core.ReconcilePreview
 import com.westmouthbay.useorlose.core.ReconcileYear
+import com.westmouthbay.useorlose.core.RestoreSummary
 import com.westmouthbay.useorlose.core.StoreFiles
 import com.westmouthbay.useorlose.core.TimeSource
 import com.westmouthbay.useorlose.storage.PublishResult
+import com.westmouthbay.useorlose.storage.DiskStoreIo
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.StorageSnapshot
 import com.westmouthbay.useorlose.storage.StoreCandidate
 import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StoreDigest
+import com.westmouthbay.useorlose.storage.StoreIo
+import com.westmouthbay.useorlose.storage.StorePaths
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +40,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.time.LocalDate
 import java.time.YearMonth
@@ -289,6 +295,187 @@ class CalendarViewModelTest {
         assertEquals(publishedTree, storeTree(root))
     }
 
+    @Test
+    fun restoreCanReviewAndActivateAnEmptyStoreAndBlocksRecovery() = runBlocking {
+        val root = tmp.newFolder("restore-empty")
+        val store = StoreCoordinator(root)
+        val files = fixtureNames.associateWith(::resource)
+        val maintenance = object : FakeMaintenance() {
+            override suspend fun restorePreview(
+                snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
+            ): RestoreSummary {
+                assertNull(snapshot)
+                assertEquals("archive-bytes", archiveIdentity)
+                return restorePlan(snapshot, mode, archiveIdentity, files).copy(files = emptyMap())
+            }
+
+            override suspend fun restoreApply(
+                snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
+            ): RestoreSummary = restorePlan(snapshot, mode, archiveIdentity, files)
+        }
+        val vm = RestoreViewModel(maintenance, store, CoroutineScope(Dispatchers.Unconfined + SupervisorJob()))
+        val archive = RestoreArchive("backup.json", "{}", "archive-bytes")
+        vm.begin(archive)
+        vm.awaitIdle()
+        assertNull(checkNotNull(vm.state.value.review).generationId)
+        assertTrue(store.open() is OpenResult.Empty)
+
+        vm.apply()
+        vm.awaitIdle()
+        val completion = checkNotNull(vm.state.value.completion)
+        assertEquals(files.size, completion.changedFiles)
+        assertEquals(files, completion.snapshot.files)
+        assertEquals(completion.snapshot.generationId, (store.open() as OpenResult.Ready).snapshot.generationId)
+        val committed = storeTree(root)
+        vm.apply()
+        vm.awaitIdle()
+        assertEquals(committed, storeTree(root))
+
+        File(root, "active.json").writeText("{")
+        val damaged = storeTree(root)
+        vm.begin(archive)
+        vm.awaitIdle()
+        assertEquals("RECOVERY_REQUIRED", vm.state.value.error?.code)
+        assertNull(vm.state.value.review)
+        assertEquals(damaged, storeTree(root))
+    }
+
+    @Test
+    fun restoreRequiresAnotherReviewAfterAStoreRaceOrChangedWrites() = runBlocking {
+        val (root, store) = publishedStore()
+        val cachePath = "holiday_cache/federal_holidays_2026.json"
+        val enteredApply = CompletableDeferred<Unit>()
+        val resumeApply = CompletableDeferred<Unit>()
+        var holdApply = false
+        var plannedConfig = """{"schema_version":1,"restore_choice":"reviewed"}"""
+        val maintenance = object : FakeMaintenance() {
+            override suspend fun restorePreview(
+                snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
+            ): RestoreSummary = restorePlan(snapshot, mode, archiveIdentity, mapOf("config.json" to plannedConfig))
+                .copy(files = emptyMap())
+
+            override suspend fun restoreApply(
+                snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
+            ): RestoreSummary {
+                if (holdApply) {
+                    holdApply = false
+                    enteredApply.complete(Unit)
+                    resumeApply.await()
+                }
+                return restorePlan(snapshot, mode, archiveIdentity, mapOf("config.json" to plannedConfig))
+            }
+        }
+        val vm = RestoreViewModel(maintenance, store, CoroutineScope(Dispatchers.Unconfined + SupervisorJob()))
+        vm.begin(RestoreArchive("backup.json", "{}", "archive-bytes"))
+        vm.awaitIdle()
+        vm.switchMode("replace")
+        vm.awaitIdle()
+        assertEquals("replace", vm.state.value.review?.summary?.mode)
+
+        val original = (store.open() as OpenResult.Ready).snapshot
+        val changedCache = original.files.getValue(cachePath) + "\n"
+        holdApply = true
+        vm.apply()
+        withTimeout(5_000) { enteredApply.await() }
+        val candidate = StoreCandidate(original.files).put(cachePath, changedCache)
+        val concurrent = store.publish(candidate, original.generationId, "cache-edit") as PublishResult.Published
+        val before = storeTree(root)
+        resumeApply.complete(Unit)
+        vm.awaitIdle()
+        assertTrue(vm.state.value.stale)
+        assertEquals(concurrent.generationId, vm.state.value.review?.generationId)
+        assertEquals(before, storeTree(root))
+
+        val prior = checkNotNull(vm.state.value.review).summary
+        plannedConfig = """{"schema_version":1,"restore_choice":"recomputed"}"""
+        vm.apply()
+        vm.awaitIdle()
+        assertEquals(prior.token, vm.state.value.review?.summary?.token)
+        assertTrue(prior.writesFingerprint != vm.state.value.review?.summary?.writesFingerprint)
+        assertNull(vm.state.value.completion)
+        assertEquals(before, storeTree(root))
+
+        vm.apply()
+        vm.awaitIdle()
+        val committed = checkNotNull(vm.state.value.completion)
+        assertEquals(1, committed.changedFiles)
+        assertEquals(plannedConfig, committed.snapshot.files["config.json"])
+        assertEquals(changedCache, committed.snapshot.files[cachePath])
+    }
+
+    @Test
+    fun restoreRetryAcrossEitherSideOfPointerPublicationKeepsACompleteStore() = runBlocking {
+        val restoredConfig = """{"schema_version":1,"restored":true}"""
+        val writes = mapOf("config.json" to restoredConfig)
+        val maintenance = object : FakeMaintenance() {
+            override suspend fun restorePreview(
+                snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
+            ): RestoreSummary = restorePlan(snapshot, mode, archiveIdentity, writes).copy(files = emptyMap())
+
+            override suspend fun restoreApply(
+                snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
+            ): RestoreSummary = restorePlan(snapshot, mode, archiveIdentity, writes)
+        }
+        for (afterPointer in listOf(false, true)) {
+            val (root, initial) = publishedStore()
+            val original = (initial.open() as OpenResult.Ready).snapshot
+            val disk = DiskStoreIo()
+            var injected = false
+            val faulty = object : StoreIo by disk {
+                override fun move(source: File, target: File) {
+                    if (target.name != StorePaths.POINTER || injected) {
+                        disk.move(source, target)
+                        return
+                    }
+                    injected = true
+                    if (afterPointer) disk.move(source, target)
+                    throw IOException("Injected interruption")
+                }
+            }
+            val coordinator = StoreCoordinator(root, io = faulty)
+            val vm = RestoreViewModel(maintenance, coordinator, CoroutineScope(Dispatchers.Unconfined + SupervisorJob()))
+            vm.begin(RestoreArchive("backup.json", "{}", "archive-bytes"))
+            vm.awaitIdle()
+            vm.apply()
+            vm.awaitIdle()
+            assertEquals("RESTORE_FAILED", vm.state.value.error?.code)
+            val restarted = (StoreCoordinator(root).open() as OpenResult.Ready).snapshot
+
+            if (afterPointer) {
+                assertEquals(original.files + writes, restarted.files)
+                val beforeRetry = storeTree(root)
+                vm.apply()
+                vm.awaitIdle()
+                assertTrue(vm.state.value.stale)
+                vm.apply()
+                vm.awaitIdle()
+                assertEquals(0, vm.state.value.completion?.changedFiles)
+                assertEquals(beforeRetry, storeTree(root))
+            } else {
+                assertEquals(original, restarted)
+                vm.apply()
+                vm.awaitIdle()
+                assertEquals(1, vm.state.value.completion?.changedFiles)
+            }
+            val active = (coordinator.open() as OpenResult.Ready).snapshot
+            assertEquals(original.files + writes, active.files)
+        }
+    }
+
+    private fun restorePlan(
+        snapshot: StorageSnapshot?, mode: String, archiveIdentity: String, files: Map<String, String>,
+    ) = RestoreSummary(
+        status = "ready",
+        mode = mode,
+        token = "$mode:${snapshot?.generationId}:$archiveIdentity",
+        writesFingerprint = StoreDigest.treeOfStrings(files),
+        affectedYears = emptyList(),
+        changes = emptyList(),
+        warnings = emptyList(),
+        conflicts = emptyList(),
+        files = files,
+    )
+
     private open class FakeMaintenance : com.westmouthbay.useorlose.core.MaintenanceRead {
         override suspend fun repairPreview(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
@@ -301,22 +488,22 @@ class CalendarViewModelTest {
             com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject().put("changes", org.json.JSONArray()))
 
         override suspend fun restorePreview(
-            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            snapshot: StorageSnapshot?,
             archiveText: String,
             mode: String,
             archiveIdentity: String,
         ): com.westmouthbay.useorlose.core.RestoreSummary = com.westmouthbay.useorlose.core.RestoreSummary(
-            status = "ready", mode = mode, token = "t", affectedYears = emptyList(),
+            status = "ready", mode = mode, token = "t", writesFingerprint = "w", affectedYears = emptyList(),
             changes = emptyList(), warnings = emptyList(), conflicts = emptyList(), files = emptyMap(),
         )
 
         override suspend fun restoreApply(
-            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            snapshot: StorageSnapshot?,
             archiveText: String,
             mode: String,
             archiveIdentity: String,
         ): com.westmouthbay.useorlose.core.RestoreSummary = com.westmouthbay.useorlose.core.RestoreSummary(
-            status = "ready", mode = mode, token = "t", affectedYears = emptyList(),
+            status = "ready", mode = mode, token = "t", writesFingerprint = "w", affectedYears = emptyList(),
             changes = emptyList(), warnings = emptyList(), conflicts = emptyList(), files = emptyMap(),
         )
 

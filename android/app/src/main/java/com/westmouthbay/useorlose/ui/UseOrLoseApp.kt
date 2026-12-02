@@ -1,5 +1,9 @@
 package com.westmouthbay.useorlose.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.LocalActivity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -16,15 +20,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,6 +50,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.westmouthbay.useorlose.R
@@ -66,6 +75,7 @@ import com.westmouthbay.useorlose.calendar.ChartViewModel
 import com.westmouthbay.useorlose.calendar.MonthReportScreen
 import com.westmouthbay.useorlose.calendar.MonthReportViewModel
 import com.westmouthbay.useorlose.calendar.RestoreReviewScreen
+import com.westmouthbay.useorlose.calendar.RestoreArchive
 import com.westmouthbay.useorlose.calendar.DataScreen
 import com.westmouthbay.useorlose.calendar.DataViewModel
 import com.westmouthbay.useorlose.calendar.RepairScreen
@@ -86,10 +96,10 @@ import com.westmouthbay.useorlose.calendar.SetupScreen
 import com.westmouthbay.useorlose.calendar.SetupViewModel
 import com.westmouthbay.useorlose.calendar.WelcomeScreen
 import com.westmouthbay.useorlose.core.AppDependencies
+import com.westmouthbay.useorlose.core.CoreError
+import java.io.IOException
 import java.time.LocalDate
 import java.time.YearMonth
-
-private const val MAX_RESTORE_BYTES = 20 * 1024 * 1024
 
 /**
  * The app root: bottom bar with the three destinations from the mockups
@@ -197,36 +207,39 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     )
     val backStackEntry by navController.currentBackStackEntryAsState()
 
-    // The Restore backup picker (I17): ACTION_OPEN_DOCUMENT for JSON feeds
-    // the decoded text to the restore review.
+    var pickerOrigin by rememberSaveable { mutableStateOf<String?>(null) }
+    fun openRestoreReview() {
+        if (navController.currentDestination?.route != AppRoutes.RESTORE_REVIEW) {
+            navController.navigate(AppRoutes.RESTORE_REVIEW) { launchSingleTop = true }
+        }
+    }
     val pickerLauncher = rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-    ) { uri: android.net.Uri? ->
-        if (uri != null) {
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                val text = runCatching {
-                    dependencies.appContext?.contentResolver?.openInputStream(uri)?.use { input ->
-                        val bytes = input.readBytes()
-                        require(bytes.size <= MAX_RESTORE_BYTES) { "The backup is too large." }
-                        String(bytes, Charsets.UTF_8)
-                    }
-                }.getOrNull()
-                if (text != null) {
-                    restoreViewModel.beginWithText(text)
-                    withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        navController.navigate(AppRoutes.RESTORE_REVIEW)
-                    }
-                }
+    ) { uri ->
+        val origin = pickerOrigin
+        pickerOrigin = null
+        if (uri != null && origin != null && origin == navController.currentBackStackEntry?.id) {
+            restoreViewModel.select {
+                withContext(Dispatchers.IO) { readRestoreArchive(activity.applicationContext, uri) }
+            }
+            openRestoreReview()
+        }
+    }
+    val openRestorePicker: () -> Unit = {
+        val origin = navController.currentBackStackEntry?.id
+        if (origin != null && pickerOrigin == null) {
+            pickerOrigin = origin
+            try {
+                pickerLauncher.launch(arrayOf("application/json"))
+            } catch (_: ActivityNotFoundException) {
+                pickerOrigin = null
+                restoreViewModel.showInputError(CoreError.Read("PICKER_UNAVAILABLE", "archive", "The file picker could not open."))
+                openRestoreReview()
             }
         }
     }
-    var pickerRequested by remember { mutableStateOf(false) }
-    LaunchedEffect(pickerRequested) {
-        if (pickerRequested) {
-            pickerRequested = false
-            pickerLauncher.launch(arrayOf("application/json"))
-        }
-    }
+    val rootScope = rememberCoroutineScope()
+    val restoreSnackbar = remember { SnackbarHostState() }
     val currentRoute = backStackEntry?.destination?.route
 
     LaunchedEffect(currentRoute, calendarState.setupRequired) {
@@ -240,7 +253,16 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     // the next day tap replace it.
 
     Scaffold(
-        bottomBar = { UseOrLoseBottomBar(currentRoute, navController::navigateToTab) },
+        snackbarHost = { SnackbarHost(restoreSnackbar) },
+        bottomBar = {
+            UseOrLoseBottomBar(currentRoute) { route ->
+                when (navController.currentDestination?.route) {
+                    AppRoutes.RESTORE_REVIEW -> restoreViewModel.cancel()
+                    AppRoutes.SETTINGS -> if (route != AppRoutes.SETTINGS) shareBackupViewModel.cancel()
+                }
+                navController.navigateToTab(route)
+            }
+        },
     ) { innerPadding ->
         NavHost(
             navController = navController,
@@ -302,7 +324,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
             }
             composable(AppRoutes.WELCOME) {
                 WelcomeScreen(
-                    onOpenRestore = { pickerRequested = true },
+                    onOpenRestore = openRestorePicker,
                     onOpenSetup = {
                         val today = calendarViewModel.state.value.today ?: LocalDate.now()
                         setupViewModel.begin(
@@ -456,7 +478,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         calendarViewModel.refreshAfterSetup()
                         navController.popBackStack(AppRoutes.CALENDAR, inclusive = false)
                     },
-                    onRestore = { pickerRequested = true },
+                    onRestore = openRestorePicker,
                     onOpenStore = {
                         maintenanceViewModel.cancelReconcile()
                         calendarViewModel.refreshAfterSetup()
@@ -591,14 +613,35 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onOpenWebsite = { openProjectWebsite(activity) },
                 )
             }
-            composable(AppRoutes.RESTORE_REVIEW) {
+            composable(AppRoutes.RESTORE_REVIEW) { entry ->
+                DisposableEffect(restoreViewModel) {
+                    onDispose { restoreViewModel.cancel() }
+                }
                 RestoreReviewScreen(
                     viewModel = restoreViewModel,
-                    onBack = { navController.popBackStack() },
-                    onApplied = {
+                    onBack = {
+                        restoreViewModel.cancel()
+                        navController.popBackStack()
+                    },
+                    onReselect = openRestorePicker,
+                    onRecoverStore = {
+                        restoreViewModel.cancel()
+                        calendarViewModel.refreshAfterSetup()
+                        navController.popBackStack(AppRoutes.CALENDAR, inclusive = false)
+                    },
+                    onApplied = completed@{ completion ->
+                        if (navController.currentBackStackEntry?.id != entry.id) return@completed
+                        restoreViewModel.cancel()
+                        calendarViewModel.refreshAfterRestore(completion.snapshot)
                         navController.navigate(AppRoutes.CALENDAR) {
                             popUpTo(AppRoutes.CALENDAR) { inclusive = false }
                             launchSingleTop = true
+                        }
+                        val count = completion.changedFiles
+                        rootScope.launch {
+                            val message = if (count == 0) activity.getString(R.string.restore_no_changes)
+                            else activity.resources.getQuantityString(R.plurals.restore_saved, count, count)
+                            restoreSnackbar.showSnackbar(message)
                         }
                     },
                 )
@@ -652,7 +695,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onDataCheck = { navController.navigate(AppRoutes.DATA_CHECK) },
                     onRepair = { navController.navigate(AppRoutes.REPAIR) },
                     onHelp = { navController.navigate(AppRoutes.HELP) },
-                    onRestoreBackup = { pickerRequested = true },
+                    onRestoreBackup = openRestorePicker,
                     shareBackupState = shareBackupState,
                     onConfirmShareBackup = { shareBackupViewModel.share(dependencies.timeSource.today()) },
                     onCancelShareBackup = shareBackupViewModel::cancel,
@@ -660,6 +703,23 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                 )
             }
         }
+    }
+}
+
+private fun readRestoreArchive(context: Context, uri: Uri): RestoreArchive {
+    val resolver = context.contentResolver
+    val name = runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
+    try {
+        val input = resolver.openInputStream(uri) ?: throw IOException("No backup stream.")
+        return input.use { RestoreArchive.read(it, name) }
+    } catch (_: SecurityException) {
+        throw CoreError.Read("BACKUP_ACCESS_DENIED", "archive", "Access to the backup expired. Select it again.")
+    } catch (_: IOException) {
+        throw CoreError.Read("BACKUP_UNREADABLE", "archive", "The backup could not be read. Select it again.")
     }
 }
 

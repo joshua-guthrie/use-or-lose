@@ -124,6 +124,7 @@ data class RestoreSummary(
     val status: String,
     val mode: String,
     val token: String,
+    val writesFingerprint: String,
     val affectedYears: List<Int>,
     val changes: List<RestoreChange>,
     val warnings: List<String>,
@@ -136,14 +137,14 @@ data class RestoreSummary(
 /** The maintenance surface (fakes in tests). */
 interface MaintenanceRead {
     suspend fun restorePreview(
-        snapshot: StorageSnapshot,
+        snapshot: StorageSnapshot?,
         archiveText: String,
         mode: String,
         archiveIdentity: String,
     ): RestoreSummary
 
     suspend fun restoreApply(
-        snapshot: StorageSnapshot,
+        snapshot: StorageSnapshot?,
         archiveText: String,
         mode: String,
         archiveIdentity: String,
@@ -226,7 +227,7 @@ class MaintenanceBridge : MaintenanceRead {
     }
 
     private suspend fun restore(
-        snapshot: StorageSnapshot,
+        snapshot: StorageSnapshot?,
         archiveText: String,
         mode: String,
         archiveIdentity: String,
@@ -234,10 +235,10 @@ class MaintenanceBridge : MaintenanceRead {
     ): RestoreSummary = withContext(Dispatchers.IO) {
         val request = JSONObject()
             .put("operation", if (apply) "restore_apply" else "restore_preview")
-            .put("files", StoreFiles(snapshot.files).toJson())
+            .put("files", StoreFiles(snapshot?.files.orEmpty()).toJson())
             .put("archive", archiveText)
             .put("mode", mode)
-            .put("current_identity", snapshot.generationId)
+            .put("current_identity", snapshot?.generationId ?: "empty")
             .put("archive_identity", archiveIdentity)
         val result = invoke(request)
         parseSummary(result)
@@ -254,8 +255,8 @@ class MaintenanceBridge : MaintenanceRead {
                     message = row.optString("message"),
                     date = row.optString("date", "").takeIf { it.isNotBlank() },
                     category = row.optString("category", "").takeIf { it.isNotBlank() },
-                    currentHours = if (row.has("current_hours")) row.optDouble("current_hours") else null,
-                    incomingHours = if (row.has("incoming_hours")) row.optDouble("incoming_hours") else null,
+                    currentHours = row.optJSONObject("current")?.optDouble("balance")?.takeIf { it.isFinite() },
+                    incomingHours = row.optJSONObject("incoming")?.optDouble("balance")?.takeIf { it.isFinite() },
                 )
             }
         }
@@ -289,6 +290,7 @@ class MaintenanceBridge : MaintenanceRead {
             status = preview.optString("status"),
             mode = preview.optString("mode"),
             token = preview.optString("token"),
+            writesFingerprint = preview.getString("writes_fingerprint"),
             affectedYears = years,
             changes = changes,
             warnings = warnings,
@@ -312,14 +314,14 @@ class MaintenanceBridge : MaintenanceRead {
     }
 
     override suspend fun restorePreview(
-        snapshot: StorageSnapshot,
+        snapshot: StorageSnapshot?,
         archiveText: String,
         mode: String,
         archiveIdentity: String,
     ): RestoreSummary = restore(snapshot, archiveText, mode, archiveIdentity, apply = false)
 
     override suspend fun restoreApply(
-        snapshot: StorageSnapshot,
+        snapshot: StorageSnapshot?,
         archiveText: String,
         mode: String,
         archiveIdentity: String,

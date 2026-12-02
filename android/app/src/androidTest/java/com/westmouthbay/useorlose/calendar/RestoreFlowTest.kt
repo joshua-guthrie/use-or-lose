@@ -8,8 +8,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
+import com.westmouthbay.useorlose.core.DatedBalanceRequest
 import com.westmouthbay.useorlose.core.MaintenanceBridge
+import com.westmouthbay.useorlose.core.StoreFiles
 import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.PublishResult
+import com.westmouthbay.useorlose.storage.StoreCandidate
 import com.westmouthbay.useorlose.storage.StoreCoordinator
 import com.westmouthbay.useorlose.storage.StorePaths
 import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
@@ -18,6 +22,9 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.nio.file.Files
+import java.time.LocalDate
 
 /**
  * I17 acceptance (T-DATA-RESTORE-01): the shared planner drives the
@@ -57,6 +64,11 @@ class RestoreFlowTest : CalendarUiTestBase() {
         }
     }
 
+    private fun begin(vm: RestoreViewModel, text: String) {
+        val selection = RestoreArchive.read(ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)), "leave-backup.json")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.begin(selection) }
+    }
+
     @Test
     fun mergeAddsMissingRecordsAndKeepsCurrentValuesOnIdCollisions() {
         val files = currentFiles()
@@ -83,7 +95,7 @@ class RestoreFlowTest : CalendarUiTestBase() {
             store = coordinator(),
         )
         render(vm)
-        vm.beginWithText(archiveOf(2026 to incoming))
+        begin(vm, archiveOf(2026 to incoming))
 
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("restore_changes").fetchSemanticsNodes().isNotEmpty()
@@ -119,47 +131,36 @@ class RestoreFlowTest : CalendarUiTestBase() {
     @Test
     fun conflictingMergeBlocksPublicationAndPreservesTheStore() {
         val files = currentFiles()
-        val ledger = JSONObject(files.getValue("leave_years/2026.json"))
-        // The current store gains a 5 h forced balance; the archive carries
-        // a competing 8 h one for the same date and category.
-        ledger.getJSONArray("transactions").put(
-            JSONObject()
-                .put("id", "fb-current")
-                .put("date", "2026-02-01")
-                .put("category", "annual")
-                .put("direction", "forced_decrease")
-                .put("hours", 5.0)
-                .put("description", "Synthetic target")
-                .put("status", "reconciled")
-                .put("source", "forced-balance"),
-        )
+        val maintenance = MaintenanceBridge()
+        val date = LocalDate.parse("2026-02-01")
+        val path = "leave_years/2026.json"
+        fun forceLedger(hours: Double): String = runBlocking {
+            maintenance.forceBalance(2026, date, "annual", hours, "Synthetic target", StoreFiles(files))
+                .files.getValue(path)
+        }
+        val current = forceLedger(5.0)
+        val incoming = JSONObject(forceLedger(8.0))
         runBlocking {
             val snapshot = (coordinator().open() as OpenResult.Ready).snapshot
-            val candidate = com.westmouthbay.useorlose.storage.StoreCandidate(files)
-            candidate.put("leave_years/2026.json", ledger.toString())
-            coordinator().publish(candidate, expectedBase = snapshot.generationId, fingerprint = "test-current")
-        }
-        val incoming = JSONObject(ledger.toString())
-        val rows = incoming.getJSONArray("transactions")
-        for (index in 0 until rows.length()) {
-            if (rows.getJSONObject(index).optString("id") == "fb-current") {
-                rows.getJSONObject(index).put("hours", 8.0).put("id", "fb-incoming")
-            }
+            val candidate = StoreCandidate(files).put(path, current)
+            assertTrue(coordinator().publish(candidate, snapshot.generationId, "test-current") is PublishResult.Published)
         }
         val before = currentFiles()
         val beforeDigest = com.westmouthbay.useorlose.storage.StoreDigest.treeOfStrings(before)
 
         val vm = RestoreViewModel(
-            maintenance = MaintenanceBridge(),
+            maintenance = maintenance,
             store = coordinator(),
         )
         render(vm)
-        vm.beginWithText(archiveOf(2026 to incoming))
+        begin(vm, archiveOf(2026 to incoming))
 
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("restore_conflicts").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Restore blocked").assertIsDisplayed()
+        composeRule.onNodeWithText("Annual leave on 2026-02-01 · current 5 h, backup 8 h")
+            .performScrollTo().assertIsDisplayed()
         // The apply action is not offered on a blocked Merge.
         composeRule.onAllNodesWithTag("restore_apply").fetchSemanticsNodes().let {
             assertTrue(it.isEmpty())
@@ -176,14 +177,51 @@ class RestoreFlowTest : CalendarUiTestBase() {
             store = coordinator(),
         )
         render(vm)
-        vm.beginWithText("{ this is not json")
+        begin(vm, "{ this is not json")
 
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithTag("restore_back").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("restore_error").fetchSemanticsNodes().isNotEmpty()
         }
         // The error text (INVALID_REQUEST from the planner) is on screen and
         // the store is untouched.
         val after = com.westmouthbay.useorlose.storage.StoreDigest.treeOfStrings(currentFiles())
         assertEquals(before, after)
+    }
+
+    @Test
+    fun thePackagedPlannerRestoresAFullBackupIntoAnEmptyStore() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val root = Files.createTempDirectory(instrumentation.targetContext.cacheDir.toPath(), "restore-empty-").toFile()
+        try {
+            val fixture = currentFiles()
+            val date = dependencies.timeSource.today()
+            val archive = JSONObject(archiveOf(2026 to JSONObject(fixture.getValue("leave_years/2026.json"))))
+                .put("config", JSONObject(fixture.getValue("config.json")))
+                .put(
+                    "holiday_cache",
+                    JSONObject().put("federal_holidays_2026", JSONObject(fixture.getValue("holiday_cache/federal_holidays_2026.json"))),
+                )
+            val store = StoreCoordinator(root)
+            val vm = RestoreViewModel(MaintenanceBridge(), store)
+            begin(vm, archive.toString())
+            runBlocking { vm.awaitIdle() }
+            assertEquals("ready", vm.state.value.review?.summary?.status)
+            assertEquals(null, vm.state.value.review?.generationId)
+            assertTrue(runBlocking { store.open() } is OpenResult.Empty)
+
+            instrumentation.runOnMainSync { vm.apply() }
+            val completion = runBlocking {
+                vm.awaitIdle()
+                checkNotNull(vm.state.value.completion) { vm.state.value.error?.message.orEmpty() }
+            }
+            assertEquals(3, completion.changedFiles)
+            val balance = runBlocking {
+                dependencies.bridge.datedBalance(completion.snapshot, DatedBalanceRequest(asOf = date, year = 2026), date)
+            }
+            assertEquals(90.0, balance.balances.getValue("annual"), 0.001)
+            assertEquals(20.0, balance.balances.getValue("sick"), 0.001)
+        } finally {
+            root.deleteRecursively()
+        }
     }
 }

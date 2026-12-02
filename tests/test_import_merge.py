@@ -55,10 +55,13 @@ def test_android_packaged_restore_handles_full_config_in_both_modes(tmp_path):
     current_config = {"schema_version": 1, "user": {"display_name": "Current"}}
     current = {"config.json": json.dumps(current_config), YEAR: json.dumps(_ledger())}
     cases = [
-        ({}, archive, "merge"),
-        (current, archive, "replace"),
-        (current, archive, "merge"),
-        (current, {**archive, "config": None}, "replace"),
+        ({}, archive, "merge", config, None),
+        (current, archive, "replace", config, None),
+        (current, archive, "merge", None, None),
+        (current, {**archive, "config": None}, "merge", None, None),
+        (current, {**archive, "config": None}, "replace", None, None),
+        ({}, {**archive, "config": None}, "merge", None, "MISSING_CONFIG"),
+        ({}, {**archive, "config": {"rules": {"annual": False}}}, "merge", None, "UNSUPPORTED_CATEGORY_POLICY"),
     ]
     requests = [
         {
@@ -68,7 +71,7 @@ def test_android_packaged_restore_handles_full_config_in_both_modes(tmp_path):
             "mode": mode,
             "archive": json.dumps(selected),
         }
-        for files, selected, mode in cases
+        for files, selected, mode, _, _ in cases
         for operation in ("restore_preview", "restore_apply")
     ]
     script = """\
@@ -86,15 +89,19 @@ print(json.dumps([json.loads(maintain(json.dumps(request))) for request in json.
     )
     assert outcome.returncode == 0, outcome.stderr
     responses = json.loads(outcome.stdout)
-    for index, expected_config in enumerate((config, config, None, None)):
+    for index, (_, _, _, expected_config, conflict) in enumerate(cases):
         preview, apply = responses[index * 2 : index * 2 + 2]
         assert preview["ok"] and apply["ok"], (preview, apply)
-        assert preview["result"]["preview"]["status"] == "ready"
-        assert preview["result"]["preview"] == apply["result"]["preview"]
+        summary = preview["result"]["preview"]
+        assert summary["status"] == ("blocked" if conflict else "ready")
+        assert summary == apply["result"]["preview"]
         assert preview["result"]["files"] == {}
         writes = apply["result"]["files"]
         actual_config = writes.get("config.json")
         assert (json.loads(actual_config) if actual_config is not None else None) == expected_config
+        if conflict:
+            assert summary["conflicts"][0]["code"] == conflict
+            assert writes == {}
 
 
 @pytest.mark.parametrize("field", ["opening", "schedule", "accrual", "rate history", "baseline", "lineage"])

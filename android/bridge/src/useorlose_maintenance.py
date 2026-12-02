@@ -285,7 +285,7 @@ def _restore_plan(body: dict, apply: bool):
     """Run the shared import planner for the restore review or the apply (I17)."""
     import hashlib
 
-    from useorlose.importing import plan_import
+    from useorlose.importing import canonical_json, plan_import
 
     files = _parse_files(body)
     archive_raw = body.get("archive")
@@ -311,16 +311,14 @@ def _restore_plan(body: dict, apply: bool):
         current_identity=current_identity,
         archive_identity=archive_identity,
     )
-    if apply and plan.conflicts:
-        raise AccountingError("RESTORE_BLOCKED", "request", "The restore plan is blocked by conflicts.")
+    if not plan.conflicts and "config.json" not in files and "config.json" not in plan.writes:
+        plan.block("MISSING_CONFIG", "The first restore needs a full backup with settings.")
+        plan.writes.clear()
     summary = plan.summary()
     summary["token"] = plan.preview_fingerprint
+    summary["writes_fingerprint"] = hashlib.sha256(canonical_json(plan.writes)).hexdigest()
     summary["archive_kind"] = "archive"
-    if apply:
-        writes = {name: json.dumps(payload, sort_keys=True) for name, payload in plan.writes.items()}
-    else:
-        writes = {}
-    return writes, summary
+    return _files_out(plan.writes) if apply else {}, summary
 
 
 def _repair_plan(body: dict, apply: bool):

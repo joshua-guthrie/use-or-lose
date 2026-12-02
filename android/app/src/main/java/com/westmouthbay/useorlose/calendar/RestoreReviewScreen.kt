@@ -1,5 +1,6 @@
 package com.westmouthbay.useorlose.calendar
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -27,6 +29,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.RestoreSummary
@@ -41,10 +47,16 @@ import com.westmouthbay.useorlose.core.RestoreSummary
 fun RestoreReviewScreen(
     viewModel: RestoreViewModel,
     onBack: () -> Unit,
-    onApplied: () -> Unit,
+    onApplied: (RestoreCompletion) -> Unit,
+    onReselect: () -> Unit = {},
+    onRecoverStore: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    BackHandler(onBack = onBack)
+    LaunchedEffect(state.completion) {
+        state.completion?.let(onApplied)
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -69,68 +81,90 @@ fun RestoreReviewScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
-            val summary = state.summary
-            when {
-                state.loading -> CircularProgressIndicator(modifier = Modifier.padding(vertical = 12.dp).height(20.dp))
-                summary == null -> Text(
-                    text = state.error?.message ?: stringResource(R.string.unavailable),
+            val summary = state.review?.summary
+            state.archiveName?.let { name ->
+                Text(
+                    text = if (name.isBlank()) stringResource(R.string.restore_selected_backup) else name,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                ModeSelector(state.mode, enabled = !state.loading, onMode = viewModel::switchMode)
+            }
+            if (state.stale) {
+                Text(
+                    text = stringResource(R.string.restore_stale),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            if (state.loading) {
+                CircularProgressIndicator(modifier = Modifier.padding(vertical = 12.dp).height(20.dp))
+            }
+            state.error?.let { error ->
+                Text(
+                    text = error.message ?: stringResource(R.string.unavailable),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(vertical = 12.dp),
+                    modifier = Modifier.padding(vertical = 12.dp).testTag("restore_error")
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                else -> {
-                    ModeSelector(summary, viewModel::switchMode)
-                    if (summary.blocked) {
-                        ConflictBlock(summary)
-                    } else {
-                        ChangeList(summary, context)
-                        summary.warnings.forEach { warning ->
-                            Text(
-                                text = warning,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 2.dp),
-                            )
-                        }
+                if (error.code == "RECOVERY_REQUIRED") {
+                    TextButton(onClick = onRecoverStore) {
+                        Text(stringResource(R.string.maintenance_reconcile_open_store))
                     }
-                    Row(modifier = Modifier.padding(vertical = 12.dp)) {
-                        TextButton(
-                            onClick = onBack,
-                            modifier = Modifier.testTag("restore_cancel"),
-                        ) {
-                            Text(stringResource(R.string.cancel))
-                        }
-                        if (!summary.blocked) {
-                            TextButton(
-                                onClick = viewModel::apply,
-                                modifier = Modifier.testTag("restore_apply"),
-                            ) {
-                                Text(stringResource(R.string.restore_apply))
-                            }
-                        }
+                }
+            }
+            if (summary?.blocked == true) {
+                ConflictBlock(summary)
+            } else if (summary != null) {
+                ChangeList(summary, context)
+                summary.warnings.forEach { warning ->
+                    Text(
+                        text = warning,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
+                }
+            }
+            if (!state.loading) {
+                TextButton(onClick = onReselect, modifier = Modifier.testTag("restore_reselect")) {
+                    Text(stringResource(R.string.restore_choose_another))
+                }
+            }
+            Row(modifier = Modifier.padding(vertical = 12.dp)) {
+                TextButton(onClick = onBack, modifier = Modifier.testTag("restore_cancel")) {
+                    Text(stringResource(R.string.cancel))
+                }
+                if (summary != null && !summary.blocked) {
+                    TextButton(
+                        onClick = viewModel::apply,
+                        enabled = !state.loading && state.completion == null,
+                        modifier = Modifier.testTag("restore_apply"),
+                    ) {
+                        Text(stringResource(if (state.error == null) R.string.restore_apply else R.string.retry))
                     }
                 }
             }
             Spacer(Modifier.height(24.dp))
         }
     }
-    if (state.applied) {
-        onApplied()
-    }
 }
 
 @Composable
-private fun ModeSelector(summary: RestoreSummary, onMode: (String) -> Unit) {
+private fun ModeSelector(mode: String, enabled: Boolean, onMode: (String) -> Unit) {
     Row(modifier = Modifier.padding(vertical = 8.dp)) {
         ModeButton(
             label = stringResource(R.string.restore_mode_merge),
-            selected = summary.mode == "merge",
+            selected = mode == "merge",
+            enabled = enabled,
             tag = "restore_mode_merge",
             onClick = { onMode("merge") },
         )
         ModeButton(
             label = stringResource(R.string.restore_mode_replace),
-            selected = summary.mode == "replace",
+            selected = mode == "replace",
+            enabled = enabled,
             tag = "restore_mode_replace",
             onClick = { onMode("replace") },
         )
@@ -138,7 +172,7 @@ private fun ModeSelector(summary: RestoreSummary, onMode: (String) -> Unit) {
 }
 
 @Composable
-private fun ModeButton(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+private fun ModeButton(label: String, selected: Boolean, enabled: Boolean, tag: String, onClick: () -> Unit) {
     Surface(
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(8.dp),
@@ -146,7 +180,7 @@ private fun ModeButton(label: String, selected: Boolean, tag: String, onClick: (
             .padding(end = 8.dp)
             .testTag(tag),
     ) {
-        TextButton(onClick = onClick) {
+        TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.semantics { this.selected = selected }) {
             Text(text = label, color = MaterialTheme.colorScheme.onSurface)
         }
     }
@@ -154,6 +188,7 @@ private fun ModeButton(label: String, selected: Boolean, tag: String, onClick: (
 
 @Composable
 private fun ConflictBlock(summary: RestoreSummary) {
+    val context = LocalContext.current
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
         shape = RoundedCornerShape(12.dp),
@@ -168,14 +203,22 @@ private fun ConflictBlock(summary: RestoreSummary) {
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
-            Text(
-                text = stringResource(R.string.restore_blocked_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
             summary.conflicts.forEach { conflict ->
+                val message = if (conflict.currentHours != null && conflict.incomingHours != null &&
+                    conflict.category != null && conflict.date != null
+                ) {
+                    stringResource(
+                        R.string.restore_balance_conflict,
+                        BalancePresentation.fullLabel(context, conflict.category),
+                        conflict.date,
+                        BalancePresentation.formatHours(conflict.currentHours),
+                        BalancePresentation.formatHours(conflict.incomingHours),
+                    )
+                } else {
+                    conflict.message
+                }
                 Text(
-                    text = conflict.message,
+                    text = message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(vertical = 2.dp),
@@ -200,6 +243,11 @@ private fun ChangeList(summary: RestoreSummary, context: android.content.Context
                 text = stringResource(R.string.restore_changes_title),
                 style = MaterialTheme.typography.titleMedium,
             )
+            val kept = summary.changes.count { it.action == "keep" || it.action == "unchanged" }
+            Text(stringResource(R.string.restore_change_counts, summary.changes.size - kept, kept))
+            if (summary.affectedYears.isNotEmpty()) {
+                Text(stringResource(R.string.restore_affected_years, summary.affectedYears.joinToString()))
+            }
             summary.changes.forEach { change ->
                 ReportRow(
                     context,

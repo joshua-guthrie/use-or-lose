@@ -140,7 +140,7 @@ fun MaintenanceSettingsScreen(
                     onClick = onConfirmShareBackup,
                     modifier = Modifier.testTag("share_backup_retry"),
                 ) {
-                    Text(stringResource(R.string.share_backup_retry_action))
+                    Text(stringResource(R.string.retry))
                 }
             }
             MaintenanceRow(stringResource(R.string.restore_pick), onRestoreBackup, "settings_restore_backup")
