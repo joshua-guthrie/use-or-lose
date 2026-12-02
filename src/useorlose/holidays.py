@@ -9,6 +9,7 @@ from pathlib import Path
 
 import holidays
 
+from .config_models import DEFAULT_OPM_ICS_URL as DEFAULT_OPM_ICS_URL
 from .network import read_bounded
 from .validation import sanitize_url
 
@@ -17,7 +18,6 @@ try:
 except Exception:
     Calendar = None
 
-DEFAULT_OPM_ICS_URL = "https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/holidays.ics"
 HOLIDAY_ICS_MAX_BYTES = 5 * 1024 * 1024
 
 

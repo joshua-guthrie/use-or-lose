@@ -213,9 +213,16 @@ openings in the two-successor regression. The prior Desktop journal guard
 also applies to carryover creation. The active owner emulator remained
 available for interactive use. [I10 QA](android/qa/reports/I10.md#chain-reconciliation-follow-up-december-1-2026)
 
-Continue with Change A of the [backup and restore brief](android/implementation/briefs/I16-I17-backup-restore-follow-up.md#change-a--share-the-bytes-for-the-confirmed-action).
-The I17 packaged-source baseline still fails full-config Empty Merge and
-Ready Replace with `ModuleNotFoundError` for `useorlose.config`.
+`84c598c` implements I16-01/02. Every confirmation exports the verified
+generation and hands the Sharesheet a unique JSON attachment. Android host
+checks passed. The installed receiver check remains open.
+[I16 QA](android/qa/reports/I16.md#backup-handoff-follow-up-december-1-2026)
+
+The I17 packaged-source baseline failed full-config Empty Merge and Ready
+Replace with `ModuleNotFoundError` for `useorlose.config`. The portable
+configuration model now resolves those branches in the Gradle package.
+Continue the picker and generation-bound review from Change B.
+[Backup and restore brief](android/implementation/briefs/I16-I17-backup-restore-follow-up.md#change-b--restore-with-the-packaged-planner)
 
 ## Where to resume
 

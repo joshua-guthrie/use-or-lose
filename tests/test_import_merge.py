@@ -1,8 +1,12 @@
 """Accounting and publishing regressions for issue #152."""
 
 import json
+import re
+import subprocess
+import sys
 from copy import deepcopy
 from pathlib import Path
+from shutil import copyfile
 
 import pytest
 from typer.testing import CliRunner
@@ -35,6 +39,62 @@ def _plan(current, incoming):
         current_identity="current",
         archive_identity="backup",
     )
+
+
+def test_android_packaged_restore_handles_full_config_in_both_modes(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    build_script = (root / "android/app/build.gradle.kts").read_text()
+    python_sources = build_script.split('into("useorlose")', 1)[0]
+    package = tmp_path / "useorlose"
+    package.mkdir()
+    for name in re.findall(r'include\("([\w.]+\.py)"\)', python_sources):
+        copyfile(root / "src/useorlose" / name, package / name)
+    bridge = root / "android/bridge/src/useorlose_maintenance.py"
+    config = {"schema_version": 1, "future_setting": {"name": "Café", "hours": 2.25}}
+    archive = {"schema_version": 1, "config": config, "leave_years": {"2026": _ledger()}}
+    current_config = {"schema_version": 1, "user": {"display_name": "Current"}}
+    current = {"config.json": json.dumps(current_config), YEAR: json.dumps(_ledger())}
+    cases = [
+        ({}, archive, "merge"),
+        (current, archive, "replace"),
+        (current, archive, "merge"),
+        (current, {**archive, "config": None}, "replace"),
+    ]
+    requests = [
+        {
+            "schema_version": 1,
+            "operation": operation,
+            "files": files,
+            "mode": mode,
+            "archive": json.dumps(selected),
+        }
+        for files, selected, mode in cases
+        for operation in ("restore_preview", "restore_apply")
+    ]
+    script = """\
+import json, runpy, sys
+sys.path.insert(0, sys.argv[1])
+maintain = runpy.run_path(sys.argv[2])["maintain"]
+print(json.dumps([json.loads(maintain(json.dumps(request))) for request in json.load(sys.stdin)]))
+"""
+    outcome = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", script, str(tmp_path), str(bridge)],
+        input=json.dumps(requests),
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert outcome.returncode == 0, outcome.stderr
+    responses = json.loads(outcome.stdout)
+    for index, expected_config in enumerate((config, config, None, None)):
+        preview, apply = responses[index * 2 : index * 2 + 2]
+        assert preview["ok"] and apply["ok"], (preview, apply)
+        assert preview["result"]["preview"]["status"] == "ready"
+        assert preview["result"]["preview"] == apply["result"]["preview"]
+        assert preview["result"]["files"] == {}
+        writes = apply["result"]["files"]
+        actual_config = writes.get("config.json")
+        assert (json.loads(actual_config) if actual_config is not None else None) == expected_config
 
 
 @pytest.mark.parametrize("field", ["opening", "schedule", "accrual", "rate history", "baseline", "lineage"])
