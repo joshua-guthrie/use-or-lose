@@ -35,6 +35,44 @@ desktop/Android format changes need approval in the governing spec.
 | Physical write serialization | Keep CLI bytes stable. Confirm whether Android should use the same codec for modified ledgers or whether canonical comparison of the modified content meets the owner policy. Continue exact hash assertions for untouched data either way. |
 | Data in previous Android test packages | Confirm whether any old `com.westmouthbay.fedleave` installation has records to carry forward. Source history shows the app ID and private path changed together. Inventory determines whether an explicit cross-package data transfer is needed. |
 
+## Owner decisions (answered December 2, 2026)
+
+All four open decisions are now owner-decided; the planner writes the
+storage-compatibility implementation plan from these answers.
+
+1. **Default-path adoption trigger.** Any CLI use — read or write —
+   performs the legacy `fedleave` → `use-or-lose` data-directory adoption
+   (the approved exception to the "reads don't move" default), as does the
+   first ordinary GUI session. Both directories existing: use the new one
+   and remove the old one (never silently merge); when the new store is
+   empty and the legacy store holds data, adopt from legacy instead of
+   deleting it. A failed move starts with the new directory, shows a
+   warning, and never deletes the old data. The change is
+   desktop/shared-core (Python library/CLI), planner-led, with a full unit
+   test matrix: all platform paths, read and write triggers, both-exist
+   with data, empty-new adoption, failed move, idempotency,
+   byte-preservation and the warning surface.
+2. **First-use legacy restore without a config.** Stage the blank-setup
+   config defaults in the Restore review (not applied silently). After
+   apply, show a warning that the backup had no saved settings and the app
+   is using defaults, with the navigation path to Settings → Preferences
+   (warning clears when the user opens it; the planner proposes the exact
+   lifecycle in the brief). Imported dates, accruals, balances and any
+   policy recorded inside the ledgers stay authoritative and byte-identical;
+   uncovered coverage (for example FMLA history) stays unknown/incomplete.
+   Unit tests: planner staging exactness, untouched imported content,
+   config-bearing no-op, JVM warning state machine, device acceptance flow.
+3. **Physical write serialization — Option A.** The Android bridge
+   serializes modified ledgers through the exact same shared serializer as
+   the desktop CLI so every platform writes byte-identical JSON; owners
+   copy `.json` files between Android and desktop in any order. Untouched
+   files keep exact-hash assertions. The brief must include a direct
+   file-copy interchange test (copy ledgers each direction; both apps open
+   and edit them).
+4. **Previous Android package data.** The old `com.westmouthbay.fedleave`
+   package was never installed anywhere (it could not run by then), so no
+   cross-package data transfer is needed and the item is closed.
+
 ## Baseline record
 
 - At the pinned source on December 1, the focused desktop run passed

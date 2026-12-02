@@ -1,5 +1,32 @@
 # Use or Lose Android planning passdown
 
+## Owner decisions for the storage-compatibility plan (December 2, 2026)
+
+All four open owner decisions are answered and recorded in
+`android/implementation/briefs/final-candidate-dispositions.md`:
+
+1. **Default-path adoption trigger**: any CLI use (read or write) plus the
+   first GUI session adopt the legacy `fedleave` data directory into the
+   renamed location. Both existing → use the new and remove the old (adopt
+   instead of delete when the new store is empty); a failed move starts
+   with the new directory, warns, and never deletes the old data. Full
+   unit-test matrix required.
+2. **Legacy restore without a config**: stage blank-setup defaults in the
+   Restore review, then warn after apply that settings were defaulted with
+   navigation guidance to Settings → Preferences; imported content stays
+   authoritative, uncovered coverage stays unknown. Unit-test matrix
+   required.
+3. **Write serialization — Option A**: the Android bridge uses the same
+   shared serializer as the desktop CLI for byte-identical JSON on every
+   platform (owners copy `.json` files between Android and desktop in any
+   order); the plan includes a direct file-copy interchange test.
+4. **Old Android package**: `com.westmouthbay.fedleave` was never installed
+   anywhere — no cross-package transfer; item closed.
+
+**Next step:** the planner writes the storage-compatibility implementation
+plan (storage/restore surfaces are planner-owned) from these answers,
+against `DD-I04-01-storage-compatibility.md`.
+
 ## Android R3 correction-date validation (December 2, 2026)
 
 The deferred shared-core date validation landed planner-led (Sol 6.2) on
