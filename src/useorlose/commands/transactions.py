@@ -29,6 +29,7 @@ from ..editing import (
 )
 from ..editing import (
     replace_day_group,
+    validate_correction_date,
 )
 from ..ledger import (
     TRANSACTION_CATEGORIES,
@@ -707,9 +708,12 @@ def correct(
     if not isinstance(preview, bool):
         preview = False
 
+    protected = orig.get("carryover_generated") or orig.get("source") == "expiration-rollover"
     if date:
         try:
             date = parse_iso_date(date).isoformat()
+            if not protected:
+                validate_correction_date(leave_year, date)
         except ValueError as exc:
             console.print(f"[red]ERROR:[/red] {exc}")
             raise typer.Exit(code=2)
@@ -736,7 +740,7 @@ def correct(
         )
         return
 
-    if orig.get("carryover_generated") or orig.get("source") == "expiration-rollover":
+    if protected:
         from ..cross_year import AccountingError
 
         raise AccountingError(
@@ -756,7 +760,7 @@ def correct(
             transaction_id=id,
             hours=hours,
             reason=reason,
-            date=date,
+            date=date or None,
             category=category,
             direction=direction,
         )

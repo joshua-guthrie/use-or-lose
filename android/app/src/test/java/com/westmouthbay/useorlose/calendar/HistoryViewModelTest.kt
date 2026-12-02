@@ -2,6 +2,7 @@ package com.westmouthbay.useorlose.calendar
 
 import com.westmouthbay.useorlose.core.CorrectEntryPreview
 import com.westmouthbay.useorlose.core.CorrectEntryRequest
+import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.DeleteEntryPreview
 import com.westmouthbay.useorlose.core.DeleteEntryRequest
 import com.westmouthbay.useorlose.core.EditPreview
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -204,6 +206,9 @@ class HistoryViewModelTest {
     private class FakeEditing : EditingRead {
         val requests = mutableListOf<String>()
 
+        /** When true, correction previews fail with the core date error. */
+        var rejectDate = false
+
         override suspend fun dayOptions(year: Int, date: LocalDate, ledgerJson: String): com.westmouthbay.useorlose.core.DayEditorOptions =
             error("History tests do not use day-editing options.")
 
@@ -220,6 +225,14 @@ class HistoryViewModelTest {
                 request.comment, request.status, emptyList())))
 
         override suspend fun previewCorrectEntry(request: CorrectEntryRequest): EditResult {
+            if (rejectDate) {
+                throw CoreError.Read(
+                    "DATE_OUTSIDE_LEAVE_YEAR",
+                    "date",
+                    "DATE_OUTSIDE_LEAVE_YEAR: The corrected date must be within this entry's leave year. " +
+                        "To use a different leave year, add the entry there and review this entry separately.",
+                )
+            }
             requests += "correct:${request.transactionId}=${request.hours}:date=${request.date}:direction=${request.direction}:category=${request.category}"
             return EditResult(
                 mapOf("leave_years/${request.year}.json" to request.ledgerJson),
@@ -545,6 +558,32 @@ class HistoryViewModelTest {
         vm.awaitIdle()
         assertTrue(vm.state.value.published)
         assertEquals(1, editing.requests.count { it.startsWith("correct:20260116-001") })
+    }
+
+    @Test
+    fun outOfYearDateShowsTheFieldErrorWithoutTheMachineCode() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStoreWithTransactions(
+            root,
+            rows = listOf(ordinaryRow("20260116-001", "2026-01-16", hours = 1.0)),
+        )
+        val editing = FakeEditing().apply { rejectDate = true }
+        val vm = viewModel(coordinator, StoreBridge(), editing)
+        vm.beginForEntry(2026, "20260116-001", LocalDate.parse("2026-01-16"))
+        vm.awaitIdle()
+        vm.onCorrectedHoursChanged("2")
+        vm.onReasonChanged("Payroll review")
+        vm.onCorrectedDateChanged("2026-01-10")
+        vm.onSaveCorrection()
+        vm.awaitIdle()
+
+        assertEquals(HistoryStep.CORRECT, vm.state.value.step)
+        assertTrue(!vm.state.value.published)
+        assertNull(vm.state.value.error)
+        assertTrue(
+            vm.state.value.correctedDateError?.startsWith("The corrected date must be within") == true,
+        )
+        assertTrue(vm.state.value.correctedDateError?.contains("DATE_OUTSIDE_LEAVE_YEAR") != true)
     }
 
     @Test

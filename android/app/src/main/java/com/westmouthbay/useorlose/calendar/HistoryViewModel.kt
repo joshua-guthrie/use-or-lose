@@ -568,11 +568,29 @@ class HistoryViewModel(
                     publishFiles(editResult.files, snapshot, "history:$operation:${row.id}", request, state)
                 },
                 onFailure = { error ->
-                    _state.update { it.copy(loading = false, error = error.toCoreError()) }
+                    showWriteFailure(error.toCoreError())
                 },
             )
         }
     }
+
+    /**
+     * Route a write failure to its field. Shared-core date rejections land
+     * on the date input without the machine-code prefix; everything else
+     * keeps the general error line.
+     */
+    private fun showWriteFailure(coreError: CoreError) {
+        _state.update {
+            if (coreError is CoreError.Read && coreError.field == "date") {
+                it.copy(loading = false, error = null, correctedDateError = coreError.messageWithoutCode())
+            } else {
+                it.copy(loading = false, error = coreError)
+            }
+        }
+    }
+
+    private fun CoreError.messageWithoutCode(): String =
+        message?.removePrefix("$code: ")?.takeIf { it.isNotBlank() } ?: message.orEmpty()
 
     private fun refreshReview(state: HistoryUiState) {
         load(checkNotNull(state.start), checkNotNull(state.end), review = state)

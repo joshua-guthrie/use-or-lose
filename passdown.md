@@ -1,5 +1,22 @@
 # Use or Lose Android planning passdown
 
+## Android R3 correction-date validation (December 2, 2026)
+
+The deferred shared-core date validation landed planner-led (Sol 6.2) on
+top of the I09-02/03 remediation: `editing.validate_correction_date`
+enforces the inclusive stored bounds (`DATE_OUTSIDE_LEAVE_YEAR` /
+`LEAVE_YEAR_BOUNDS_UNAVAILABLE`, `field = "date"`), the CLI `correct`
+applies the same check on `--preview` and apply (exit 2, ledger untouched),
+and the Android correction form routes the error to its date input without
+the machine-code prefix. Desktop `make check` 1108 passed / 3 skipped;
+Android 94 JVM + debug assembly + lint + androidTest compilation green.
+The emulator was turned off for the owner's work session, so the device
+sweep for these candidates (including the new
+`HistoryEditableFlowTest` out-of-year rejection and stored-year-end
+acceptance cases) runs next session, alongside the still-open Sharesheet
+receiver gate and the visual/accessibility/independent review evidence.
+QA in `android/qa/reports/I09.md`.
+
 ## Android I09-02/I09-03 remediation (December 2, 2026)
 
 The planner dispositions (recorded in the

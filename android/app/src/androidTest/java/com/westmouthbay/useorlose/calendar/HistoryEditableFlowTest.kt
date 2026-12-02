@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StoreDigest
 import com.westmouthbay.useorlose.storage.StorePaths
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -161,5 +162,95 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         assertEquals("2026-01-17", edited.getString("date"))
         assertEquals("earned", edited.getString("direction"))
         assertEquals(1.0, edited.getDouble("hours"), 0.001)
+    }
+
+    @Test
+    fun outOfYearCorrectionsAreRejectedWithoutAWrite() {
+        setAppContent()
+        waitForBalanceCard()
+        openHistory()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("history_row_2026-01-16_annual_used")).fetchSemanticsNodes().size >= 2
+        }
+        composeRule.onAllNodesWithText("1 h used").onFirst().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Transaction details").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("history_correct").performScrollTo().performClick()
+        composeRule.onNodeWithTag("history_corrected_hours").performTextClearance()
+        composeRule.onNodeWithTag("history_corrected_hours").performTextInput("2")
+        composeRule.onNodeWithTag("history_reason").performTextInput("Payroll review")
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        fun storeState(): Pair<String, String> = runBlocking {
+            val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+            snapshot.generationId to StoreDigest.treeOfStrings(snapshot.files)
+        }
+        val (generation, digest) = storeState()
+
+        // Just outside the stored leave-year start (2026-01-11).
+        composeRule.onNodeWithTag("history_corrected_date").performTextClearance()
+        composeRule.onNodeWithTag("history_corrected_date").performTextInput("2026-01-10")
+        composeRule.onNodeWithTag("history_save_correction").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText(
+                "The corrected date must be within this entry's leave year.",
+                substring = true,
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(generation to digest, storeState())
+
+        // Just outside the stored leave-year end (2027-01-09).
+        composeRule.onNodeWithTag("history_corrected_date").performTextClearance()
+        composeRule.onNodeWithTag("history_corrected_date").performTextInput("2027-01-10")
+        composeRule.onNodeWithTag("history_save_correction").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText(
+                "The corrected date must be within this entry's leave year.",
+                substring = true,
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(generation to digest, storeState())
+
+        // Keep entry preserves everything.
+        composeRule.onNodeWithTag("history_back_details").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Transaction details").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(generation to digest, storeState())
+    }
+
+    @Test
+    fun dateAtTheStoredYearEndIsAccepted() {
+        setAppContent()
+        waitForBalanceCard()
+        openHistory()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("history_row_2026-01-16_annual_used")).fetchSemanticsNodes().size >= 2
+        }
+        composeRule.onAllNodesWithText("1 h used").onFirst().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Transaction details").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("history_correct").performScrollTo().performClick()
+        composeRule.onNodeWithTag("history_corrected_hours").performTextClearance()
+        composeRule.onNodeWithTag("history_corrected_hours").performTextInput("1")
+        composeRule.onNodeWithTag("history_corrected_date").performTextClearance()
+        // The stored 2026 leave year ends 2027-01-09 (inclusive).
+        composeRule.onNodeWithTag("history_corrected_date").performTextInput("2027-01-09")
+        composeRule.onNodeWithTag("history_reason").performTextInput("Moved to the boundary")
+        composeRule.onNodeWithTag("history_save_correction").performScrollTo().performClick()
+        // The moved row leaves the frozen Jan 16 cutoff: 89 h + 1 h = 90 h.
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("90 h").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val ledger = storedLedger()
+        val rows = ledger.getJSONArray("transactions")
+        val edited = (0 until rows.length()).map { rows.getJSONObject(it) }.single {
+            it.optString("id") == "20260116-002"
+        }
+        assertEquals("2027-01-09", edited.getString("date"))
     }
 }

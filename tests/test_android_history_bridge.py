@@ -101,6 +101,45 @@ def test_correct_entry_validates_a_changed_direction():
     assert refused["error"]["code"] == "INVALID_DIRECTION", refused
 
 
+def test_correct_entry_rejects_dates_outside_the_stored_leave_year():
+    """The shared-core bounds check surfaces as a date-field bridge error."""
+    edit = _edit()
+    ledger = _ledger_with(tx("annual-row", "2026-01-16", "annual", "used", 1))
+    outside = _call(
+        edit,
+        "correct_entry",
+        ledger=json.dumps(ledger),
+        transaction_id="annual-row",
+        hours=2,
+        reason="Payroll review",
+        date="2026-01-10",
+    )
+    assert outside["error"]["code"] == "DATE_OUTSIDE_LEAVE_YEAR", outside
+    assert outside["error"]["field"] == "date", outside
+    assert outside["error"]["message"].startswith("DATE_OUTSIDE_LEAVE_YEAR: "), outside
+
+    boundary = _call(
+        edit,
+        "correct_entry",
+        ledger=json.dumps(ledger),
+        transaction_id="annual-row",
+        hours=2,
+        reason="Payroll review",
+        date=ledger["leave_year_end"],
+    )
+    assert boundary["ok"], boundary
+
+    unchanged_date = _call(
+        edit,
+        "correct_entry",
+        ledger=json.dumps(ledger),
+        transaction_id="annual-row",
+        hours=2,
+        reason="Payroll review",
+    )
+    assert unchanged_date["ok"], unchanged_date
+
+
 def test_correct_and_delete_refuse_generated_and_inactive_targets():
     edit = _edit()
     generated = tx("generated", "2026-01-16", "annual", "used", 1, source="carryover", carryover_generated=True)

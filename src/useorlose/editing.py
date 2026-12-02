@@ -13,6 +13,7 @@ direction only). ``append_entry`` reproduces the CLI's ``add`` row append.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import date as _date
 from datetime import datetime
 from datetime import datetime as _datetime
 from typing import Any
@@ -21,6 +22,7 @@ from .categories import CATEGORY_POLICIES
 from .cross_year import AccountingError
 from .expirations import expiration_rules, synchronize_expirations
 from .ledger import (
+    _parse_iso_date,
     add_transaction_to_leave_year,
     calculate_balances,
     create_transaction,
@@ -113,6 +115,33 @@ def replace_day_group(
     }
 
 
+class _CorrectionDateError(AccountingError):
+    def __init__(self, code: str, message: str):
+        super().__init__(code, message)
+        self.field = "date"
+
+
+def validate_correction_date(ledger: Mapping[str, Any], date: str) -> None:
+    """Require a supplied correction date to stay within its ledger's stored bounds."""
+    try:
+        start = _date.fromisoformat(ledger["leave_year_start"])
+        end = _date.fromisoformat(ledger["leave_year_end"])
+        if start > end:
+            raise ValueError("Inverted leave-year bounds")
+    except (KeyError, TypeError, ValueError):
+        raise _CorrectionDateError(
+            "LEAVE_YEAR_BOUNDS_UNAVAILABLE",
+            "The stored leave-year dates are unavailable. The entry date was not changed.",
+        ) from None
+
+    if not start <= _parse_iso_date(date) <= end:
+        raise _CorrectionDateError(
+            "DATE_OUTSIDE_LEAVE_YEAR",
+            "The corrected date must be within this entry's leave year. "
+            "To use a different leave year, add the entry there and review this entry separately.",
+        )
+
+
 def correct_entry(
     ledger: dict,
     *,
@@ -138,10 +167,12 @@ def correct_entry(
             "CONFLICTING_CARRYOVER",
             "Correct the original source entitlement, then reconcile its carryover chain",
         )
+    if date is not None:
+        validate_correction_date(ledger, date)
     updated = Transaction.model_validate(
         {
             **orig,
-            "date": date or orig["date"],
+            "date": orig["date"] if date is None else date,
             "category": category or orig["category"],
             "direction": direction or orig["direction"],
             "hours": hours,
@@ -336,7 +367,6 @@ def extend_expiring_lot(
         )
     if not rule.get("allow_extension", False):
         raise AccountingError("EXPIRATION_OUTSIDE_POLICY", f"Extensions are disabled for {category}.")
-    from .ledger import _parse_iso_date
 
     extended = _parse_iso_date(new_date)
     current = _parse_iso_date(str(found.get("expiration_date") or found.get("date")))
