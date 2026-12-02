@@ -77,7 +77,7 @@ class CalendarViewModelTest {
             .readText(Charsets.UTF_8)
 
     private fun publishedStore(): Pair<File, StoreCoordinator> {
-        val root = tmp.newFolder("store")
+        val root = tmp.newFolder()
         val coordinator = StoreCoordinator(root)
         val candidate = StoreCandidate()
         for (name in fixtureNames) {
