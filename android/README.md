@@ -136,7 +136,7 @@ The shared core is pure standard-library Python — no pydantic or compiled depe
 Rules that every change must respect:
 
 - Reads use an immutable snapshot. Previews and confirmations share a fingerprint; a changed store forces a new review.
-- Linked-year setup passes the full verified snapshot to the shared carryover planner so predecessor policies and balances resolve through the same lineage as the CLI.
+- Linked-year setup and reconciliation pass the full verified snapshot to the shared CLI planners. Reconciliation reviews all changed successors, then publishes their reviewed ledgers together when the plan token and store generation still match.
 - The writer validates and flushes a staged generation, promotes it under its digest, then atomically replaces and flushes the active pointer. A recoverable store blocks normal publication until the user opens a verified copy. The prior complete generation is retained after publication.
 - The phone is offline-first. No terminal, MCP, AI, Qt or desktop chart packages enter the Android dependency graph.
 - Calendar PDF and report sharing are user-initiated Sharesheet handoffs. Printing is out of scope.

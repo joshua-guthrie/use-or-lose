@@ -271,7 +271,6 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         navController.navigate(AppRoutes.HISTORY)
                     },
                     onReviewCarryover = { year ->
-                        maintenanceViewModel.previewReconcile(year)
                         navController.navigate(AppRoutes.maintenance("reconcile", year))
                     },
                     onOpenForceBalance = {
@@ -450,9 +449,16 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     viewModel = maintenanceViewModel,
                     onBack = {
                         if (kind == "force") maintenanceViewModel.backToForm()
+                        if (kind == "reconcile") maintenanceViewModel.cancelReconcile()
                         navController.popBackStack()
                     },
                     onCreated = {
+                        calendarViewModel.refreshAfterSetup()
+                        navController.popBackStack(AppRoutes.CALENDAR, inclusive = false)
+                    },
+                    onRestore = { pickerRequested = true },
+                    onOpenStore = {
+                        maintenanceViewModel.cancelReconcile()
                         calendarViewModel.refreshAfterSetup()
                         navController.popBackStack(AppRoutes.CALENDAR, inclusive = false)
                     },

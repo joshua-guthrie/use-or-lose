@@ -11,9 +11,12 @@ import com.westmouthbay.useorlose.core.MonthViewRequest
 import com.westmouthbay.useorlose.core.MonthViewResult
 import com.westmouthbay.useorlose.core.PayPeriodDetailResult
 import com.westmouthbay.useorlose.core.PeriodInfo
+import com.westmouthbay.useorlose.core.ReconcilePreview
+import com.westmouthbay.useorlose.core.ReconcileYear
 import com.westmouthbay.useorlose.core.StoreFiles
 import com.westmouthbay.useorlose.core.TimeSource
 import com.westmouthbay.useorlose.storage.PublishResult
+import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.StorageSnapshot
 import com.westmouthbay.useorlose.storage.StoreCandidate
 import com.westmouthbay.useorlose.storage.StoreCoordinator
@@ -22,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -187,6 +191,104 @@ class CalendarViewModelTest {
         assertEquals(-8.0, JSONObject(applied).getDouble("synthetic_reviewed_adjustment"), 0.0)
     }
 
+    @Test
+    fun reconciliationRefreshesForEitherStoreRaceAndPublishesTheReviewedSuccessorsOnce() = runBlocking {
+        val (root, store) = publishedStore()
+        val source = (store.open() as OpenResult.Ready).snapshot
+        val sourcePath = "leave_years/2026.json"
+        val cachePath = "holiday_cache/federal_holidays_2026.json"
+        val successors = StoreCandidate(source.files)
+        for (year in 2027..2028) {
+            successors.put(
+                "leave_years/$year.json",
+                JSONObject(source.files.getValue(sourcePath))
+                    .put("leave_year", year)
+                    .put("fixture_state", "before")
+                    .toString(),
+            )
+        }
+        val first = store.publish(successors, source.generationId, "seed-successors") as PublishResult.Published
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        var holdConfirm = false
+        val maintenance = object : FakeMaintenance() {
+            override suspend fun reconcilePreview(year: Int, store: StoreFiles): ReconcilePreview {
+                if (holdConfirm) {
+                    holdConfirm = false
+                    entered.complete(Unit)
+                    resume.await()
+                }
+                val changes = (year..2028).mapNotNull { successor ->
+                    val path = "leave_years/$successor.json"
+                    val ledger = JSONObject(store.files.getValue(path))
+                    if (ledger.getString("fixture_state") == "after") null
+                    else successor to ledger.put("fixture_state", "after").toString()
+                }
+                return ReconcilePreview(
+                    affectedYears = changes.map { it.first },
+                    years = changes.map { (successor, _) ->
+                        ReconcileYear(
+                            successor, mapOf("annual" to 240.0), mapOf("annual" to 230.0),
+                            emptyList(), emptyList(), emptySet(), emptyList(),
+                        )
+                    },
+                    previewFingerprint = "unchanged-accounting-token",
+                    files = changes.associate { (successor, ledger) -> "leave_years/$successor.json" to ledger },
+                )
+            }
+        }
+        val vm = MaintenanceViewModel(maintenance, standardBridge(), store, CoroutineScope(Dispatchers.Unconfined + SupervisorJob()))
+        vm.previewReconcile(2027)
+        vm.awaitIdle()
+        assertEquals(first.generationId, vm.state.value.reconcileReview?.generationId)
+        assertEquals(listOf(2027, 2028), vm.state.value.reconcileReview?.plan?.affectedYears)
+
+        val original = (store.open() as OpenResult.Ready).snapshot
+        val cacheA = original.files.getValue(cachePath) + "\n"
+        val second = store.publish(StoreCandidate(original.files).put(cachePath, cacheA), first.generationId, "cache-a")
+            as PublishResult.Published
+        val afterFirstRace = storeTree(root)
+        vm.applyReconcile()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.stale)
+        assertEquals(second.generationId, vm.state.value.reconcileReview?.generationId)
+        assertEquals(afterFirstRace, storeTree(root))
+
+        holdConfirm = true
+        vm.applyReconcile()
+        withTimeout(5_000) { entered.await() }
+        val concurrent = (store.open() as OpenResult.Ready).snapshot
+        val cacheB = cacheA + "\n"
+        val third = store.publish(StoreCandidate(concurrent.files).put(cachePath, cacheB), second.generationId, "cache-b")
+            as PublishResult.Published
+        val afterSecondRace = storeTree(root)
+        resume.complete(Unit)
+        vm.awaitIdle()
+        assertTrue(vm.state.value.stale)
+        assertEquals(third.generationId, vm.state.value.reconcileReview?.generationId)
+        assertEquals(afterSecondRace, storeTree(root))
+
+        vm.applyReconcile()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.published)
+        val applied = (store.open() as OpenResult.Ready).snapshot
+        assertEquals(source.files.getValue(sourcePath), applied.files.getValue(sourcePath))
+        assertEquals(cacheB, applied.files.getValue(cachePath))
+        for (year in 2027..2028) {
+            val ledger = JSONObject(applied.files.getValue("leave_years/$year.json"))
+            assertEquals("after", ledger.getString("fixture_state"))
+        }
+
+        val publishedTree = storeTree(root)
+        vm.previewReconcile(2027)
+        vm.awaitIdle()
+        assertEquals(emptyList<Int>(), vm.state.value.reconcileReview?.plan?.affectedYears)
+        vm.applyReconcile()
+        vm.awaitIdle()
+        assertFalse(vm.state.value.published)
+        assertEquals(publishedTree, storeTree(root))
+    }
+
     private open class FakeMaintenance : com.westmouthbay.useorlose.core.MaintenanceRead {
         override suspend fun repairPreview(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
@@ -235,9 +337,7 @@ class CalendarViewModelTest {
         override suspend fun reconcilePreview(
             year: Int,
             store: com.westmouthbay.useorlose.core.StoreFiles,
-            configJson: String?,
-        ): com.westmouthbay.useorlose.core.ReconcilePreview =
-            com.westmouthbay.useorlose.core.ReconcilePreview(emptyList(), emptyMap(), "", emptyMap())
+        ): ReconcilePreview = ReconcilePreview(emptyList(), emptyList(), "", emptyMap())
 
         override suspend fun forceBalance(
             year: Int,

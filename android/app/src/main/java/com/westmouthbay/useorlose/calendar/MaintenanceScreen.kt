@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.CarryoverStatusRow
+import com.westmouthbay.useorlose.core.ReconcileLot
 
 /**
  * The maintenance screens (I10): the 02-02 carryover warning card, the
@@ -45,11 +47,17 @@ fun MaintenanceScreen(
     viewModel: MaintenanceViewModel,
     onBack: () -> Unit,
     onCreated: () -> Unit,
+    onRestore: () -> Unit,
+    onOpenStore: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    val scrollState = rememberScrollState()
     BackHandler(onBack = onBack)
 
+    if (state.kind == MaintenanceKind.RECONCILE) {
+        LaunchedEffect(state.reconcileReview) { scrollState.scrollTo(0) }
+    }
     LaunchedEffect(state.published) {
         if (state.published) {
             onCreated()
@@ -79,17 +87,17 @@ fun MaintenanceScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp),
         ) {
             when (state.kind) {
-                MaintenanceKind.RECONCILE -> ReconcileStep(viewModel, state, context)
+                MaintenanceKind.RECONCILE -> ReconcileStep(state, viewModel::applyReconcile)
                 MaintenanceKind.FORCE_BALANCE -> ForceBalanceForm(viewModel, state)
                 MaintenanceKind.ACCRUAL_CHANGE -> AccrualChangeForm(viewModel, state)
                 MaintenanceKind.STARTING_BALANCE -> StartingBalanceForm(viewModel, state)
                 MaintenanceKind.CARRYOVER_STATUS -> Unit
             }
-            if (state.stale) {
+            if (state.stale && state.kind != MaintenanceKind.RECONCILE) {
                 Text(
                     text = stringResource(R.string.setup_stale),
                     style = MaterialTheme.typography.bodyMedium,
@@ -104,6 +112,17 @@ fun MaintenanceScreen(
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
+                if (state.kind == MaintenanceKind.RECONCILE) {
+                    when (error.code) {
+                        "MISSING_SOURCE_YEAR" -> TextButton(onClick = onRestore) {
+                            Text(stringResource(R.string.restore_pick))
+                        }
+                        "STORE_UNAVAILABLE", "RECOVERY_REQUIRED" -> TextButton(onClick = onOpenStore) {
+                            Text(stringResource(R.string.maintenance_reconcile_open_store))
+                        }
+                        else -> Unit
+                    }
+                }
             }
             if (state.loading) {
                 CircularProgressIndicator(modifier = Modifier.padding(vertical = 12.dp).height(20.dp))
@@ -115,24 +134,27 @@ fun MaintenanceScreen(
 
 @Composable
 private fun ReconcileStep(
-    viewModel: MaintenanceViewModel,
     state: MaintenanceUiState,
-    context: android.content.Context,
+    onApply: () -> Unit,
 ) {
+    val context = LocalContext.current
     Text(
         text = stringResource(R.string.maintenance_reconcile_title),
         style = MaterialTheme.typography.headlineMedium,
         modifier = Modifier.padding(vertical = 12.dp),
     )
-    if (state.reviewOpenings.isEmpty() && state.status == null) {
+    if (state.stale) {
         Text(
-            text = stringResource(R.string.maintenance_reconcile_prompt),
+            text = stringResource(R.string.maintenance_reconcile_stale),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(bottom = 8.dp),
         )
-        return
     }
-    state.reviewOpenings.forEach { (year, openings) ->
+    val plan = state.reconcileReview?.plan ?: return
+    for (record in plan.years) {
+        val changed = record.year in plan.affectedYears
+        if (!changed && record.warnings.isEmpty()) continue
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant,
             shape = RoundedCornerShape(12.dp),
@@ -142,34 +164,76 @@ private fun ReconcileStep(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = context.getString(R.string.maintenance_reconcile_year, year),
+                    text = record.year.toString(),
                     style = MaterialTheme.typography.titleMedium,
                 )
-                openings.filter { it.value != 0.0 }.forEach { (category, hours) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                if (changed) {
+                    val categories = record.oldOpenings.keys + record.newOpenings.keys
+                    for (category in categories.sorted()) {
+                        val old = record.oldOpenings[category] ?: 0.0
+                        val new = record.newOpenings[category] ?: 0.0
+                        if (old == 0.0 && new == 0.0) continue
                         Text(
-                            text = BalancePresentation.fullLabel(context, category),
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = BalancePresentation.formatHours(hours) + " h",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = stringResource(
+                                R.string.maintenance_reconcile_opening,
+                                BalancePresentation.fullLabel(context, category),
+                                BalancePresentation.formatHours(old),
+                                BalancePresentation.formatHours(new),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(top = 4.dp),
                         )
                     }
+                    if (record.oldLots.isNotEmpty() || record.newLots.isNotEmpty()) {
+                        ReconcileLots(R.string.maintenance_reconcile_lots_before, record.oldLots, record.removedLotIds)
+                        ReconcileLots(R.string.maintenance_reconcile_lots_after, record.newLots, emptySet())
+                    }
+                }
+                for (warning in record.warnings) {
+                    Text(
+                        text = warning,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
             }
         }
     }
+    if (plan.affectedYears.isEmpty()) {
+        Text(stringResource(R.string.maintenance_reconcile_unchanged), style = MaterialTheme.typography.bodyMedium)
+        return
+    }
     MaintenanceAction(
         text = stringResource(R.string.maintenance_apply),
-        onClick = { state.year?.let(viewModel::applyReconcile) },
+        onClick = onApply,
         modifier = Modifier.padding(vertical = 4.dp).testTag("maintenance_apply"),
+        enabled = !state.loading && !state.published,
     )
+}
+
+@Composable
+private fun ReconcileLots(title: Int, lots: List<ReconcileLot>, removedIds: Set<String>) {
+    val context = LocalContext.current
+    Text(stringResource(title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
+    if (lots.isEmpty()) {
+        Text(stringResource(R.string.maintenance_reconcile_no_lots), style = MaterialTheme.typography.bodyMedium)
+    }
+    for (lot in lots) {
+        Text(
+            stringResource(
+                R.string.maintenance_reconcile_lot,
+                BalancePresentation.fullLabel(context, lot.category),
+                BalancePresentation.formatHours(lot.hours),
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        lot.earnedDate?.let { Text(stringResource(R.string.maintenance_reconcile_lot_earned, it)) }
+        lot.expirationDate?.let { Text(stringResource(R.string.maintenance_reconcile_lot_expiration, it)) }
+        if (lot.id in removedIds) {
+            Text(stringResource(R.string.maintenance_reconcile_lot_removed), color = MaterialTheme.colorScheme.error)
+        }
+    }
 }
 
 @Composable
@@ -392,10 +456,12 @@ private fun MaintenanceAction(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     androidx.compose.material3.Button(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
+        enabled = enabled,
     ) {
         Text(text)
     }

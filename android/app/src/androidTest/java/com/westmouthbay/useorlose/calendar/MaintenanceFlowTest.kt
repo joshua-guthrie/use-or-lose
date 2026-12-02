@@ -11,8 +11,10 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.StorePaths
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.json.JSONObject
@@ -70,6 +72,36 @@ class MaintenanceFlowTest : CalendarUiTestBase() {
             }
         }
         assertTrue(acked.isNotBlank())
+    }
+
+    @Test
+    fun carryoverReviewShowsTheSuccessorAndAppliesOnlyItsLedger() {
+        val before = runBlocking { (dependencies.store.open() as OpenResult.Ready).snapshot }
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("calendar_month_selector").performClick()
+        composeRule.onNodeWithText("2026").performClick()
+        composeRule.onNodeWithText("2027").performClick()
+        composeRule.onNodeWithText("January").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("carryover_warning")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag("carryover_review").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("maintenance_apply")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Annual leave opening · 240 h to 240 h").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("maintenance_apply").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("January 2027").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodes(hasTestTag("carryover_warning")).fetchSemanticsNodes().isEmpty()
+        }
+
+        val after = runBlocking { (dependencies.store.open() as OpenResult.Ready).snapshot }
+        val successor = "leave_years/2027.json"
+        assertEquals(before.files.filterKeys { it != successor }, after.files.filterKeys { it != successor })
+        assertTrue(before.files.getValue(successor) != after.files.getValue(successor))
     }
 
     @Test

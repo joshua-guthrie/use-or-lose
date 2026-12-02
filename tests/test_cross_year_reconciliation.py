@@ -1,6 +1,8 @@
 """Stale source detection, genuine-activity preservation and chain recovery."""
 
 import json
+from pathlib import Path
+from runpy import run_path
 
 import pytest
 
@@ -39,6 +41,57 @@ def linked(base, last=2027, lot=False):
         ledger, preview = creation_plan(base, source_year, source_year + 1)
         apply_creation(base, ledger, preview)
     return source, config
+
+
+def test_android_reconciliation_matches_cli_for_the_full_chain(tmp_path):
+    lot = tx(
+        "lot",
+        "2026-06-01",
+        "travel_comp",
+        "earned",
+        40,
+        expiration_date="2030-06-01",
+        expiration_extension_reason="Approved",
+    )
+    source, _ = store(tmp_path, balances={"annual": 280.0}, transactions=[lot])
+    destination, _ = creation_plan(tmp_path, 2026, 2027)
+    genuine = tx("genuine", "2027-06-01", "annual", "used", 4, custom={"preserved": 1})
+    destination["transactions"].append(genuine)
+    save(tmp_path, 2027, destination)
+    second, _ = creation_plan(tmp_path, 2027, 2028)
+    save(tmp_path, 2028, second)
+    lot["void"] = True
+    source["transactions"].append(tx("late-use", "2026-10-01", "annual", "used", 50))
+    save(tmp_path, 2026, source)
+
+    bridge = Path(__file__).resolve().parents[1] / "android/bridge/src/useorlose_maintenance.py"
+    maintain = run_path(str(bridge))["maintain"]
+    files = {path.relative_to(tmp_path).as_posix(): path.read_text() for path in tmp_path.rglob("*.json")}
+    request = {"schema_version": 1, "operation": "reconcile_preview", "year": 2027, "files": files}
+    before = tree(tmp_path)
+    cli_changes, cli_preview = reconciliation_plan(tmp_path, 2027)
+
+    reply = json.loads(maintain(json.dumps(request)))
+    assert reply["ok"], reply
+    result = reply["result"]
+    assert result["preview"]["affected_years"] == [2027, 2028]
+    assert [row["old_openings"]["annual"] for row in result["preview"]["years"]] == [240.0, 236.0]
+    assert [row["new_openings"]["annual"] for row in result["preview"]["years"]] == [230.0, 226.0]
+    for row in result["preview"]["years"]:
+        assert row["old_lots"][0]["hours"] == 40.0
+        assert row["new_lots"] == []
+        assert row["removed_lot_ids"] == [row["old_lots"][0]["id"]]
+    assert result["preview"] == {"kind": "reconcile_preview", **cli_preview}
+    assert {path: json.loads(text) for path, text in result["files"].items()} == {
+        f"leave_years/{year}.json": ledger for year, ledger in cli_changes.items()
+    }
+    assert genuine in json.loads(result["files"]["leave_years/2027.json"])["transactions"]
+    assert tree(tmp_path) == before
+
+    repeat = json.loads(maintain(json.dumps({**request, "files": {**files, **result["files"]}})))
+    assert repeat["ok"], repeat
+    assert repeat["result"]["preview"]["affected_years"] == []
+    assert repeat["result"]["files"] == {}
 
 
 @pytest.mark.parametrize(
@@ -206,6 +259,8 @@ def test_REC_022_FS_024_interruption_journal_requires_recovery(tmp_path, monkeyp
     assert (tmp_path / "carryover-reconciliation.json").exists()
     with pytest.raises(ValueError, match="RECOVERY_REQUIRED"):
         reconciliation_plan(tmp_path, 2027)
+    with pytest.raises(ValueError, match="RECOVERY_REQUIRED"):
+        creation_plan(tmp_path, 2028, 2029)
     monkeypatch.setattr(service, "atomic_write_json", real_write)
     result = recover_reconciliation(tmp_path)
     assert result["recovered_years"] == [2027, 2028]

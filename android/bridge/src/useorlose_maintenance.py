@@ -15,9 +15,8 @@ from useorlose.cross_year import (
     AccountingError,
     acknowledge_carryover,
     carryover_status_for,
-    derive_carryover,
-    fingerprint,
-    replace_generated,
+    read_snapshot_year,
+    reconciliation_plan_from,
 )
 from useorlose.editing import (
     change_accrual_rate,
@@ -141,7 +140,7 @@ def _acknowledge_carryover(body: dict) -> tuple[dict, dict]:
     source = files.get(f"leave_years/{source_year}.json") if isinstance(source_year, int) else None
     status = carryover_status_for(target, source, config)
     if status.get("state") != "stale":
-        raise AccountingError("INVALID_REQUEST", "year", f"The {year} carryover is not stale.")
+        raise AccountingError("INVALID_REQUEST", f"The {year} carryover is not stale.")
     updated = acknowledge_carryover(target, status["current_source_fingerprint"])
     files[f"leave_years/{year}.json"] = updated
     preview = {
@@ -153,56 +152,22 @@ def _acknowledge_carryover(body: dict) -> tuple[dict, dict]:
 
 
 def _reconcile_preview(body: dict) -> tuple[dict, dict]:
-    """Recompute the stale linked successors and refresh only the generated rows."""
-    files = _parse_files(body)
-    config = _config(body)
+    """Plan the full linked chain and return only the ledgers that change."""
+    files = body.get("files")
+    if not isinstance(files, dict):
+        raise AccountingError("INVALID_REQUEST", "files must be an object of JSON strings.")
+    config = _config({"config": files.get("config.json")})
     year = _require_int(body, "year")
-    target = files.get(f"leave_years/{year}.json")
-    if target is None:
-        raise AccountingError("MISSING_SOURCE_YEAR", f"Leave year {year} is missing from the store")
-    candidates: dict[str, dict] = {}
-    affected: list[dict] = []
-    current = year
-    while True:
-        work = files.get(f"leave_years/{current}.json")
-        if work is None:
-            break
-        source_year = work.get("initialization", {}).get("source_leave_year")
-        if work.get("initialization", {}).get("mode") != "carryover" or not isinstance(source_year, int):
-            break
-        source = files.get(f"leave_years/{source_year}.json")
-        status = carryover_status_for(work, source, config)
-        if status.get("state") not in {"stale", "acknowledged", "broken"}:
-            break
-        if source is None:
-            raise AccountingError("MISSING_SOURCE_YEAR", f"The {current} source ledger is missing")
-        derived, summary = derive_carryover(
-            source,
-            current,
-            config,
-            start=work.get("leave_year_start"),
-            pay_periods=work.get("pay_period_count"),
-        )
-        refreshed = replace_generated(work, derived, config)
-        candidates[f"leave_years/{current}.json"] = refreshed
-        affected.append(
-            {
-                "year": current,
-                "source_year": source_year,
-                "opening_balances": summary.get("opening_balances", {}),
-                "adjustments": summary.get("adjustments", []),
-            }
-        )
-        current = current + 1
-    if not candidates:
-        raise AccountingError("INVALID_REQUEST", "year", f"No stale carryover found for {year}.")
-    preview_fingerprint_value = fingerprint({"candidates": candidates, "sources": files, "config": config})
-    preview = {
+    changes, summary = reconciliation_plan_from(
+        lambda requested: read_snapshot_year(files, requested),
+        lambda requested: f"leave_years/{requested}.json" in files,
+        config,
+        year,
+    )
+    return _files_out({f"leave_years/{changed_year}.json": ledger for changed_year, ledger in changes.items()}), {
         "kind": "reconcile_preview",
-        "affected_years": affected,
-        "preview_fingerprint": preview_fingerprint_value,
+        **summary,
     }
-    return _files_out(candidates), preview
 
 
 def _force_balance(body: dict) -> tuple[dict, dict]:

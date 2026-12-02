@@ -12,6 +12,7 @@ import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.MaintenanceBridge
 import com.westmouthbay.useorlose.core.MaintenanceRead
 import com.westmouthbay.useorlose.core.MaintenanceResult
+import com.westmouthbay.useorlose.core.ReconcilePreview
 import com.westmouthbay.useorlose.core.StoreFiles
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.PublishResult
@@ -37,12 +38,13 @@ enum class MaintenanceKind {
     STARTING_BALANCE,
 }
 
+data class ReconcileReview(val generationId: String, val plan: ReconcilePreview)
+
 data class MaintenanceUiState(
     val kind: MaintenanceKind = MaintenanceKind.CARRYOVER_STATUS,
     val year: Int? = null,
     val status: CarryoverStatusResult? = null,
-    val reviewFingerprint: String? = null,
-    val reviewOpenings: Map<Int, Map<String, Double>> = emptyMap(),
+    val reconcileReview: ReconcileReview? = null,
     val date: String = "",
     val category: String = "",
     val hours: String = "",
@@ -145,7 +147,7 @@ class MaintenanceViewModel(
             }
             result.fold(
                 onSuccess = { maintenanceResult ->
-                    publish(snapshot, maintenanceResult, "acknowledge:$year")
+                    publish(snapshot, maintenanceResult.files, "acknowledge:$year")
                 },
                 onFailure = { error ->
                     _state.update { it.copy(loading = false, error = error.toCoreError()) }
@@ -154,80 +156,86 @@ class MaintenanceViewModel(
         }
     }
 
-    fun previewReconcile(year: Int) {
-        _state.update { it.copy(kind = MaintenanceKind.RECONCILE, year = year, loading = true, error = null) }
+    fun previewReconcile(year: Int) = loadReconcileReview(year, stale = false)
+
+    private fun loadReconcileReview(year: Int, stale: Boolean) {
+        val requestId = ++formRequestId
+        _state.value = MaintenanceUiState(kind = MaintenanceKind.RECONCILE, year = year, loading = true, stale = stale)
         launchRead {
             val snapshot = snapshotOrNull()
+            if (requestId != formRequestId) return@launchRead
             if (snapshot == null) {
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
-                    )
-                }
+                failReconcile(CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."))
                 return@launchRead
             }
-            val result = runCatching {
-                maintenance.reconcilePreview(year, storeFiles(snapshot), snapshot.files["config.json"])
-            }
+            val result = runCatching { maintenance.reconcilePreview(year, storeFiles(snapshot)) }
+            if (requestId != formRequestId) return@launchRead
             result.fold(
-                onSuccess = { preview ->
-                    _state.update {
-                        it.copy(
-                            reviewFingerprint = preview.previewFingerprint,
-                            reviewOpenings = preview.openingsByYear,
-                            loading = false,
-                            error = null,
-                        )
-                    }
-                },
-                onFailure = { error ->
-                    _state.update { it.copy(loading = false, error = error.toCoreError()) }
-                },
+                onSuccess = { plan -> showReconcileReview(snapshot, plan, stale) },
+                onFailure = { error -> failReconcile(error.toCoreError()) },
             )
         }
     }
 
-    fun applyReconcile(year: Int) {
+    fun cancelReconcile() = changeForm { MaintenanceUiState() }
+
+    fun applyReconcile() {
+        val state = _state.value
+        val year = state.year ?: return
+        val review = state.reconcileReview ?: return
+        if (state.kind != MaintenanceKind.RECONCILE || state.loading || state.published ||
+            review.plan.affectedYears.isEmpty()
+        ) return
+
+        val requestId = ++formRequestId
         _state.update { it.copy(loading = true, error = null) }
         launchRead {
             val snapshot = snapshotOrNull()
+            if (requestId != formRequestId) return@launchRead
             if (snapshot == null) {
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
-                    )
-                }
+                failReconcile(CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."))
                 return@launchRead
             }
-            val result = runCatching {
-                val preview = maintenance.reconcilePreview(year, storeFiles(snapshot), snapshot.files["config.json"])
-                if (preview.previewFingerprint != _state.value.reviewFingerprint) {
-                    throw CoreError.Read("STALE_PREVIEW", "request", "The store changed; review again.")
-                }
-                MaintenanceResult(files = preview.files, preview = org.json.JSONObject())
+            if (snapshot.generationId != review.generationId) {
+                loadReconcileReview(year, stale = true)
+                return@launchRead
             }
+            val result = runCatching { maintenance.reconcilePreview(year, storeFiles(snapshot)) }
+            if (requestId != formRequestId) return@launchRead
             result.fold(
-                onSuccess = { maintenanceResult ->
-                    publish(snapshot, maintenanceResult, "reconcile:$year")
+                onSuccess = { plan ->
+                    if (plan.previewFingerprint != review.plan.previewFingerprint) {
+                        showReconcileReview(snapshot, plan, stale = true)
+                    } else {
+                        publish(snapshot, review.plan.files, plan.previewFingerprint, requestId) {
+                            loadReconcileReview(year, stale = true)
+                        }
+                    }
                 },
-                onFailure = { error ->
-                    _state.update { it.copy(loading = false, error = error.toCoreError()) }
-                },
+                onFailure = { error -> failReconcile(error.toCoreError()) },
             )
         }
+    }
+
+    private fun showReconcileReview(snapshot: StorageSnapshot, plan: ReconcilePreview, stale: Boolean) {
+        _state.update {
+            it.copy(reconcileReview = ReconcileReview(snapshot.generationId, plan), loading = false, stale = stale)
+        }
+    }
+
+    private fun failReconcile(error: CoreError) {
+        _state.update { it.copy(reconcileReview = null, loading = false, error = error) }
     }
 
     private suspend fun publish(
         snapshot: StorageSnapshot,
-        result: MaintenanceResult,
+        files: Map<String, String>,
         fingerprint: String,
         requestId: Int? = null,
-        refreshOnStale: Boolean = false,
+        onStale: (() -> Unit)? = null,
     ) {
         val candidate = StoreCandidate(snapshot.files)
-        for ((name, text) in result.files) {
+        for ((name, text) in files) {
             candidate.put(name, text)
         }
         val published = store.publish(candidate, expectedBase = snapshot.generationId, fingerprint = fingerprint)
@@ -236,15 +244,17 @@ class MaintenanceViewModel(
             is PublishResult.Published -> _state.update {
                 it.copy(loading = false, published = true, error = null, stale = false)
             }
-            PublishResult.StaleBase -> if (refreshOnStale) {
-                refreshForceBalanceReview()
-            } else {
-                _state.update { it.copy(loading = false, stale = true) }
-            }
+            PublishResult.StaleBase -> onStale?.invoke() ?: _state.update { it.copy(loading = false, stale = true) }
             is PublishResult.Rejected -> _state.update {
+                val code = if (published.issues.any { issue -> issue.code == "RECOVERY_REQUIRED" }) {
+                    "RECOVERY_REQUIRED"
+                } else {
+                    "REJECTED"
+                }
                 it.copy(
                     loading = false,
-                    error = CoreError.Read("REJECTED", "store", published.issues.joinToString("; ") { it.message }),
+                    reconcileReview = it.reconcileReview.takeUnless { code == "RECOVERY_REQUIRED" },
+                    error = CoreError.Read(code, "store", published.issues.joinToString("; ") { it.message }),
                 )
             }
             is PublishResult.Failed -> _state.update {
@@ -351,7 +361,7 @@ class MaintenanceViewModel(
                             )
                         }
                     } else {
-                        publish(snapshot, maintenanceResult, "maintenance:${state.kind}:$year", requestId)
+                        publish(snapshot, maintenanceResult.files, "maintenance:${state.kind}:$year", requestId)
                     }
                 },
                 onFailure = { error ->
@@ -386,7 +396,7 @@ class MaintenanceViewModel(
                 refreshForceBalanceReview()
                 return@launchRead
             }
-            publish(snapshot, preview, "maintenance:${state.kind}:$year", requestId, refreshOnStale = true)
+            publish(snapshot, preview.files, "maintenance:${state.kind}:$year", requestId, ::refreshForceBalanceReview)
         }
     }
 

@@ -1,4 +1,4 @@
-"""Read-only linked snapshots and CLI-owned creation/reconciliation plans.
+"""Read-only linked snapshots and shared creation and reconciliation plans.
 
 Manual metadata is an authoritative ancestry boundary. Only explicit carryover
 links are traversed, once per operation. Plans are deterministic and bound to
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from datetime import date, timedelta
 from math import isfinite
@@ -96,6 +96,20 @@ def read_raw(base: Path, year: int) -> dict:
     return checked_ledger(payload, year)
 
 
+def read_snapshot_year(files: Mapping[str, str], year: int) -> dict:
+    """Read and validate a ledger from an in-memory canonical store."""
+    if not 1 <= year <= 9998:
+        raise AccountingError("INVALID_YEAR", "Leave-year identifier must be between 1 and 9998")
+    raw = files.get(f"leave_years/{year}.json")
+    if raw is None:
+        raise AccountingError("MISSING_SOURCE_YEAR", f"Leave year {year} is missing.")
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise AccountingError("INVALID_LEDGER", f"Cannot load leave year {year}.") from exc
+    return checked_ledger(payload, year)
+
+
 def checked_ledger(payload: object, year: int) -> dict:
     """Check the common ledger shape for filesystem and in-memory callers."""
     if not isinstance(payload, dict) or payload.get("leave_year") != year:
@@ -154,12 +168,16 @@ def _initialization(ledger: dict) -> dict:
     return metadata
 
 
+def _require_no_pending_reconciliation(base: Path) -> None:
+    if (base / "carryover-reconciliation.json").exists():
+        raise AccountingError("RECOVERY_REQUIRED", "Interrupted reconciliation; run carryover-reconcile --recover")
+
+
 def resolve_snapshot(
     base: Path, year: int, config: dict | None = None, *, cache: dict[int, Snapshot] | None = None
 ) -> Snapshot:
     """Resolve only this explicit ancestry chain, without writing any file."""
-    if (base / "carryover-reconciliation.json").exists():
-        raise AccountingError("RECOVERY_REQUIRED", "Interrupted reconciliation; run carryover-reconcile --recover")
+    _require_no_pending_reconciliation(base)
     config = config or (load_json(base / "config.json") if (base / "config.json").exists() else {})
     return resolve_snapshot_from(lambda requested: read_raw(base, requested), year, config, cache=cache)
 
@@ -711,6 +729,7 @@ def creation_plan(
     if path.exists() or path.is_symlink():
         raise AccountingError("DESTINATION_EXISTS", f"{path}; use carryover-reconcile for an existing linked year")
     config = load_json(base / "config.json") if (base / "config.json").exists() else {}
+    _require_no_pending_reconciliation(base)
     return creation_plan_from(
         lambda year: read_raw(base, year), config, from_year, to_year, start=start, pay_periods=pay_periods
     )
@@ -770,13 +789,31 @@ def reconciliation_plan(base: Path, year: int, *, repair_openings: bool = False)
     if journal.exists():
         raise AccountingError("RECOVERY_REQUIRED", "Run carryover-reconcile --recover before another apply")
     config = load_json(base / "config.json") if (base / "config.json").exists() else {}
+    return reconciliation_plan_from(
+        lambda requested: read_raw(base, requested),
+        lambda requested: (base / "leave_years" / f"{requested}.json").exists(),
+        config,
+        year,
+        repair_openings=repair_openings,
+    )
+
+
+def reconciliation_plan_from(
+    read_year: Callable[[int], dict],
+    year_exists: Callable[[int], bool],
+    config: dict,
+    year: int,
+    *,
+    repair_openings: bool = False,
+) -> tuple[dict[int, dict], dict]:
+    """Plan linked changes using the revised successor as the next source."""
     changes = {}
     originals = {}
     rows = []
     cache: dict[int, Snapshot] = {}
     current = year
-    while (base / "leave_years" / f"{current}.json").exists():
-        raw = read_raw(base, current)
+    while year_exists(current):
+        raw = read_year(current)
         originals[current] = raw
         metadata = _initialization(raw)
         mode = metadata.get("mode", metadata.get("method"))
@@ -792,7 +829,7 @@ def reconciliation_plan(base: Path, year: int, *, repair_openings: bool = False)
             updated = deepcopy(raw)
         else:
             source_year = metadata["source_leave_year"]
-            source = cache.get(source_year) or resolve_snapshot(base, source_year, config, cache=cache)
+            source = cache.get(source_year) or resolve_snapshot_from(read_year, source_year, config, cache=cache)
             if source_year != current - 1:
                 raise AccountingError("SOURCE_NOT_CONTIGUOUS", f"Invalid predecessor for {current}")
             derived, derivation = derive_carryover(
@@ -835,9 +872,8 @@ def reconciliation_plan(base: Path, year: int, *, repair_openings: bool = False)
         if changed:
             changes[current] = updated
         current += 1
-        next_path = base / "leave_years" / f"{current}.json"
-        if next_path.exists():
-            next_raw = read_raw(base, current)
+        if year_exists(current):
+            next_raw = read_year(current)
             if _initialization(next_raw).get("source_leave_year") != current - 1:
                 break
     if not rows:

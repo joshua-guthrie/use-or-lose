@@ -737,7 +737,7 @@ private fun JSONObject.nullableDate(key: String): LocalDate? = when {
     else -> LocalDate.parse(getString(key))
 }
 
-private fun JSONObject.stringList(key: String): List<String> {
+internal fun JSONObject.stringList(key: String): List<String> {
     val array = optJSONArray(key) ?: return emptyList()
     return (0 until array.length()).map { array.getString(it) }
 }
@@ -747,7 +747,7 @@ private fun JSONObject.localDateSet(key: String): Set<LocalDate> {
     return (0 until array.length()).map { LocalDate.parse(array.getString(it)) }.toSet()
 }
 
-private fun JSONObject.doubleMap(key: String): Map<String, Double> {
+internal fun JSONObject.doubleMap(key: String): Map<String, Double> {
     val objectValue = optJSONObject(key) ?: return emptyMap()
     val result = mutableMapOf<String, Double>()
     for (entryKey in objectValue.keys()) {
@@ -764,7 +764,7 @@ private fun JSONObject.toDoubleMap(): Map<String, Double> {
     return result
 }
 
-private inline fun <T> JSONObject.objectList(key: String, transform: (JSONObject) -> T): List<T> {
+internal inline fun <T> JSONObject.objectList(key: String, transform: (JSONObject) -> T): List<T> {
     val array = optJSONArray(key) ?: return emptyList()
     return (0 until array.length()).map { transform(array.getJSONObject(it)) }
 }

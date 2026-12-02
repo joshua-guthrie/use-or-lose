@@ -37,10 +37,38 @@ data class CarryoverStatusResult(
 
 data class ReconcilePreview(
     val affectedYears: List<Int>,
-    val openingsByYear: Map<Int, Map<String, Double>>,
+    val years: List<ReconcileYear>,
     val previewFingerprint: String,
     val files: Map<String, String>,
 )
+
+data class ReconcileYear(
+    val year: Int,
+    val oldOpenings: Map<String, Double>,
+    val newOpenings: Map<String, Double>,
+    val oldLots: List<ReconcileLot>,
+    val newLots: List<ReconcileLot>,
+    val removedLotIds: Set<String>,
+    val warnings: List<String>,
+)
+
+data class ReconcileLot(
+    val id: String,
+    val category: String,
+    val hours: Double,
+    val earnedDate: String?,
+    val expirationDate: String?,
+) {
+    companion object {
+        fun fromJson(row: JSONObject) = ReconcileLot(
+            id = row.getString("id"),
+            category = row.getString("category"),
+            hours = row.getDouble("hours"),
+            earnedDate = row.takeUnless { it.isNull("original_earned_date") }?.getString("original_earned_date"),
+            expirationDate = row.takeUnless { it.isNull("expiration_date") }?.getString("expiration_date"),
+        )
+    }
+}
 
 data class ForceBalancePreview(
     val year: Int,
@@ -127,7 +155,7 @@ interface MaintenanceRead {
 
     suspend fun carryoverStatus(year: Int?, store: StoreFiles, configJson: String?): CarryoverStatusResult
     suspend fun acknowledgeCarryover(year: Int, store: StoreFiles, configJson: String?): MaintenanceResult
-    suspend fun reconcilePreview(year: Int, store: StoreFiles, configJson: String?): ReconcilePreview
+    suspend fun reconcilePreview(year: Int, store: StoreFiles): ReconcilePreview
     suspend fun forceBalance(
         year: Int,
         date: LocalDate,
@@ -342,34 +370,30 @@ class MaintenanceBridge : MaintenanceRead {
                 .apply { configJson?.let { put("config", it) } },
         )
 
-    override suspend fun reconcilePreview(year: Int, store: StoreFiles, configJson: String?): ReconcilePreview =
+    override suspend fun reconcilePreview(year: Int, store: StoreFiles): ReconcilePreview =
         withContext(Dispatchers.IO) {
             val envelope = invoke(
                 JSONObject()
                     .put("operation", "reconcile_preview")
                     .put("year", year)
-                    .put("files", store.toJson())
-                    .apply { configJson?.let { put("config", it) } },
+                    .put("files", store.toJson()),
             )
             val affected = envelope.preview.getJSONArray("affected_years")
-            val years = mutableListOf<Int>()
-            val openingsByYear = mutableMapOf<Int, Map<String, Double>>()
-            for (index in 0 until affected.length()) {
-                val row = affected.getJSONObject(index)
-                val yearValue = row.getInt("year")
-                years += yearValue
-                val openings = row.optJSONObject("opening_balances")?.let { openings ->
-                    val map = mutableMapOf<String, Double>()
-                    for (key in openings.keys()) {
-                        map[key] = openings.getDouble(key)
-                    }
-                    map
-                } ?: emptyMap()
-                openingsByYear[yearValue] = openings
-            }
             ReconcilePreview(
-                affectedYears = years,
-                openingsByYear = openingsByYear,
+                affectedYears = (0 until affected.length()).map { index -> affected.getInt(index) },
+                years = envelope.preview.objectList("years") { row ->
+                    ReconcileYear(
+                        year = row.getInt("leave_year"),
+                        oldOpenings = row.doubleMap("old_openings"),
+                        newOpenings = row.doubleMap("new_openings"),
+                        oldLots = row.objectList("old_lots", ReconcileLot::fromJson),
+                        newLots = row.objectList("new_lots", ReconcileLot::fromJson),
+                        removedLotIds = row.stringList("removed_lot_ids").toSet(),
+                        warnings = row.objectList("warnings") { warning ->
+                            warning.optString("message", warning.getString("code"))
+                        },
+                    )
+                },
                 previewFingerprint = envelope.preview.getString("preview_fingerprint"),
                 files = envelope.files,
             )
