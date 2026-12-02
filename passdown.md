@@ -218,11 +218,16 @@ generation and hands the Sharesheet a unique JSON attachment. Android host
 checks passed. The installed receiver check remains open.
 [I16 QA](android/qa/reports/I16.md#backup-handoff-follow-up-december-1-2026)
 
-The I17 packaged-source baseline failed full-config Empty Merge and Ready
-Replace with `ModuleNotFoundError` for `useorlose.config`. The portable
-configuration model now resolves those branches in the Gradle package.
-Continue the picker and generation-bound review from Change B.
-[Backup and restore brief](android/implementation/briefs/I16-I17-backup-restore-follow-up.md#change-b--restore-with-the-packaged-planner)
+`a7020ce`, `4d1dbc9` and `66ab207` implement and host-test I17. The packaged
+planner supports full-config restore on a blank store and against a current
+generation. The app limits the selected stream, verifies UTF-8, and checks
+the reviewed archive, write set and generation before publication. The
+legacy no-config first-use policy is still pending. The real picker and
+installed-round-trip gates remain open.
+[I17 QA](android/qa/reports/I17.md#reviewed-restore-follow-up-december-1-2026)
+
+Continue with the fixture and historical format work from I19 Change B.
+[I19 brief](android/implementation/briefs/I19-storage-upgrade-and-parity.md#change-b--verify-portable-format-across-releases)
 
 ## Where to resume
 
