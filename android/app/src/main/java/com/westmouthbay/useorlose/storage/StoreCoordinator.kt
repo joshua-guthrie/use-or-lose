@@ -85,6 +85,50 @@ class StoreCoordinator(
         }
     }
 
+    /**
+     * Restore verification seam (SC3): confirm a just-published restore is
+     * the durable active generation. Returns exact [OpenResult.Ready] when
+     * the pointer identity and fingerprint match the expected commit, passes
+     * through [OpenResult.Recoverable], and returns null otherwise. With
+     * [retryPointerDirectorySync], retries only the root directory flush
+     * after a match and returns null if that flush fails. No rewrite,
+     * cleanup, or publication happens here.
+     */
+    suspend fun verifyPublishedRestore(
+        expectedGenerationId: String,
+        fingerprint: String,
+        retryPointerDirectorySync: Boolean,
+    ): OpenResult? = withStore {
+        try {
+            val opened = openLocked()
+            when (opened) {
+                is OpenResult.Ready -> {
+                    val pointer = readPointer()
+                    if (opened.snapshot.generationId == expectedGenerationId &&
+                        pointer != null &&
+                        pointer.generationId == expectedGenerationId &&
+                        pointer.fingerprint == fingerprint
+                    ) {
+                        if (retryPointerDirectorySync) {
+                            try {
+                                io.syncDirectory(root)
+                            } catch (_: IOException) {
+                                return@withStore null
+                            }
+                        }
+                        opened
+                    } else {
+                        null
+                    }
+                }
+                is OpenResult.Recoverable -> opened
+                else -> null
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
     private fun stageGeneration(generationId: String, files: Map<String, String>) {
         val destination = StorePaths.generationDir(root, generationId)
         if (io.exists(destination)) {
@@ -187,7 +231,7 @@ class StoreCoordinator(
             )
         }.sortedWith(compareByDescending<GenerationRef> { it.committedAt }.thenBy { it.generationId })
 
-    private data class Pointer(val generationId: String, val committedAt: String?)
+    private data class Pointer(val generationId: String, val committedAt: String?, val fingerprint: String?)
 
     private fun readPointer(): Pointer? {
         return try {
@@ -195,7 +239,11 @@ class StoreCoordinator(
             val value = tokener.nextValue() as? JSONObject ?: return null
             val id = value.opt("generation_id") as? String ?: return null
             if (tokener.nextClean() == '\u0000' && value.opt("schema_version") == 1 && GENERATION_ID.matches(id)) {
-                Pointer(id, value.opt("committed_at") as? String)
+                Pointer(
+                    id,
+                    value.opt("committed_at") as? String,
+                    value.opt("fingerprint") as? String,
+                )
             } else {
                 null
             }

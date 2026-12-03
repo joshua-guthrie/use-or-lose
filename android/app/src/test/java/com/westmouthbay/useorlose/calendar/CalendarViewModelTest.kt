@@ -303,6 +303,7 @@ class CalendarViewModelTest {
         val maintenance = object : FakeMaintenance() {
             override suspend fun restorePreview(
                 snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
+                defaultZoneId: String?,
             ): RestoreSummary {
                 assertNull(snapshot)
                 assertEquals("archive-bytes", archiveIdentity)
@@ -311,6 +312,7 @@ class CalendarViewModelTest {
 
             override suspend fun restoreApply(
                 snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
+                defaultZoneId: String?,
             ): RestoreSummary = restorePlan(snapshot, mode, archiveIdentity, files)
         }
         val vm = RestoreViewModel(maintenance, store, CoroutineScope(Dispatchers.Unconfined + SupervisorJob()))
@@ -351,11 +353,13 @@ class CalendarViewModelTest {
         val maintenance = object : FakeMaintenance() {
             override suspend fun restorePreview(
                 snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
+                defaultZoneId: String?,
             ): RestoreSummary = restorePlan(snapshot, mode, archiveIdentity, mapOf("config.json" to plannedConfig))
                 .copy(files = emptyMap())
 
             override suspend fun restoreApply(
                 snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
+                defaultZoneId: String?,
             ): RestoreSummary {
                 if (holdApply) {
                     holdApply = false
@@ -410,10 +414,12 @@ class CalendarViewModelTest {
         val maintenance = object : FakeMaintenance() {
             override suspend fun restorePreview(
                 snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
+                defaultZoneId: String?,
             ): RestoreSummary = restorePlan(snapshot, mode, archiveIdentity, writes).copy(files = emptyMap())
 
             override suspend fun restoreApply(
                 snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
+                defaultZoneId: String?,
             ): RestoreSummary = restorePlan(snapshot, mode, archiveIdentity, writes)
         }
         for (afterPointer in listOf(false, true)) {
@@ -438,19 +444,18 @@ class CalendarViewModelTest {
             vm.awaitIdle()
             vm.apply()
             vm.awaitIdle()
-            assertEquals("RESTORE_FAILED", vm.state.value.error?.code)
+            if (afterPointer) {
+                // The pointer switched before the failure surfaced: the SC3
+                // verification seam counts the durable commit as success.
+                assertEquals(null, vm.state.value.error?.code)
+                assertEquals(1, vm.state.value.completion?.changedFiles)
+            } else {
+                assertEquals("RESTORE_FAILED", vm.state.value.error?.code)
+            }
             val restarted = (StoreCoordinator(root).open() as OpenResult.Ready).snapshot
 
             if (afterPointer) {
                 assertEquals(original.files + writes, restarted.files)
-                val beforeRetry = storeTree(root)
-                vm.apply()
-                vm.awaitIdle()
-                assertTrue(vm.state.value.stale)
-                vm.apply()
-                vm.awaitIdle()
-                assertEquals(0, vm.state.value.completion?.changedFiles)
-                assertEquals(beforeRetry, storeTree(root))
             } else {
                 assertEquals(original, restarted)
                 vm.apply()
@@ -474,6 +479,18 @@ class CalendarViewModelTest {
         warnings = emptyList(),
         conflicts = emptyList(),
         files = files,
+        archiveIdentity = archiveIdentity,
+        currentIdentity = snapshot?.generationId ?: "empty",
+        defaultZoneId = null,
+        defaultsSha256 = null,
+        configProvenance = null,
+        defaultsStaged = false,
+        stagedDefaults = null,
+        writeHashes = files.mapValues { (_, value) ->
+            java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        },
+        writeOrigins = files.keys.associateWith { com.westmouthbay.useorlose.core.RestoreWriteOrigin.ARCHIVE_VERBATIM },
     )
 
     private open class FakeMaintenance : com.westmouthbay.useorlose.core.MaintenanceRead {
@@ -492,9 +509,13 @@ class CalendarViewModelTest {
             archiveText: String,
             mode: String,
             archiveIdentity: String,
+            defaultZoneId: String?,
         ): com.westmouthbay.useorlose.core.RestoreSummary = com.westmouthbay.useorlose.core.RestoreSummary(
             status = "ready", mode = mode, token = "t", writesFingerprint = "w", affectedYears = emptyList(),
             changes = emptyList(), warnings = emptyList(), conflicts = emptyList(), files = emptyMap(),
+            archiveIdentity = archiveIdentity, currentIdentity = snapshot?.generationId ?: "empty",
+            defaultZoneId = defaultZoneId, defaultsSha256 = null, configProvenance = null,
+            defaultsStaged = false, stagedDefaults = null, writeHashes = emptyMap(), writeOrigins = emptyMap(),
         )
 
         override suspend fun restoreApply(
@@ -502,9 +523,13 @@ class CalendarViewModelTest {
             archiveText: String,
             mode: String,
             archiveIdentity: String,
+            defaultZoneId: String?,
         ): com.westmouthbay.useorlose.core.RestoreSummary = com.westmouthbay.useorlose.core.RestoreSummary(
             status = "ready", mode = mode, token = "t", writesFingerprint = "w", affectedYears = emptyList(),
             changes = emptyList(), warnings = emptyList(), conflicts = emptyList(), files = emptyMap(),
+            archiveIdentity = archiveIdentity, currentIdentity = snapshot?.generationId ?: "empty",
+            defaultZoneId = defaultZoneId, defaultsSha256 = null, configProvenance = null,
+            defaultsStaged = false, stagedDefaults = null, writeHashes = emptyMap(), writeOrigins = emptyMap(),
         )
 
         override suspend fun carryoverStatus(

@@ -119,6 +119,28 @@ data class RestoreChange(
     val removedRecords: Int?,
 )
 
+/** Where the reviewed config came from (SC3 defaults staging). */
+enum class RestoreConfigProvenance(val wire: String) {
+    KEPT("kept"),
+    ARCHIVE("archive"),
+    DEFAULTS_STAGED("defaults_staged"),
+}
+
+/** How each planned file was produced (SC3 representation contract). */
+enum class RestoreWriteOrigin(val wire: String) {
+    ARCHIVE_VERBATIM("archive_verbatim"),
+    ARCHIVE_NORMALIZED("archive_normalized"),
+    MERGED("merged"),
+    DEFAULTS_STAGED("defaults_staged"),
+}
+
+/** The blank-setup defaults staged for a config-less first-use restore. */
+data class RestoreStagedDefaults(
+    val annualAccrualHours: Double,
+    val sickAccrualHours: Double,
+    val zoneId: String,
+)
+
 /** The planner summary for the restore review. */
 data class RestoreSummary(
     val status: String,
@@ -130,6 +152,15 @@ data class RestoreSummary(
     val warnings: List<String>,
     val conflicts: List<RestoreConflict>,
     val files: Map<String, String>,
+    val archiveIdentity: String,
+    val currentIdentity: String,
+    val defaultZoneId: String?,
+    val defaultsSha256: String?,
+    val configProvenance: RestoreConfigProvenance?,
+    val defaultsStaged: Boolean,
+    val stagedDefaults: RestoreStagedDefaults?,
+    val writeHashes: Map<String, String>,
+    val writeOrigins: Map<String, RestoreWriteOrigin>,
 ) {
     val blocked: Boolean get() = status == "blocked"
 }
@@ -141,6 +172,7 @@ interface MaintenanceRead {
         archiveText: String,
         mode: String,
         archiveIdentity: String,
+        defaultZoneId: String?,
     ): RestoreSummary
 
     suspend fun restoreApply(
@@ -148,6 +180,7 @@ interface MaintenanceRead {
         archiveText: String,
         mode: String,
         archiveIdentity: String,
+        defaultZoneId: String?,
     ): RestoreSummary
 
     suspend fun repairPreview(snapshot: StorageSnapshot): MaintenanceResult
@@ -231,6 +264,7 @@ class MaintenanceBridge : MaintenanceRead {
         archiveText: String,
         mode: String,
         archiveIdentity: String,
+        defaultZoneId: String?,
         apply: Boolean,
     ): RestoreSummary = withContext(Dispatchers.IO) {
         val request = JSONObject()
@@ -240,6 +274,7 @@ class MaintenanceBridge : MaintenanceRead {
             .put("mode", mode)
             .put("current_identity", snapshot?.generationId ?: "empty")
             .put("archive_identity", archiveIdentity)
+            .put("default_zone_id", defaultZoneId ?: JSONObject.NULL)
         val result = invoke(request)
         parseSummary(result)
     }
@@ -286,6 +321,44 @@ class MaintenanceBridge : MaintenanceRead {
                 years += array.getInt(index)
             }
         }
+        val blocked = preview.optString("status") == "blocked"
+        val provenanceWire = preview.optString("config_provenance", "").takeIf { it.isNotBlank() }
+        val provenance = provenanceWire?.let { wire ->
+            RestoreConfigProvenance.entries.firstOrNull { it.wire == wire }
+                ?: throw CoreError.Unexpected("Restore bridge returned an unknown config provenance: $wire")
+        }
+        val writeHashes = mutableMapOf<String, String>()
+        preview.optJSONObject("write_hashes")?.let { hashes ->
+            for (key in hashes.keys()) writeHashes[key] = hashes.getString(key)
+        }
+        val writeOrigins = mutableMapOf<String, RestoreWriteOrigin>()
+        preview.optJSONObject("write_origins")?.let { origins ->
+            for (key in origins.keys()) {
+                val wire = origins.getString(key)
+                writeOrigins[key] = RestoreWriteOrigin.entries.firstOrNull { it.wire == wire }
+                    ?: throw CoreError.Unexpected("Restore bridge returned an unknown write origin: $wire")
+            }
+        }
+        val defaultsStaged = preview.optBoolean("defaults_staged", false)
+        val defaultsSha256 = preview.optString("defaults_sha256", "").takeIf { it.isNotBlank() }
+        val stagedDefaults = preview.optJSONObject("staged_defaults")?.let { staged ->
+            RestoreStagedDefaults(
+                annualAccrualHours = staged.getDouble("annual_accrual_hours"),
+                sickAccrualHours = staged.getDouble("sick_accrual_hours"),
+                zoneId = staged.getString("zone_id"),
+            )
+        }
+        if (blocked && (writeHashes.isNotEmpty() || writeOrigins.isNotEmpty() || defaultsStaged)) {
+            throw CoreError.Unexpected("Restore bridge returned a blocked plan with staged writes.")
+        }
+        if (!blocked && writeHashes.keys != writeOrigins.keys) {
+            throw CoreError.Unexpected("Restore bridge returned mismatched write hash and origin sets.")
+        }
+        if (defaultsStaged &&
+            (provenance != RestoreConfigProvenance.DEFAULTS_STAGED || stagedDefaults == null || defaultsSha256 == null)
+        ) {
+            throw CoreError.Unexpected("Restore bridge returned inconsistent staged defaults metadata.")
+        }
         return RestoreSummary(
             status = preview.optString("status"),
             mode = preview.optString("mode"),
@@ -296,6 +369,15 @@ class MaintenanceBridge : MaintenanceRead {
             warnings = warnings,
             conflicts = conflicts,
             files = result.files,
+            archiveIdentity = preview.optString("archive_identity", ""),
+            currentIdentity = preview.optString("current_identity", ""),
+            defaultZoneId = preview.optString("default_zone_id", "").takeIf { it.isNotBlank() },
+            defaultsSha256 = defaultsSha256,
+            configProvenance = provenance,
+            defaultsStaged = defaultsStaged,
+            stagedDefaults = stagedDefaults,
+            writeHashes = writeHashes,
+            writeOrigins = writeOrigins,
         )
     }
 
@@ -318,14 +400,16 @@ class MaintenanceBridge : MaintenanceRead {
         archiveText: String,
         mode: String,
         archiveIdentity: String,
-    ): RestoreSummary = restore(snapshot, archiveText, mode, archiveIdentity, apply = false)
+        defaultZoneId: String?,
+    ): RestoreSummary = restore(snapshot, archiveText, mode, archiveIdentity, defaultZoneId, apply = false)
 
     override suspend fun restoreApply(
         snapshot: StorageSnapshot?,
         archiveText: String,
         mode: String,
         archiveIdentity: String,
-    ): RestoreSummary = restore(snapshot, archiveText, mode, archiveIdentity, apply = true)
+        defaultZoneId: String?,
+    ): RestoreSummary = restore(snapshot, archiveText, mode, archiveIdentity, defaultZoneId, apply = true)
 
     override suspend fun carryoverStatus(year: Int?, store: StoreFiles, configJson: String?): CarryoverStatusResult =
         withContext(Dispatchers.IO) {

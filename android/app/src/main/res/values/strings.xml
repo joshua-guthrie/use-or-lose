@@ -142,6 +142,16 @@
     <string name="history_delete_balance_unavailable">The resulting balance could not be calculated. No entry was deleted.</string>
     <string name="history_entry_stale">The store changed. Review this entry again.</string>
     <string name="history_keep">Keep entry</string>
+    <string name="restore_defaults_staged_title">Default settings will be created</string>
+    <string name="restore_defaults_staged_body">This backup has no saved settings. The app will create default settings and keep the imported years as recorded.</string>
+    <string name="restore_defaults_rates">%1$s h annual and %2$s h sick per pay period</string>
+    <string name="restore_defaults_zone">Device time zone: %1$s</string>
+    <string name="restore_defaults_authoritative">Imported years keep their recorded dates and balances.</string>
+    <string name="restore_ack_title">Default settings applied</string>
+    <string name="restore_ack_body">This backup had no saved settings. Use or Lose is using defaults. Review them in Settings \u2192 Preferences.</string>
+    <string name="restore_ack_ok">OK</string>
+    <string name="restore_change_normalized">Normalized</string>
+    <string name="restore_change_merged">Merged</string>
     <string name="menu_transactions">Transactions</string>    <string name="menu_force_balance">Force Balance</string>
     <string name="maintenance_warning_title">%1$d changed after %2$d was created.</string>
     <string name="maintenance_warning_opening">%1$s starting balance would be %2$s h</string>

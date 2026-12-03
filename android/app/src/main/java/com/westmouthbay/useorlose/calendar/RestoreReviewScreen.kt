@@ -117,7 +117,10 @@ fun RestoreReviewScreen(
             if (summary?.blocked == true) {
                 ConflictBlock(summary)
             } else if (summary != null) {
-                ChangeList(summary, context)
+                if (summary.defaultsStaged && summary.stagedDefaults != null) {
+                    StagedDefaultsBlock(summary)
+                }
+                ChangeList(summary, state.review?.writeOrigins.orEmpty(), context)
                 summary.warnings.forEach { warning ->
                     Text(
                         text = warning,
@@ -229,7 +232,60 @@ private fun ConflictBlock(summary: RestoreSummary) {
 }
 
 @Composable
-private fun ChangeList(summary: RestoreSummary, context: android.content.Context) {
+private fun StagedDefaultsBlock(summary: RestoreSummary) {
+    val context = LocalContext.current
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .testTag("restore_defaults_staged"),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.restore_defaults_staged_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                text = stringResource(R.string.restore_defaults_staged_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(vertical = 2.dp),
+            )
+            summary.stagedDefaults?.let { defaults ->
+                Text(
+                    text = stringResource(
+                        R.string.restore_defaults_rates,
+                        BalancePresentation.formatHours(defaults.annualAccrualHours),
+                        BalancePresentation.formatHours(defaults.sickAccrualHours),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    text = stringResource(R.string.restore_defaults_zone, defaults.zoneId),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            Text(
+                text = stringResource(R.string.restore_defaults_authoritative),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(vertical = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChangeList(
+    summary: RestoreSummary,
+    writeOrigins: Map<String, com.westmouthbay.useorlose.core.RestoreWriteOrigin>,
+    context: android.content.Context,
+) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(12.dp),
@@ -254,6 +310,21 @@ private fun ChangeList(summary: RestoreSummary, context: android.content.Context
                     change.file,
                     change.action,
                 )
+                val origin = writeOrigins[change.file]
+                if (origin != null && origin != com.westmouthbay.useorlose.core.RestoreWriteOrigin.ARCHIVE_VERBATIM) {
+                    Text(
+                        text = stringResource(
+                            when (origin) {
+                                com.westmouthbay.useorlose.core.RestoreWriteOrigin.ARCHIVE_NORMALIZED -> R.string.restore_change_normalized
+                                com.westmouthbay.useorlose.core.RestoreWriteOrigin.MERGED -> R.string.restore_change_merged
+                                else -> R.string.restore_change_normalized
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, bottom = 2.dp),
+                    )
+                }
             }
         }
     }

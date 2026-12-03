@@ -146,6 +146,15 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
         return
     }
 
+    // The one-time SC3 restore acknowledgment renders above navigation and
+    // is not a restorable route; OK dismisses it and reveals the Calendar.
+    val appHostViewModel: AppHostViewModel = viewModel(viewModelStoreOwner = activity)
+    val appHostState by appHostViewModel.showRestoreDefaultsAcknowledgment.collectAsState()
+    if (appHostState) {
+        RestoreDefaultsAcknowledgmentScreen(onOk = appHostViewModel::dismissRestoreDefaultsAcknowledgment)
+        return
+    }
+
     val navController = key(calendarState.openedAfterRecovery) { rememberNavController() }
     val setupViewModel: SetupViewModel = viewModel(
         viewModelStoreOwner = activity,
@@ -673,9 +682,6 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                 )
             }
             composable(AppRoutes.RESTORE_REVIEW) { entry ->
-                DisposableEffect(restoreViewModel) {
-                    onDispose { restoreViewModel.cancel() }
-                }
                 RestoreReviewScreen(
                     viewModel = restoreViewModel,
                     onBack = {
@@ -690,17 +696,27 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     },
                     onApplied = completed@{ completion ->
                         if (navController.currentBackStackEntry?.id != entry.id) return@completed
+                        // Take the live completion exactly once; a canceled or
+                        // superseded request produces nothing.
+                        val consumed = restoreViewModel.consumeCompletion(completion.requestId) ?: return@completed
                         restoreViewModel.cancel()
-                        calendarViewModel.refreshAfterRestore(completion.snapshot)
+                        calendarViewModel.refreshAfterRestore(consumed.snapshot)
+                        if (consumed.defaultsAdded) {
+                            appHostViewModel.showRestoreDefaultsAcknowledgment()
+                        }
                         navController.navigate(AppRoutes.CALENDAR) {
                             popUpTo(AppRoutes.CALENDAR) { inclusive = false }
                             launchSingleTop = true
                         }
-                        val count = completion.changedFiles
-                        rootScope.launch {
-                            val message = if (count == 0) activity.getString(R.string.restore_no_changes)
-                            else activity.resources.getQuantityString(R.plurals.restore_saved, count, count)
-                            restoreSnackbar.showSnackbar(message)
+                        // Ordinary success feedback is skipped on the
+                        // defaults path; the acknowledgment screen is it.
+                        if (!consumed.defaultsAdded) {
+                            val count = consumed.changedFiles
+                            rootScope.launch {
+                                val message = if (count == 0) activity.getString(R.string.restore_no_changes)
+                                else activity.resources.getQuantityString(R.plurals.restore_saved, count, count)
+                                restoreSnackbar.showSnackbar(message)
+                            }
                         }
                     },
                 )
