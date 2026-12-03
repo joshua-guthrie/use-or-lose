@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (
 )
 
 from useorlose.config import get_default_data_dir
+from useorlose.default_store import Selection, select_store
 from useorlose.exporting import export_file, render_print_job
 from useorlose.importing import MERGE_CONFLICT_CODES
 from useorlose.payperiods import calculate_pay_date
@@ -1382,9 +1383,10 @@ class MainWindow(QMainWindow):
     whose lifetimes must extend beyond the callback that created them.
     """
 
-    def __init__(self, settings: GuiSettings | None = None) -> None:
+    def __init__(self, settings: GuiSettings | None = None, selected_store: Selection | None = None) -> None:
         super().__init__()
         self.settings = settings if settings is not None else load_settings()
+        self._selected_store = selected_store
         self.backend = self._backend()
         self.setWindowIcon(window_icon())
         self.today = date.today()
@@ -1445,7 +1447,10 @@ class MainWindow(QMainWindow):
         return UseOrLoseBackend(
             BackendOptions(
                 useorlose_path=self.settings.useorlose_path or None,
-                data_dir=str(get_default_data_dir(configured_data_dir)),
+                data_dir=str(
+                    self._selected_store.path if self._selected_store else get_default_data_dir(configured_data_dir)
+                ),
+                selected_store=self._selected_store,
             )
         )
 
@@ -1682,10 +1687,16 @@ class MainWindow(QMainWindow):
         self.refresh()
 
     def preferences(self) -> None:
+        previous_dir = self.settings.data_dir
         dialog = PreferencesDialog(self.settings, self)
         if dialog.exec() == QDialog.Accepted:
             self.settings = dialog.apply()
             save_settings(self.settings)
+            if self.settings.data_dir != previous_dir:
+                explicit = Path(self.settings.data_dir).expanduser() if self.settings.data_dir else None
+                self._selected_store = select_store(explicit)
+                if self._selected_store.warning:
+                    QMessageBox.warning(self, "Use or Lose Data Directory", self._selected_store.warning)
             self.backend = self._backend()
             # Apply display-only preferences immediately, even if the backend
             # reload subsequently fails or takes time.
@@ -2164,7 +2175,7 @@ class MainWindow(QMainWindow):
         if not path:
             return
         try:
-            self.backend.run_text(["export-data", "--output", path])
+            self.backend.run_text(["export-data", "--output", path], readonly=True)
         except BackendError as exc:
             QMessageBox.warning(self, "Export Failed", str(exc))
             return
@@ -2459,7 +2470,7 @@ class MainWindow(QMainWindow):
 
     def open_leave_chart(self, app_name: str, label: str) -> None:
         year = self.month_json.get("year") if isinstance(self.month_json, dict) else self.year
-        data_dir = self.settings.data_dir or None
+        data_dir = str(self.backend.data_directory())
         with tempfile.TemporaryDirectory() as temp_dir_name:
             output_file = Path(temp_dir_name) / f"{app_name}.png"
             try:
@@ -2525,7 +2536,7 @@ class MainWindow(QMainWindow):
         if dialog.exec() != QDialog.Accepted:
             return
 
-        data_dir = self.settings.data_dir or None
+        data_dir = str(self.backend.data_directory())
         with tempfile.TemporaryDirectory() as temp_dir_name:
             output_file = Path(temp_dir_name) / f"{app_name}.png"
             try:

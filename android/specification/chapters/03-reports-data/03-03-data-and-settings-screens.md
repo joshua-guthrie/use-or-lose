@@ -13,14 +13,31 @@ Settings groups week and display preferences, leave-year maintenance, holiday an
 | 1–3 | Open Settings, then Data and backups. Show which years are on this phone and make Share backup and Restore backup easy to find. Shared backups include ledger data and comments. Report preparation status and allow retry after error. | `DATA-SHARE-01`, `DATA-RESTORE-01` |
 | 4–5 | Hand the prepared backup to Android Share. For restore open Android's file picker. Dismissing either returns to the caller, with the active store intact. | `DATA-SHARE-01`, `DATA-RESTORE-01` |
 
+Scheduled follow-up after SC2: [**Share leave year**](../../../implementation/briefs/share-leave-year.md) beside **Share backup** in Data. Choose one stored year and send a bare JSON attachment through the Sharesheet for direct desktop/CLI import. Use the existing Restore picker to select a received ledger on Android. This is not a new inbound route, a replacement for Share backup, or an SC4 prerequisite.
+
 ## Restore review and recovery
 
 ![Restore preview with merge and replace choices, a result, invalid backup, and interrupted restore recovery](../../artwork/mockups/settings-restore.png)
 
 | Callout | Interaction and states | Requirements |
 | --- | --- | --- |
-| 1–3 | Show the source filename, candidate years, record collisions and affected settings and caches for the selected mode. A failed validation disables confirmation. Confirm changes only from a current, complete preview. | `DATA-RESTORE-01` |
-| 4–6 | Show applied or retained record counts on success, a cause and another-picker action on rejection, and a recovery action after interruption. Restore from first launch returns to Calendar after success. Recovery takes priority over displaying incomplete data. | `DATA-RESTORE-01` |
+| 1–3 | Show the source filename, candidate years, record collisions and affected settings and caches for the selected mode. A verified Empty restore with no supplied config lists the staged `config.json` add and its blank-setup defaults, separately from imported year facts; disclose any reviewed normalization or merge. Unchanged accepted input passes through verbatim. A failed validation disables confirmation. Confirm changes only from a current, complete preview. | `DATA-RESTORE-01`, `DATA-RESTORE-02` |
+| 4–6 | Show applied or retained record counts on ordinary success, a cause and another-picker action on rejection, and a recovery action after interruption. Recovery takes priority over displaying incomplete data. The ordinary result shown in the board does not replace the separate defaults acknowledgment below. | `DATA-RESTORE-01` |
+
+### First-use defaults acknowledgment
+
+After verified completion of the same live apply that added staged defaults,
+show a dedicated **Default settings applied** screen once. Display “This file
+had no saved settings. Use or Lose is using defaults. You can review them in
+Settings → Preferences.” The sole action is **OK**; the Preferences text is
+guidance, not a link or a required visit. Back does not dismiss this screen.
+OK clears it immediately and reveals Calendar refreshed from the committed
+generation. Rotation preserves the active screen; process restart or a later
+restore never replays it. No acknowledgment on preview, cancel, a failed or
+stale apply, no-change, or config-bearing restore. Keep ordinary success and
+no-change feedback for those successful routes. The December 2 sign-off
+supersedes the original direct-to-Calendar board for this one path; see the
+[SC3 mockup requirements](../../../implementation/briefs/storage-compatibility-plan.md#sc3-acknowledgment-screen-mockup) for the additional board and review.
 
 ## Manual payroll review
 

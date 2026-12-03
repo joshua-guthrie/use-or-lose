@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from useorlose.config import get_default_data_dir
+from useorlose.default_store import select_store
 from useorlose.executable_search import validate_backend
 from useorlose.exporting import export_file
 from useorlose.project_info import HELP_EPILOG
@@ -1174,7 +1175,13 @@ def main(argv: list[str] | None = None) -> int:
                 QFontDatabase.addApplicationFont(str(Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / filename))
                 >= 0
             )
-    data_dir = args.data_dir or str(get_default_data_dir())
+    selected = select_store(Path(args.data_dir).expanduser() if args.data_dir else None, smoke=args.smoke_test)
+    if selected.warning:
+        if not selected.safe:
+            QMessageBox.critical(None, "Use or Lose Data Directory", selected.warning)
+            return 1
+        QMessageBox.warning(None, "Use or Lose Data Directory", selected.warning)
+    data_dir = str(selected.path)
     if args.view == "planning":
         if args.smoke_test:
             return _smoke_planning(app, backend, data_dir, year, args.font_size)

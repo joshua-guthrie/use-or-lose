@@ -46,6 +46,18 @@ action. A receiver verifies the received bytes after the chooser closes.
 
 ### Change B · Restore with the packaged planner
 
+**Supersession note (December 2, 2026).** The first-use proposal, original review
+token and ordinary success-only route below are superseded where
+[SC3](storage-compatibility-plan.md#sc3--reviewed-first-use-restore-without-config-decision-2)
+stages defaults, binds exact write hashes, and shows a dedicated, in-memory **OK**
+screen after verified completion that actually added defaults. Keep the 20 MiB
+limit, strict UTF-8, reviewed Merge/Replace rules and I04 recovery. Unchanged bare
+input and unchanged embedded object spans pass through verbatim. Parsed equality
+does not prove physical parity: [SC2](storage-compatibility-plan.md#sc2--one-physical-ledger-serializer-decision-3-option-a)
+alone encodes genuinely changed writes in shared LF form; [SC4](storage-compatibility-plan.md#sc4--release-oracle-re-verification-and-interchange-rehearsal)
+verifies raw and semantic results separately. **Share backup** remains an envelope;
+[Share leave year](share-leave-year.md) is separate, scheduled after SC2.
+
 Bound the provider stream before allocating or decoding the complete file.
 Keep the existing 20 MiB limit. Read at most the maximum plus one byte
 to detect excess. Decode UTF-8 strictly and compute the selected archive's
@@ -67,7 +79,8 @@ validates the parsed object and writes the original compatible mapping
 so additive fields survive. Android's Kotlin validator still checks the
 complete staged store before publish.
 
-For a Ready store, an absent or null incoming config leaves the active
+**Original first-use proposal (disposition closed by SC3).** For a Ready store,
+an absent or null incoming config leaves the active
 config alone in either mode. For Empty with a legacy single-year or null
 config backup, the planner needs a complete candidate to publish on
 Android. Proposed behavior uses the existing blank-setup schema-v1
@@ -83,8 +96,9 @@ the token or view state changed, display the fresh plan and require another
 confirmation. Publish the exact reviewed writes over the current snapshot
 only after a match, using the expected generation guard. A publish race
 also returns to review. Keep the current safe Merge rules and the existing
-Replace scope of included files. On success, reopen the activated snapshot
-before navigating to Calendar and show the committed summary once. Record
+Replace scope of included files. On success, reopen the exact activated snapshot
+before continuing. Ordinary success retains its committed summary; staged-defaults
+success follows the SC3 acknowledgment route. Record
 nonempty Ready, first use, restore error, Back, process restart and
 post-publish retry paths. Recovery stories go through the coordinator.
 

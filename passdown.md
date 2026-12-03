@@ -1,5 +1,37 @@
 # Use or Lose Android planning passdown
 
+## Storage plan SC1 landed (December 2, 2026)
+
+SC1 (desktop default-directory adoption) is a runnable desktop candidate
+(planner-led). `make check` 1188 passed / 5 skipped; the adoption suite is
+65 passed + 2 intentional Windows-only skips; Android JVM stays 94.
+
+What landed: the pure platform parent resolver (`default_data_parent`),
+`src/useorlose/default_store.py` (the adoption service: select → protect →
+switch → resume/retire with a durable identity-bound intent journal, no
+link-following, `renameat2(RENAME_NOREPLACE)` moves, scaffold displacement
+and private cleanup), the CLI hook in `locking.py::LockedCommand.invoke`
+(metadata-only entries bypass; every default-store command adopts; explicit
+and MCP paths bypass; fallback write denial), and the Calendar/Analytics
+GUI selection with visible warnings and session/env propagation to backend
+subprocesses. PATH-01…08, ADOPT-01…08 and the Linux native-process cases
+run through the coder's hash/barrier seams.
+
+**Release gate — automatic cutover is BLOCKED on both platforms.** The
+native proof found a real exclusion failure: an archived (pre-rename)
+writer that waited on `.fedleave.lock` resumed on the moved inode and
+recreated `fedleave` by pathname. Per the frozen contract, unproven
+exclusion is a release blocker: production preserves legacy, warns with
+both paths and next steps, and permits fallback writes only after durable
+protection (the intent marker). Windows additionally lacks a verified
+native namespace backend. Closing the gate needs an R3-reviewed native
+implementation plus CI/owner evidence for identity, handle sharing and
+exclusion, no-clobber rename, and durability on Linux and Windows.
+
+Next (Sol): decide the SC1 gate path (proven exclusion design) while the
+coder starts the SC4 release-oracle controls when the releases/assets/source
+revisions are pinned. SC2 (shared codec) follows a green SC1.
+
 ## Storage plan SC0/SC1 harness readiness (December 2, 2026)
 
 SC0 is complete: the planner froze the contracts (`android/implementation/briefs/storage-compatibility-plan.md#sc0-contracts`),

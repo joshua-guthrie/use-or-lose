@@ -30,7 +30,7 @@ def holidays(
     """
     base = get_default_data_dir(data_dir)
     cache_dir = base / "holiday_cache"
-    if not cache_dir.exists():
+    if action in {"generate", "import-ics"} and not cache_dir.exists():
         check_write(cache_dir)
         cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"federal_holidays_{year}.json"

@@ -100,7 +100,7 @@ def test_cli_lock_timeout_is_retriable_and_stores_are_independent(tmp_path):
     with datastore_lock(base):
         env = {**environment(base), "FEDLEAVE_LOCK_TIMEOUT": ".1"}
         result = subprocess.run(
-            [sys.executable, "-m", "useorlose", "types"], env=env, capture_output=True, text=True, timeout=15
+            [sys.executable, "-m", "useorlose", "years"], env=env, capture_output=True, text=True, timeout=15
         )
         assert result.returncode == 75
         assert "Datastore busy" in result.stderr

@@ -149,28 +149,33 @@ def get_default_data_dir(data_dir: Path | None = None) -> Path:
         return data_dir
 
     # Only the trusted MCP launcher sets this in its CLI child environment.
-    # It also confines the eager startup migration to the selected datastore.
+    # Like an explicit selection, this bypasses default-directory adoption.
     mcp_data_dir = os.environ.get("USE_OR_LOSE_MCP_DATA_DIR")
     if mcp_data_dir:
         return Path(mcp_data_dir)
 
+    return default_data_parent() / "use-or-lose"
+
+
+def default_data_parent() -> Path:
+    """Resolve the common parent of the current and pre-rename defaults."""
     if sys.platform.startswith("win"):
         local_appdata = os.getenv("LOCALAPPDATA")
         if local_appdata:
-            return Path(local_appdata) / "use-or-lose"
+            return Path(local_appdata)
         xdg_data_home = os.getenv("XDG_DATA_HOME")
         if xdg_data_home:
-            return Path(xdg_data_home) / "use-or-lose"
-        return Path.home() / "AppData" / "Local" / "use-or-lose"
+            return Path(xdg_data_home)
+        return Path.home() / "AppData" / "Local"
 
     xdg_data_home = os.getenv("XDG_DATA_HOME")
     if xdg_data_home:
-        return Path(xdg_data_home) / "use-or-lose"
+        return Path(xdg_data_home)
 
     home = os.getenv("HOME")
     if home:
-        return Path(home) / ".local" / "share" / "use-or-lose"
-    return Path.home() / ".local" / "share" / "use-or-lose"
+        return Path(home) / ".local" / "share"
+    return Path.home() / ".local" / "share"
 
 
 def load_config(data_dir: Path | None = None) -> dict[str, Any]:

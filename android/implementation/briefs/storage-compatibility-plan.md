@@ -190,6 +190,78 @@ scratch directories with the archived pre-rename writer as well as the candidate
    path itself is unsafe, report the error rather than follow it or substitute the
    old path. Failed detach and ambiguous roots are preservation cases too (A2).
 
+### SC1 runnable handoff · desktop candidate, release blocked
+
+`default_store.py` owns selection, the Linux namespace transaction and the
+version-1 parent intent; `LockedCommand.invoke` calls it before preflight or
+early import dispatch. Calendar and standalone Analytics select before their
+first read and pass an explicit path to children without saving it as a custom
+preference. Calendar keeps a failed default session's write restriction at its
+backend boundary and passes it to candidate CLI children. Warnings go to stderr
+or a visible Qt dialog. Metadata (including `types`), explicit and MCP selections,
+and smoke startup do not run adoption. No codec, fixture or Android runtime change.
+
+The Linux implementation takes an artifact-free parent directory `flock`, then
+the stable `.use-or-lose-adoption.lock` for pending work, then any existing
+`.fedleave.lock` and `.useorlose.lock` in that order. Candidate leaf operations
+participate even with no leaf lock. No-follow directory FDs and `statx` bind
+attempts to device, inode and birth time; mount IDs prevent cleanup traversal
+across mount boundaries (including bind mounts). Durability order: unique
+same-parent temp → write and file `fsync` → atomic marker publication → parent
+`fsync` → `renameat2(RENAME_NOREPLACE)` → identity verification and parent
+`fsync` → durable `switched`. Cleanup verifies the recorded private identity,
+flushes emptied directories, commits `cleanup_ready`, removes the checked empty
+entry and flushes the parent. Retirement follows namespace verification and is
+itself parent-`fsync`ed. Conflicting identities and a recreated old name are
+preserved and diagnosed, not swept later.
+
+**Linux ADOPT-09 is positive for the native primitive, negative for archived
+client exclusion.** On Linux 6.17.0-41-generic, ext4 (and regular-suite tmpfs),
+two cooperating defaults made one cutover. Existing legacy and current leaf
+holders and an explicit pre-lock selection were exercised. Separate processes
+created empty destinations after the last check. The kernel returned `EEXIST`
+for both adoption and detach instead of replacing them. With the archived
+`07813ab58da586c12255c64c29bbcfba2ea1d29b` lock code (`4ece606^`), a process
+paused before opening the lock aborted after the scratch rename, but a waiter
+that had already opened `.fedleave.lock` resumed on its moved inode and
+recreated `fedleave` via pathname I/O. Holding `flock` across rename did not
+prevent it. Production therefore **does not move, detach, or purge** on Linux
+yet: it records durable protection when possible, warns, and selects safe new.
+Only scratch tests inject the cooperating-client proof prerequisite; there is
+no product override. No deviation from the frozen preserve-on-unproven rule
+is requested. Sol/owner must resolve archived-client exclusion before enabling
+cutover.
+
+**Windows CI/owner gate:** cutover and durable intent publication are disabled.
+With legacy or pending work, safe new can serve reads but fallback writes are
+refused. The coder should verify that gated behavior on native Windows. Closing
+the gate still requires an R3-reviewed implementation and native proof of
+no-follow identity, handle sharing/exclusion, atomic no-clobber and file/namespace
+durability, including the archived waiter. Mocked or safety-only tests do not
+enable it. Installed Linux and Windows upgrade verification remains in SC4.
+
+Runnable commands from repo root (the second command assumes `.pytest_cache`
+is on ext4 and the checkout contains the archived Git object):
+
+```sh
+QT_QPA_PLATFORM=offscreen make PYTHON=.venv/bin/python check
+QT_QPA_PLATFORM=offscreen SC1_ARCHIVED_LOCK_PROOF=1 .venv/bin/python -m pytest -q \
+  --basetemp=.pytest_cache/sc1-native-ext4 tests/test_default_store_adoption.py \
+  tests/test_datastore_locking.py tests/test_mcp_execution.py::test_full_access_lock_contention_reports_cli_exit_75
+```
+
+For an ordered Linux syscall trace, run the adoption file with `-k adopt_09`
+under `strace -f -e trace=flock,renameat2,fsync`. The archived flag only changes
+the scratch harness: it loads the archived lock function directly from Git and
+instruments portalocker's open for the barrier. It cannot enable product
+cutover. The process assertions compare payload SHA-256 by relative path and
+assert control files separately.
+
+Linux handoff results: full `make check` **1188 passed / 5 skipped** (format,
+lint and mypy green); the ext4 focused command **70 passed / 2 skipped** (the
+two junction cases require Windows); traced ADOPT-09 **6 passed**. These are
+runnable candidate results, not installed or release acceptance.
+
 ### Decision 1 test matrix
 
 Use temporary homes/overrides exclusively. Run the unit path table host-independently
@@ -469,3 +541,359 @@ the other.
   loose-file gate coverage when those changes land. Update the corresponding
   desktop architecture/help when adoption lands. Do not change production code,
   tests, fixtures, QA results or the developer README in the planning-only edit.
+
+## SC0 contracts
+
+Frozen December 2, 2026. These are implementation and evidence contracts, not
+claims that any new behavior has passed. The [coder's SC0 control record](../../../passdown.md#storage-plan-sc0-control-record-december-2-2026)
+at `e6a16f0` is the inherited baseline; it is not SC1–SC4 evidence. The
+checkpoint split and the owner-approved scope are unchanged.
+
+### SC1 adoption intent and native proof
+
+**Identity and durable record.** Use one versioned parent-side intent
+(`.use-or-lose-adoption.json`, version 1) under the stable per-parent adoption
+lock. No marker in either store; never export it or treat it as a schema
+version. Record an attempt UUID, action (`adopt` or `detach`), identities of
+the verified parent and legacy root, expected new identity or verified absence,
+and any attempt-owned same-parent detached or temporarily displaced scaffold
+name and its expected identity **before** that namespace operation. A record
+authorizes only those exact objects at those locations. Identity must come
+from no-follow native handles (filesystem/volume + directory object ID with
+creation/generation evidence as needed to disambiguate reuse across restart),
+not leaf name, timestamp alone, a content hash or lexical path. Revalidate
+at the operation and on restart. Missing, inaccessible, replaced, reparse-point
+or ambiguous objects cannot inherit a previous authorization. A malformed,
+unsupported, unreadable or contradictory marker is a preservation case, not
+permission to overwrite it and start a fresh collision decision.
+
+Persist a restart phase: `intent` before the switch; `switched` once the move
+or detach is verified and the namespace flushed; `cleanup_ready` once any
+attempt-owned cleanup tree has been emptied, verified and flushed, before
+removing that final directory entry. Phase transitions use the same durable
+record protocol. A restart between switch and phase update may establish
+`switched` from the exact moved identity at the recorded destination and
+namespace sync, not from absence at the original name.
+
+Create/replace the intent using a unique same-parent temp, flush its bytes,
+atomically publish it and prove parent namespace durability before renaming,
+detaching, moving a scaffold aside or allowing a fallback writer. Revalidate
+identity and exclusion after writing the intent. Persist committed namespace
+changes before retiring the marker; remove it and flush the retirement under
+the same parent lock. On Linux document the file and directory `fsync` order;
+on Windows demonstrate the native durability barriers for both file and
+namespace on the tested volume. A temp file, close, atomic visibility or a
+successful reread is not evidence of durable publication. Keep the stable
+lock file; never unlink a live lock. With neither legacy nor pending work,
+the no-op path creates no root, marker or lock artifact.
+
+**Restart and fallback rules.** Interpret the record plus observed identities,
+not an in-memory success flag:
+
+- If the recorded source is still at `fedleave`, the unfinished attempt
+  protects it. Retry adoption only with absent or verified empty new and a
+  safe, freshly checked namespace; never convert a protected source into a
+  collision purge. A failed detach that left legacy attached protects it too;
+  do not retry destructive collision cleanup from the old name. If new is
+  material, retain the protected source and give explicit-selection guidance.
+- A source found at `use-or-lose` after an authorized move must match the
+  recorded source identity. Verify the move and any checked scaffold cleanup
+  before retiring intent. If empty scaffolding was displaced, restore only
+  that verified scaffold on a failed move when safe, without clobbering an
+  appeared destination; otherwise preserve and diagnose. Do not remove or
+  overwrite a changed or unverified scaffold. A recreated `fedleave` is not
+  part of the recorded attempt.
+- After an authorized detach, only the recorded private detached name with
+  the recorded legacy identity is eligible for traversal or cleanup retry.
+  Never follow links or reparse points inside it; don't traverse a mounted
+  or unverified subtree. Finish with a checked empty-directory removal; a
+  restart after that removal may verify absence and sync under `cleanup_ready`,
+  without touching another identity. Use the same phase for any displaced
+  scaffold cleanup. Report incomplete cleanup. Do not apply the retry to a
+  recreated `fedleave`, even if its contents match; if observed, preserve and
+  diagnose it without making a new collision decision while resolving the
+  recorded attempt. Absence of the old leaf by itself proves neither move
+  nor detach; with missing/conflicting evidence keep the record and diagnose
+  rather than guessing. No normal success notice on verified retries or startup
+  after a completed attempt.
+- On unproven protection, a safe new path can serve reads, but no default
+  fallback writer (including late import dispatch, GUI child write or future
+  write in that same fallback session) may proceed until protection is
+  established. The GUI must carry the fallback write restriction across its
+  selected-path handoff; passing a path to a CLI child cannot promote a denied
+  default-session write into a custom session. Independently chosen explicit
+  stores retain normal transaction/exclusion rules. An unsafe new path errors
+  rather than following it or falling back to legacy.
+
+**Proof before rollout.** On real Linux and Windows filesystems, identify the
+native identity, lock, no-clobber rename/detach and durability calls, handle
+sharing flags, filesystem, OS and process/build IDs. Record an ordered trace
+of acquired locks/handles, identity rechecks, attempted operation and results,
+and relative-path hashes before/after (payloads including backups, journals,
+unknown files and line endings; control files separately). Use barriers and
+separate processes, including the unmodified archived `4ece606^` writer with
+`.fedleave.lock`, and record the lock contract of the installed v1.0.0 build
+separately in SC4. Use temporary profiles only. Prove all of the following:
+
+- Active legacy readers/writers, candidate current readers/writers and explicit
+  selection of either default leaf cannot be moved under a transaction. Prove
+  parent → legacy → current order, exclusion spanning the namespace switch,
+  and safe CLI/GUI handoff without a lock spanning a child or event loop.
+  Include absent leaf-lock and pre-lock/path-resolution interleavings; do not
+  assume a legacy reader took a lock when one did not exist.
+- An old process that has opened or queued on the old lock before cutover
+  cannot resume on a moved/detached lock and touch the wrong tree or recreate
+  the old root for a command already in flight. Exercise this ordering
+  explicitly, including native Windows opens/sharing violations; merely
+  acquiring a moved inode's lock is not proof. The archived writer resolves
+  the path and creates the root before waiting on that lock, and its command
+  can still refer to the old pathname after the wait. Test both that window
+  and a waiter with the old handle already open. If existing old clients make an
+  interleaving unprovable, preserve and warn, and leave release blocked. Never
+  claim exclusion from clients that ignore the lock or close the last
+  protective handle in an unprotected gap.
+- Two simultaneous defaults cause at most one move. A destination appearing
+  after the last check is not clobbered; the native primitive (not just an
+  existence check followed by replace) enforces same-filesystem no-replace
+  semantics. Prove the same for collision detach/private names. Unsafe/busy
+  outcomes preserve payloads and use the warning contract. A safe abort is
+  required but is not proof that a successful rename is available on that OS.
+
+**Fault seams.** Sol owns the I/O boundary; tests may observe/inject failures
+before and after lock/identity recheck, intent temp flush/publish/parent sync,
+scaffold displacement, rename/detach and namespace sync, during detached-tree
+purge, and before/after marker retirement. Exercise target-appeared, identity
+swap, access denied, sharing/busy and incomplete cleanup as well as simulated
+interruption with a new process at each durable boundary. Verify intent/write
+refusal, restart decisions, JSON stdout and visible Qt warnings; native lock,
+rename and durability evidence cannot be replaced by mocked seams. No
+copy/delete alternative or installed rollout without proof on both platforms.
+
+### SC2 codec and byte oracles
+
+Planned pure interface: `src/useorlose/storage.py::dump_store_json(value) -> str`.
+For JSON objects and their JSON values, it has the bytes of Python's
+`json.dumps(value, indent=2, sort_keys=False, ensure_ascii=True, allow_nan=False)`
+plus one `\n`. Callers UTF-8 encode exactly once. Desktop uses the existing
+atomic **byte** writer; Android adapters return the text as an inner string
+and Kotlin writes its UTF-8 bytes unchanged. Do not use the semantic hash or
+sorted bridge envelope as a file encoder. No sweep, schema change, or rewriting
+of copied/untouched input.
+
+Pin these independent literals: notation is Python `bytes` literal syntax
+(adjacent literals concatenate); `\\` represents one literal backslash on
+disk. Do not generate expectations with either encoder under test.
+
+```python
+# Nested unsorted object keys and array order.
+{"z": {"b": 2, "a": 1}, "a": [2, 1]}
+(b'{\n  "z": {\n    "b": 2,\n    "a": 1\n  },\n'
+ b'  "a": [\n    2,\n    1\n  ]\n}\n')
+
+# Literal accented + non-BMP string (U+1F600); lowercase escapes, surrogate pair.
+{"text": "Café 😀"}
+b'{\n  "text": "Caf\\u00e9 \\ud83d\\ude00"\n}\n'
+
+# Fractional and float-versus-integer forms are not rounded or coerced.
+{"hours": [2.25, 0.125, 1.0, -0.0, 1]}
+b'{\n  "hours": [\n    2.25,\n    0.125,\n    1.0,\n    -0.0,\n    1\n  ]\n}\n'
+
+# Minimal object: exactly 7b 7d 0a, not zero/two terminal newlines or CRLF.
+{}
+b'{}\n'
+```
+
+Each of `{"nested": [float("nan")]}`, `{"nested": [float("inf")]}` and
+`{"nested": [float("-inf")]}` raises `ValueError`: **no output bytes**.
+For an atomic write, assert no new file or replacement and the old file hash
+intact. A user-facing planner rejection is not a new encoded write. None of
+the accepted literal outputs contains byte `0d`, regardless of platform.
+
+Use `tests/test_storage_safety.py` for literals/atomic rejection,
+`tests/test_android_history_bridge.py` and host bridge parity cases for
+shared-operation CLI-on-disk comparisons, and the SC2 JVM/connected suites
+for the clean packaged APK. First read old CRLF and old sorted data unchanged;
+then verify the edited member only has SC2 bytes and all unrelated hashes hold.
+
+### SC3 Restore spans, provenance and completion
+
+**Input and span contract (Sol).** `RestoreArchive.read` captures immutable
+strict UTF-8 text and lowercase SHA-256 of the original bytes, with a 20 MiB
+limit and at most one excess byte read. Preview/apply take that same text and
+hash; the bridge checks strict UTF-8 round trip, size and digest even for
+direct bridge callers. At the shared import shape boundary, a bounded
+JSON-aware forward reader returns the parsed value and half-open UTF-8 byte
+ranges `[start, end)` for eligible payloads. Use one forward scan, with
+bounded stack (128 container levels inclusive, root at 1), no per-byte index
+table or repeated full-prefix rescans. Honor quoted braces, escapes, JSON
+whitespace and arrays; reject malformed or trailing documents, non-finite
+values, and duplicate decoded keys (including escaped aliases) in Restore's
+archive parser. Exceeding limits blocks with no writes. Do not relax the CLI
+parser or introduce a second format/shape detector. Map spans using the shared
+shape and canonical path validation, then require membership in Android's
+canonical path set. For bare input the span is `[0, inputByteCount)`, including
+outer whitespace and final bytes; for validated envelope `config`,
+`leave_years` values and `holiday_cache` values it is exactly `{` through `}`,
+excluding envelope padding, colon/comma and any external newline. Missing or
+null config supplies no span. Never insert envelope value text into Kotlin
+JSON for reserialization.
+
+**Planner contract (Sol).** Extend `plan_import` with keyword-only
+`restore_representation: bool = False` and `first_use_defaults: dict | None = None`;
+the existing CLI call and its portable Merge/Replace semantics remain the
+default. Android supplies defaults only from verified `Empty` (wire identity
+`"empty"`, publish base `null`, empty file map), using
+`default_config(6.0, 4.0, deviceZoneId)` from blank setup. Stage exactly one
+`config.json` add before candidate validation only on a supported bare ledger
+or v1 envelope with omitted/null config and a supplied ledger; no date, ledger,
+cache or history is synthesized. On `Ready`, use the verified generation ID
+and file map, and pass no defaults. `Recoverable` cannot preview or publish
+ordinary Restore. Invalid settings are errors, not absence. Do not relax
+complete-store, dependency, or accounting validation.
+
+Record explicit source provenance as changes are planned, not inferred from
+the final object alone. For each effective write return one origin
+(`archive_verbatim`, `archive_normalized`, `merged`, `defaults_staged`), and
+disclose documented normalization separately if it also occurred in a merged
+member. A passthrough requires unmodified incoming-source provenance **and**
+recursive type-preserving equality between the decoded span and planned value:
+exact keys (ignoring object sequence for comparison), array order, scalar types
+and values, including `true` vs `1`, `1` vs `1.0` and signed float zero. Never
+substitute identical-looking archive bytes for a synthesized write. An
+unchanged-source span that fails this check is an error, not a silent re-dump.
+Real normalization/merges and staged defaults use SC2, with reviewed
+disclosure. A no-op uses type-preserving equality to the stored target value
+before any read-time normalization. Retain target bytes for no-op members
+(including formatting-only differences) and unrelated files; omit them from
+the effective write set. Blocked plans have no publishable files or write entries.
+
+**Bridge and review contract.** Keep `restore_preview`/`restore_apply` and
+`MaintenanceRead.restorePreview`/`restoreApply` over the existing inputs; add
+nullable `defaultZoneId` (`default_zone_id` on the wire) for verified Empty.
+Capture the device zone when previewing, check the current input again at
+apply and demand a fresh review if it changed. In addition to existing status,
+items, warnings and conflicts, expose:
+
+| Wire field | Kotlin contract and meaning |
+| --- | --- |
+| `config_provenance` | `configProvenance: RestoreConfigProvenance?`, enum wire values `kept`, `archive`, `defaults_staged` (null when blocked); `archive` means supplied config will be written. No-op, omitted or merge-kept on Ready is `kept`. |
+| `staged_defaults` | `stagedDefaults: RestoreStagedDefaults?` with `annualAccrualHours: Double`, `sickAccrualHours: Double`, `zoneId: String` (wire `annual_accrual_hours`, `sick_accrual_hours`, `zone_id`); only for `defaults_staged`. Review also states standard blank-setup preferences/rules and that stored records remain authoritative. |
+| `write_hashes`, `write_origins` | `writeHashes: Map<String, String>` and `writeOrigins: Map<String, RestoreWriteOrigin>`, with the exact same effective write keys and the four wire origins above. `write_hashes[path]` is lowercase SHA-256 of the proposed file UTF-8 bytes. Include path-specific normalization/merge disclosure in review. |
+| `writes_fingerprint` | `writesFingerprint`: SHA-256 of the UTF-8 concatenation of `path + NUL + lowercaseFileSha256 + LF` in ascending path order (same manifest encoding as I04 `StoreDigest.tree`; empty set hashes the empty byte string). |
+| `token` | `token`: SHA-256 of `importing.canonical_json` of `["restore-v1", mode, current_identity, archive_identity, default_zone_id, defaults_sha256, config_provenance, sorted_write_hash_pairs, sorted_write_origin_pairs]`; use `null` for unset zone or unstaged defaults hash, otherwise the hash of SC2 config bytes. Pairs are `[path, value]` arrays in path order. |
+| `files` | `files: Map<String,String>` is empty on preview or blocked, and exact inner UTF-8 text by effective path on ready apply. |
+
+At confirmation reopen the base, regenerate the plan, and require the same
+live request, mode/identities, defaults input/provenance, review token and exact
+hash/origin maps. Independently hash returned apply text and require the exact
+reviewed key set and digests before overlaying it on verified base bytes. A
+format-only difference invalidates confirmation. Mismatch/staleness requires
+fresh review, not automatic reapply. Blocked/error/cancel produces no
+publication. Empty-write Ready is an ordinary no-op, not defaults success.
+
+**Verified completion (Sol owns verification; coder consumes it).** Compute
+the expected complete candidate ID with `StoreDigest.treeOfStrings` before
+calling I04 `publish` with the reviewed expected base. A `Published` result
+must identify that candidate and exact `Ready` reopen must verify it. Never
+refresh Calendar from an unrelated reopened snapshot. On `Failed`, only
+verified reopen of that ID **and** the publication fingerprint of this live
+apply can count; use `restore:<review-token>:<apply-uuid>` in the existing
+I04 pointer fingerprint field and check both under the coordinator mutex.
+This is commit metadata, not acknowledgment persistence. Confirm
+pointer durability (retry only the failed flush if necessary), not a new
+publication. A pre-switch failure, wrong fingerprint/ID, rejection, recovery
+state or obsolete request gives no completion; follow the existing error,
+fresh-review or recovery route. Do not replay apply or change the I04 wire
+format or single-writer boundary.
+
+Expose a single-use in-memory `RestoreCompletion(requestId: Int,
+snapshot: StorageSnapshot, changedFiles: Int, defaultsAdded: Boolean)` via
+`RestoreViewModel.consumeCompletion(requestId: Int): RestoreCompletion?`
+for the matching active apply only; a second or obsolete consumption returns
+`null`. `snapshot` is the verified `Ready` candidate. `defaultsAdded` is
+true only for an effective `config.json` add with `defaults_staged` provenance
+from verified Empty. The app host consumes once, refreshes Calendar from that
+snapshot, and sets active acknowledgment state only for `defaultsAdded`.
+The retained host ViewModel keeps only the active screen flag in memory for
+this acknowledgment. OK clears it immediately; rotation/recomposition do not
+recreate the event. No saved navigation/instance state, config, archive,
+store flag, acknowledgment queue, or startup replay. Ordinary success and
+no-change paths retain existing feedback. Keep the live apply valid through
+configuration changes, but never navigate on a superseded/cancelled callback.
+
+### SC3 acknowledgment-screen mockup
+
+The existing `settings-restore` board has the ordinary result, not this screen.
+Before admitting UI wiring, prepare an annotated editable-source board and its
+render under `android/specification/artwork/mockups/`, link them from chapter
+03.03, and have Sol review against this textual contract. Show (1) review with
+the generated settings row, rates 6.0/4.0 hours per pay period, reviewed device
+zone and distinction from saved ledger facts, (2) the dedicated result screen,
+and (3) OK → refreshed Calendar. Verify the ordinary config-bearing result as
+a control. The approved target is not a dialog, snackbar, error or settings flow.
+
+Dedicated screen: app theme and safe insets; a prominent accessible heading
+**Default settings applied** followed by “This file had no saved settings.
+Use or Lose is using defaults. You can review them in Settings → Preferences.”
+Read heading, explanation then the sole primary **OK** button in that order;
+make arrival announced and OK reachable and visibly focusable (48 dp minimum
+touch target). No up arrow, dismiss/scrim, alternate action, Preferences link,
+or bottom navigation escape. Android Back, including gesture Back, does not
+dismiss. Allow content to wrap/scroll and keep OK reachable and unclipped at
+increased text and compact size. No stale Calendar data visible underneath.
+
+Image agent: compare candidate with the annotated board side by side on the
+matched compact and regular profiles, light/dark and normal/large text; pin
+build, API, density, locale, font scale, theme, fixture and clock. Check label,
+hierarchy, wrapping, contrast, insets, focus indicator and absence of clipping.
+JVM/connected and manual TalkBack evidence separately prove traversal, OK,
+Back, rotation, process restart, and no warning for ordinary/no-op/error
+paths. Link reviewed board, captures and differences in I17 QA; a screenshot
+comparison is not lifecycle proof.
+
+### SC4 evidence inputs and runners
+
+| Where | Candidate-bound evidence to collect |
+| --- | --- |
+| Desktop repo root and native CI | Full desktop pytest and `make check` per closeout commands; `.github/workflows/ci.yml` native `ubuntu-latest` (3.11) / `windows-latest` (3.13) pytest runs, with build revision, exact Python/deps, OS/filesystem and run IDs. Attach explicit SC1 native traces and scratch fault/hash matrix; CI on Linux alone or a mocked Windows path isn't native proof. |
+| Scratch archived-source runs | Recheck v1.1.1 release tag, asset/installer build and revision against `installers/BUILD.txt` and released artifacts (`97d10bc…` is the recorded reference). Use separate empty builder outputs for release source and exact integrated commit: five stores, nine goldens, 17 defects and all historical pins. Record revision, import path, clock, command, per-file/tree SHA-256 and diffs. Run archive both ways with 1.0.0/1.1.0/1.1.1 and candidate; list unavailable commands as capability limits, not passes. Keep original `7041ce9e…` generator attribution. |
+| Android repo/packaged runner | JDK 21 / Python 3.13, clean `assembleDebug`, `testDebugUnitTest`, `lintDebug`, and `connectedDebugAndroidTest` on pinned Pixel 5/API 36 `fedleave_test`. Capture GEN and I04 recovery, REST review/apply faults and SC2 actual packaged open/edit/hash behavior. Record exact APK/build, ABI/API, profiles and reports. Clock for fixture comparison: `2026-01-16`, `America/New_York`; retain exact IDs and independent balance/rules expectations. Do not start the emulator during the owner's session without coordination. |
+| Owner-installed Linux/Windows and physical handset | Installed v1.0.0 disposable-profile → exact candidate adoption (first GUI read, warning/fallback, bytes), four real GUI ↔ handset archive directions with native receiver/picker, and COPY-01/02/03 alternating raw ledger transfers/open/real edits on candidate plus compatible v1.1.1 open/edit. Test-only extraction from a verified disposable phone generation; never patch a live generation. Record revision, package/installer/asset identity and hash, OS/filesystem/device, actions/clock/IDs, SHA-256 of input, receipt, first open, edited and untouched files, and semantic comparison. Include cancellation/rejection, TalkBack/large-text acknowledgment and real receiver evidence. Signed same-package upgrade and reinstall/restore stay separately gated; no signing or publishing here. |
+
+Keep archive and loose-file results separate. For new writes compare matching
+operations on identical pre-edit bytes; for historical output keep raw-hash
+and semantic results without applying SC2's new writer oracle retroactively.
+Use synthetic data only. Evidence locations: I04 QA (GEN/recovery), I08 QA
+(codec and cross-links), I17 QA (REST + mockups), I19 QA (adoption, fixture,
+archive and COPY matrix), supporting `android/qa/evidence/`, and fresh
+candidate-bound `android/reviews/code/Ixx.md`. Record expected vs observed,
+links, run/build identity and Pass/Fail/Blocked per applicable case. Missing
+native, installed or handset evidence is Blocked, not inferred from host or
+emulator success. Sol owns the verdict; the owner supplies/approves installed
+evidence. After a passing review record `verified-against` separately from
+immutable historical provenance. No release authorization is implied.
+
+### Coder admission · checkpoint split unchanged
+
+SC0 is closed from the inherited controls and this freeze. The following
+conditions admit only the named bounded slices; absent a condition, stop at
+the prior handoff and report what is missing. R3 behavior and verdicts stay
+Sol-led; a failed test does not authorize changing policy or pins.
+
+| Checkpoint | Precise admission for the bounded coder portion |
+| --- | --- |
+| SC1 | **Admitted now on `e6a16f0` plus this documentation freeze:** scratch-only `PATH-01…08` resolver/precedence and Qt/process hash/barrier harness preparation in the SC1 test files. Reuse the pinned History tree and scratch overlays; report native runner availability. Behavior-dependent `ADOPT-01…10` assertions attach only after Sol publishes the relevant path/I/O seam or a runnable candidate and pins that revision. No production resolver, lock, rename, delete or UI behavior changes in this coder slice; native proof gates rollout, not scratch harness preparation. |
+| SC2 | After Sol records the runnable SC1 handoff and pins the SC2 test base, shared `dump_store_json` and the concrete equivalent CLI/bridge actions (same bytes, IDs and clock), coder may add just the literal/atomic and parity test plumbing above. Exercise device parity only against the clean APK with the shared encoder wired; record divergences, do not change the writer or historical fixtures. |
+| SC3 | After I04/I17 and the reviewed SC2 codec are present on the pinned base, Sol pins the runnable planner/bridge and exact verified-completion seam (or typed test fakes for that interface), and approves the annotated mockup. Only then coder wires the approved Kotlin presentation/host state and REST cases; no planner, raw-byte provenance, commit verification or generation policy changes. |
+| SC4 | Early oracle reproduction/harness runs only after release/asset/source identity is rechecked and run revisions are pinned against the SC0 control (`e6a16f0`); label them control. Candidate automation starts only after Sol pins the integrated SC1–SC3 revision and exact APK/desktop builds and hands off the evidence matrix. Owner handles installed runs/approval; gate closes only with all required candidate-bound evidence and Sol review. Share leave year is separately admitted after SC2, not an SC4 dependency. |
+
+First SC1 harness check from repo root (do not commit red production-behavior
+assertions against the SC0 baseline):
+
+```sh
+QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q tests/test_config_default_data_dir.py tests/test_datastore_locking.py tests/test_gui_backend.py tests/test_analytics_gui.py tests/test_mcp_execution.py
+```
+
+Add `tests/test_default_store_adoption.py` to the focused run when the new
+scratch harness exists. Report fixture/hash and subprocess barrier results,
+and separate missing native runners from tested outcomes.

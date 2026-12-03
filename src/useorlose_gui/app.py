@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from useorlose.default_store import select_store
 
 from .main_window import MainWindow
 from .resources import window_icon
-from .settings import GuiSettings
+from .settings import GuiSettings, load_settings
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -27,15 +30,18 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName("Use or Lose Calendar")
     app.setOrganizationName("useorlose")
     app.setWindowIcon(window_icon())
-    window = (
-        MainWindow(
-            settings=GuiSettings(
-                useorlose_path=options.backend, data_dir=options.data_dir, expiration_reminder_pay_periods=[]
-            )
-        )
+    settings = (
+        GuiSettings(useorlose_path=options.backend, data_dir=options.data_dir, expiration_reminder_pay_periods=[])
         if options
-        else MainWindow()
+        else load_settings()
     )
+    selected = select_store(Path(settings.data_dir).expanduser() if settings.data_dir else None, smoke=smoke)
+    if selected.warning:
+        if not selected.safe:
+            QMessageBox.critical(None, "Use or Lose Data Directory", selected.warning)
+            return 1
+        QMessageBox.warning(None, "Use or Lose Data Directory", selected.warning)
+    window = MainWindow(settings=settings, selected_store=selected)
     if smoke:
         # Fail before any error dialog can block unattended packaged tests.
         window.backend.load_month(window.year, window.month)

@@ -8,6 +8,7 @@ JSON boundary.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from useorlose.config import get_default_data_dir
+from useorlose.default_store import SESSION, WRITE_DENIAL, Selection, check_new_root
 from useorlose.executable_search import is_executable, iter_executable_candidates, validate_backend
 
 
@@ -41,6 +43,7 @@ class BackendOptions:
 
     useorlose_path: str | None = None
     data_dir: str | None = None
+    selected_store: Selection | None = None
 
 
 def _find_companion_app(app_name: str, *, explicit: str | None = None, description: str) -> Path:
@@ -103,8 +106,11 @@ class UseOrLoseBackend:
         command: list[str],
         *,
         timeout: float = DEFAULT_COMMAND_TIMEOUT_SECONDS,
+        env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         kwargs: dict[str, Any] = {"text": True, "capture_output": True, "check": False}
+        if env is not None:
+            kwargs["env"] = env
         if sys.platform.startswith("win"):
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         try:
@@ -112,15 +118,42 @@ class UseOrLoseBackend:
         except subprocess.TimeoutExpired as exc:
             raise BackendError(f"useorlose backend did not respond within {timeout:g} seconds.") from exc
 
+    def _store_env(self, args, include_data_dir, readonly):
+        selected = self.options.selected_store
+        if not (include_data_dir and selected and selected.default):
+            return None
+        if not selected.safe:
+            raise BackendError(selected.warning)
+        try:
+            check_new_root(selected.path)
+        except OSError as exc:
+            raise BackendError(str(exc)) from exc
+        if args[0] == "export-data":
+            readonly = not Path(args[args.index("--output") + 1]).resolve().is_relative_to(selected.path.resolve())
+        if not readonly and not selected.writable:
+            raise BackendError(selected.warning)
+        env = {**os.environ, SESSION: str(selected.path)}
+        if selected.writable:
+            env.pop(WRITE_DENIAL, None)
+        else:
+            env[WRITE_DENIAL] = selected.warning
+        return env
+
     def run_json(
-        self, args: list[str], *, include_data_dir: bool = True, accepted_exit_codes: tuple[int, ...] = (0,)
+        self,
+        args: list[str],
+        *,
+        include_data_dir: bool = True,
+        accepted_exit_codes: tuple[int, ...] = (0,),
+        readonly=False,
     ) -> dict[str, Any]:
         """Run a CLI command and require a successful JSON object response."""
+        env = self._store_env(args, include_data_dir, readonly)
         useorlose = find_useorlose(self.options.useorlose_path)
         command = [str(useorlose), *args]
         if include_data_dir and self.options.data_dir:
             command.extend(["--data-dir", self.options.data_dir])
-        result = self._run_command(command)
+        result = self._run_command(command, env=env) if env is not None else self._run_command(command)
         if result.returncode not in accepted_exit_codes:
             message = (result.stderr or result.stdout or "useorlose command failed").strip()
             raise BackendError(message)
@@ -134,7 +167,9 @@ class UseOrLoseBackend:
 
     def preview_import(self, path: str, mode: str) -> dict[str, Any]:
         return self.run_json(
-            ["import-data", "--input", path, mode, "--dry-run", "--json"], accepted_exit_codes=(0, 1, 2, 3)
+            ["import-data", "--input", path, mode, "--dry-run", "--json"],
+            accepted_exit_codes=(0, 1, 2, 3),
+            readonly=True,
         )
 
     def apply_import(self, path: str, mode: str, fingerprint: str) -> dict[str, Any]:
@@ -143,13 +178,14 @@ class UseOrLoseBackend:
     def recover_import(self) -> dict[str, Any]:
         return self.run_json(["import-data", "--recover", "--json"])
 
-    def run_text(self, args: list[str], *, include_data_dir: bool = True) -> str:
+    def run_text(self, args: list[str], *, include_data_dir: bool = True, readonly=False) -> str:
         """Run a CLI command and return its successful standard output."""
+        env = self._store_env(args, include_data_dir, readonly)
         useorlose = find_useorlose(self.options.useorlose_path)
         command = [str(useorlose), *args]
         if include_data_dir and self.options.data_dir:
             command.extend(["--data-dir", self.options.data_dir])
-        result = self._run_command(command)
+        result = self._run_command(command, env=env) if env is not None else self._run_command(command)
         if result.returncode != 0:
             message = (result.stderr or result.stdout or "useorlose command failed").strip()
             raise BackendError(message)
@@ -194,10 +230,10 @@ class UseOrLoseBackend:
         return self.run_json(command)
 
     def use_or_lose(self, year: int) -> dict[str, Any]:
-        return self.run_json(["use-or-lose", "--year", str(year), "--json"])
+        return self.run_json(["use-or-lose", "--year", str(year), "--json"], readonly=True)
 
     def balance(self, year: int, *, as_of: str) -> dict[str, Any]:
-        return self.run_json(["balance", "--year", str(year), "--as-of", as_of, "--json"])
+        return self.run_json(["balance", "--year", str(year), "--as-of", as_of, "--json"], readonly=True)
 
     def force_balance(self, *, date: str, category: str, hours: float, comment: str) -> dict[str, Any]:
         return self.run_json(
@@ -219,11 +255,11 @@ class UseOrLoseBackend:
         return self.run_json(["check-for-updates", "--json"], include_data_dir=False)
 
     def expirations(self, year: int) -> dict[str, Any]:
-        return self.run_json(["expirations", "--year", str(year), "--json"])
+        return self.run_json(["expirations", "--year", str(year), "--json"], readonly=True)
 
     def carryover_status(self, year: int) -> dict[str, Any]:
         """Read-only staleness for one carryover-linked year (spec 02.02)."""
-        return self.run_json(["carryover-status", "--year", str(year), "--json"])
+        return self.run_json(["carryover-status", "--year", str(year), "--json"], readonly=True)
 
     def acknowledge_carryover(self, year: int) -> dict[str, Any]:
         """Record a reviewed decline of the current source fingerprint."""
@@ -233,10 +269,10 @@ class UseOrLoseBackend:
         args = ["month", "--year", str(year), "--month", str(month), "--json"]
         if calendar_year is not None and calendar_year != year:
             args.extend(["--calendar-year", str(calendar_year)])
-        return self.run_json(args)
+        return self.run_json(args, readonly=True)
 
     def leave_years(self) -> dict[str, Any]:
-        payload = self.run_json(["years", "--json"])
+        payload = self.run_json(["years", "--json"], readonly=True)
         records = payload.get("years")
         categories = payload.get("visible_categories")
         warnings = payload.get("warnings")
@@ -254,7 +290,7 @@ class UseOrLoseBackend:
         return payload
 
     def list_transactions(self, year: int) -> list[dict[str, Any]]:
-        payload = self.run_json(["list", "--year", str(year), "--json"])
+        payload = self.run_json(["list", "--year", str(year), "--json"], readonly=True)
         transactions = payload.get("transactions")
         if not isinstance(transactions, list):
             raise BackendError("useorlose returned an unexpected transaction list payload.")
@@ -311,7 +347,7 @@ class UseOrLoseBackend:
         return self.run_text(self._creation_args(**options))
 
     def preview_year(self, **options) -> dict[str, Any]:
-        return self.run_json([*self._creation_args(**options), "--preview", "--json"])
+        return self.run_json([*self._creation_args(**options), "--preview", "--json"], readonly=True)
 
     def create_carryover_year(
         self, *, year: int, from_year: int, expected_fingerprint: str, pay_periods: int | None = None
@@ -333,10 +369,10 @@ class UseOrLoseBackend:
             args.append("--preview")
         if expected_fingerprint:
             args.extend(["--expected-fingerprint", expected_fingerprint])
-        return self.run_json(args)
+        return self.run_json(args, readonly=preview)
 
     def validate(self) -> dict[str, Any]:
-        return self.run_json(["validate", "--json"])
+        return self.run_json(["validate", "--json"], readonly=True)
 
     def run_chart_app(
         self,

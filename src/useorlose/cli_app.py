@@ -225,8 +225,9 @@ Command details and examples:
     useorlose validate [--apply] [--json] [--data-dir PATH]
         Validate leave-year JSON files and optionally emit structured issue details.
 Notes on data directory:
-    Default: ~/.local/share/useorlose on Linux, `%LOCALAPPDATA%\\useorlose` on Windows
-    Override per-command with `--data-dir /path/to/data`.
+    Default: ~/.local/share/use-or-lose on Linux, `%LOCALAPPDATA%\\use-or-lose` on Windows.
+    A default-store command checks for the pre-rename fedleave directory before accessing data.
+    An explicit `--data-dir /path/to/data` bypasses adoption; help and version never adopt.
 
 Safety and backups:
     All modifying operations create timestamped backups of JSON files before writing and write changes atomically.
@@ -264,8 +265,7 @@ def main(
     ),
 ) -> None:
     """Federal leave and time tracker."""
-    # Startup, discovery and previews must not migrate or create another store.
-    # Explicit mutations normalize only the ledger they actually modify.
+    # Only store-using leaves select/adopt a store; discovery and help are pure.
     pass
 
 

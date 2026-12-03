@@ -10,6 +10,21 @@ import portalocker
 import typer
 from typer.core import TyperCommand
 
+from .default_store import (
+    INTENT,
+    LEAF_LOCKS,
+    OLD,
+    PARENT_LOCK,
+    SESSION,
+    WRITE_DENIAL,
+    adopt_default,
+    check_explicit_root,
+    check_new_root,
+    explicit_root_stamp,
+    is_default_selection,
+    store_namespace,
+)
+
 
 @contextmanager
 def datastore_lock(data_dir: Path | str, timeout: float | None = None):
@@ -20,26 +35,46 @@ def datastore_lock(data_dir: Path | str, timeout: float | None = None):
     """
     # Typer may defer Path conversion until its callback wrapper, after invoke.
     data_dir = Path(data_dir).resolve()
-    data_dir.mkdir(parents=True, exist_ok=True)
-    if (data_dir / ".useorlose.lock").is_symlink():
-        raise RuntimeError("Datastore lock must not be a symbolic link")
+    before = explicit_root_stamp(data_dir)
     timeout = float(os.environ.get("FEDLEAVE_LOCK_TIMEOUT", "30")) if timeout is None else timeout
-    with portalocker.Lock(str(data_dir / ".useorlose.lock"), timeout=timeout):
-        yield
+    with store_namespace(data_dir, create_parent=True):
+        check_explicit_root(data_dir, before)
+        data_dir.mkdir(parents=True, exist_ok=True)
+        with _legacy_lock(data_dir, shared=False), _leaf_lock(data_dir / LEAF_LOCKS[1], shared=False, timeout=timeout):
+            yield
 
 
 @contextmanager
 def datastore_read_lock(data_dir: Path | str):
     """Share an existing lock without creating a datastore during a preview."""
-    lock_path = Path(data_dir) / ".useorlose.lock"
+    base = Path(data_dir).resolve()
+    before = explicit_root_stamp(base)
+    with store_namespace(base):
+        check_explicit_root(base, before)
+        with _legacy_lock(base, shared=True), _leaf_lock(base / LEAF_LOCKS[1], shared=True):
+            yield
+
+
+@contextmanager
+def _legacy_lock(base, *, shared):
+    path = base / LEAF_LOCKS[0]
+    if base.name == OLD and (path.exists() or path.is_symlink()):
+        with _leaf_lock(path, shared=shared, create=False):
+            yield
+    else:
+        yield
+
+
+@contextmanager
+def _leaf_lock(lock_path, *, shared, timeout=None, create=True):
     if lock_path.is_symlink():
         raise ValueError("Datastore lock must not be a symbolic link")
-    if lock_path.exists():
+    if (create and not shared) or lock_path.exists():
         with portalocker.Lock(
             str(lock_path),
-            mode="r",
-            flags=portalocker.LOCK_SH | portalocker.LOCK_NB,
-            timeout=float(os.environ.get("FEDLEAVE_LOCK_TIMEOUT", "30")),
+            mode="r" if shared else "a" if create else "r+",
+            flags=(portalocker.LOCK_SH if shared else portalocker.LOCK_EX) | portalocker.LOCK_NB,
+            timeout=float(os.environ.get("FEDLEAVE_LOCK_TIMEOUT", "30")) if timeout is None else timeout,
         ):
             yield
     else:
@@ -47,14 +82,16 @@ def datastore_read_lock(data_dir: Path | str):
 
 
 class LockedCommand(TyperCommand):
-    """Serialize every CLI leaf, including reports that migrate/backfill data."""
+    """Select the store before any store-dependent leaf can run."""
 
     def invoke(self, ctx):
         from .config import get_default_data_dir
         from .cross_year import AccountingError, preflight_creation
         from .import_storage import check_pending_import
 
-        readonly = (
+        if ctx.info_name in {"help", "check-for-updates", "types"}:
+            return super().invoke(ctx)
+        readonly = bool(
             ctx.info_name
             in {
                 "snapshot",
@@ -70,32 +107,65 @@ class LockedCommand(TyperCommand):
                 "daily-activity",
                 "activity",
                 "compare-leave-balances",
-                "types",
-                "help",
                 "export-data",
             }
             or ctx.params.get("preview")
             or (ctx.info_name == "validate" and not ctx.params.get("apply"))
             or (ctx.info_name == "carryover-status" and not ctx.params.get("acknowledge"))
+            or (ctx.info_name == "holidays" and ctx.params.get("action") == "list")
+            or (ctx.info_name == "import-data" and ctx.params.get("dry_run") and not ctx.params.get("recover"))
         )
         try:
-            if ctx.info_name == "import-data":
-                # The command preflights under a read lock and validates again
-                # under a writer lock. Preview and blocked preflight write nothing.
-                return super().invoke(ctx)
-            base = Path(get_default_data_dir(ctx.params.get("data_dir")))
-            if ctx.info_name in {"init", "rollover"}:
+            explicit = ctx.params.get("data_dir")
+            default = is_default_selection(explicit)
+            base = Path(get_default_data_dir(explicit)).absolute()
+            inherited = os.environ.get(SESSION) == str(base)
+            if not (default or inherited):
+                base = base.resolve()
+            before = explicit_root_stamp(base) if not default else None
+            with store_namespace(base, exclusive=default or not readonly) as parent:
+                check_explicit_root(base, before)
+                denial = os.environ.get(WRITE_DENIAL) if inherited else None
+                if default:
+                    selected = adopt_default(base, parent)
+                    if selected.warning:
+                        typer.echo(selected.warning, err=True)
+                    if not selected.safe:
+                        raise AccountingError("UNSAFE_DEFAULT_STORE", selected.warning)
+                    if not selected.writable:
+                        denial = selected.warning
+                elif inherited:
+                    check_new_root(base)
+                if ctx.info_name == "export-data":
+                    output = Path(ctx.params["output"]).resolve()
+                    if default or inherited:
+                        parent_path = base.parent.resolve()
+                        if output.name in {INTENT, PARENT_LOCK} and output.parent == parent_path:
+                            raise AccountingError("INVALID_PATH", "Export cannot replace adoption control files")
+                        if output.is_relative_to(parent_path / OLD):
+                            raise AccountingError("INVALID_PATH", "Export cannot write into the legacy default store")
+                    if denial and output.is_relative_to(base.resolve()):
+                        raise AccountingError("DEFAULT_STORE_WRITE_REFUSED", denial)
+                if denial and not readonly:
+                    raise AccountingError("DEFAULT_STORE_WRITE_REFUSED", denial)
+                if "data_dir" in ctx.params:
+                    ctx.params["data_dir"] = base
+                if ctx.info_name == "import-data":
+                    # Import takes its own read and write locks; the namespace
+                    # remains pinned across preflight and the dispatch gap.
+                    return super().invoke(ctx)
+                if ctx.info_name in {"init", "rollover"}:
+                    check_pending_import(base)
+                    preflight_creation(base, ctx.info_name, ctx.params)
+                if readonly:
+                    with datastore_read_lock(base):
+                        check_pending_import(base)
+                        return super().invoke(ctx)
                 check_pending_import(base)
-                preflight_creation(base, ctx.info_name, ctx.params)
-            if readonly:
-                with datastore_read_lock(base):
+                with datastore_lock(base):
                     check_pending_import(base)
                     return super().invoke(ctx)
-            check_pending_import(base)
-            with datastore_lock(base):
-                check_pending_import(base)
-                return super().invoke(ctx)
-        except portalocker.exceptions.LockException:
+        except (portalocker.exceptions.LockException, TimeoutError):
             typer.echo("Datastore busy: lock wait timed out; retry the command.", err=True)
             raise typer.Exit(75) from None
         except (AccountingError, ValueError, OSError, TypeError, KeyError) as exc:

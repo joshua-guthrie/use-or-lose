@@ -39,11 +39,60 @@ the subprocess boundary explicit. Executable discovery checks the active
 interpreter or bundle directory before `PATH`.
 
 CLI leaf invocations hold a per-datastore OS file lock for their entire
-read/modify/write cycle. Reads use an existing shared lock without creating coordination files. Startup never migrates data.
+read/modify/write cycle. Ordinary reads use an existing shared lock without
+creating leaf coordination files. The approved default-directory startup
+operation below is the narrow exception to read-only startup; it does not
+migrate or rewrite JSON.
 This coordinates standalone CLI processes, GUI backend subprocesses, and MCP
 CLI children without transferring locks between parent and child processes.
 Direct importers of the storage/calculation APIs must acquire `datastore_lock`
 around their own transactions; an atomic JSON replacement alone is insufficient.
+
+### Desktop data directory and startup
+
+The [approved storage plan](../android/implementation/briefs/storage-compatibility-plan.md#sc1--desktop-default-directory-adoption-decision-1)
+supersedes the blanket no-migration startup rule. This section specifies the
+target behavior; installed acceptance follows SC1/SC4. Path resolution alone
+is pure. The default is `use-or-lose` beside the pre-rename `fedleave` under
+the same parent: on Linux use `XDG_DATA_HOME`, else `$HOME/.local/share`
+(resolved home if `HOME` is unset); on Windows use `LOCALAPPDATA`, else
+`XDG_DATA_HOME`, else `Path.home()/AppData/Local`. Unset and empty overrides
+are equivalent. The generic non-Windows resolver is unchanged; macOS is out
+of scope for acceptance and installers, with no separate Library scan.
+
+Explicit `--data-dir` or GUI custom preference wins over trusted
+`USE_OR_LOSE_MCP_DATA_DIR`, then the platform default. Both overrides bypass
+adoption even if they name a default leaf. Default-store CLI use, including
+reads, export, previews, import dry-run and recovery, attempts adoption after
+arguments resolve and before preflight, early import dispatch or a store
+read/lock. Help (including per-command help), version, discovery and
+store-independent update checks do not adopt or inspect a store. Calendar and
+standalone Analytics default sessions adopt before first store access and pass
+the selected path to children without persisting it as a custom preference.
+Smoke sessions, config loading and Python module imports do not trigger it.
+
+Recheck under parent → legacy → current exclusion; use only a proven native,
+same-parent atomic no-clobber move. Move a sole legacy root intact, including
+backups, journals and unknown files. Material legacy wins over verified empty
+new (including known empty scaffolding). Otherwise an ordinary verified
+collision keeps new and removes old including backups, with no merge or hidden
+copy; detach old before purging that exact detached tree. Both empty keeps new.
+With no legacy or pending work, selection does not create a store.
+
+On failure, contention or ambiguity, preserve the legacy source and diagnose
+both paths, preservation status and retry/explicit-selection options. Use only
+safe new by default, never legacy as fallback. A durable identity-bound intent
+protects a failed source across restart; retry adoption only while new is absent
+or empty. If protection cannot be recorded, refuse fallback writes. Diagnostics
+are on CLI stderr (no `--json` stdout contamination) or a visible Qt notice.
+Do not follow links or junctions, unlink live lock files, or fall back to
+copy/delete. Native Linux and Windows exclusion and namespace proof is a
+release gate. This SC1 candidate preserves rather than switches when the proof
+prerequisite is unmet: Linux has a native no-replace implementation, but an
+archived waiter can still use the old pathname after acquiring the moved lock.
+Windows also lacks a verified native intent/rename implementation. Automatic
+cutover remains disabled on both platforms.
+[SC1 technical contract](../android/implementation/briefs/storage-compatibility-plan.md#sc1-adoption-intent-and-native-proof)
 
 ## Compatibility policy
 
@@ -52,6 +101,12 @@ installer behavior are public compatibility surfaces. Structural work should
 preserve them unless a separately reviewed change provides a migration path.
 In particular, the companion package names remain top-level packages even
 though all of their source now shares the `src/` tree.
+
+Newly encoded canonical writes use the [shared CLI/Android codec](../android/implementation/briefs/storage-compatibility-plan.md#sc2-codec-and-byte-oracles):
+insertion-ordered JSON, two-space indentation, ASCII escapes, finite numbers,
+and one terminal LF in UTF-8 bytes on every platform. Existing CRLF or sorted
+JSON is not rewritten merely to open it. Keep semantic parity separate from
+exact-byte parity for equivalent new writes and hashes for untouched files.
 
 New extraction work should follow cohesive behavior boundaries backed by
 characterization tests. File length alone is not a reason to introduce a

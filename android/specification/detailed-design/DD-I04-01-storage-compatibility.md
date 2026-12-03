@@ -9,6 +9,11 @@ read each other's JSON in both directions. The first work items are
 I04-FC01, I04-FC02 and I19-03. I06-FC01, I17-01/02/03 and I18-01 depend on
 the same reviewed-generation contract.
 
+**December 2, 2026 disposition:** the [approved storage plan and sign-offs](../../implementation/briefs/storage-compatibility-plan.md#owner-sign-offs-answered-december-2-2026)
+supersede this draft's unresolved startup scope, preserve-all-collisions rule,
+physical parity question and old-package inventory question. The requirements
+below are the approved target, not evidence of implementation.
+
 [Owner directive](../../../passdown.md#storage-compatibility-policy-november-30-2026) ·
 [Canonical storage and recovery](../chapters/04-architecture/04-02-device-storage.md) ·
 [Storage gates](../verification/acceptance-tests.md#storage-and-interchange-acceptance) ·
@@ -29,15 +34,15 @@ generation pointers, presentation settings and recovery metadata out of
 portable archives.
 
 Treat raw-byte parity and accounting parity as separate assertions in tests.
-The approved v1.4 parity chapter canonicalizes object key order for semantic
-comparison. The I08 brief and owner policy also reference byte-for-byte
-CLI writes. The current CLI codec emits indented, insertion-ordered JSON
-with a final newline. Keep that output stable. Require exact byte equality
-for untouched files and timestamp-controlled exact comparisons wherever
-the brief requires them. The owner needs to settle whether changed Android
-and CLI ledgers must share the same physical serialization, or whether a
-canonical JSON comparison of the changed ledger satisfies that part of the
-policy.
+Canonicalized key order is a semantic comparison only. The owner selected
+[SC2 Option A](../../implementation/briefs/storage-compatibility-plan.md#sc2--one-physical-ledger-serializer-decision-3-option-a):
+CLI and Android use one Python serializer for equivalent newly encoded files
+on identical inputs (including IDs, row order and timestamps). It emits
+insertion order, two-space indentation, ASCII escapes, finite numbers only and
+exactly one terminal LF in UTF-8, including on Windows. Previously written
+CRLF and sorted Android JSON stay intact until an ordinary edit changes the
+file. Require exact hashes for untouched files, not a reformat sweep. A codec
+change does not bump the schema or reidentify an existing generation.
 
 [Canonical compatibility](../chapters/04-architecture/04-01-core-and-compatibility.md#parity-fixtures) ·
 [I08-03](../../reviews/code/I08.md#findings)
@@ -85,6 +90,35 @@ state ahead of Welcome, normal tab navigation and ledger writes.
 [Private store contract](../chapters/04-architecture/04-02-device-storage.md#write-and-recovery-model) ·
 [Restore and recovery screens](../chapters/03-reports-data/03-03-data-and-settings-screens.md#restore-review-and-recovery)
 
+### Restore representation and completion
+
+On a verified Empty store only, a supported bare ledger or schema-v1 archive
+with omitted/null `config` stages one `config.json` add in review, using the
+blank-setup defaults (6.0/4.0 accrual rates and the reviewed device zone). This
+does not change the stored year's dates, rates, history or policy, or infer
+FMLA coverage. Malformed config is not absence. Config-bearing restores and
+Ready stores keep existing Merge/Replace precedence and I04 validation.
+
+Publish the entire unchanged bare input verbatim, or the exact `{` through `}`
+span of each unchanged accepted envelope object. Refuse ambiguous duplicate
+keys and require both unchanged-source provenance and type-preserving equality.
+Review/disclose actual normalization or synthesis and encode only those changed
+writes through SC2. Keep target bytes for no-ops and unrelated files. Review
+binds archive, mode, base, defaults provenance and exact write bytes.
+
+Only verified completion of the live apply that actually added defaults shows
+the dedicated **OK** acknowledgment screen once. Back does not dismiss it;
+Settings → Preferences is guidance only. OK clears the in-memory state and
+continues to the refreshed Calendar. Rotation retains the active screen, not
+another event. No persistence or replay across process restart or later restores.
+[SC3 contracts](../../implementation/briefs/storage-compatibility-plan.md#sc3-restore-spans-provenance-and-completion)
+
+**Share leave year** is a [separate follow-up after SC2](../../implementation/briefs/share-leave-year.md):
+select a year and send a bare JSON attachment via the Sharesheet for desktop/CLI
+import. A received bare ledger enters Android through Restore. Share backup
+remains an envelope; the store stays private. SC4 exact-byte extraction is
+test-only and does not depend on this feature.
+
 ### Prior Android builds
 
 `34bfa36` changed both the package ID and the no-backup directory name.
@@ -92,12 +126,9 @@ The earlier package `com.westmouthbay.fedleave` used `no_backup/fedleave/`.
 The current package `com.westmouthbay.useorlose` uses `no_backup/useorlose/`.
 An ordinary app cannot read another package's private storage. The review
 found no committed build using the old directory with the new package ID
-before that switch. Verify release and owner-test inventory before planning
-same-package migration or an owner-controlled export for private old
-debug data. Any confirmed same-package path adoption belongs in an explicit
-startup operation outside `open()` and must preserve all generation and
-recovery bytes. The install/update/reinstall gate also requires a real
-portable-restore test.
+before that switch. The owner confirmed the old package was never installed;
+no cross-package transfer is in scope. Keep ordinary same-package update,
+recovery and reinstall/portable-restore verification.
 
 [I04-FC02](../../reviews/code/I04.md#final-candidate-supplement-november-30-2026)
 
@@ -113,37 +144,33 @@ platform. Resolve the parent using the existing precedence. The source is
 | Windows | `LOCALAPPDATA`, then `XDG_DATA_HOME`, then the user's `AppData/Local` |
 
 Use a read-only decision step and a separate adoption operation. Explicit
-`--data-dir`, a GUI custom directory, and the trusted
-`USE_OR_LOSE_MCP_DATA_DIR` select their existing stores directly. Backend
-version/help/discovery keep their read-only behavior. For the ordinary
-default store, when the legacy directory is the only populated default,
-adopt the entire directory at one reviewed startup boundary. Include
-backups, cache, pending recovery artifacts and unknown files. Recheck both
-paths under cross-process coordination. Reuse the installed old lock
-contract where available, and ensure that a still-running prior version
-cannot be moved underneath a write. Use an atomic same-parent move or
-preserve the old directory and surface a retryable error. Verify the
-coordination and rename mechanism on Windows as well as Linux.
+`--data-dir` or GUI custom settings take precedence over trusted
+`USE_OR_LOSE_MCP_DATA_DIR`, then the platform default. Explicit and MCP
+selection bypass adoption even for a default leaf. At the ordinary default,
+adopt before any CLI leaf that touches the store, including reads, export,
+previews, dry-run import and recovery, and before the first store access in
+ordinary Calendar or standalone Analytics. Metadata-only help (including
+per-command help), version, discovery and store-independent update checks do
+not adopt. Neither do smoke sessions, config resolution or imports of Python
+modules. macOS is outside acceptance/installer scope; the generic non-Windows
+resolver stays in place, with no additional Library scan.
 
-If the destination already exists, preserve both directories and show their
-selection or explicit import path. A directory created by a previous
-attempt and an actual second store both remain on disk until verified.
-Malformed, inaccessible and symbolic-link default paths require a clear
-diagnostic and preservation. After a successful adoption, reads and writes
-through the default path see the exact migrated data. A retry sees the
-destination and has no migration work. A failed adoption leaves the source
-readable and prevents a mutation from creating an empty competing store.
-Canonical import remains the explicit mechanism for combining two stores.
+If only legacy exists, move it intact. Treat a new directory with only empty
+known scaffolding as empty; adopt material legacy over verified empty new.
+If both are empty, keep new and remove old scaffolding. In an ordinary verified
+two-store collision, keep new and remove old including backups, without merge
+or a hidden copy. Detach the checked old root first and purge only that verified
+private tree. Recheck with parent → legacy → current lock order and require
+native no-clobber same-parent rename and exclusion evidence on Linux and Windows.
 
-The owner approved automatic first-run adoption. The scope of “first run”
-still needs a decision for standalone CLI preview and read commands.
-The recommended implementation starts adoption on the first GUI session or
-first CLI mutation. Ordinary CLI reads and previews can resolve a sole
-legacy default root without changing it. This preserves the existing
-read-only command promise. Including a first CLI read in automatic adoption
-would need an explicit exception in the desktop architecture and its tests.
-Determine Windows locking and directory adoption before committing to the
-desktop implementation path.
+If a move, detach or identity check is unsafe or fails, preserve legacy and
+warn with paths and retry/explicit-selection guidance. Default use proceeds only
+on safe new, never old as fallback. Durably bind intent to the source before
+attempting the move so a failed legacy source never becomes a fresh collision;
+retry automatically only while new is absent or empty. Refuse fallback writes
+if protection cannot be recorded. Never follow links/junctions, copy/delete
+instead of rename, or retry cleanup on a recreated legacy name. An unproven
+native rename blocks release. [SC1 contracts](../../implementation/briefs/storage-compatibility-plan.md#sc1-adoption-intent-and-native-proof)
 
 [Desktop architecture](../../../docs/ARCHITECTURE.md#compatibility-policy) ·
 [Current default path](../../../src/useorlose/config.py#L199) ·
@@ -175,7 +202,7 @@ desktop implementation path.
   directions. Host and emulator tests support those gates.
 
 The Android generation and recovery contract restates approved I04 and
-04.02 invariants. Desktop activation scope and physical write-parity
-interpretation remain owner decisions. Legacy Android package data handling
-depends on the old-build inventory. The first assignment is
-[I04 recovery hardening](../../implementation/briefs/I04-recovery-hardening.md).
+04.02 invariants. [I04 recovery hardening](../../implementation/briefs/I04-recovery-hardening.md)
+and reviewed I17 Restore are the base; the
+[SC0–SC4 checkpoints](../../implementation/briefs/storage-compatibility-plan.md)
+govern the remaining behavior and evidence.

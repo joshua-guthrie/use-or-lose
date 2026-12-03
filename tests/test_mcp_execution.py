@@ -179,7 +179,7 @@ def test_audit_contains_outcome_not_leave_details(executor, tmp_path):
 
 @pytest.fixture
 def full_access(tmp_path, monkeypatch):
-    # Isolate both platform defaults, including the CLI's eager migration, from
+    # Isolate both platform defaults, including the CLI's adoption check, from
     # real user records. No MCP-only pinning is used by the full-access child.
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg data"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local data"))
@@ -419,7 +419,7 @@ def test_full_access_lock_contention_reports_cli_exit_75(full_access):
 
     full_access.policy = Policy(lock_timeout_seconds=0.1)
     with datastore_lock(full_access.policy.data_dir):
-        result = call(full_access, "types")
+        result = call(full_access, "years")
     assert result["error"] == "datastore_busy" and result["exit_code"] == 75 and result["retryable"]
 
 

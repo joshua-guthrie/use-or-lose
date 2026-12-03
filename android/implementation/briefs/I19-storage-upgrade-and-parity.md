@@ -18,6 +18,17 @@ Linux and Android round trips remain a release gate.
 
 ### Change A · Adopt a legacy desktop default safely
 
+**Superseded for implementation, December 2, 2026.** The original startup,
+collision and package-inventory proposal below is retained for context, not as
+instructions. [SC1](storage-compatibility-plan.md#sc1--desktop-default-directory-adoption-decision-1)
+requires all default-store use (including CLI reads/previews) to adopt first,
+except metadata-only use; explicit, MCP and smoke selection bypass adoption.
+Verified empty new permits adoption; ordinary verified collisions keep new and
+remove old including backups. Failure or ambiguity instead requires preservation,
+warning, durable source protection and fail-closed fallback writes if unprotected.
+Native Linux/Windows proof is required; macOS is outside acceptance/installer
+scope, and the old Android package transfer question is closed.
+
 Read [config.get_default_data_dir](../../../src/useorlose/config.py#L199),
 [LockedCommand.invoke](../../../src/useorlose/locking.py#L49),
 [Calendar startup](../../../src/useorlose_gui/app.py),
@@ -46,7 +57,7 @@ preserve both paths and provide a retry or explicit store-selection
 instruction. A failed attempt cannot silently create a second default
 store. Keep the existing exit codes and stderr/JSON separation.
 
-**Decision pending.** The existing desktop policy prohibits writes from
+**Original decision proposal (superseded by SC1).** The then-current desktop policy prohibits writes from
 startup and read-only operations. The recommended first-run trigger is the
 first ordinary GUI session or first CLI data mutation, with a read-only
 legacy fallback for CLI queries and previews. An alternative is adoption on
@@ -91,15 +102,20 @@ schema that must be safely rejected. A manifest records release source,
 original format, input digests, clock, relevant fields, exact result and
 whether normalization is expected. Review or discard any synthetic
 fixture that cannot be regenerated or independently attributed. I08-03's
-strict write serialization decision is tracked in the parent design.
+strict write serialization decision is closed: [SC2](storage-compatibility-plan.md#sc2--one-physical-ledger-serializer-decision-3-option-a)
+requires one shared LF writer. Parsed archive parity is still required but does
+not prove exact bytes for current equivalent writes. Use [SC4](storage-compatibility-plan.md#sc4--release-oracle-re-verification-and-interchange-rehearsal)
+for oracle re-verification and separate archive and loose-file evidence.
 Use the archived 1.0.0 and 1.1.0 desktop source references as well as 1.1.1.
 These span the directory rename and the switch to pure data models.
 
 ## Screen and resource checklist
 
 Desktop GUI adoption uses the existing startup/error presentation. Display
-the competing stores or blocked reason and an explicit path-selection or
-import action in a collision. Keep file and command diagnostics actionable.
+both paths, reason, preservation status and retry/explicit-selection guidance
+on failed or unsafe adoption. The former collision path-selection rule is
+superseded by SC1's automatic handling of ordinary verified collisions. Keep
+file and command diagnostics actionable.
 For the manual gates, preserve the Android backup notice and restore review
 layouts, verify real receiving apps, and collect agreed device and desktop
 screens on synthetic records. Keep the public desktop download URLs and
@@ -147,7 +163,8 @@ The first change may affect desktop config/path resolution, CLI locking and
 GUI startup/diagnostics, regression tests and desktop architecture docs.
 The second can change the fixture builder and manifests, attributed
 fixtures, host/Android parity checks and their developer documentation.
-Record approved activation behavior before changing startup. Obtain a
+Use the approved storage plan, not the original activation proposal above, to
+admit startup and parity work. Obtain a
 fresh code review on the exact source, keep the release owner gate,
 and update the Android developer README if fixture or run instructions
 change.
