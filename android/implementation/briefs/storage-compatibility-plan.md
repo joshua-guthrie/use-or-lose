@@ -353,6 +353,79 @@ planners and bind candidate data to the same reviewed generation on apply.
   the published Calendar fixture digest do not change. Read/cancel/reject/no-op
   checks must not rewrite the old sorted data. Close codec acceptance with SC4.
 
+### SC2 runnable handoff · December 2, 2026
+
+The uncommitted candidate on `1df7d74` implements Option A. The pure
+`storage.dump_store_json` uses insertion order at every depth, two-space
+indentation, ASCII escapes, finite numbers, and one terminal LF. Desktop
+`atomic_write_json` encodes UTF-8 and delegates to the existing atomic byte
+writer, including for CLI create/import. `write_json` still validates parental
+records and takes its normal backups. All three Python bridge adapters use the
+same encoder for new ledgers and generated or edited settings. Blank setup
+builds its settings with the bundled `Config` model in desktop field order.
+The bridge still sorts response envelopes; semantic hashes, copied files and
+Kotlin generation publication are unchanged. Restore's materialized ledger
+writes use SC2; its pre-SC3 imported config/cache representation is unchanged.
+Raw Restore passthrough, first-use Restore defaults and its review contract
+remain SC3 work. No read-time normalization or format migration is performed.
+
+The independent literal oracles passed both directly and against bytes on disk:
+
+```python
+# Nested insertion order and array order
+b'{\n  "z": {\n    "b": 2,\n    "a": 1\n  },\n  "a": [\n    2,\n    1\n  ]\n}\n'
+# Café 😀 (ASCII escapes including a lowercase surrogate pair)
+b'{\n  "text": "Caf\\u00e9 \\ud83d\\ude00"\n}\n'
+# Fractional values, float versus integer, and signed zero
+b'{\n  "hours": [\n    2.25,\n    0.125,\n    1.0,\n    -0.0,\n    1\n  ]\n}\n'
+# Minimal object, hex 7b 7d 0a
+b'{}\n'
+```
+
+Nested NaN, +Infinity and −Infinity each raise `ValueError` with no bytes
+produced, no new file, and no replacement or temp residue on disk. Host cases
+compare CLI files with bridge writes for matched Manual/Carryover creation,
+Edit day/Add/Correct/Delete, Force Balance, accrual and opening changes, expiry
+extension, carryover acknowledgment, full-chain reconciliation and Restore
+Merge. Today setup and rules editing use the equivalent desktop core/atomic
+writer; repair uses `migrate_leave_year_files`. Time-dependent writes freeze
+local time in New York. Separate assertions check balances, IDs, provenance,
+and unedited hashes. Old CRLF and old sorted inputs remain untouched on read,
+discarded/rejected review and tested semantic no-ops. The edited member gains
+LF and changes its generation digest. No existing fixture or golden was
+rebased: Calendar still hashes to
+`03e9e1757f73015b356b900703a13a88390e854f274c7bce78bd2f9f00c7aea9`.
+
+Verified on Linux:
+
+- `QT_QPA_PLATFORM=offscreen make PYTHON=.venv/bin/python check`: format, lint
+  and mypy green; **1,212 passed / 5 skipped** (35 focused SC2 tests passed).
+- From `android/`, with JDK 21 and `.venv/bin` on `PATH`,
+  `./gradlew clean :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest`
+  was green: **94 JVM passed / 0 skipped**; instrumentation APK built only.
+- The clean `app/build/outputs/apk/debug/app-debug.apk` (SHA-256
+  `3ba4c1cda516b2921e67d68a4058713942b66a7022d5fed28b9734a784a9d3c5`)
+  was inspected directly. In `assets/chaquopy/app.imy`, Python 3.13 code
+  objects for `useorlose/storage.pyc` and the three adapters equal `compile`
+  of their checkout sources using the embedded filenames. All three adapters
+  import `dump_store_json` from `useorlose.storage`; all three requirements
+  archives are empty. `prepareBridgePython` needed no changes. Kotlin
+  extracts each inner result with `getString`, passes it as a `String` to
+  `StoreCandidate`, and writes `Charsets.UTF_8` bytes, without a re-dump.
+
+**Waiting for the emulator:** no device or connected command was attempted.
+Rerun `CreationBridgeTest`, `SetupFlowTest`, `CarryoverFlowTest`,
+`DayEditFlowTest`, `HistoryFlowTest`, `HistoryEditableFlowTest`,
+`MaintenanceFlowTest`, `HistoryOriginFlowTest`, `RepairFlowTest`,
+`RestoreFlowTest`, and `PrivateStoreTest`. Recheck rule/expiry writes, the
+read/cancel/reject/no-op controls, and recovery on the device. The new byte
+assertions in `CreationBridgeTest` and `PrivateStoreTest` compare the verified
+generation files with CLI-derived hashes (Manual config + ledger and `void`
+against a CRLF scratch copy of Calendar 2026); the existing assertions that
+parse JSON and the JVM fakes needed no updates. Native Windows LF validation,
+installed interchange, and independent review remain pending; this is not
+SC4 or release acceptance and does not change the SC1 cutover gate.
+
 ## SC3 · Reviewed first-use Restore without config (decision 2)
 
 **Owner: planner (R3) for planner, write-set and lifecycle contract; coder may wire

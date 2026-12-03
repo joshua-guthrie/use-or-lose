@@ -11,7 +11,21 @@ import math
 from pathlib import Path
 from runpy import run_path
 
+import pytest
+
+from android_bridge_support import (
+    DAY,
+    LEDGER,
+    assert_cli_bytes,
+    cli,
+    file_hashes,
+    freeze_write_clock,
+    old_sorted_text,
+    put_files,
+    tree_digest,
+)
 from leave_year_support import tx
+from useorlose.config_models import Config
 from useorlose.cross_year import manual_ledger
 from useorlose.read_api import dated_balance
 
@@ -253,3 +267,100 @@ def test_mixed_review_lists_editable_rows_and_separates_protected_activity():
     assert [row["id"] for row in preview["protected_rows"]] == ["void-row", "accrual"]
     # The mixed review carries no publishable files.
     assert result["result"]["files"] == {}
+
+
+@pytest.mark.parametrize(
+    ("operation", "arguments", "fields", "row_id", "balance"),
+    [
+        (
+            "edit_day",
+            ("set-day", "--authoritative", "--date", DAY, "--annual", "-2.25", "--annual-comment", "Café 😀"),
+            {"date": DAY, "category": "annual", "direction": "used", "hours": 2.25, "comment": "Café 😀"},
+            "20260116-002",
+            97.75,
+        ),
+        (
+            "add_entry",
+            (
+                "add",
+                "--year",
+                "2026",
+                "--date",
+                DAY,
+                "--category",
+                "annual",
+                "--used",
+                "2.25",
+                "--description",
+                "Café 😀",
+            ),
+            {"date": DAY, "category": "annual", "direction": "used", "hours": 2.25, "comment": "Café 😀"},
+            "20260116-002",
+            96.75,
+        ),
+        (
+            "correct_entry",
+            ("correct", "--id", "20260116-001", "--hours", "2.25", "--reason", "Café 😀"),
+            {"transaction_id": "20260116-001", "hours": 2.25, "reason": "Café 😀"},
+            "20260116-001",
+            97.75,
+        ),
+        (
+            "delete_entry",
+            ("void", "--id", "20260116-001"),
+            {"transaction_id": "20260116-001"},
+            None,
+            100.0,
+        ),
+    ],
+)
+def test_history_new_writes_match_cli_bytes_from_old_sorted_crlf(
+    tmp_path, monkeypatch, operation, arguments, fields, row_id, balance
+):
+    freeze_write_clock(monkeypatch)
+    edit = _edit()
+    ledger = _ledger_with(tx("20260116-001", DAY, "annual", "used", 1, description="Original"))
+    ledger["additive"] = {"text": "Café 😀", "hours": 2.25}
+    files = {
+        LEDGER: old_sorted_text(ledger),
+        "config.json": old_sorted_text(Config().model_dump()),
+        "holiday_cache/federal_holidays_2026.json": old_sorted_text({"holidays": []}),
+        "leave_years/2027.json": old_sorted_text(manual_ledger(2027, "2027-01-10", 6.0, {})),
+    }
+    put_files(tmp_path, files)
+    before = file_hashes(tmp_path, files)
+
+    # Open on desktop and inspect/reject on the bridge with the old bytes in place.
+    assert json.loads(cli(tmp_path, "snapshot", "--year", "2026", "--json").output)["leave_year"] == 2026
+    options = _call(edit, "day_options", ledger=files[LEDGER], date=DAY)
+    assert options["ok"] and options["result"]["files"] == {}
+    rejected = _call(edit, "delete_entry", ledger=files[LEDGER], transaction_id="missing", files=files)
+    assert rejected["error"]["code"] == "TRANSACTION_NOT_FOUND" and "result" not in rejected
+    assert file_hashes(tmp_path, files) == before
+
+    preview = _call(edit, operation, ledger=files[LEDGER], files=files, **fields)
+    # Cancel the review by discarding it; no bytes or generation can change.
+    assert preview["ok"], preview
+    assert file_hashes(tmp_path, files) == before
+
+    cli(tmp_path, *arguments, "--json")
+    edited = assert_cli_bytes(preview, tmp_path, LEDGER)[LEDGER]
+    assert edited["additive"] == {"text": "Café 😀", "hours": 2.25}
+    rows = [row for row in edited["transactions"] if row["date"] == DAY]
+    if row_id is None:
+        assert rows == []
+        assert preview["result"]["preview"]["entry_date_balance"] == balance
+    else:
+        row = rows[-1]
+        assert row["id"] == row_id
+        assert row["hours"] == 2.25
+        assert row["description"] == "Café 😀"
+        assert row["updated_at"] == f"{DAY}T12:00:00"
+    after = file_hashes(tmp_path, files)
+    assert {name for name in before if before[name] != after[name]} == {LEDGER}
+    assert tree_digest(before) != tree_digest(after)
+    (backup,) = (tmp_path / "backups").iterdir()
+    assert backup.read_bytes() == files[LEDGER].encode("utf-8")
+    parsed = {name: json.loads(text) for name, text in files.items()}
+    parsed[LEDGER] = edited
+    assert dated_balance(parsed, {"year": 2026, "as_of": DAY}, local_date=DAY)["balances"]["annual"] == balance

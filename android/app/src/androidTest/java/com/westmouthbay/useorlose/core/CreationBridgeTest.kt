@@ -5,8 +5,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
-import com.westmouthbay.useorlose.calendar.CalendarDeveloperConfig
+import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.PublishResult
 import com.westmouthbay.useorlose.storage.StorageSnapshot
+import com.westmouthbay.useorlose.storage.StoreCandidate
+import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StoreDigest
+import com.westmouthbay.useorlose.storage.StorePaths
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +19,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.nio.file.Files
 import java.time.LocalDate
 
 /**
@@ -45,7 +52,12 @@ class CreationBridgeTest {
                 payPeriods = 26,
                 annualAccrual = 1.25,
                 sickAccrual = 4.0,
-                balances = mapOf("travel_comp" to 40.0),
+                // Match CLI init's category order and explicit zero openings.
+                balances = linkedMapOf(
+                    "annual" to 0.0, "sick" to 0.0, "comp" to 0.0, "credit" to 0.0,
+                    "travel_comp" to 40.0, "time_off_award" to 0.0,
+                    "religious_comp" to 0.0, "restored_annual" to 0.0,
+                ),
                 configJson = null,
                 timezone = "America/New_York",
             ),
@@ -62,15 +74,39 @@ class CreationBridgeTest {
         assertTrue(result.files.containsKey("config.json"))
         assertTrue(result.files.containsKey("leave_years/2027.json"))
 
-        // The created year reads back through the read adapter.
-        val snapshot = StorageSnapshot("created", result.files)
-        val read = CoreBridge().datedBalance(
-            snapshot,
-            DatedBalanceRequest(asOf = LocalDate.parse("2027-01-20")),
-            LocalDate.parse("2027-01-20"),
+        // SHA-256 of CLI init files, not of reserialized Kotlin JSON. Recipe:
+        // use-or-lose init --year 2027 --leave-year-start 2027-01-10 --pay-periods 26
+        //   --annual-accrual 1.25 --travel-comp-start 40 --data-dir <empty> --json
+        val cliHashes = mapOf(
+            "config.json" to "50e7fbf1f4d31e1cb8d5b26e449cb4953772741ef8bff92d950de3de24c0e3ff",
+            "leave_years/2027.json" to "e1dbc5ead5a80600cf2f4cf48e2d46c176fbcf4fcd18e273435fe0ce43336d08",
         )
-        assertEquals(40.0, read.balances["travel_comp"]!!, 0.0)
-        assertEquals(0.0, read.balances["annual"]!!, 0.0)
+        assertEquals(cliHashes, result.files.mapValues { StoreDigest.sha256(it.value.toByteArray(Charsets.UTF_8)) })
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "sc2-manual-").toFile()
+        try {
+            val store = StoreCoordinator(root)
+            val published = store.publish(StoreCandidate(result.files), expectedBase = null, fingerprint = "sc2-manual")
+            assertTrue("Expected publish, got $published", published is PublishResult.Published)
+            val snapshot = (store.open() as OpenResult.Ready).snapshot
+            val generation = StorePaths.generationDir(root, snapshot.generationId)
+            assertEquals((published as PublishResult.Published).generationId, snapshot.generationId)
+            assertEquals(cliHashes, snapshot.files.mapValues { (name, _) ->
+                StoreDigest.sha256(File(generation, name).readBytes())
+            })
+            assertEquals(result.files, snapshot.files)
+
+            val read = CoreBridge().datedBalance(
+                snapshot,
+                DatedBalanceRequest(asOf = LocalDate.parse("2027-01-20")),
+                LocalDate.parse("2027-01-20"),
+            )
+            assertEquals(40.0, read.balances["travel_comp"]!!, 0.0)
+            assertEquals(0.0, read.balances["annual"]!!, 0.0)
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test

@@ -2,8 +2,14 @@ package com.westmouthbay.useorlose.storage
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
+import com.westmouthbay.useorlose.core.DeleteEntryRequest
+import com.westmouthbay.useorlose.core.EditPreview
+import com.westmouthbay.useorlose.core.EditingBridge
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -80,6 +86,51 @@ class PrivateStoreTest {
         val reopened = StoreCoordinator(storeRoot).open()
         assertTrue(reopened is OpenResult.Ready)
         assertEquals(pinnedDigest, (reopened as OpenResult.Ready).snapshot.generationId)
+    }
+
+    @Test
+    fun deletingFromAnOldCrlfLedgerPublishesExactlyTheCliBytes() = runBlocking {
+        val context = targetContext()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            if (!Python.isStarted()) Python.start(AndroidPlatform(context))
+        }
+        val root = StorePaths.forContext(context)
+        val coordinator = StoreCoordinator(root)
+        val ledgerName = "leave_years/2026.json"
+        val files = fixtureNames.associateWith { name ->
+            val text = assetsContext().assets.open(name).use { it.readBytes().decodeToString() }
+            if (name == ledgerName) text.replace("\n", "\r\n") else text
+        }
+        val old = coordinator.publish(StoreCandidate(files), expectedBase = null, fingerprint = "sc2-crlf")
+        assertTrue(old is PublishResult.Published)
+        val base = (coordinator.open() as OpenResult.Ready).snapshot
+        assertEquals(files, base.files)
+        val beforeReview = tree(root)
+        val request = DeleteEntryRequest(2026, "20260116-001", base.files.getValue(ledgerName), base.files)
+        val bridge = EditingBridge()
+        val reviewed = bridge.previewDeleteEntry(request)
+        assertEquals(beforeReview, tree(root)) // Discarding this review requires no write.
+        assertEquals(92.0, (reviewed.preview as EditPreview.Delete).value.entryDateBalanceHours!!, 0.0)
+
+        // CLI void --id 20260116-001 --json on a Calendar 2026 scratch copy
+        // with only the ledger's LF converted to CRLF before the edit.
+        val expectedSha = "cba701c31379c19698e2c9a47ebc30bb08f37058a816ea8258ce5718c7a9a455"
+        assertEquals(setOf(ledgerName), reviewed.files.keys)
+        val edited = reviewed.files.getValue(ledgerName)
+        assertEquals(expectedSha, StoreDigest.sha256(edited.toByteArray(Charsets.UTF_8)))
+        val applied = coordinator.publish(
+            StoreCandidate(base.files).put(ledgerName, edited),
+            expectedBase = base.generationId,
+            fingerprint = "sc2-delete",
+        )
+        assertTrue(applied is PublishResult.Published)
+        val fresh = (coordinator.open() as OpenResult.Ready).snapshot
+        assertNotEquals(base.generationId, fresh.generationId)
+        val generation = StorePaths.generationDir(root, fresh.generationId)
+        assertEquals(expectedSha, StoreDigest.sha256(File(generation, ledgerName).readBytes()))
+        assertEquals(files - ledgerName, fresh.files - ledgerName)
+        val prior = StorePaths.generationDir(root, base.generationId)
+        assertEquals(files.getValue(ledgerName), File(prior, ledgerName).readText(Charsets.UTF_8))
     }
 
     @Test

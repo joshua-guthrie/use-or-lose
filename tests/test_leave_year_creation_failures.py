@@ -163,7 +163,7 @@ def test_failed_creation_has_no_partial_target(tmp_path, monkeypatch, failure):
         def fail(*args, **kwargs):
             raise TypeError("serialization failure")
 
-        monkeypatch.setattr(storage.json, "dump", fail)
+        monkeypatch.setattr(storage, "dump_store_json", fail)
     else:
 
         def fail(*args, **kwargs):

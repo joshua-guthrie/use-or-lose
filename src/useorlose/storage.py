@@ -30,26 +30,24 @@ def ensure_data_dir(data_dir: Path) -> None:
     (data_dir / "backups").mkdir(exist_ok=True)
 
 
-def atomic_write_json(path: Path, data: dict, overwrite: bool = True) -> None:
-    """Serialize JSON beside its destination, then atomically replace the file.
+def dump_store_json(value: object) -> str:
+    """Encode new store content in insertion order, with ASCII escapes and one LF."""
+    return json.dumps(value, indent=2, sort_keys=False, ensure_ascii=True, allow_nan=False) + "\n"
 
-    Writing in the destination directory keeps the final ``Path.replace`` on
-    one filesystem. A failed serialization or replacement removes its temporary
-    file and leaves the previous destination intact.
-    """
-    with _atomic_file(path, overwrite=overwrite, binary=False) as handle:
-        json.dump(data, handle, indent=2, sort_keys=False, allow_nan=False)
-        handle.write("\n")
+
+def atomic_write_json(path: Path, data: dict, overwrite: bool = True) -> None:
+    """Publish UTF-8 JSON without platform newline translation."""
+    atomic_write_bytes(path, dump_store_json(data).encode("utf-8"), overwrite=overwrite)
 
 
 def atomic_write_bytes(path: Path, data: bytes, overwrite: bool = True) -> None:
     """Write or restore exact bytes through a temporary file on the same filesystem."""
-    with _atomic_file(path, overwrite=overwrite, binary=True) as handle:
+    with _atomic_file(path, overwrite=overwrite) as handle:
         handle.write(data)
 
 
 @contextmanager
-def _atomic_file(path: Path, *, overwrite: bool, binary: bool):
+def _atomic_file(path: Path, *, overwrite: bool):
     check_write(path)
     if path.is_symlink() or path.parent.is_symlink():
         raise ValueError(f"INVALID_PATH: refusing symbolic-link JSON destination: {path}")
@@ -59,8 +57,7 @@ def _atomic_file(path: Path, *, overwrite: bool, binary: bool):
     temp_path: Path | None = None
     try:
         with NamedTemporaryFile(
-            "wb" if binary else "w",
-            encoding=None if binary else "utf-8",
+            "wb",
             dir=path.parent,
             prefix=f"{path.name}.",
             suffix=".tmp",

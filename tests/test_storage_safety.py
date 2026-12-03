@@ -3,12 +3,55 @@
 from __future__ import annotations
 
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
 import useorlose.storage as storage
-from useorlose.storage import atomic_write_json, backup_file
+from useorlose.storage import atomic_write_json, backup_file, dump_store_json
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (
+            {"z": {"b": 2, "a": 1}, "a": [2, 1]},
+            b'{\n  "z": {\n    "b": 2,\n    "a": 1\n  },\n  "a": [\n    2,\n    1\n  ]\n}\n',
+        ),
+        ({"text": "Café 😀"}, b'{\n  "text": "Caf\\u00e9 \\ud83d\\ude00"\n}\n'),
+        (
+            {"hours": [2.25, 0.125, 1.0, -0.0, 1]},
+            b'{\n  "hours": [\n    2.25,\n    0.125,\n    1.0,\n    -0.0,\n    1\n  ]\n}\n',
+        ),
+        ({}, b"{}\n"),
+    ],
+    ids=["order", "ascii-escapes", "number-spellings", "one-lf"],
+)
+def test_store_codec_and_atomic_file_match_independent_literals(tmp_path: Path, value: dict, expected: bytes) -> None:
+    assert dump_store_json(value).encode("utf-8") == expected
+    path = tmp_path / "payload.json"
+    atomic_write_json(path, value, overwrite=False)
+    assert path.read_bytes() == expected
+
+
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_values_produce_no_output_or_atomic_replacement(tmp_path: Path, number: float) -> None:
+    invalid = {"nested": [number]}
+    with pytest.raises(ValueError):
+        dump_store_json(invalid)
+
+    path = tmp_path / "payload.json"
+    with pytest.raises(ValueError):
+        atomic_write_json(path, invalid, overwrite=False)
+    assert list(tmp_path.iterdir()) == []
+
+    original = sha256(b'{"keep":true}\r\n').digest()
+    path.write_bytes(b'{"keep":true}\r\n')
+    with pytest.raises(ValueError):
+        atomic_write_json(path, invalid)
+    assert sha256(path.read_bytes()).digest() == original
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_atomic_write_json_rejects_overwrite_without_creating_temp_file(tmp_path: Path) -> None:

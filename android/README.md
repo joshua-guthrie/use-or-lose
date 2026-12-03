@@ -140,6 +140,7 @@ The shared core is pure standard-library Python — no pydantic or compiled depe
 Rules that every change must respect:
 
 - Reads use an immutable snapshot. Previews and confirmations share a fingerprint; a changed store forces a new review.
+- New ledger writes and generated or edited Python-bridge settings use the same `useorlose.storage.dump_store_json` encoder as the CLI: insertion order, two-space indentation, ASCII escapes, finite numbers and one final LF in UTF-8. Kotlin publishes the inner text unchanged. Opening a store does not reformat its files, and copied snapshots keep their bytes. The [SC2 handoff](implementation/briefs/storage-compatibility-plan.md#sc2-runnable-handoff--december-2-2026) records verification and pending device cases; raw Restore passthrough is a separate SC3 change.
 - Linked-year setup and reconciliation pass the full verified snapshot to the shared CLI planners. Reconciliation reviews all changed successors, then publishes their reviewed ledgers together when the plan token and store generation still match.
 - The day editor gets Add entry choices and editable-row eligibility from the Python bridge. Inactive rows remain visible and stay outside group replacement.
 - History binds corrections and deletions to the generation used to display the selected entry. A store change refreshes the entry and requires confirmation again.

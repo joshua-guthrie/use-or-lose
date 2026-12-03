@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import math
+from copy import deepcopy
 
 from useorlose.cross_year import AccountingError
 from useorlose.editing import (
@@ -24,6 +25,7 @@ from useorlose.editing import (
     replace_day_group,
 )
 from useorlose.read_api import dated_balance
+from useorlose.storage import dump_store_json
 from useorlose.transaction_model import TRANSACTION_CATEGORIES, TRANSACTION_DIRECTIONS
 from useorlose.validation import sanitize_text
 
@@ -185,7 +187,7 @@ def _edit_day(body: dict) -> tuple[dict, dict]:
     )
 
     before = sum(float(tx.get("hours", 0.0)) for tx in editable)
-    files = {f"leave_years/{year}.json": json.dumps(ledger, sort_keys=True)}
+    files = {f"leave_years/{year}.json": dump_store_json(ledger)}
     preview = {
         "kind": "edit_day",
         "year": year,
@@ -226,7 +228,7 @@ def _add_entry(body: dict) -> tuple[dict, dict]:
         status=status,
         source="manual",
     )
-    files = {f"leave_years/{year}.json": json.dumps(ledger, sort_keys=True)}
+    files = {f"leave_years/{year}.json": dump_store_json(ledger)}
     preview = {
         "kind": "add_entry",
         "year": year,
@@ -315,7 +317,7 @@ def _correct_entry(body: dict) -> tuple[dict, dict]:
         category=category,
         direction=direction,
     )
-    files = {f"leave_years/{year}.json": json.dumps(ledger, sort_keys=True)}
+    files = {f"leave_years/{year}.json": dump_store_json(ledger)}
     preview = {
         "kind": "correct_entry",
         "year": year,
@@ -362,11 +364,11 @@ def _delete_entry(body: dict) -> tuple[dict, dict]:
         raise AccountingError("INVALID_REQUEST", f"files contains invalid JSON: {exc}") from exc
     # Balance reads mutate their snapshot (synthesized accruals); compute on
     # a copy and serialize only the deleted ledger, never read adjustments.
-    candidate_files[f"leave_years/{year}.json"] = json.loads(json.dumps(ledger))
+    candidate_files[f"leave_years/{year}.json"] = deepcopy(ledger)
     leave_year_end = ledger.get("leave_year_end")
     entry_balance = _balance_for(candidate_files, year, entry_date, category) if entry_date else None
     year_end_balance = _balance_for(candidate_files, year, leave_year_end, category) if leave_year_end else None
-    files = {f"leave_years/{year}.json": json.dumps(ledger, sort_keys=True)}
+    files = {f"leave_years/{year}.json": dump_store_json(ledger)}
     preview = {
         "kind": "delete_entry",
         "year": year,

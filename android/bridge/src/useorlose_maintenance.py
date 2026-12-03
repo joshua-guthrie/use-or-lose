@@ -24,6 +24,7 @@ from useorlose.editing import (
     extend_expiring_lot,
     force_balance_entry,
 )
+from useorlose.storage import dump_store_json, remove_legacy_transaction_history
 from useorlose.validation import sanitize_text
 
 SCHEMA_VERSION = 1
@@ -94,7 +95,13 @@ def _config(body: dict) -> dict:
 
 
 def _files_out(files: dict[str, dict]) -> dict[str, str]:
-    return {name: json.dumps(value, sort_keys=True) for name, value in files.items()}
+    return {name: dump_store_json(value) for name, value in files.items()}
+
+
+def _changed_ledger(body: dict, year: int, ledger: dict) -> dict[str, str]:
+    """Don't turn an accounting no-op into a format-only generation change."""
+    name = f"leave_years/{year}.json"
+    return {} if ledger == json.loads(body["files"][name]) else {name: dump_store_json(ledger)}
 
 
 def _carryover_status(body: dict) -> tuple[dict, dict]:
@@ -190,7 +197,7 @@ def _force_balance(body: dict) -> tuple[dict, dict]:
         "target_hours": hours,
         **outcome,
     }
-    return _files_out({f"leave_years/{year}.json": ledger}), preview
+    return _changed_ledger(body, year, ledger), preview
 
 
 def _accrual_change(body: dict) -> tuple[dict, dict]:
@@ -215,7 +222,7 @@ def _accrual_change(body: dict) -> tuple[dict, dict]:
         "hours": hours,
         **outcome,
     }
-    return _files_out({f"leave_years/{year}.json": ledger}), preview
+    return _changed_ledger(body, year, ledger), preview
 
 
 def _starting_balance(body: dict) -> tuple[dict, dict]:
@@ -235,7 +242,7 @@ def _starting_balance(body: dict) -> tuple[dict, dict]:
         "category": category,
         **outcome,
     }
-    return _files_out({f"leave_years/{year}.json": ledger}), preview
+    return _changed_ledger(body, year, ledger), preview
 
 
 def _expiration_extend(body: dict) -> tuple[dict, dict]:
@@ -276,7 +283,7 @@ def _set_rules(body: dict) -> tuple[dict, dict]:
         merged.update(patch)
         updated_rules[category] = merged
     updated["rules"] = updated_rules
-    files = {"config.json": json.dumps(updated, sort_keys=True)}
+    files = {"config.json": dump_store_json(updated)} if updated != config else {}
     preview = {"kind": "set_rules", "categories": sorted(rules_patch.keys())}
     return files, preview
 
@@ -318,15 +325,23 @@ def _restore_plan(body: dict, apply: bool):
     summary["token"] = plan.preview_fingerprint
     summary["writes_fingerprint"] = hashlib.sha256(canonical_json(plan.writes)).hexdigest()
     summary["archive_kind"] = "archive"
-    return _files_out(plan.writes) if apply else {}, summary
+    # SC3 adds raw-entry passthrough. Until then, change the encoder only for
+    # ledgers materialized by this path, not imported settings or cache files.
+    writes = (
+        {
+            name: dump_store_json(value) if name.startswith("leave_years/") else json.dumps(value, sort_keys=True)
+            for name, value in plan.writes.items()
+        }
+        if apply
+        else {}
+    )
+    return writes, summary
 
 
 def _repair_plan(body: dict, apply: bool):
     """The legacy-opening repair (T-DATA-REPAIR-01) over the shared
     normalization; preview lists the changed files, apply returns them."""
     files = _parse_files(body)
-    from useorlose.storage import remove_legacy_transaction_history
-
     writes = {}
     preview_rows = []
     for name in sorted(files):
@@ -336,7 +351,8 @@ def _repair_plan(body: dict, apply: bool):
 
         ledger = copy.deepcopy(files[name])
         if remove_legacy_transaction_history(ledger):
-            writes[name] = json.dumps(ledger, sort_keys=True)
+            if apply:
+                writes[name] = dump_store_json(ledger)
             preview_rows.append({"file": name, "action": "normalize"})
     preview = {
         "kind": "repair",
@@ -344,8 +360,6 @@ def _repair_plan(body: dict, apply: bool):
         "ready": True,
         "token": "repair",
     }
-    if not apply:
-        writes = {}
     return writes, preview
 
 

@@ -14,6 +14,7 @@ import math
 from copy import deepcopy
 
 import useorlose.cross_year as cross_year
+from useorlose.config_models import Config
 from useorlose.cross_year import AccountingError, creation_plan_from, read_snapshot_year
 from useorlose.ledger import (
     accrual_hours_for_date,
@@ -22,36 +23,11 @@ from useorlose.ledger import (
     ensure_automatic_accruals,
     upsert_accrual_rate_change,
 )
-from useorlose.rule_defaults import DEFAULT_RULES
+from useorlose.storage import dump_store_json
 
 SCHEMA_VERSION = 1
 
 SETUP_REASON = "Balances as of Today \u00b7 leave year setup"
-
-_DEFAULT_DEFAULTS = {
-    "annual_leave_accrual_hours": 6.0,
-    "sick_leave_accrual_hours": 4.0,
-    "time_increment_hours": 0.25,
-    "workday_start": "07:00",
-    "workday_end": "15:30",
-    "lunch_start": "11:30",
-    "lunch_end": "12:00",
-    "normal_workdays": ["mon", "tue", "wed", "thu", "fri"],
-}
-
-_DEFAULT_HOLIDAYS = {
-    "allow_manual_override": True,
-    "cache_dir": "holiday_cache",
-    "cache_enabled": True,
-    "country": "US",
-    "enabled": True,
-    "fail_if_holidays_unavailable": False,
-    "ics_url": "https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/holidays.ics",
-    "include_observed_dates": True,
-    "mark_actual_and_observed": False,
-    "source_preference": "python_holidays",
-}
-
 
 def _error(code: str, field: str, message: str) -> str:
     return json.dumps(
@@ -65,19 +41,13 @@ def _error(code: str, field: str, message: str) -> str:
 
 
 def default_config(annual_accrual: float, sick_accrual: float, timezone: str) -> dict:
-    """The default config shape from the desktop Config model; the rules
-    section comes from the bundled DEFAULT_RULES and the parity gate locks
-    this shape against the CLI output."""
-    defaults = deepcopy(_DEFAULT_DEFAULTS)
-    defaults["annual_leave_accrual_hours"] = float(annual_accrual)
-    defaults["sick_leave_accrual_hours"] = float(sick_accrual)
-    return {
-        "schema_version": 1,
-        "user": {"display_name": "User", "timezone": timezone},
-        "defaults": defaults,
-        "holidays": deepcopy(_DEFAULT_HOLIDAYS),
-        "rules": deepcopy(DEFAULT_RULES),
-    }
+    """Build blank setup settings in the same field order as desktop init."""
+    config = Config()
+    config.user.timezone = timezone
+    config.defaults.annual_leave_accrual_hours = float(annual_accrual)
+    config.defaults.sick_leave_accrual_hours = float(sick_accrual)
+    config.holidays.source_preference = "python_holidays"
+    return config.model_dump()
 
 
 def _require_str(body: dict, field: str) -> str:
@@ -173,7 +143,7 @@ def _manual_create(body: dict) -> dict:
     config = _config(body)
     balances = _balances(body)
 
-    build_config = deepcopy(config) if config is not None else {"defaults": deepcopy(_DEFAULT_DEFAULTS)}
+    build_config = deepcopy(config) if config is not None else {}
     build_config.setdefault("defaults", {})["sick_leave_accrual_hours"] = sick_accrual
     ledger = cross_year.manual_ledger(
         year,
@@ -183,9 +153,9 @@ def _manual_create(body: dict) -> dict:
         pay_periods=pay_periods,
         config=build_config,
     )
-    files = {f"leave_years/{year}.json": json.dumps(ledger, sort_keys=True)}
+    files = {f"leave_years/{year}.json": dump_store_json(ledger)}
     if config is None:
-        files["config.json"] = json.dumps(default_config(annual_accrual, sick_accrual, timezone), sort_keys=True)
+        files["config.json"] = dump_store_json(default_config(annual_accrual, sick_accrual, timezone))
     return files, _preview(ledger)
 
 
@@ -215,7 +185,7 @@ def _carryover_create(body: dict) -> tuple[dict, dict]:
         start=start,
         pay_periods=pay_periods,
     )
-    files = {f"leave_years/{year}.json": json.dumps(target, sort_keys=True)}
+    files = {f"leave_years/{year}.json": dump_store_json(target)}
     preview = {
         "kind": "carryover",
         "year": year,
@@ -251,9 +221,7 @@ def _today_create(body: dict) -> dict:
 
     # Build with zero base rates; the configured rates become dated changes
     # effective Today, so nothing accrues before Today.
-    build_config = deepcopy(config) if config is not None else {
-        "defaults": deepcopy(_DEFAULT_DEFAULTS),
-    }
+    build_config = deepcopy(config) if config is not None else {}
     build_config.setdefault("defaults", {})["sick_leave_accrual_hours"] = 0.0
     ledger = cross_year.manual_ledger(year, start, 0.0, {}, pay_periods=pay_periods, config=build_config)
     ledger["annual_leave_accrual_hours"] = 0.0
@@ -295,9 +263,9 @@ def _today_create(body: dict) -> dict:
     initialization = ledger.setdefault("initialization", {})
     initialization["baseline_as_of"] = today
 
-    files = {f"leave_years/{year}.json": json.dumps(ledger, sort_keys=True)}
+    files = {f"leave_years/{year}.json": dump_store_json(ledger)}
     if config is None:
-        files["config.json"] = json.dumps(default_config(annual_accrual, sick_accrual, timezone), sort_keys=True)
+        files["config.json"] = dump_store_json(default_config(annual_accrual, sick_accrual, timezone))
     return files, _preview(ledger, today)
 
 

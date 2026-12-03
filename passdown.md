@@ -1,5 +1,23 @@
 # Use or Lose Android planning passdown
 
+## Storage plan SC2 landed (December 2, 2026)
+
+SC2 Option A is implemented and committed: one physical encoder
+(`useorlose.storage.dump_store_json` — insertion order, two-space indent,
+ASCII escapes, finite numbers only, one terminal LF) used by the desktop
+atomic writer AND the Android creation/editing/maintenance/repair bridge
+writes; Kotlin carries the inner text unchanged. Byte oracles and CLI-file
+comparisons pass, including edits to old CRLF ledgers; no fixture or golden
+rebased, Calendar keeps `03e9e175…`. See the
+[SC2 handoff](android/implementation/briefs/storage-compatibility-plan.md#sc2-runnable-handoff--december-2-2026)
+for the literal outputs and device rerun list. Verified: desktop
+`make check` 1212 passed / 5 skipped; Android clean assembly, 94 JVM tests
+and lint green; instrumentation APK built but device cases rerun once the
+emulator is on (creation/editing, History, maintenance, repair, Restore,
+private store). SC3 Restore raw-span/provenance and the acknowledgment
+screen, SC4 interchange, independent review, and SC1 native exclusion
+remain open.
+
 ## Storage plan SC1 landed (December 2, 2026)
 
 SC1 (desktop default-directory adoption) is a runnable desktop candidate
