@@ -6,4 +6,5 @@
     <cache-path
         name="backup"
         path="backup/" />
+    <cache-path name="leave-year-share" path="leave-year-share/" />
 </paths>

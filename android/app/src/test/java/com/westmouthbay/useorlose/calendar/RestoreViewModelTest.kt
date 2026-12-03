@@ -110,6 +110,7 @@ class RestoreViewModelTest {
         private fun plan(mode: String, snapshot: StorageSnapshot?, archiveIdentity: String, files: Map<String, String>) =
             this@RestoreViewModelTest.plan(mode, snapshot, archiveIdentity, files)
 
+        override suspend fun leaveYearExport(snapshot: StorageSnapshot, year: Int): String = error("unused")
         override suspend fun repairPreview(snapshot: StorageSnapshot): MaintenanceResult = error("unused")
         override suspend fun repairApply(snapshot: StorageSnapshot): MaintenanceResult = error("unused")
         override suspend fun carryoverStatus(year: Int?, store: StoreFiles, configJson: String?): com.westmouthbay.useorlose.core.CarryoverStatusResult =

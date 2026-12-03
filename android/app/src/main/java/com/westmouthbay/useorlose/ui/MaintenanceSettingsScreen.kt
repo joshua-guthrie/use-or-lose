@@ -58,6 +58,7 @@ fun MaintenanceSettingsScreen(
     onHelp: () -> Unit = {},
     shareBackupState: ShareBackupUiState? = null,
     onConfirmShareBackup: () -> Unit = {},
+    onShareLeaveYear: () -> Unit = {},
     onCancelShareBackup: () -> Unit = {},
     onCompleteShareHandoff: (Intent, Boolean) -> Unit = { _, _ -> },
 ) {
@@ -119,6 +120,7 @@ fun MaintenanceSettingsScreen(
                 onCancelShareBackup()
                 shareBackupNoticeVisible = true
             }, "settings_share_backup")
+            MaintenanceRow(stringResource(R.string.share_year_title), onShareLeaveYear, "settings_share_leave_year")
             if (shareBackupState?.loading == true) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator()

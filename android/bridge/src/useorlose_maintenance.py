@@ -1,15 +1,17 @@
-"""Android write-side maintenance adapter over the shared pure core.
+"""Android maintenance and leave-year export adapter over the shared pure core.
 
 Calls the same core functions the CLI uses for carryover status and
 acknowledgment (02.02), reconciliation previews, force balance, accrual
 changes and starting-balance corrections. This module only parses the
 request envelope, composes the pure builders over the store file map, and
-formats previews. The final store publish remains the Kotlin I04 writer.
+formats previews or encodes a selected stored ledger for export. The final
+store publish remains the Kotlin I04 writer.
 """
 
 from __future__ import annotations
 
 import json
+from datetime import date
 from hashlib import sha256
 
 from useorlose.cross_year import (
@@ -103,6 +105,42 @@ def _changed_ledger(body: dict, year: int, ledger: dict) -> dict[str, str]:
     """Don't turn an accounting no-op into a format-only generation change."""
     name = f"leave_years/{year}.json"
     return {} if ledger == json.loads(body["files"][name]) else {name: dump_store_json(ledger)}
+
+
+def _leave_year_export(body: dict) -> str:
+    year = body.get("year")
+    if type(year) is not int:
+        return _error("INVALID_REQUEST", "year", "year must be an integer.")
+    if not 1 <= year <= 9998:
+        return _error("INVALID_YEAR", "year", "Leave-year identifier must be between 1 and 9998.")
+    files = body.get("files")
+    if not isinstance(files, dict) or any(not isinstance(text, str) for text in files.values()):
+        return _error("INVALID_REQUEST", "files", "files must be an object of JSON strings.")
+
+    path = f"leave_years/{year}.json"
+    try:
+        ledger = read_snapshot_year(files, year)
+        # The shared shape check compares values; export also requires integer metadata.
+        if type(ledger["leave_year"]) is not int:
+            raise AccountingError("INVALID_LEDGER", f"Year metadata does not match {year}.json")
+        schema = ledger.get("schema_version", 1)
+        if type(schema) is not int or schema != 1:
+            raise AccountingError("INVALID_LEDGER", "Unsupported ledger schema_version.")
+        start, end = ledger.get("leave_year_start"), ledger.get("leave_year_end")
+        try:
+            first, last = date.fromisoformat(start), date.fromisoformat(end)
+            ordered = first.isoformat() == start and last.isoformat() == end and first <= last
+        except (TypeError, ValueError):
+            ordered = False
+        if not ordered:
+            raise AccountingError("INVALID_LEDGER", "Leave-year bounds must be ordered ISO dates (YYYY-MM-DD).")
+        text = dump_store_json(ledger)
+    except AccountingError as exc:
+        return _error(exc.code, path, str(exc))
+    except (TypeError, ValueError, OverflowError, RecursionError):
+        return _error("INVALID_LEDGER", path, f"Cannot export leave year {year}.")
+
+    return json.dumps({"schema_version": SCHEMA_VERSION, "ok": True, "result": {"text": text}}, sort_keys=True)
 
 
 def _carryover_status(body: dict) -> tuple[dict, dict]:
@@ -441,16 +479,19 @@ _OPERATIONS = {
 
 
 def maintain(payload: str) -> str:
-    """Run one maintenance operation and return the candidate files plus the preview."""
+    """Run one maintenance operation and return its result envelope."""
     try:
         body = json.loads(payload)
     except (TypeError, ValueError):
         return _error("INVALID_REQUEST", "request", "request must be a UTF-8 JSON string.")
     if not isinstance(body, dict):
         return _error("INVALID_REQUEST", "request", "request must decode to a JSON object.")
-    if body.get("schema_version") != SCHEMA_VERSION:
-        return _error("INVALID_REQUEST", "schema_version", "Unsupported schema_version.")
     operation = body.get("operation")
+    schema = body.get("schema_version")
+    if schema != SCHEMA_VERSION or (operation == "leave_year_export" and type(schema) is not int):
+        return _error("INVALID_REQUEST", "schema_version", "Unsupported schema_version.")
+    if operation == "leave_year_export":
+        return _leave_year_export(body)
     function = _OPERATIONS.get(operation) if isinstance(operation, str) else None
     if function is None:
         return _error("UNKNOWN_OPERATION", "operation", f"Unsupported operation: {operation}.")

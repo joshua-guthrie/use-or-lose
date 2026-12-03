@@ -4,15 +4,18 @@ import com.chaquo.python.Python
 import com.westmouthbay.useorlose.storage.StorageSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.time.LocalDate
 
 /**
  * The typed maintenance surface over the bridge module
  * `useorlose_maintenance`, which composes the same pure core functions the
  * CLI uses for carryover status/acknowledgment, reconciliation previews,
- * force balance, accrual changes and starting-balance corrections. All
- * calls run off the main thread and map failures to [CoreError].
+ * force balance, accrual changes and starting-balance corrections. It also
+ * encodes one stored leave year for export. All calls run off the main
+ * thread and map failures to [CoreError].
  */
 
 data class StoreFiles(val files: Map<String, String>) {
@@ -167,6 +170,8 @@ data class RestoreSummary(
 
 /** The maintenance surface (fakes in tests). */
 interface MaintenanceRead {
+    suspend fun leaveYearExport(snapshot: StorageSnapshot, year: Int): String
+
     suspend fun restorePreview(
         snapshot: StorageSnapshot?,
         archiveText: String,
@@ -234,18 +239,25 @@ interface MaintenanceRead {
 
 class MaintenanceBridge : MaintenanceRead {
 
-    private suspend fun invoke(request: JSONObject): MaintenanceResult = withContext(Dispatchers.IO) {
-        val payload = JSONObject(request.toString()).put("schema_version", 1)
+    private fun callEnvelope(request: JSONObject): JSONObject {
+        val payload = request.put("schema_version", 1).toString()
         val raw = try {
-            Python.getInstance().getModule("useorlose_maintenance").callAttr("maintain", payload.toString()).toString()
+            Python.getInstance().getModule("useorlose_maintenance").callAttr("maintain", payload).toString()
         } catch (error: Throwable) {
             throw CoreError.Unexpected("Maintenance call failed: ${error.message}", error)
         }
-        val envelope = try {
-            JSONObject(raw)
-        } catch (error: Exception) {
+        return try {
+            val tokens = JSONTokener(raw)
+            JSONObject(tokens).also {
+                if (tokens.nextClean() != '\u0000') throw JSONException("Trailing text after the envelope.")
+            }
+        } catch (error: JSONException) {
             throw CoreError.Unexpected("Maintenance bridge returned non-JSON text.", error)
         }
+    }
+
+    private suspend fun invoke(request: JSONObject): MaintenanceResult = withContext(Dispatchers.IO) {
+        val envelope = callEnvelope(request)
         if (!envelope.optBoolean("ok")) {
             throw CoreError.fromErrorObject(envelope.optJSONObject("error") ?: JSONObject())
         }
@@ -257,6 +269,30 @@ class MaintenanceBridge : MaintenanceRead {
             files[key] = filesObject.getString(key)
         }
         MaintenanceResult(files = files, preview = result.optJSONObject("preview") ?: JSONObject())
+    }
+
+    override suspend fun leaveYearExport(snapshot: StorageSnapshot, year: Int): String = withContext(Dispatchers.IO) {
+        val envelope = callEnvelope(
+            JSONObject()
+                .put("operation", "leave_year_export")
+                .put("year", year)
+                .put("files", StoreFiles(snapshot.files).toJson()),
+        )
+        val invalid = "Maintenance bridge returned an invalid leave-year export response."
+        if (envelope.opt("schema_version") != 1) throw CoreError.Unexpected(invalid)
+        when (envelope.opt("ok")) {
+            true -> envelope.optJSONObject("result")
+                ?.takeIf { !envelope.has("error") && it.length() == 1 }
+                ?.opt("text") as? String ?: throw CoreError.Unexpected(invalid)
+            false -> {
+                val error = envelope.optJSONObject("error")
+                if (envelope.has("result") || error == null ||
+                    listOf("code", "field", "message").any { error.opt(it) !is String }
+                ) throw CoreError.Unexpected(invalid)
+                throw CoreError.fromErrorObject(error)
+            }
+            else -> throw CoreError.Unexpected(invalid)
+        }
     }
 
     private suspend fun restore(

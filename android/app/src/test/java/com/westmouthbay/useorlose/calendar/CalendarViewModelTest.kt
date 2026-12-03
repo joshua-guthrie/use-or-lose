@@ -494,6 +494,8 @@ class CalendarViewModelTest {
     )
 
     private open class FakeMaintenance : com.westmouthbay.useorlose.core.MaintenanceRead {
+        override suspend fun leaveYearExport(snapshot: StorageSnapshot, year: Int): String = error("unused")
+
         override suspend fun repairPreview(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
         ): com.westmouthbay.useorlose.core.MaintenanceResult =

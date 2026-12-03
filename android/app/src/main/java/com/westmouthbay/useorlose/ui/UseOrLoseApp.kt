@@ -86,6 +86,9 @@ import com.westmouthbay.useorlose.calendar.RepairViewModel
 import com.westmouthbay.useorlose.calendar.RestoreViewModel
 import com.westmouthbay.useorlose.calendar.ReportsViewModel
 import com.westmouthbay.useorlose.calendar.ShareBackupViewModel
+import com.westmouthbay.useorlose.calendar.ShareLeaveYearScreen
+import com.westmouthbay.useorlose.calendar.ShareLeaveYearViewModel
+import com.westmouthbay.useorlose.share.ReportExporter
 import com.westmouthbay.useorlose.calendar.YearOverYearScreen
 import com.westmouthbay.useorlose.calendar.YearOverYearViewModel
 import com.westmouthbay.useorlose.ui.HelpScreen
@@ -208,6 +211,10 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     val restoreViewModel: RestoreViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = RestoreViewModel.factory(dependencies),
+    )
+    val shareLeaveYearViewModel: ShareLeaveYearViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = ShareLeaveYearViewModel.factory(dependencies),
     )
     val dataViewModel: DataViewModel = viewModel(
         viewModelStoreOwner = activity,
@@ -675,6 +682,31 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onBack = { navController.popBackStack() },
                 )
             }
+            composable(AppRoutes.SHARE_LEAVE_YEAR) { entry ->
+                LaunchedEffect(entry.id) {
+                    shareLeaveYearViewModel.load(entry.id)
+                }
+                ShareLeaveYearScreen(
+                    viewModel = shareLeaveYearViewModel,
+                    onBack = {
+                        shareLeaveYearViewModel.cancel()
+                        navController.popBackStack()
+                    },
+                    onLaunch = { attachment ->
+                        val launched = runCatching {
+                            activity.startActivity(
+                                ReportExporter.chooser(activity, attachment.intent, R.string.share_year_chooser),
+                            )
+                        }.isSuccess
+                        if (launched) {
+                            shareLeaveYearViewModel.cancel()
+                            navController.popBackStack()
+                        } else {
+                            shareLeaveYearViewModel.onLaunchFailed(attachment)
+                        }
+                    },
+                )
+            }
             composable(AppRoutes.HELP) {
                 HelpScreen(
                     onBack = { navController.popBackStack() },
@@ -771,6 +803,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onRepair = { navController.navigate(AppRoutes.REPAIR) },
                     onHelp = { navController.navigate(AppRoutes.HELP) },
                     onRestoreBackup = openRestorePicker,
+                    onShareLeaveYear = { navController.navigate(AppRoutes.SHARE_LEAVE_YEAR) },
                     shareBackupState = shareBackupState,
                     onConfirmShareBackup = { shareBackupViewModel.share(dependencies.timeSource.today()) },
                     onCancelShareBackup = shareBackupViewModel::cancel,
