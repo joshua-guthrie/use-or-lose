@@ -1,5 +1,36 @@
 # Use or Lose Android planning passdown
 
+## Storage plan SC0 control record (December 2, 2026)
+
+The storage-compatibility plan is owner-approved (`6ce8e8b`). SC0
+implementation-base checks and the coder-admissible control runs are done:
+
+- Base verified: `c70c297` (I04 recovery), `a7020ce`/`4d1dbc9`/`66ab207`
+  (reviewed I17 restore), `5f6dba8`/`f116265` (historical fixtures) are all
+  ancestors of `master`.
+- Focused desktop control suites: 155 passed
+  (`test_android_historical_storage`, `test_config_default_data_dir`,
+  `test_storage_safety`, `test_datastore_locking`,
+  `test_leave_year_creation_carryover`, `test_carryover_status`,
+  `test_read_api`, `test_export_import`, `test_import_merge`,
+  `test_parental_properties`, `test_set_day`, `test_corrections`,
+  `test_android_history_bridge`).
+- Full `make check`: **1113 passed / 3 skipped** — now includes the new
+  scratch-only control harness `tests/test_storage_read_immutability.py`
+  (pinned fixture read sweeps through the shared facade, an import-plan
+  preview, and a rejected out-of-year correction all leave on-disk bytes
+  byte-identical).
+- Android JVM: 94 passed.
+- Pinned fixture tree digests re-verified in scratch (no regeneration):
+  calendar-2026 `03e9e175…`, history-2027 `f888acc3…`,
+  editable-day-2026 `372b4c72…`, calendar-markers `d60bd8d0…` — all match.
+
+Next: Sol freezes the SC0 contracts (adoption-marker durability and native
+rename proof, codec byte oracles, Restore span/provenance interfaces, the
+acknowledgment-screen mockup, SC4 evidence inputs); the device sweep and
+SC1–SC3 implementation follow the checkpoint split in the plan. The
+emulator stays off for the owner's work session.
+
 ## Owner decisions for the storage-compatibility plan (December 2, 2026)
 
 The owner approved the
