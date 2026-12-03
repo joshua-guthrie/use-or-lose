@@ -10,11 +10,13 @@ Start with the [milestones and dependencies](../../specification/chapters/06-del
 | [I04 Private JSON store](I04-private-store.md) | Complete. No-backup canonical store, pinned generation identity, single writer and recovery pass unit and device suites. [QA report](../../qa/reports/I04.md) |
 | [I05 Calendar navigation and balances](I05-calendar.md) | Detailed handoff draft. I01–I04 supply the pinned source, actual module paths, bridge calls, and run settings. |
 | [I06-02 Start with Today’s balances](I06-02-today-balances.md) | Adds a dated starting point after I06-01 provides independent setup. |
-| [Final-candidate review dispositions](final-candidate-dispositions.md) | Repair order, finding IDs, verified baseline, and remaining owner decisions. |
+| [Final-candidate review dispositions](final-candidate-dispositions.md) | Repair order, finding IDs, verified baseline, and answered owner decisions. |
 | [I04 follow-up · Private generation recovery](I04-recovery-hardening.md) | Verify complete generations, block writes during recovery, and wire the recovery screen. |
 | [I06–I10 follow-up · Reviewed ledger writes](I06-I10-reviewed-ledger-writes.md) | Bind setup and Force Balance to the reviewed base and share linked-year planning with the CLI. |
 | [I16–I17 follow-up · Backup and restore](I16-I17-backup-restore-follow-up.md) | Correct the backup handoff and apply only an exact reviewed restore plan. |
 | [I19 follow-up · Upgrade and parity](I19-storage-upgrade-and-parity.md) | Safe adoption of legacy desktop defaults and candidate-bound historical fixture evidence. |
+| [Storage compatibility](storage-compatibility-plan.md) | Owner-approved December 2, 2026. Resume at planner-led SC0; bounded test/harness work only as admitted. |
+| [Share leave year (bare ledger)](share-leave-year.md) | Owner-approved product scope; separate follow-up after SC2, not part of SC0–SC4. |
 | [Inputs by milestone](milestone-inputs.md) | Source anchors, acceptance families and handoffs for I01–I20. |
 | [Implementation brief template](template.md) | Required for each bounded implementation task, including splits within a milestone. |
 

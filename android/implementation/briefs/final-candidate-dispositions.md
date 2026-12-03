@@ -26,7 +26,7 @@ existing approved acceptance requirements and need bounded briefs when
 selected. Report scope reductions, replacement of a required path, and
 desktop/Android format changes need approval in the governing spec.
 
-## Owner decisions still needed
+## Questions at the December 1 review (superseded)
 
 | Decision | Recommended disposition |
 | --- | --- |
@@ -37,38 +37,42 @@ desktop/Android format changes need approval in the governing spec.
 
 ## Owner decisions (answered December 2, 2026)
 
-All four open decisions are now owner-decided; the planner writes the
-storage-compatibility implementation plan from these answers.
+All four decisions and the brief's follow-up sign-offs are answered. The owner
+approved the [storage-compatibility implementation plan](storage-compatibility-plan.md)
+on December 2, 2026. **Next step:** planner-led [SC0](storage-compatibility-plan.md#sc0--freeze-the-contract-and-test-baseline)
+freezes the governing docs, interfaces and baseline; coder can begin its admitted
+test-only starter slice. [Approval record](../../specification/passdowns/32-storage-compatibility-approved-2026-12-02.md)
 
-1. **Default-path adoption trigger.** Any CLI use — read or write —
-   performs the legacy `fedleave` → `use-or-lose` data-directory adoption
-   (the approved exception to the "reads don't move" default), as does the
-   first ordinary GUI session. Both directories existing: use the new one
-   and remove the old one (never silently merge); when the new store is
-   empty and the legacy store holds data, adopt from legacy instead of
-   deleting it. A failed move starts with the new directory, shows a
-   warning, and never deletes the old data. The change is
-   desktop/shared-core (Python library/CLI), planner-led, with a full unit
-   test matrix: all platform paths, read and write triggers, both-exist
-   with data, empty-new adoption, failed move, idempotency,
-   byte-preservation and the warning surface.
+1. **Default-path adoption trigger.** Every CLI command that touches the default
+   store — read or write — attempts adoption first, as does the first ordinary
+   default-store GUI session. Metadata-only help, version, discovery and
+   store-independent update checks stay read-only and do not adopt. In ordinary
+   verified collisions use new and remove old without merging; adopt material
+   legacy data instead if new is empty, including scaffold-only. Preserve and
+   warn on a failed or unsafe move; start on new only when safe, with the
+   protection and fallback-write rules in SC1. Require native Linux/Windows
+   proof and the approved resolver, trigger, collision, failure and byte matrix.
 2. **First-use legacy restore without a config.** Stage the blank-setup
    config defaults in the Restore review (not applied silently). After
-   apply, show a warning that the backup had no saved settings and the app
-   is using defaults, with the navigation path to Settings → Preferences
-   (warning clears when the user opens it; the planner proposes the exact
-   lifecycle in the brief). Imported dates, accruals, balances and any
-   policy recorded inside the ledgers stay authoritative and byte-identical;
-   uncovered coverage (for example FMLA history) stays unknown/incomplete.
-   Unit tests: planner staging exactness, untouched imported content,
-   config-bearing no-op, JVM warning state machine, device acceptance flow.
+   a verified apply that actually staged defaults, show one dedicated
+   acknowledgment screen explaining that the file had no saved settings and
+   pointing to Settings → Preferences. The user taps **OK** to continue to
+   Calendar; the screen is not persisted or replayed and a Preferences visit
+   is not required. Imported dates, accruals, balances and recorded policy
+   stay authoritative; unchanged bare text or embedded object spans pass
+   through verbatim, and only genuinely changed content is re-encoded and
+   disclosed. Uncovered coverage (e.g. FMLA history) stays unknown. Test exact
+   staging and passthrough, config-bearing controls, and the JVM/device
+   acknowledgment flow.
 3. **Physical write serialization — Option A.** The Android bridge
    serializes modified ledgers through the exact same shared serializer as
-   the desktop CLI so every platform writes byte-identical JSON; owners
+   the desktop CLI so every platform writes byte-identical LF JSON; owners
    copy `.json` files between Android and desktop in any order. Untouched
    files keep exact-hash assertions. The brief must include a direct
    file-copy interchange test (copy ledgers each direction; both apps open
-   and edit them).
+   and edit them). SC4 extraction stays test-only; the owner-approved Android
+   [Share leave year](share-leave-year.md) Sharesheet action is a separate
+   milestone after SC2.
 4. **Previous Android package data.** The old `com.westmouthbay.fedleave`
    package was never installed anywhere (it could not run by then), so no
    cross-package data transfer is needed and the item is closed.

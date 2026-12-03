@@ -1,0 +1,471 @@
+# Storage compatibility · implementation plan
+
+**Owner-approved December 2, 2026 — implementation authorized per checkpoints.**
+Planning base: `98010e61bb0e8392832f850b077e052b5b013ba2`, Android spec v1.4.
+The [December 2 owner answers](final-candidate-dispositions.md#owner-decisions-answered-december-2-2026)
+and [brief sign-offs](#owner-sign-offs-answered-december-2-2026) govern where
+they supersede [DD-I04-01](../../specification/detailed-design/DD-I04-01-storage-compatibility.md)
+and the older [I19 upgrade brief](I19-storage-upgrade-and-parity.md). The
+[November 30 policy](../../../passdown.md#storage-compatibility-policy-november-30-2026)
+requires new builds to read older data and current desktop GUI, CLI and Android to
+interchange JSON in both directions. A path rename, an Android snapshot digest and
+a portable schema version are three different things.
+
+Sol leads R3 (migration, canonical writes, restore, generation policy and release
+verdicts). Coder may implement the bounded test harness, reports and UI wiring
+identified below after Sol freezes their contracts and admits the work; changes
+to R3 behavior stay with Sol. Each checkpoint ends with a runnable subset and a
+handoff. No Android cross-package work: `com.westmouthbay.fedleave` was never
+installed, and I04-FC02's old-package question is closed. Keep ordinary same-package
+update, recovery and reinstall/portable-restore verification.
+
+## SC0 · Freeze the contract and test baseline
+
+**Owner: planner (R3).** The owner decisions are closed. Update
+DD-I04-01, the I19 and I16–I17 follow-up briefs, and the applicable normative
+desktop architecture, Android storage/compatibility and Restore screen chapters.
+Mark the superseded startup, collision, restore and physical parity rules as such;
+do not rewrite dated evidence. Confirm that I04 verified-generation recovery
+(`c70c297`) and reviewed I17 restore (`a7020ce`, `4d1dbc9`, `66ab207`) are in the
+implementation base. Run the existing history/restore/recovery and fixture suites
+as a control. Do not reopen or redesign those flows to do this work.
+
+**Technical freeze before behavior work.** Pin the adoption marker's identity,
+durability, retirement and retry rules, the native lock/rename proof plan and
+the fault seams (SC1); pin the shared codec interface and literal byte oracles (SC2); pin
+the span-reader bounds, provenance/write-hash contract and verified completion
+handoff, and review the acknowledgment-screen mockup (SC3). Pin the platform
+runners and evidence inputs for SC4. These are planner-owned execution details,
+not outstanding owner sign-offs. Escalate only if evidence requires a departure
+from the approved behavior.
+
+**Starter coder slice.** On the pinned base above, run the existing control
+suites and prepare scratch-only hash/fixture harness plumbing in
+`tests/test_android_historical_storage.py` and `StoreCoordinatorTest.kt` using
+the manifest below. Compare the existing expected values and hashes; report
+failures or missing environments, not revised expectations. No production
+seams, fixture changes or new R3 behavior in this slice. Run the focused host
+control from repo root and the JVM control from `android/` (JDK 21, Python 3.13
+venv on `PATH`):
+
+```sh
+QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q tests/test_android_historical_storage.py tests/test_android_history_bridge.py tests/test_import_merge.py
+```
+
+```sh
+./gradlew :app:testDebugUnitTest --tests '*StoreCoordinatorTest' --tests '*RestoreArchiveTest'
+```
+
+Planner freezes the remaining test interfaces and admits later slices. The
+baseline control is not evidence that SC1–SC3 behavior has landed.
+
+### Storage-generation policy and permanent regression gate
+
+- **Portable format:** keep schema-v1 paths, types and leave-year identity; preserve
+  stored dates, pay periods, IDs, balances, lot and parental provenance, rules,
+  cache and compatible additive fields. Existing supported shapes (including bare
+  leave-year JSON) are detected and validated by the shared reader/planner. Missing
+  coverage stays unknown. Reads, recovery inspection, cancel and rejected writes
+  never rewrite JSON. SC1 is a narrowly scoped directory operation, not schema
+  migration. Only an expressly supported reviewed import/repair may normalize
+  legacy audit data; preserve source/recovery bytes. A path or codec change alone
+  does not bump the schema. Reject an unsupported future format before publication.
+- **Private Android storage:** `storage/Store{Coordinator,Candidate,Validator,Digest,Io,Paths,Models}.kt`
+  stays the single reviewed-generation boundary: strict UTF-8, canonical paths,
+  expected-base compare and verified digest, atomic pointer publication, previous
+  verified generation retained. Reads do not convert even an older phone-written
+  snapshot. On incompatible or damaged data, preserve bytes and use the existing
+  recovery state, not an empty replacement. Do not export pointers, digests as
+  schema identifiers, UI state or journals in portable backups.
+- **Future incompatible change:** require a Sol design and owner decision before a
+  new schema is emitted. Document supported reader/writer versions, what an older
+  reader can reject or still read, rollback/recovery and exact losslessness limits.
+  Add an old-reader-compatible export if needed to keep the declared interchange
+  contract, or seek explicit approval before changing that contract. Introduce
+  readers and historical fixtures before enabling any new writer; convert a reviewed
+  candidate with a verified original and atomic/recoverable commit, never in-place
+  on open. Retain fixtures for every supported storage generation; add, never
+  silently rebase the only copy of a historical input.
+
+**Gate ownership and files:** planner owns the assertions and go/no-go; coder adds
+bounded cases to `tests/test_android_historical_storage.py`, the Android `StoreCoordinatorTest.kt`
+and packaged bridge/device suites. Reuse `android/qa/fixtures/compatibility.manifest.json`
+and `build_calendar_fixture.py` from `5f6dba8`/`f116265`. The existing desktop CI
+matrix already runs pytest; keep the history gate in normal pytest (no remote Git
+or release download needed). Make the private-generation subset part of normal JVM
+tests and the real bridge/open/edit checks mandatory in connected/release QA. Keep
+any extra assets in test sources only (`android/app/build.gradle.kts` if needed).
+
+| Gate case | Required regression |
+| --- | --- |
+| GEN-01 Original schema-v1 / pre-rename default | Pin the per-file hashes and tree digest. Read untouched on desktop and Android; at `2026-01-16` (`America/New_York`) Calendar 2026 remains 90 h annual / 20 h sick. Test physical adoption with SC1 rather than only a direct read of an explicit legacy path. |
+| GEN-02 Bare ledger and old audit rows | Keep the bare input hash, support Android first-use via SC3, and assert exact bytes with no normalization. For the separate legacy audit overlay, assert the documented normalization and surviving IDs on reviewed apply/repair, the original input hash, and idempotence; no read-time cleanup. |
+| GEN-03 Linked successor/additive field | Manifest case affects 2026 and 2027; verify explicit ancestry, preserved IDs, cache, `Café` and `2.25` field after restore and after a supported edit. Hash untouched predecessor and cache. |
+| GEN-04 Unsupported / damaged | Keep the pinned future archive case (`INVALID_LEDGER` today, empty writes). Include a future ledger version, pointer mismatch, missing/corrupt generation members, and failures on both sides of pointer publication. No replacement, input deletion or ordinary write in `Recoverable`; recover only a verified choice. |
+| GEN-05 Backward and mutual reads | Read historical release inputs and existing Android sorted-write generations with current apps; no automatic rewrite. Run SC4 archive and loose-file interchange separately; check parsed accounting and raw bytes independently. |
+
+Use the manifest's source commits, input hashes, clock, overlays and expected
+results as the fixture contract, including Calendar digest
+`03e9e1757f73015b356b900703a13a88390e854f274c7bce78bd2f9f00c7aea9` and linked
+History digest `f888acc3aea0235570bc0a4c9729ed12ed537886ecfc82401b20d4ac2343959f`.
+Any new case records source/build, recipe, hashes, applicable readers, expected
+values and whether normalization is intended. Gate failures block integration;
+do not change expectations just to turn parity green.
+
+## SC1 · Desktop default-directory adoption (decision 1)
+
+**Owner: planner (R3); coder may add isolated matrix/Qt harness cases.** Before
+rolling out, prove native Linux and Windows locking and namespace behavior on
+scratch directories with the archived pre-rename writer as well as the candidate.
+
+### Entry points and directory rules
+
+1. Keep `src/useorlose/config.py::get_default_data_dir` pure. Factor one platform
+   parent resolver; form exactly the sibling pair `fedleave`, `use-or-lose`. An
+   explicit `--data-dir` or GUI setting takes precedence over
+   `USE_OR_LOSE_MCP_DATA_DIR`, then the platform default. An explicit override or
+   trusted MCP child selects its own store and **bypasses** adoption, even if it
+   names one of the default paths. `USE_OR_LOSE_MCP_DATA_DIR` currently selects a
+   path (set by `mcp/policy.py`); there is no eager adoption behind it.
+   Replace the stale comment in `config.py` and the no-migration startup comment
+   in `cli_app.py`; do not activate from config loads or module import, and do not
+   call `migrate_leave_year_files` to move a directory. A3 (scope only): macOS is
+   out of scope for acceptance and installer gates. Derive the sibling pair
+   from the path returned by the existing pre-rename non-Windows resolver
+   branch; no `~/Library/Application Support` scan.
+2. Put the CLI hook in `locking.py::LockedCommand.invoke` after effective CLI path
+   arguments are parsed, **before** `import-data`'s early dispatch, creation
+   preflight and any store lock/read. Verify recursive registration via
+   `cli.py::coordinate_commands`. Every default-store use triggers, including
+   reads, `export-data`, `--preview`, `import-data --dry-run` and recovery; afterward
+   each leaf runs its existing read/write/recovery contract on the selected new
+   root. For help/version/discovery and other metadata-only entry points, see A1.
+3. Use one adoption service (new `src/useorlose/default_store.py`) from
+   `src/useorlose_gui/app.py::main` and `src/useorlose_analytics/app.py::main` after
+   settings/arguments resolve and before window startup loads or child requests.
+   Wire `useorlose_gui/main_window.py` and `backend.py` to pass the already selected
+   path to data subprocesses, without writing it back as a custom preference.
+   Keep smoke and custom-store sessions out of adoption and hold no lock across
+   a GUI event loop or subprocess. A failed move must reach the Qt user, not get
+   swallowed as successful backend stderr.
+4. Under a stable per-parent OS-backed adoption lock recheck both names and their
+   identities without following symlinks/junctions. Acquire in order: parent,
+   legacy `.fedleave.lock` (confirmed in `4ece606^`), current `.useorlose.lock`;
+   never acquire the parent while holding a leaf lock. Explicit commands still
+   take their normal per-store locks; verify they cannot race a root replacement
+   (including explicit selection of legacy). Do not use the root-creating
+   `datastore_lock` for presence tests or unlink a live lock file. Prove atomic
+   no-clobber same-parent rename while exclusion holds. Test Windows sharing and
+   rename with native processes, including a waiter that opened the old lock before
+   the cutover; a wait on a moved lock file is not proof of safe exclusion. Do not
+   close a lock and rename in an unprotected gap, use cross-volume copy/delete,
+   or claim protection from an old writer that never honored a compatible lock.
+   If exclusion or atomic rename cannot be proved, preserve and warn at runtime;
+   lack of a proven-safe native rename blocks release (A2).
+5. With no legacy root, return the new path without creating anything. With only
+   a legacy directory, atomically move it intact, including config, ledgers,
+   backups, cache, journals and unknown files. No normalization or merge. A new
+   directory containing only empty known scaffolding is empty; any file outside
+   recognized lock metadata, including a backup, journal or unknown payload, is
+   material. For empty-new + material-old, clear only verified empty scaffolding
+   under coordination (or move it aside for rollback), then adopt the old tree.
+   For an ordinary two-store collision, keep the new store and remove the old
+   root including its backups, with no merge or hidden retained copy. To separate
+   the decision from recursive deletion, atomically detach the checked old root
+   to a private same-parent cleanup name, then purge only that detached tree.
+   Verify cleanup identity, report incomplete cleanup, never follow links, and
+   never apply a cleanup retry to a recreated `fedleave`.
+   If both are empty keep the new scaffold and remove the verified old scaffold.
+6. On a failed/unsafe move, start on the **new** path and warn with both paths,
+   preservation status and next steps (close other sessions and retry, or select
+   the legacy path explicitly). Do not delete from legacy or read it as fallback.
+   Use stderr without disturbing CLI `--json` stdout/exit semantics of the leaf;
+   use a visible startup notice in both GUIs. Protect a failed source across runs:
+   if a fallback session creates new data, a later run must not treat that legacy
+   tree as a fresh collision to purge. Record a durable, identity-bound intent in
+   the parent before an adoption attempt; a failure or unresolved intent protects
+   that source across restart. Retry adoption automatically only while new is
+   absent or empty. If protection cannot be recorded, allow reads on a safe new
+   path but refuse the unprotected fallback write with a diagnostic. If the new
+   path itself is unsafe, report the error rather than follow it or substitute the
+   old path. Failed detach and ambiguous roots are preservation cases too (A2).
+
+### Decision 1 test matrix
+
+Use temporary homes/overrides exclusively. Run the unit path table host-independently
+with mocked platform, env and home; assert the exact pair and that resolution creates
+nothing. Test the expected result on both leaves, not just the parent.
+
+| Case | Setup | Selected parent (append `fedleave` / `use-or-lose`) |
+| --- | --- | --- |
+| PATH-01 | Linux with `XDG_DATA_HOME` and `HOME` | `XDG_DATA_HOME` |
+| PATH-02 | Linux, unset/empty XDG, set `HOME` | `$HOME/.local/share` |
+| PATH-03 | Linux, unset/empty XDG and HOME | `Path.home()/.local/share` |
+| PATH-04 | Windows (`win32`), `LOCALAPPDATA` and XDG set | `%LOCALAPPDATA%` |
+| PATH-05 | Windows, unset/empty `LOCALAPPDATA`, set XDG | `XDG_DATA_HOME` |
+| PATH-06 | Windows, both unset/empty, conflicting `HOME` | `Path.home()/AppData/Local` |
+| PATH-07 | Generic non-Windows resolver branch (mocked), XDG / HOME only / neither | Same three non-Windows branches as PATH-01–03; no OS-specific acceptance obligation. |
+| PATH-08 | Precedence with CLI/GUI explicit and MCP overrides | Explicit > MCP > default. Explicit/MCP act only on the selected store; no adoption or inspection of its peer for adoption, even when the selected path is a default leaf. |
+
+| Case / layer | Input and action | Required outcome |
+| --- | --- | --- |
+| ADOPT-01 unit | Neither root, or new-only (run empty and populated) | No creation, move, purge or warning; repeated resolution unchanged. |
+| ADOPT-02 unit + CLI | Legacy only: pinned History tree plus backup, opaque file and journal for physical check; first `years --json` on a ready copy, `init --preview`/export and import dry-run on separate ready copies | Adoption occurs before first read; no other store write from reads/previews. New has intact copied-by-rename bytes and years; old name gone. With journal, move it intact and retain existing recovery-required behavior. |
+| ADOPT-03 unit + CLI | Legacy only; first `add` against the historical year, then `import-data` apply on a separate copy | Command acts on new root and sees migrated records; only reviewed writes and normal lock/backup artifacts differ from adopted input. No legacy recreation. |
+| ADOPT-04 unit + CLI/Qt | Both populated; distinct rows, years, config, cache and backups | New is authoritative and unchanged on read; old is removed, no union, no data copied from old. Assert cleanup and preserve unrelated siblings. |
+| ADOPT-05 unit + CLI/Qt | Literal empty-new, then scaffold-only new; old populated; both-empty control | Populated old adopted exactly in the first two cases. Both empty: retain new and remove only the old scaffold. A material-only file in new is not empty. |
+| ADOPT-06 unit + CLI/Qt | Inject rename denied, target-appeared, or I/O failure; repeat empty-new failure, failed detach and inability to durably record intent | Use safe new, old payload hashes unchanged, no copy/delete fallback. `--json` parses without warning text; actionable path/reason in stderr or visible Qt startup warning. Test later retry on empty new, protected legacy on populated fallback, and write refusal when protection cannot be recorded. |
+| ADOPT-07 unit | Symbolic link/broken link, junction, regular-file root, unreadable root, identity change during recheck, ambiguous or unsafe collision | Do not follow, classify as empty, or destructively clean; preserve and diagnose. If cleanup after an authorized detach fails, only that detached tree is eligible for retry. |
+| ADOPT-08 unit + process | Repeat after move and successful old-root removal; interrupt after detach and before purge | Idempotent path and byte hashes, no second adoption, no duplicate success notice. Scope resumed cleanup to the original detached tree, including test with an unrelated recreated old root. |
+| ADOPT-09 native processes | Two simultaneous candidate defaults; hold legacy writer/read lock or destination writer; queued old writer and Windows open handles | At most one adoption; never move/delete under an active legacy/new writer or clobber a raced target, and no lock inversion. Unsafe/busy branches use the warning/preservation contract. Verify actual behavior on Windows and Linux, not just mocked `sys.platform`. |
+| ADOPT-10 integration | Calendar and standalone Analytics ordinary launch, then restart; custom GUI, smoke, explicit CLI/MCP commands; discovery, `--help`, per-command `help`, `--version` and store-independent update controls | First ordinary default session adopts before first snapshot, displays correct data and no migration retry by each child. Overrides/probes leave default data untouched per A1. Test MCP subprocess cannot adopt even for read or mutation. |
+
+Test files: extend `tests/test_config_default_data_dir.py`,
+`tests/test_datastore_locking.py`, `tests/test_gui_backend.py`,
+`tests/test_analytics_gui.py`, `tests/test_mcp_execution.py`; add
+`tests/test_default_store_adoption.py` with subprocess and fault seams. Compare
+SHA-256 by relative path for the full payload before/after, including noncanonical
+files and exact line endings; assert lock/control files separately. Run real
+installed Linux and Windows GUI upgrade tests with a disposable profile in SC4.
+
+## SC2 · One physical ledger serializer (decision 3, Option A)
+
+**Owner: planner (R3); coder may build parity test plumbing.** Extract a pure
+text encoder in `src/useorlose/storage.py` (e.g. `dump_store_json`). Use it in
+`atomic_write_json` (therefore `write_json` and the CLI create/import paths), and
+from the bridge for newly produced ledger content. Preserve desktop insertion
+order, two-space indentation, ASCII escapes, rejection of non-finite numbers,
+UTF-8 bytes with one terminal LF. New encoded writes use LF on every platform
+(A5); write bytes using the existing atomic primitive, without text-mode
+newline translation. Old CRLF files remain untouched until normally edited,
+when the changed file is rewritten with LF. No reformat sweep or schema bump.
+`write_json` still performs parental validation/backups; do not call it in Android
+with a temporary fake datastore. Keep validation/accounting at the existing
+planners and bind candidate data to the same reviewed generation on apply.
+
+- Replace **inner file** `json.dumps(..., sort_keys=True)` calls in
+  `android/bridge/src/useorlose_editing.py` (Edit day, Add, Correct, Delete),
+  `useorlose_creation.py` (Manual, Today, Carryover) and
+  `useorlose_maintenance.py` (Force Balance, rates, openings, expiry extension,
+  carryover acknowledgment/chain reconciliation, explicit repair, synthesized
+  import/merge writes). Use the same encoder for newly generated config from
+  blank setup/SC3 and maintenance, without converting imported/unchanged config
+  or caches merely for style. Leave sorted bridge envelopes and
+  `importing.canonical_json` semantic hashing alone. A copied snapshot and a
+  byte-preserving Restore entry are not new encodings.
+- Verified: `android/app/build.gradle.kts::prepareBridgePython` already includes
+  `storage.py`, `storage_guard.py`, `parental.py`, `config_models.py`, `importing.py`
+  and all three bridge adapters. Keeping the encoder in `storage.py` requires no
+  new bundle dependency. Prove a clean APK uses the shared source; do not add Qt,
+  Typer, Rich, pydantic, or a second encoder. Kotlin carries inner UTF-8 text
+  unchanged to `StoreCandidate` and `StoreCoordinator`; do not pass ledgers through
+  Kotlin `JSONObject.toString()`.
+- Test `tests/test_storage_safety.py`, `tests/test_android_history_bridge.py`,
+  new host bridge parity cases and Android `CreationBridgeTest.kt` plus
+  `DayEditFlowTest.kt`, `HistoryFlowTest.kt`, `MaintenanceFlowTest.kt`,
+  `PrivateStoreTest.kt` as applicable. Compare the CLI file on disk to bridge
+  output and to the verified device snapshot for equivalent supported actions on
+  **identical input bytes**. Match inputs, row order, ID/source/status, date, zone
+  and timestamp; freeze clock where the operation uses it. For a phone-only route,
+  compare the shared plan result via desktop atomic writer plus separate semantic
+  expected values. Use independent literal codec cases (nested unsorted keys,
+  accented/non-BMP text, fractional values, non-finite rejection, final LF) so one
+  shared encoder bug cannot pass solely by agreement. Read an old CRLF ledger
+  without rewriting it, then make a supported edit and verify LF in the changed
+  output and intact hashes for unedited files.
+- Retain parsed balance/field expectations and all unedited-file hash assertions.
+  Replace only expectations for affected *new write outputs* that used sorted
+  Android JSON or parsed equality as the write oracle. Derive their expected bytes
+  from the CLI operation, not by sorting both outputs or regenerating historical
+  inputs. A changed ledger changes its generation digest; old generation IDs and
+  the published Calendar fixture digest do not change. Read/cancel/reject/no-op
+  checks must not rewrite the old sorted data. Close codec acceptance with SC4.
+
+## SC3 · Reviewed first-use Restore without config (decision 2)
+
+**Owner: planner (R3) for planner, write-set and lifecycle contract; coder may wire
+the approved Kotlin presentation and test cases after admission.** Depends on I04,
+I17 and SC2. Current `useorlose_maintenance.py::_restore_plan` invokes
+`useorlose.importing.plan_import`, then blocks `MISSING_CONFIG` when both sources lack
+it. I04 requires config and at least one ledger. Do not relax that validation.
+
+1. Give `plan_import` an explicit opt-in first-use defaults input (CLI callers
+   keep their existing behavior). Detect a supported bare ledger or schema-v1
+   envelope with omitted/null config only on verified `Empty`. Stage a single
+   `config.json` add and a distinct `defaults_staged` provenance flag **before**
+   candidate validation, not an after-apply patch. Reuse Android blank-setup
+   `useorlose_creation.py::default_config` with the blank proposal's 6.0/4.0 rates
+   and the device zone (`SetupViewModel` uses `ZoneId.systemDefault().id`); snapshot
+   that input at review and share the defaults source. Keep the exact `user`,
+   `defaults`, `holidays` and `rules` shape of blank setup, not a new ledger, cache,
+   date, tour history or inferred FMLA start. Config-bearing input and Ready stores
+   retain their current merge/replace precedence. Malformed settings are errors,
+   not absence. Review explicitly lists the generated file and what will default,
+   distinguishing future preferences from the imported year facts.
+2. Preserve representation as well as accounting. `RestoreArchive` already has
+   strict UTF-8 text and a digest of the selected bytes; `_restore_plan` currently
+   parses and re-dumps them. For a bare ledger that the planner leaves unchanged,
+   publish the **entire** selected text verbatim. For an envelope, capture each
+   accepted unchanged embedded object's exact JSON value span (opening `{` through
+   closing `}`, not the envelope's separators or padding). Use a bounded,
+   JSON-aware span reader next to the shared import shape detection, not regex or
+   a second source of schema rules. Map only validated canonical paths, reject
+   ambiguous duplicate keys for raw passthrough, and require both unchanged-source
+   provenance and type-preserving comparison to the planned value before selecting
+   raw bytes. Reviewed normalization or a real merge uses SC2 with a disclosed change;
+   never silently re-emit a passthrough entry. Keep target bytes for no-ops and
+   unrelated files. The archive itself is always read-only (A4 defines the raw
+   boundary for envelopes and documented normalization).
+3. Keep review, apply and publication identity checks. In `MaintenanceBridge.kt`
+   type the config provenance and staged summary; bind the existing archive digest,
+   mode, verified base, defaults provenance and exact sorted path-to-file-hash write
+   set to the review. The current `canonical_json(plan.writes)` fingerprint alone
+   cannot detect a formatting change. Regenerate on apply and require a new review
+   for a changed base, defaults input or bytes; do not publish on stale or blocked
+   plans. Base reopen and I04 publication must agree on the committed candidate.
+4. **Warning lifecycle (A4):** only a verified successful apply that actually adds
+   staged defaults shows a dedicated acknowledgment screen, once. Suggested copy:
+   “This file had no saved settings. Use or Lose is using defaults. You can review
+   them in Settings → Preferences.” The user taps **OK** to acknowledge and
+   continue to the Calendar refreshed from the committed generation. Back does not
+   dismiss the screen; Preferences is guidance, not an acknowledgment action.
+   The app host's retained ViewModel holds only the active screen state in memory.
+   Consume the active apply request's completion once; recomposition or rotation
+   keeps the same already-shown screen, not a new event. **OK** immediately clears
+   the state. No saved navigation/instance state, store, config, archive or queue
+   for this acknowledgment; no lingering notice or replay on process restart or
+   another restore. Keep ordinary success/no-change feedback for other restores.
+   If apply reports failure after pointer replacement, only verified reopen of
+   the exact expected candidate can complete that same live apply; do not replay
+   apply or synthesize a warning at startup. Review still discloses defaults
+   before confirmation.
+
+**Files:** `src/useorlose/importing.py` (opt-in staging/shape boundary),
+`android/bridge/src/useorlose_{maintenance,creation}.py`,
+`core/MaintenanceBridge.kt`, `calendar/RestoreViewModel.kt`, `RestoreReviewScreen.kt`,
+`RestoreArchive.kt` only if needed at the byte-input boundary,
+`ui/UseOrLoseApp.kt` (completion, Calendar refresh, acknowledgment routing),
+a dedicated acknowledgment composable, app string resources and the app-host
+ViewModel state. Match the annotated screen mockup and verify **OK** focus and
+legibility at large text. Preserve I04 storage wire format and sole coordinator;
+only an independently reviewed R3 change may alter it. Extend host
+`tests/test_import_merge.py` / historical tests and add
+bridge-specific byte cases, JVM `CalendarViewModelTest.kt` / `RestoreArchiveTest.kt`
+or a dedicated `RestoreViewModelTest.kt`, and connected `RestoreFlowTest.kt`.
+
+### Decision 2 test matrix
+
+| Case / layer | Setup and action | Required outcome |
+| --- | --- | --- |
+| REST-01 Python planner + bridge unit | Empty; bare ledger and no-config envelope (omitted and null); parameterize Merge and Replace | Preview ready with `defaults_staged`, exactly one config add, expected ledger/cache entries only, no disk effects. Full config dict and encoded bytes equal blank setup for a fixed zone (run New York and another device zone). Apply returns exactly the reviewed hash set. |
+| REST-02 Python + bridge unit | Non-default stored schedule/rates/openings, recorded policy, Unicode/fractional additive fields, CRLF/noncanonical formatting and escape spellings; envelope with cache, and bare ledger with outer whitespace | Hash raw entry spans or entire bare input against output; preserve IDs, dates, rates, balances and recorded policy. No synthesized history; incomplete prior FMLA coverage reports unknown/null capacity. Legacy audit case discloses only documented normalization and keeps original archive hash. Test span decoding with braces in strings and duplicate-key refusal. |
+| REST-03 Python + bridge unit | Config-bearing restore on Empty and Ready (Merge/Replace); no-config on Ready; repeat a same-backup Merge | No default staging/flag or defaults warning. Preserve supplied config when added, current config when kept, and unspecified paths. Idempotent merge causes no generation change. Default CLI planner call unchanged. |
+| REST-04 Python + JVM | Invalid UTF-8, oversize, malformed/unsupported archive or config, no ledger, conflicting Merge; cancel picker/review | No settings or ledger writes, no defaults warning/completion, original archive and pointer/file hashes preserved. Recovery state blocks ordinary restore. |
+| REST-05 JVM | Review; mode, archive, generated default inputs or base change; formatting-only write-set change; stale publish | Invalidate the review and require fresh confirmation; zero commits/notice from superseded review. Preview flag alone never shows post-apply warning. |
+| REST-06 JVM state machine | Verified defaults apply; duplicate completion/recomposition/rotation; Back and OK; new host instance; ordinary/identical restore | Idle → acknowledgment screen once for the verified request. Back stays on that screen; OK clears it and reveals refreshed Calendar. The same completion cannot reopen it; a new host after process death starts idle even if no OK was tapped. Later restores do not replay it; config-bearing and no-op completions never raise it. |
+| REST-07 JVM/store faults | Inject rejection, interruption before pointer switch and after switch on separate stores | Before: no acknowledgment, original active bytes. After: only verified reopen of the exact expected commit can show the screen once for the same live apply. Recovery stays recovery; reopening after process death never shows it. No partial config or apply replay. |
+| REST-08 Device acceptance | Real picker from Welcome (bare `.json` and envelope on separate fresh stores), cancel, then review/apply; tap OK; restart without OK on a separate fresh run; config-bearing control | Review discloses defaults; cancel leaves Welcome with no active generation. Verified apply shows the dedicated screen readable with TalkBack/large text; OK opens refreshed Calendar on restored dates/balances without a Preferences visit. No replay on restart or another restore; no screen for the config-bearing control. Compare ledger/cache and source hashes, check unknown FMLA and unchanged hashes on restart. Retest `T-DATA-RESTORE-01/02`. |
+
+## SC4 · Release oracle re-verification and interchange rehearsal
+
+**Owner: planner (R3 release/compatibility verdict); coder runs bounded fixture
+reproduction and automated harnesses; owner runs/approves installed evidence.**
+Start the oracle check early against the SC0 control; close the gate only on the
+integrated SC1–SC3 candidate.
+
+**Fixture parity.** Keep historical source attribution
+`7041ce9e9921dd4c407595ed3269de1aca43e699` (object unavailable locally), historical
+fixtures and hash pins. The December 2 release list and `installers/BUILD.txt`
+identify current desktop **v1.1.1**, source
+`97d10bc97f7e69647e57b56e39ed52fc8cd1f893`; recheck tag/asset/build identity at
+execution, not the local tag list or older v1.0.0/v1.1.0 instructions. The I19
+follow-up already reproduced five stores, nine Calendar goldens and 17 defect
+files from that release source; use it as control, not integrated candidate
+evidence. In a new empty scratch directory run from repo root:
+
+```sh
+fixture_output=$(mktemp -d)
+.venv/bin/python android/qa/fixtures/build_calendar_fixture.py \
+  --oracle-revision 97d10bc97f7e69647e57b56e39ed52fc8cd1f893 \
+  --output-dir "$fixture_output"
+```
+
+Run the same builder against the exact candidate revision with a separate output
+directory. Compare the Calendar, marker, Carryover, Editable day and History
+stores, all nine golden responses and all 17 defects. This builder normalizes
+fixtures; compare raw codec bytes separately with SC2's CLI-on-disk oracle.
+In app, open those inputs using packaged Python/I04 and compare the responses,
+digests, rejection paths and published release CLI results on the frozen clock.
+Repeat the historical archive pairs in both directions against
+1.0.0 (`e05adaf`), 1.1.0 (`ea196b6`), 1.1.1 (`97d10bc`) and the candidate;
+use installed GUI/phone evidence for the four Linux/Windows ↔ Android archive
+directions, real receiver/picker, and unchanged source hashes. Where an older
+release lacks a later command, record that as a capability limit, not a new
+oracle for that operation. Record any mismatch with raw and semantic diffs. Only
+after a passing review, record the new **verified-against** reference separately
+in `android/specification/specification.md` and `android/qa/fixtures/` metadata or
+the QA report; do not replace original generator provenance with a new source claim.
+
+**Loose `.json` file interchange (no archive wrapper or reserialization in transit).**
+Use two disposable matched stores with the Calendar ledger, linked successor,
+config and cache. Preserve the context needed for the linked year. Work with
+the raw `leave_years/<year>.json` file bytes, transfer in binary mode and hash
+before transfer, on receipt, and immediately after the first open. Never patch a
+live Android generation behind `active.json`.
+
+| Case | Procedure and assertion |
+| --- | --- |
+| COPY-01 Desktop first | On current Linux, then Windows, use the CLI or real GUI to add an ordinary approved test entry (fixed date/arguments, fractional hours and Unicode description). Copy the raw changed ledger to Android's document provider; review bare-ledger Replace into a prepared matching target (also exercise Empty/SC3). Open Calendar/History, verify transfer and installed file hashes, date/ID/balance, then correct or add an entry using Android UI. |
+| COPY-02 Android first | Edit the same fixture in the phone app, then obtain the exact committed ledger bytes via read-only test instrumentation/adb from the disposable debuggable app (A6). Copy into the stopped desktop test store's `leave_years/`; open both CLI and installed GUI, verify hashes and accounting, make an actual desktop edit and reopen. |
+| COPY-03 Alternate both orders | Continue COPY-01 back to desktop and COPY-02 back to Android, with distinct ordinary edits each hop. For each hop, mirror the *same operation on the same pre-edit bytes* with CLI and bridge and compare exact resulting bytes. Check semantic parity including row IDs, linked metadata and unknown fields separately. Hash unrelated ledgers/config/cache on each hop; cancelled and rejected operations leave all active hashes unchanged. |
+
+Host/connected tests are required, plus installed Linux/Windows and handset
+evidence on the exact candidate. Record source/build/OS/device and raw input,
+received, edited and untouched SHA-256 values for each direction. Do not use a
+backup envelope as a substitute for the loose-file cases. Repeat raw open/edit
+against published v1.1.1 desktop to test compatibility with earlier output
+(including CRLF if produced there); strict physical parity applies to the new
+shared writer, not the old release's encoder. Prove installed desktop adoption
+from a disposable v1.0.0 profile on Linux and Windows, including first GUI read,
+warning/fallback and exact-byte preservation. Signed same-package
+upgrade and reinstall/restore remain separate release gates; no old-package
+transfer or signing/publishing is planned here. A6 does not change this raw-byte
+oracle: extraction stays test-only. The approved [Share leave year](share-leave-year.md)
+product feature is a separate follow-up after SC2; neither gate substitutes for
+the other.
+
+## Owner sign-offs (answered December 2, 2026)
+
+| ID | Owner decision | Adopted resolution |
+| --- | --- | --- |
+| A1 · “Any CLI use” boundary | Approved as recommended. Metadata-only use stays read-only; every command touching the default store adopts first, including reads. No preference on mechanics. | Keep SC1's `LockedCommand.invoke` hook. `--version`, `--help`, per-command `help`, discovery and store-independent update checks do not adopt. Explicit/MCP selection still bypasses adoption. |
+| A2 · Safety on collision/failure | Approved as recommended, including preservation, durable intent, fail-closed fallback, ordinary collision cleanup and the native-rename blocker. | A scaffold-only new root is empty. Preserve unsafe/ambiguous roots and warn. Record durable, identity-bound intent before a move; a marked legacy root is never a fresh collision. Refuse unprotected fallback writes if intent cannot be recorded. Ordinary verified collisions remove the old tree including backups; no merge or hidden copy. An unproven-safe native rename blocks release; no copy/delete workaround. |
+| A4 · Restore representation and notice | One dedicated screen with **OK**, once, only after verified apply that really staged defaults; no persistence, replay or Preferences-clearing lifecycle. This is a courtesy because a user might expect settings to accompany their data. Blank setup warns about nothing, so one acknowledgment is enough. Chose recommended byte-preservation **Option 1**. | Use SC3's in-memory acknowledgment screen and exact-request completion guard. Pass through the entire unchanged bare-ledger text or exact unchanged embedded-object spans. Keep the bounded reader, duplicate-key refusal and provenance checks; disclose and encode only genuinely changed imported content through SC2. |
+| A5 · Windows newlines | “Write LF everywhere, keep everyone the same.” | SC2 writes LF on all platforms. Prior CRLF files stay untouched until normally edited and then use LF; no sweep or schema bump. |
+| A6 · Product file access | Approved option (b): Android **Share leave year** → pick a year → raw JSON attachment in the Sharesheet → direct desktop/CLI import. Reverse: save the received file and pick it in Android Restore. Only the outbound Android feature is new. | Schedule the separate [Share leave year (bare ledger)](share-leave-year.md) milestone after SC2, using the same serializer. SC4 still takes exact committed bytes by test-only extraction; no product UI dependency. Keep the store private and Share backup an envelope. |
+
+## Verification and closeout files
+
+- Run `QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q` and
+  `make PYTHON=.venv/bin/python check` from root, including the native Windows CI
+  matrix. From `android/`, with JDK 21 and the Python 3.13 venv on `PATH`, run
+  `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` and
+  `./gradlew :app:connectedDebugAndroidTest`. Tie results, including missing
+  platform/device evidence, to the exact candidate; keep unrelated release gates
+  in I19/I20 open until run. No status claim from source probes alone.
+- This brief is indexed in the [briefs README](README.md) and has a
+  [dated approval record](../../specification/passdowns/32-storage-compatibility-approved-2026-12-02.md).
+  Update the governing docs in SC0.
+  At each implementation checkpoint update root `passdown.md` and append to the
+  applicable `android/implementation/passdowns/I04.md`, `I08.md`, `I17.md`, `I19.md`.
+- Record GEN and I04 continuity in `android/qa/reports/I04.md`, codec retests in
+  `I08.md` (cross-link Creation/History/Maintenance evidence), REST in `I17.md`,
+  and ADOPT/COPY, fixture reference and platform matrix in `I19.md`. Update
+  `android/specification/verification/acceptance-tests.md` and the parity matrix
+  with the case IDs and evidence links. Obtain fresh independent review in the
+  corresponding `android/reviews/code/Ixx.md` before closing any finding.
+- Update `android/README.md` with the actual shared codec and Restore boundaries,
+  verified fixture provenance and reproducible commands, and historical and
+  loose-file gate coverage when those changes land. Update the corresponding
+  desktop architecture/help when adoption lands. Do not change production code,
+  tests, fixtures, QA results or the developer README in the planning-only edit.

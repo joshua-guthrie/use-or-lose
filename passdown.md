@@ -2,30 +2,36 @@
 
 ## Owner decisions for the storage-compatibility plan (December 2, 2026)
 
-All four open owner decisions are answered and recorded in
-`android/implementation/briefs/final-candidate-dispositions.md`:
+The owner approved the
+[storage-compatibility implementation plan](android/implementation/briefs/storage-compatibility-plan.md)
+and answered the [brief sign-offs](android/implementation/briefs/storage-compatibility-plan.md#owner-sign-offs-answered-december-2-2026).
+[Dated approval record](android/specification/passdowns/32-storage-compatibility-approved-2026-12-02.md)
 
-1. **Default-path adoption trigger**: any CLI use (read or write) plus the
-   first GUI session adopt the legacy `fedleave` data directory into the
-   renamed location. Both existing → use the new and remove the old (adopt
-   instead of delete when the new store is empty); a failed move starts
-   with the new directory, warns, and never deletes the old data. Full
-   unit-test matrix required.
+1. **Default-path adoption trigger**: default-store CLI use (reads included)
+   and the first ordinary default-store GUI session adopt before access.
+   Metadata-only invocations do not adopt. Ordinary verified collisions keep
+   new and remove old; empty/scaffold-only new allows adoption. Preserve and
+   warn on failure or ambiguity, with durable legacy protection and fail-closed
+   fallback writes if protection cannot be recorded. Native proof is a release gate.
 2. **Legacy restore without a config**: stage blank-setup defaults in the
-   Restore review, then warn after apply that settings were defaulted with
-   navigation guidance to Settings → Preferences; imported content stays
-   authoritative, uncovered coverage stays unknown. Unit-test matrix
-   required.
+   Restore review. Only a verified apply that staged defaults shows a dedicated
+   one-time **OK** acknowledgment screen with guidance to Settings → Preferences;
+   a visit is not required. No persistence or replay. Unchanged imported content
+   passes through verbatim and uncovered coverage stays unknown.
 3. **Write serialization — Option A**: the Android bridge uses the same
-   shared serializer as the desktop CLI for byte-identical JSON on every
-   platform (owners copy `.json` files between Android and desktop in any
-   order); the plan includes a direct file-copy interchange test.
+   shared serializer as the desktop CLI for byte-identical LF writes on every
+   platform, without rewriting old CRLF until normal edit. SC4 proves direct
+   interchange by test-only extraction. The outbound Android
+   [Share leave year](android/implementation/briefs/share-leave-year.md) action
+   is approved separately; schedule it after SC2, outside SC0–SC4.
 4. **Old Android package**: `com.westmouthbay.fedleave` was never installed
    anywhere — no cross-package transfer; item closed.
 
-**Next step:** the planner writes the storage-compatibility implementation
-plan (storage/restore surfaces are planner-owned) from these answers,
-against `DD-I04-01-storage-compatibility.md`.
+**Next step:** resume with [SC0](android/implementation/briefs/storage-compatibility-plan.md#sc0--freeze-the-contract-and-test-baseline).
+Sol freezes the governing contracts and baseline. Coder can run the pinned
+controls and prepare the admitted scratch-only hash/fixture harness without
+touching production behavior. SC1–SC3 R3 behavior and the SC4 verdict remain
+Sol-led. Approval is not candidate verification or release authorization.
 
 ## Android R3 correction-date validation (December 2, 2026)
 
@@ -348,8 +354,11 @@ connected emulator was left available for the owner’s interactive use.
 
 ## Where to resume
 
-The [Android remediation cutoff](#android-remediation-cutoff-december-1-2026)
-records the current Android implementation state.
+For storage compatibility, start at the
+[December 2 approval and SC0 handoff](#owner-decisions-for-the-storage-compatibility-plan-december-2-2026).
+The [December 1 Android remediation cutoff](#android-remediation-cutoff-december-1-2026)
+records the prior implementation state; the December 2 entries above record
+the History follow-up.
 
 I05 is complete on `c1cd9fe` (specification v1.1): I05-01 typed bridge and state machine, I05-02 Calendar screens and markers with the owner's grid revision (uniform stretched cells, fixed-size grid text, manual Full list toggle, scroll instead of clip), and I05-03 balance detail and date selection. All Calendar acceptance cases (`T-CAL-BAL-01…08`, `T-CAL-NAV-01`, `T-CAL-MARK-01`, `T-CAL-MENU-01`) pass with QA, the mockup visual loop (captures embedded in the reports) and independent reviews recorded. I06, open or create a leave year, is complete on `a4c3be4`: the creation bridge reuses the pure core builders with a pydantic-free row mirror (parity-gated against the desktop CLI), the welcome/method/start-of-year/Today setup screens pass the three-iteration visual loop, and the publish/resume/stale/duplicate/recoverable guards are regression-tested. Next is I07, carryover, from the [I06 passdown](android/implementation/passdowns/I06.md) and the [I06 brief](android/implementation/briefs/I06-leave-year-setup.md). The brief's binding decisions P-D1…P-D6 are owner-reviewed; P-D4 landed on navigation-compose 2.9.8 (2.10.2 required AGP 9.1/compileSdk 37, recorded in the brief) and P-D6 extended the fixture builder with the marker fixture (digests `03e9e175…` and `d60bd8d0…`). I04's records: [I04 passdown](android/implementation/passdowns/I04.md) · [I04 brief](android/implementation/briefs/I04-private-store.md)
 
