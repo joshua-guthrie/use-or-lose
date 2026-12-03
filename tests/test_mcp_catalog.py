@@ -43,6 +43,9 @@ def test_complete_registry_and_parameter_parity():
         tool = leaves[path]
         for scope, p in params:
             matches = [v for v in tool.parameters if v.scope == scope and v.click.name == p.name]
+            if getattr(p, "hidden", False):
+                assert not matches  # private GUI/backend protocol, not an MCP input
+                continue
             assert len(matches) == 1
             exposed = matches[0]
             assert exposed.click.opts == p.opts

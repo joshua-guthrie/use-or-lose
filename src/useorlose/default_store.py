@@ -28,10 +28,20 @@ LEAF_LOCKS = (".fedleave.lock", ".useorlose.lock")
 SCAFFOLD = frozenset({"leave_years", "holiday_cache", "backups"})
 SESSION = "USE_OR_LOSE_SELECTED_DEFAULT_SESSION"
 WRITE_DENIAL = "USE_OR_LOSE_DEFAULT_WRITE_DENIAL"
+SESSION_STAMP = "USE_OR_LOSE_DEFAULT_SESSION_STAMP"
+SESSION_OPTION = "--require-default-session-v1"
+SESSION_UPDATE = "use-or-lose default-session-v1: "
 
 
 class UnsafeStore(OSError):
     pass
+
+
+@dataclass
+class DefaultSession:
+    # Shared across Calendar backend rebuilds. Only the child that creates a
+    # previously absent root can supply its initial identity under the lock.
+    stamp: str
 
 
 @dataclass(frozen=True)
@@ -41,6 +51,7 @@ class Selection:
     writable: bool = True
     safe: bool = True
     default: bool = False
+    session: DefaultSession | None = None
 
 
 def is_default_selection(explicit: Path | None) -> bool:
@@ -622,6 +633,52 @@ def _warning(base, exc, *, protected=False, safe=True, status="Legacy was not to
     )
 
 
+@dataclass(frozen=True)
+class SessionIdentity:
+    parent: tuple | None
+    new: tuple | None
+    intent: Intent | None
+
+    def encode(self) -> str:
+        return json.dumps(asdict(self), separators=(",", ":"))
+
+
+def session_identity(base: Path, parent: int | None) -> SessionIdentity:
+    """Observe protection under store_namespace, without running adoption."""
+    check_new_root(base)
+    if parent is None:
+        # No verified fallback is possible without the native namespace gate.
+        if any(_lstat(base.with_name(name)) is not None for name in (OLD, INTENT)):
+            raise UnsafeStore("Native durable adoption protection is unavailable")
+
+        def stamp(path):
+            info = _lstat(path)
+            return None if info is None else (info.st_dev, info.st_ino, getattr(info, "st_birthtime_ns", 0))
+
+        if sys.platform == "linux":
+            if _lstat(base.parent) is not None:
+                raise UnsafeStore("Default-store parent appeared while checking the session")
+            return SessionIdentity(None, None, None)
+        return SessionIdentity(stamp(base.parent), stamp(base), None)
+
+    marker = _load(parent)
+    parent_id = _identity(parent)
+    if marker is not None and marker.parent != parent_id:
+        raise UnsafeStore("Adoption intent belongs to a different parent")
+    with ExitStack() as stack:
+        old = _id(_open_root(stack, parent, OLD))
+        if old is not None and (marker is None or old != marker.old):
+            raise UnsafeStore("Legacy directory is not protected by the recorded adoption intent")
+        new = _id(_open_root(stack, parent, NEW))
+    if not _same(_lstat(base.parent), parent):
+        raise UnsafeStore("Default-store parent identity changed")
+    return SessionIdentity(parent_id, new, marker)
+
+
+def session_write_warning(base: Path, exc: Exception) -> str:
+    return _warning(base, exc).warning
+
+
 def explicit_root_stamp(base: Path):
     """Observe only the selected name, before possibly waiting on its gate."""
     return _lstat(base) if sys.platform == "linux" and base.name in (OLD, NEW) else None
@@ -669,7 +726,13 @@ def select_store(explicit: Path | None = None, *, smoke=False) -> Selection:
         return Selection(base)
     try:
         with store_namespace(base, exclusive=True) as parent:
-            return adopt_default(base, parent)
+            selected = adopt_default(base, parent)
+            if not selected.writable:
+                return selected
+            identity = session_identity(base, parent)
+            if selected.warning and identity.intent is None:
+                raise UnsafeStore("The durable adoption intent is missing")
+            return replace(selected, session=DefaultSession(identity.encode()))
     except (OSError, ValueError) as exc:
         try:
             check_new_root(base)

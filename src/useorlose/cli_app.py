@@ -8,6 +8,7 @@ import typer
 from rich.console import Console
 
 from . import __version__
+from .default_store import SESSION_OPTION
 from .project_info import OFFICIAL_PROJECT_URL, PROJECT_AUTHOR
 
 console = Console()
@@ -263,6 +264,7 @@ def main(
         is_eager=True,
         help="Show the useorlose backend version and exit.",
     ),
+    require_default_session_v1: bool = typer.Option(False, SESSION_OPTION, hidden=True),
 ) -> None:
     """Federal leave and time tracker."""
     # Only store-using leaves select/adopt a store; discovery and help are pure.

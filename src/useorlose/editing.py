@@ -124,10 +124,10 @@ class _CorrectionDateError(AccountingError):
 def validate_correction_date(ledger: Mapping[str, Any], date: str) -> None:
     """Require a supplied correction date to stay within its ledger's stored bounds."""
     try:
-        start = _date.fromisoformat(ledger["leave_year_start"])
-        end = _date.fromisoformat(ledger["leave_year_end"])
-        if start > end:
-            raise ValueError("Inverted leave-year bounds")
+        stored_start, stored_end = ledger["leave_year_start"], ledger["leave_year_end"]
+        start, end = _date.fromisoformat(stored_start), _date.fromisoformat(stored_end)
+        if start.isoformat() != stored_start or end.isoformat() != stored_end or start > end:
+            raise ValueError("Noncanonical or inverted leave-year bounds")
     except (KeyError, TypeError, ValueError):
         raise _CorrectionDateError(
             "LEAVE_YEAR_BOUNDS_UNAVAILABLE",

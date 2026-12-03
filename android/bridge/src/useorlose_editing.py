@@ -308,6 +308,18 @@ def _correct_entry(body: dict) -> tuple[dict, dict]:
                 "direction",
                 "This direction is not available for this entry.",
             )
+    # The I12-01 portable parental write guard: PPL and FMLA date and
+    # direction changes stay locked until that milestone clears.
+    if target.get("category") in ("ppl", "fmla") and (
+        (date is not None and date != target.get("date"))
+        or (direction is not None and direction != target.get("direction"))
+    ):
+        changed_field = "date" if (date is not None and date != target.get("date")) else "direction"
+        raise EditRequestError(
+            "PARENTAL_FIELD_LOCKED",
+            changed_field,
+            "PPL and FMLA dates and directions cannot be changed here yet.",
+        )
     correct_entry(
         ledger,
         transaction_id=transaction_id,

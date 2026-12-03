@@ -91,6 +91,9 @@ class HistoryViewModel(
     private val trackedJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
     private var requestId = 0
 
+    /** The back-stack entry identity the current session was started for. */
+    private var entryId: Any? = null
+
     private fun launchRead(block: suspend () -> Unit) {
         val job = scope.launch { block() }
         trackedJobs += job
@@ -112,6 +115,7 @@ class HistoryViewModel(
         (store.open() as? OpenResult.Ready)?.snapshot
 
     fun begin(start: LocalDate, end: LocalDate) {
+        entryId = null
         _state.update {
             HistoryUiState(start = start, end = end, directEntry = false)
         }
@@ -126,8 +130,14 @@ class HistoryViewModel(
      * route). Loads the anchor month from one verified snapshot, selects the
      * exact row by stored year + id, and opens CORRECT directly. A missing,
      * protected or ineligible row shows the loaded month list instead.
+     * Returning to the same back-stack entry keeps the live draft and the
+     * reviewed generation (rotation/return never resets them).
      */
-    fun beginForEntry(year: Int, transactionId: String, anchorDate: LocalDate) {
+    fun beginForEntry(year: Int, transactionId: String, anchorDate: LocalDate, entryId: Any? = null) {
+        if (entryId != null && entryId == this.entryId) {
+            return
+        }
+        this.entryId = entryId
         val start = anchorDate.withDayOfMonth(1)
         val end = anchorDate.withDayOfMonth(anchorDate.lengthOfMonth())
         val request = ++requestId
@@ -264,6 +274,11 @@ class HistoryViewModel(
                         }
                     }
                     afterRefresh(_state.value)
+                    // The direction choices are bound to the reviewed row's
+                    // generation; a stale refresh reloads them with the row.
+                    if (current != null && review != null && _state.value.step == HistoryStep.CORRECT) {
+                        loadDirectionChoices(current)
+                    }
                 },
                 onFailure = { error ->
                     _state.update { it.copy(loading = false, error = error.toCoreError()) }
@@ -445,7 +460,17 @@ class HistoryViewModel(
         val row = state.selected ?: return
         val requestedDate = state.correctedDate.trim()
         val date = when {
-            requestedDate.isBlank() -> null
+            // An explicit blank date is rejected rather than read as
+            // "unchanged" (I09-R3-D2-01).
+            requestedDate.isBlank() -> {
+                _state.update {
+                    it.copy(
+                        correctedDateError = "Enter a valid date in YYYY-MM-DD format.",
+                        error = null,
+                    )
+                }
+                return
+            }
             requestedDate != row.date.toString() -> {
                 if (!ISO_DATE.matches(requestedDate) || runCatching { LocalDate.parse(requestedDate) }.isFailure) {
                     _state.update {
@@ -461,6 +486,35 @@ class HistoryViewModel(
             else -> null
         }
         val direction = state.correctedDirection.takeIf { it.isNotBlank() && it != row.direction }
+        // The I12-01 portable parental write guard: PPL and FMLA date and
+        // direction changes stay locked in the form as well as the bridge.
+        if (row.category in setOf("ppl", "fmla")) {
+            if (date != null || direction != null) {
+                _state.update {
+                    it.copy(
+                        error = CoreError.Read(
+                            "PARENTAL_FIELD_LOCKED",
+                            "date",
+                            "PPL and FMLA dates and directions cannot be changed here yet.",
+                        ),
+                    )
+                }
+                return
+            }
+        } else if (state.directionEdited && direction != null && direction !in state.directionChoices) {
+            // The choices are bound to the reviewed row's generation; a
+            // direction outside the reloaded choices needs fresh review.
+            _state.update {
+                it.copy(
+                    error = CoreError.Read(
+                        "INVALID_DIRECTION",
+                        "direction",
+                        "This direction is not available for this entry.",
+                    ),
+                )
+            }
+            return
+        }
         if (state.reason.isBlank()) {
             _state.update {
                 it.copy(error = CoreError.Read("INVALID_REQUEST", "reason", "A reason is required."))

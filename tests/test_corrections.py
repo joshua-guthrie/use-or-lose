@@ -93,14 +93,25 @@ def test_correct_rejects_dates_just_outside_leave_year(ledger_with_entry, date):
 
 
 @pytest.mark.parametrize(
-    "stored_end", [None, "2027-02-30", 20270109, "2026-01-10"], ids=["missing", "malformed", "wrong-type", "inverted"]
+    ("bound", "value"),
+    [
+        ("leave_year_end", None),
+        ("leave_year_end", "2027-02-30"),
+        ("leave_year_end", 20270109),
+        ("leave_year_end", "2026-01-10"),
+        ("leave_year_start", "20260111"),
+        ("leave_year_end", "2027-W01-6"),
+        ("leave_year_start", "2026-1-11"),
+        ("leave_year_end", "2027-01-09T00:00:00+00:00"),
+    ],
+    ids=["missing", "malformed", "wrong-type", "inverted", "compact", "week-date", "unpadded", "offset"],
 )
-def test_correct_rejects_date_when_stored_bounds_unavailable(ledger_with_entry, stored_end):
+def test_correct_rejects_date_when_stored_bounds_unavailable(ledger_with_entry, bound, value):
     ledger, transaction_id = ledger_with_entry
-    if stored_end is None:
-        del ledger["leave_year_end"]
+    if value is None:
+        del ledger[bound]
     else:
-        ledger["leave_year_end"] = stored_end
+        ledger[bound] = value
     before = deepcopy(ledger)
     with pytest.raises(AccountingError) as error:
         correct_entry(ledger, transaction_id=transaction_id, hours=3.0, reason="Wrong date", date="2026-03-11")
@@ -159,3 +170,36 @@ def test_correct_cli_rejects_date_in_another_leave_year(tmp_path: Path, ledger_w
     assert result.exit_code == 2, result.output
     assert " ".join(result.output.split()) == f"ERROR: DATE_OUTSIDE_LEAVE_YEAR: {_OUTSIDE_MESSAGE}"
     assert (year_file.read_bytes(), next_year_file.read_bytes()) == before
+
+
+@pytest.mark.parametrize("mode", [(), ("--preview",)], ids=["apply", "preview"])
+def test_correct_cli_distinguishes_blank_and_omitted_date(tmp_path, ledger_with_entry, mode):
+    ledger, transaction_id = ledger_with_entry
+    year_file = tmp_path / "leave_years" / "2026.json"
+    year_file.parent.mkdir()
+    # Only date changes require canonical bounds. Do not rely on the original
+    # transaction's date to repair a stored bound.
+    ledger["leave_year_start"] = "20260111"
+    write_json(year_file, ledger)
+    before = year_file.read_bytes()
+    args = ["correct", "--id", transaction_id, "--hours", "3", "--reason", "Wrong hours", "--data-dir", str(tmp_path)]
+    runner = CliRunner()
+
+    for date in ("", " \t ", "not-a-date"):
+        result = runner.invoke(app, [*args, *mode, "--date", date])
+        assert result.exit_code == 2, result.output
+        assert " ".join(result.output.split()) == " ".join(
+            f"ERROR: Invalid date: {date}. Use YYYY-MM-DD, for example 2026-01-11, or today.".split()
+        )
+        assert year_file.read_bytes() == before
+
+    rejected = runner.invoke(app, [*args, *mode, "--date", "2026-03-11"])
+    assert rejected.exit_code == 2 and "LEAVE_YEAR_BOUNDS_UNAVAILABLE" in rejected.output
+    assert year_file.read_bytes() == before
+
+    unchanged_date = runner.invoke(app, [*args, *mode, "--json"])
+    assert unchanged_date.exit_code == 0, unchanged_date.output
+    payload = json.loads(unchanged_date.stdout)
+    row = payload["replacement" if mode else "transaction"]
+    assert (row["date"], row["hours"]) == ("2026-03-10", 3)
+    assert (year_file.read_bytes() == before) == bool(mode)

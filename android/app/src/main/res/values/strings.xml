@@ -126,6 +126,7 @@
     <string name="history_corrected">Corrected hours</string>
     <string name="history_correct_date">Date (YYYY-MM-DD)</string>
     <string name="history_correct_direction">Direction</string>
+    <string name="history_parental_locked">PPL and FMLA dates and directions cannot be changed here yet.</string>
     <string name="history_current_comment">Current comment</string>
     <string name="history_no_comment">No comment</string>
     <string name="history_reason">Reason</string>

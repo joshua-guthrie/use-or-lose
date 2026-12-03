@@ -1,5 +1,96 @@
 # Use or Lose Android planning passdown
 
+## D2 fixes landed (December 3, 2026)
+
+Every finding from the December 2 independent review is fixed on `master`
+(coder slices committed after the planner-owned fixes):
+
+- **I09-02-D2-01** — History initializes once per retained back-stack
+  entry (`beginForEntry` entry guard): rotation and return keep the draft
+  and reviewed generation.
+- **I09-03-D2-01/02** — PPL/FMLA date and direction changes are locked in
+  the form and the bridge until I12-01 (`PARENTAL_FIELD_LOCKED`); direction
+  choices reload with the row on a stale refresh and are revalidated
+  against the reviewed generation before save.
+- **I09-R3-D2-01** — canonical stored bounds and explicit-blank rejection
+  landed planner-led (core/CLI); Android rejects a blank date field.
+- **SC1-D2-01** — inherited GUI children revalidate the durable intent and
+  legacy identity under the namespace lock before every mutation; the
+  probe case now refuses the write and preserves both stores. Cutover
+  stays disabled (SC1-GATE-09 unchanged).
+- **SC3-D2-01…04** — strict nullable wire decode, navigation/cancel locked
+  during publication, full review identity compared on apply, published
+  generation ID checked, acknowledgment screen consumes system Back.
+- **SLY-D2-01…06** — launch bound to the live route, failed handoff clears
+  for Retry, cache work off the main thread, canonical-year filtering,
+  saveable Settings scroll for return focus.
+
+Verification after the fixes: desktop `make check` **1307 passed / 5
+skipped**; Android **108 JVM** tests, debug assembly, lint and androidTest
+compilation green. Device sweeps, visual/accessibility evidence, SC1
+native exclusion proof, Sharesheet receivers and installed Linux/Windows +
+handset SC4 evidence remain owner/device-gated.
+
+## Planner-owned follow-up (December 3, 2026)
+
+- **I09-R3-D2-01 (shared core and CLI):** supplied corrections now require
+  canonical stored bounds. Explicit empty or whitespace CLI dates fail on
+  preview and apply without changing ledger bytes; omission still works.
+  Android UI remediation and candidate-bound device checks are separate.
+- **SC1-D2-01 (desktop):** inherited Calendar writes validate the selected
+  parent, durable intent, legacy root and new root under the namespace gate.
+  Real CLI children refused stale identities/intent without touching supplied
+  stores, allowed safe reads, and wrote successfully when protection matched.
+  Older backends cannot dispatch the guarded write. This does not clear
+  SC1-GATE-09; `_require_cutover_proof` and the Windows native proof gate stay.
+- Linux working tree, not committed: `QT_QPA_PLATFORM=offscreen make
+  PYTHON=.venv/bin/python check` passed (Ruff, scoped mypy, **1,307 passed / 5
+  skipped**). No new Android, native Windows or installed release verdict.
+
+## Independent review of the December 2 candidates
+
+December 2, 2026 · Sol 6.2 · `master` source `451af1f`. Sol budget was
+untracked on the ChatGPT route; no OpenAI usage-limit errors in the last five
+hours. Review was source/host only. The emulator stayed off; no connected,
+handset, visual, accessibility or receiver verdict was produced.
+
+| Candidate | Verdict and host-side disposition | Open findings / next action |
+| --- | --- | --- |
+| [I09-02 / I09-03 / R3](android/reviews/code/I09.md#review-follow-up-december-2-2026), `74ebdf7` / `2572664` | **Fail** each for the residuals listed. Descriptive no-ID rows and stored-year origin links are in place. Ordinary correction and generation-bound two-cutoff delete pass host checks (90 h / 239 h); canonical inclusive endpoints and ordinary CLI preview/apply rejection pass for covered dates. | **I09-02-D2-01:** initialize the private route once per retained entry and preserve the live draft across rotation. **I09-03-D2-01/02:** gate changed PPL/FMLA date/direction in UI and bridge until I12-01, and bind/reset/reload options by reviewed row and generation, not keystroke. **I09-R3-D2-01:** reject noncanonical stored bounds and explicit blank date inputs while preserving omitted-date behavior. |
+| [SC1 / I19-03](android/reviews/code/I19.md#review-follow-up-december-2-2026), `1df7d74` | **Fail** for the fallback handoff; **Blocked** for automatic cutover on both platforms. Pure path and CLI/GUI routing and Linux gated-preserve behavior checked. Archived lock waiter failure independently reproduced; keep the cutover guard in place. | **SC1-D2-01:** revalidate durable protection under the namespace lock for each inherited GUI mutation; retain fail-closed semantics and explicit/MCP bypass. **SC1-GATE-09:** Sol/owner native Linux and Windows exclusion/durability design and proof; a cooperating-client or rename-only result does not clear it. |
+| [SC2 / I08-03](android/reviews/code/I08.md#review-follow-up-december-2-2026), `f2825ab` | **Pass host-side; Blocked for full acceptance.** Shared LF UTF-8 encoder, inner-file transport, independent literals and matching CLI/bridge bytes close the original discrepancy on host. No new code finding. | **I08-03** remains open for connected physical bytes, Windows LF and installed SC4; no codec change requested. |
+| [SC3 / I17](android/reviews/code/I17.md#review-follow-up-december-2-2026), `232e3ce` + `fb2fa7c` | **Pass host-side for Python planner; Fail integrated.** Empty-only defaults and byte-exact unchanged spans/provenance pass. Coordinator verifies the actual pointer fingerprint without replay/rewrite; Kotlin bridge and UI completion still have defects. | **SC3-D2-01–04:** strict nullable typed wire/disclosure; guard all navigation during publish/verification; compare explicit inputs/metadata, request a fresh preview on mismatch and verify the published ID; consume system Back on acknowledgment. |
+| [Share leave year / A6](android/reviews/code/share-leave-year.md), `451af1f` | **Fail.** Direct bridge export matched all three pinned fixture ledger hashes, and source provider/intent are appropriately scoped. The lifecycle, cache, retry, availability and accessibility contracts do not pass review. | **SLY-D2-01–06:** bind handoff/cancel to live resumed route, repair launch Retry, serialize and enforce cache retention/cleanup off-main, route recovery/Unavailable and filter eligible years, restore focus and frozen copy/semantics, and stage candidate-bound JVM/bridge and connected regressions. A6 is separate from SC4. |
+
+Independent evidence: `QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q $(git ls-files 'tests/test_*.py')`
+returned **1,258 passed / 5 skipped**. This is the tracked-only result, not
+the 1,291/5 reported at intake. Gradle offline debug assembly, lint and
+instrumentation APK assembly passed, and an explicit `:app:testDebugUnitTest --rerun`
+passed **108 JVM tests**. The SC1 archived-lock ADOPT-09 focused run passed
+six scratch tests (including the expected exclusion failure). I09 QA's
+earlier **121/123** AVD run remains historical: Share backup Sharesheet ANR
+and an intermittent Add-entry input-injection test; it is not a December 2
+integrated device pass. SC0 recovery/Restore base ancestry was confirmed; I04's
+never-installed old-package case remains closed, not the same-package release checks.
+
+**Handoff:** coder takes the bounded History and A6 UI/state/test fixes and
+the admitted SC3 Kotlin wiring/coverage against the cited contracts. Keep
+correction-date/core and parental policy, default-store protection/native proof,
+and Restore publication/identity requirements Sol-led; request review before
+expanding those seams. The detailed tables specify fixes, regressions and exact
+source locations. Rerun affected tracked host checks and offer a new pinned
+candidate for independent review. No production code, tests or fixtures were
+changed in this review.
+
+**Still owner/device gated:** candidate-bound connected sweeps for History/R3
+and the storage/Share/Restore regressions; fresh visual comparisons, large text
+and TalkBack; real Sharesheet receiver evidence for Share backup and A6 (A6
+email save plus another advertised target and actual round trip); SC1 native
+Linux/Windows proof; and SC4 installed Linux/Windows desktop + handset
+end-to-end archive and test-only raw-ledger exchanges (both directions, hashes,
+accounting, historical versions and upgrade), plus the separate signed Android
+same-package update/reinstall gates. No host-only result substitutes for these.
+
 ## Share leave year intake and R2 admission (December 2, 2026)
 
 A6 is schedulable and the coder slice is admitted on post-SC2 base

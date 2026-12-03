@@ -85,6 +85,13 @@ safe new by default, never legacy as fallback. A durable identity-bound intent
 protects a failed source across restart; retry adoption only while new is absent
 or empty. If protection cannot be recorded, refuse fallback writes. Diagnostics
 are on CLI stderr (no `--json` stdout contamination) or a visible Qt notice.
+Calendar passes the selected parent and new-root identities and any durable
+intent to its backend children. Before a child writes, it checks those under
+the namespace gate and verifies that the legacy root still matches the intent
+or is absent. It does not retry adoption. A previously absent new root may be
+created by the verified writer; that child returns its identity while holding
+the gate. Safe reads do not require write authorization, and an older backend
+that does not recognize the write guard cannot dispatch a default-session write.
 Do not follow links or junctions, unlink live lock files, or fall back to
 copy/delete. Native Linux and Windows exclusion and namespace proof is a
 release gate. This SC1 candidate preserves rather than switches when the proof

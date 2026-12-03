@@ -599,7 +599,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                 }.getOrDefault(LocalDate.now())
                 val transactionId = entry.arguments?.getString("transaction_id") ?: ""
                 LaunchedEffect(entry.id) {
-                    historyViewModel.beginForEntry(year, transactionId, anchorDate)
+                    historyViewModel.beginForEntry(year, transactionId, anchorDate, entry.id)
                 }
                 HistoryScreen(
                     viewModel = historyViewModel,
@@ -693,6 +693,12 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         navController.popBackStack()
                     },
                     onLaunch = { attachment ->
+                        // Only the live, resumed route may launch (SLY-D2-01);
+                        // a stale callback discards its artifact instead.
+                        if (navController.currentBackStackEntry?.id != entry.id) {
+                            shareLeaveYearViewModel.onLaunchFailed(attachment)
+                            return@ShareLeaveYearScreen
+                        }
                         val launched = runCatching {
                             activity.startActivity(
                                 ReportExporter.chooser(activity, attachment.intent, R.string.share_year_chooser),

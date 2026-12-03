@@ -709,7 +709,7 @@ def correct(
         preview = False
 
     protected = orig.get("carryover_generated") or orig.get("source") == "expiration-rollover"
-    if date:
+    if date is not None:
         try:
             date = parse_iso_date(date).isoformat()
             if not protected:
@@ -725,7 +725,7 @@ def correct(
                     "action": "preview",
                     "original_transaction_id": id,
                     "replacement": {
-                        "date": date or orig["date"],
+                        "date": orig["date"] if date is None else date,
                         "category": category or orig["category"],
                         "direction": direction or orig["direction"],
                         "hours": hours,
@@ -735,8 +735,9 @@ def correct(
             )
             return
         console.print("Preview: would update transaction with:")
+        preview_date = orig["date"] if date is None else date
         console.print(
-            f"  date={date or orig['date']} category={category or orig['category']} direction={direction or orig['direction']} hours={hours}"
+            f"  date={preview_date} category={category or orig['category']} direction={direction or orig['direction']} hours={hours}"
         )
         return
 
@@ -760,7 +761,7 @@ def correct(
             transaction_id=id,
             hours=hours,
             reason=reason,
-            date=date or None,
+            date=date,
             category=category,
             direction=direction,
         )

@@ -183,7 +183,10 @@ class RestoreViewModel(
             if (plan.blocked || plan.token != review.summary.token ||
                 plan.writesFingerprint != review.summary.writesFingerprint ||
                 plan.writeHashes != review.writeHashes ||
-                plan.writeOrigins != review.writeOrigins
+                plan.writeOrigins != review.writeOrigins ||
+                plan.archiveIdentity != review.archiveIdentity ||
+                plan.currentIdentity != review.summary.currentIdentity ||
+                plan.defaultZoneId != review.defaultZoneId
             ) {
                 showReview(snapshot, archive.identity, review.mode, plan, stale = true)
                 return@launchWork
@@ -216,6 +219,12 @@ class RestoreViewModel(
             if (id != requestId) return@launchWork
             when (outcome) {
                 is PublishResult.Published -> {
+                    // The published generation must be exactly the expected
+                    // verified candidate (SC3-D2-04).
+                    if (outcome.generationId != expectedGenerationId) {
+                        fail(CoreError.Read("RESTORE_FAILED", "store", "The published restore did not match the reviewed write set."))
+                        return@launchWork
+                    }
                     val verified = store.verifyPublishedRestore(
                         expectedGenerationId,
                         fingerprint,

@@ -148,7 +148,7 @@ def test_harness_self_check(tmp_path):
 def roots(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    for name in ("USE_OR_LOSE_MCP_DATA_DIR", store.SESSION, store.WRITE_DENIAL):
+    for name in ("USE_OR_LOSE_MCP_DATA_DIR", store.SESSION, store.SESSION_STAMP, store.WRITE_DENIAL):
         monkeypatch.delenv(name, raising=False)
     return tmp_path / store.OLD, tmp_path / store.NEW
 
@@ -415,6 +415,136 @@ def test_adopt_07_marker_and_replaced_identity_not_inherited(roots, cooperating,
     marker.write_bytes(b'{"version": 999}\r\n')
     assert "Invalid adoption intent" in store.select_store().warning
     assert marker.read_bytes() == b'{"version": 999}\r\n' and not new.exists()
+
+
+@pytest.fixture
+def gui_child(monkeypatch):
+    from useorlose_gui import backend
+
+    # Use the real CLI and GUI environment construction without depending on
+    # discovery of an installed bundle. No cutover seam is set in the child.
+    monkeypatch.setattr(backend, "find_useorlose", lambda _: Path(sys.executable))
+    run = backend.UseOrLoseBackend._run_command
+
+    def python_module(self, command, **kwargs):
+        return run(self, [command[0], "-m", "useorlose", *command[1:]], **kwargs)
+
+    monkeypatch.setattr(backend.UseOrLoseBackend, "_run_command", python_module)
+    return lambda selection: backend.UseOrLoseBackend(backend.BackendOptions(selected_store=selection))
+
+
+@LINUX
+@pytest.mark.parametrize(
+    "change",
+    ["none", "legacy-absent", "legacy-replaced", "parent-replaced", "intent-missing", "intent-changed", "new-replaced"],
+)
+def test_inherited_gui_write_rechecks_durable_protection(roots, gui_child, change):
+    from useorlose_gui.backend import BackendError
+
+    old, new = roots
+    old_hash = _history(old)
+    _history(new, year=2025)
+    selected = store.select_store()
+    assert selected.writable and "Automatic cutover is blocked" in selected.warning
+    child = gui_child(selected)
+    intent = new.with_name(store.INTENT)
+    keeper = old.with_name("original")
+    if change == "parent-replaced":
+        # A copied intent cannot authorize a write in another parent, even if
+        # both roots still have their original identities.
+        parent = new.parent
+        retained_parent = parent.rename(parent.with_name(parent.name + "-original"))
+        parent.mkdir()
+        for path in (old, new, intent):
+            (retained_parent / path.name).rename(path)
+    elif change in {"legacy-absent", "legacy-replaced"}:
+        old.rename(keeper)
+        if change == "legacy-replaced":
+            _history(old, year=2025)
+    elif change == "new-replaced":
+        new.rename(new.with_name("original-new"))
+        _history(new, year=2025)
+    elif change == "intent-missing":
+        intent.unlink()
+    elif change == "intent-changed":
+        raw = json.loads(intent.read_bytes())
+        raw["attempt"] = "0" * 32 if raw["attempt"] != "0" * 32 else "1" * 32
+        intent.write_text(json.dumps(raw))
+
+    before = tree_hash(new.parent)
+    args = ["add", "--year", "2026", "--date", "2026-02-01", "--category", "annual", "--used", "1", "--json"]
+    if change in {"none", "legacy-absent"}:
+        child.run_json(args)
+        assert tree_hash(new.parent)["use-or-lose/leave_years/2026.json"] != before["use-or-lose/leave_years/2026.json"]
+        assert tree_hash(keeper if change == "legacy-absent" else old) == old_hash
+        assert tree_hash(new.parent)[store.INTENT] == before[store.INTENT]
+    else:
+        assert child.leave_years()["years"]  # safe reads do not retry adoption or require valid protection
+        for write in (
+            lambda: child.run_json(args),
+            lambda: child.apply_import("input.json", "--merge", "fingerprint"),
+            child.recover_import,
+            lambda: child.run_text(["export-data", "--output", str(new / "export.json")], readonly=True),
+        ):
+            with pytest.raises(BackendError, match=r"Fallback\s+writes are refused") as failure:
+                write()
+            assert all(str(path) in str(failure.value) for path in (old, new))
+        assert tree_hash(new.parent) == before
+
+
+@LINUX
+@pytest.mark.parametrize("protected", [False, True])
+def test_inherited_gui_write_binds_first_created_root(roots, gui_child, protected):
+    old, new = roots
+    old_hash = _history(old) if protected else {}
+    if not protected:
+        # Also exercise the absent platform parent path.
+        new.parent.rmdir()
+    selected = store.select_store()
+    assert selected.writable and not new.exists()
+
+    gui_child(selected).run_text(["init", "--year", "2026", "--leave-year-start", "2026-01-11"])
+    # Calendar rebuilds its backend after the first write. The identity of the
+    # newly created root survives that rebuild, not just the first process.
+    assert gui_child(selected).set_day("2026-02-01", {"annual": -1})
+    assert tree_hash(old) == old_hash
+
+
+@LINUX
+def test_inherited_gui_write_requires_a_compatible_backend(roots, gui_child, monkeypatch):
+    from useorlose_gui.backend import BackendError, UseOrLoseBackend
+
+    old, new = roots
+    _history(old)
+    _history(new, year=2025)
+    child = gui_child(store.select_store())
+    before = tree_hash(new.parent)
+    # Model an older option parser that ignores the session environment.
+    code = """
+import click
+from pathlib import Path
+
+@click.group()
+def app():
+    pass
+
+@app.command()
+@click.option('--data-dir')
+def mutate(data_dir):
+    Path(data_dir, 'unexpected-write').touch()
+
+app()
+"""
+
+    def older_backend(self, command, **kwargs):
+        return subprocess.run(
+            [sys.executable, "-c", code, *command[1:]], capture_output=True, text=True, timeout=15, **kwargs
+        )
+
+    monkeypatch.setattr(UseOrLoseBackend, "_run_command", older_backend)
+    with pytest.raises(BackendError, match=store.SESSION_OPTION):
+        child.run_text(["mutate"])
+    assert tree_hash(new.parent) == before
 
 
 def _worker(code):

@@ -53,7 +53,9 @@ fun RestoreReviewScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
-    BackHandler(onBack = onBack)
+    // Navigation and cancellation are locked while publication and
+    // verification are in flight (SC3-D2-03).
+    BackHandler(enabled = !state.loading, onBack = onBack)
     LaunchedEffect(state.completion) {
         state.completion?.let(onApplied)
     }
@@ -66,7 +68,11 @@ fun RestoreReviewScreen(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("restore_back")) {
+            IconButton(
+                onClick = onBack,
+                enabled = !state.loading,
+                modifier = Modifier.testTag("restore_back"),
+            ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
             }
             Text(
@@ -136,7 +142,11 @@ fun RestoreReviewScreen(
                 }
             }
             Row(modifier = Modifier.padding(vertical = 12.dp)) {
-                TextButton(onClick = onBack, modifier = Modifier.testTag("restore_cancel")) {
+                TextButton(
+                    onClick = onBack,
+                    enabled = !state.loading,
+                    modifier = Modifier.testTag("restore_cancel"),
+                ) {
                     Text(stringResource(R.string.cancel))
                 }
                 if (summary != null && !summary.blocked) {

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 import portalocker
@@ -16,14 +17,59 @@ from .default_store import (
     OLD,
     PARENT_LOCK,
     SESSION,
+    SESSION_STAMP,
+    SESSION_UPDATE,
     WRITE_DENIAL,
+    UnsafeStore,
     adopt_default,
     check_explicit_root,
     check_new_root,
     explicit_root_stamp,
     is_default_selection,
+    session_identity,
+    session_write_warning,
     store_namespace,
 )
+
+_session_write = ContextVar("default_session_write", default=None)
+
+
+def _write_refused(base, exc):
+    from .cross_year import AccountingError
+
+    return AccountingError("DEFAULT_STORE_WRITE_REFUSED", session_write_warning(base, exc))
+
+
+def _verify_session(base, parent, expected):
+    try:
+        current = session_identity(base, parent)
+        if current.encode() != expected:
+            raise UnsafeStore("Inherited default-store identity or durable adoption intent changed")
+        return current
+    except OSError as exc:
+        raise _write_refused(base, exc) from exc
+
+
+def _create_session_root(base, parent, initial):
+    try:
+        current = session_identity(base, parent)
+        if (
+            current.new is not None
+            or current.intent != initial.intent
+            or (initial.parent is not None and current.parent != initial.parent)
+        ):
+            raise UnsafeStore("Default-store identity or protection changed before creation")
+        base.mkdir(parents=True)
+        bound = session_identity(base, parent)
+        if (
+            bound.new is None
+            or bound.intent != initial.intent
+            or (current.parent is not None and bound.parent != current.parent)
+        ):
+            raise UnsafeStore("Could not bind the created directory to the default session")
+    except OSError as exc:
+        raise _write_refused(base, exc) from exc
+    return bound
 
 
 @contextmanager
@@ -33,14 +79,29 @@ def datastore_lock(data_dir: Path | str, timeout: float | None = None):
     Never unlink the lock file: replacing its inode could let two writers lock
     different files. The OS releases ownership when a process exits or crashes.
     """
-    # Typer may defer Path conversion until its callback wrapper, after invoke.
-    data_dir = Path(data_dir).resolve()
-    before = explicit_root_stamp(data_dir)
+    # Keep an inherited name unresolved so a replaced leaf cannot redirect
+    # either the lock or its identity check to a different directory.
+    requested = Path(data_dir).absolute()
+    session = _session_write.get()
+    expected = session[1] if session is not None and requested == session[0] else None
+    data_dir = requested if expected is not None else requested.resolve()
+    before = explicit_root_stamp(data_dir) if expected is None else None
     timeout = float(os.environ.get("FEDLEAVE_LOCK_TIMEOUT", "30")) if timeout is None else timeout
-    with store_namespace(data_dir, create_parent=True):
+    with store_namespace(data_dir, create_parent=True) as parent:
         check_explicit_root(data_dir, before)
-        data_dir.mkdir(parents=True, exist_ok=True)
+        created = expected is not None and expected.new is None
+        if created:
+            expected = _create_session_root(data_dir, parent, expected)
+        elif expected is not None:
+            _verify_session(data_dir, parent, expected.encode())
+        else:
+            data_dir.mkdir(parents=True, exist_ok=True)
         with _legacy_lock(data_dir, shared=False), _leaf_lock(data_dir / LEAF_LOCKS[1], shared=False, timeout=timeout):
+            if expected is not None:
+                _verify_session(data_dir, parent, expected.encode())
+                if created:
+                    _session_write.set((data_dir, expected))
+                    typer.echo(SESSION_UPDATE + expected.encode(), err=True)
             yield
 
 
@@ -119,11 +180,25 @@ class LockedCommand(TyperCommand):
             explicit = ctx.params.get("data_dir")
             default = is_default_selection(explicit)
             base = Path(get_default_data_dir(explicit)).absolute()
-            inherited = os.environ.get(SESSION) == str(base)
+            inherited = explicit is not None and os.environ.get(SESSION) == str(base)
+            if ctx.find_root().params.get("require_default_session_v1") and not inherited:
+                raise _write_refused(
+                    base, UnsafeStore("The inherited default session does not match the selected path")
+                )
             if not (default or inherited):
                 base = base.resolve()
-            before = explicit_root_stamp(base) if not default else None
-            with store_namespace(base, exclusive=default or not readonly) as parent:
+            exporting = ctx.info_name == "export-data"
+            guarded = inherited and (not readonly or exporting)
+            before = explicit_root_stamp(base) if not (default or guarded) else None
+            with ExitStack() as stack:
+                try:
+                    parent = stack.enter_context(store_namespace(base, exclusive=default or guarded or not readonly))
+                except TimeoutError:
+                    raise
+                except OSError as exc:
+                    if guarded:
+                        raise _write_refused(base, exc) from exc
+                    raise
                 check_explicit_root(base, before)
                 denial = os.environ.get(WRITE_DENIAL) if inherited else None
                 if default:
@@ -134,9 +209,8 @@ class LockedCommand(TyperCommand):
                         raise AccountingError("UNSAFE_DEFAULT_STORE", selected.warning)
                     if not selected.writable:
                         denial = selected.warning
-                elif inherited:
-                    check_new_root(base)
-                if ctx.info_name == "export-data":
+                store_write = not readonly
+                if exporting:
                     output = Path(ctx.params["output"]).resolve()
                     if default or inherited:
                         parent_path = base.parent.resolve()
@@ -144,27 +218,37 @@ class LockedCommand(TyperCommand):
                             raise AccountingError("INVALID_PATH", "Export cannot replace adoption control files")
                         if output.is_relative_to(parent_path / OLD):
                             raise AccountingError("INVALID_PATH", "Export cannot write into the legacy default store")
-                    if denial and output.is_relative_to(base.resolve()):
-                        raise AccountingError("DEFAULT_STORE_WRITE_REFUSED", denial)
-                if denial and not readonly:
+                    store_write = output.is_relative_to(base.resolve())
+                if denial and store_write:
                     raise AccountingError("DEFAULT_STORE_WRITE_REFUSED", denial)
-                if "data_dir" in ctx.params:
-                    ctx.params["data_dir"] = base
-                if ctx.info_name == "import-data":
-                    # Import takes its own read and write locks; the namespace
-                    # remains pinned across preflight and the dispatch gap.
-                    return super().invoke(ctx)
-                if ctx.info_name in {"init", "rollover"}:
+                stamp = None
+                if inherited:
+                    if store_write:
+                        stamp = _verify_session(base, parent, os.environ.get(SESSION_STAMP))
+                    else:
+                        check_new_root(base)
+                token = _session_write.set((base, stamp) if stamp is not None else None)
+                try:
+                    if "data_dir" in ctx.params:
+                        ctx.params["data_dir"] = base
+                    if ctx.info_name == "import-data":
+                        # Import takes its own leaf locks inside the namespace gate.
+                        return super().invoke(ctx)
+                    if ctx.info_name in {"init", "rollover"}:
+                        check_pending_import(base)
+                        preflight_creation(base, ctx.info_name, ctx.params)
+                    if readonly:
+                        with datastore_read_lock(base):
+                            if stamp is not None:  # export to the store, after waiting for the leaf lock
+                                _verify_session(base, parent, stamp.encode())
+                            check_pending_import(base)
+                            return super().invoke(ctx)
                     check_pending_import(base)
-                    preflight_creation(base, ctx.info_name, ctx.params)
-                if readonly:
-                    with datastore_read_lock(base):
+                    with datastore_lock(base):
                         check_pending_import(base)
                         return super().invoke(ctx)
-                check_pending_import(base)
-                with datastore_lock(base):
-                    check_pending_import(base)
-                    return super().invoke(ctx)
+                finally:
+                    _session_write.reset(token)
         except (portalocker.exceptions.LockException, TimeoutError):
             typer.echo("Datastore busy: lock wait timed out; retry the command.", err=True)
             raise typer.Exit(75) from None

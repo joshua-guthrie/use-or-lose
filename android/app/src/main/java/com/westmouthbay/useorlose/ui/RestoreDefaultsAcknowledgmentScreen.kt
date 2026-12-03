@@ -31,6 +31,8 @@ import com.westmouthbay.useorlose.calendar.PrimaryAction
  */
 @Composable
 fun RestoreDefaultsAcknowledgmentScreen(onOk: () -> Unit) {
+    // Only OK dismisses this screen: system Back is consumed (SC3-D2-04).
+    androidx.activity.compose.BackHandler(onBack = {})
     Column(
         modifier = Modifier
             .fillMaxSize()

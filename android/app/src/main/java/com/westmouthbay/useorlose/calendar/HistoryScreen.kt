@@ -480,28 +480,48 @@ private fun HistoryCorrectStep(
             .padding(vertical = 4.dp)
             .testTag("history_corrected_hours"),
     )
-    OutlinedTextField(
-        value = state.correctedDate,
-        onValueChange = viewModel::onCorrectedDateChanged,
-        label = { Text(stringResource(R.string.history_correct_date)) },
-        isError = state.correctedDateError != null,
-        supportingText = state.correctedDateError?.let { error ->
-            { Text(error) }
-        },
-        singleLine = true,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .testTag("history_corrected_date"),
-    )
-    if (state.directionChoices.size > 1) {
-        DirectionSelector(viewModel, state, context)
-    } else {
+    val parentalLocked = row.category in setOf("ppl", "fmla")
+    if (parentalLocked) {
+        DetailRow(
+            context = context,
+            label = context.getString(R.string.history_correct_date),
+            value = row.date.toString(),
+        )
         DetailRow(
             context = context,
             label = context.getString(R.string.history_correct_direction),
             value = BalancePresentation.directionLabel(context, row.direction.orEmpty()),
         )
+        Text(
+            text = stringResource(R.string.history_parental_locked),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+    } else {
+        OutlinedTextField(
+            value = state.correctedDate,
+            onValueChange = viewModel::onCorrectedDateChanged,
+            label = { Text(stringResource(R.string.history_correct_date)) },
+            isError = state.correctedDateError != null,
+            supportingText = state.correctedDateError?.let { error ->
+                { Text(error) }
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+                .testTag("history_corrected_date"),
+        )
+        if (state.directionChoices.size > 1) {
+            DirectionSelector(viewModel, state, context)
+        } else {
+            DetailRow(
+                context = context,
+                label = context.getString(R.string.history_correct_direction),
+                value = BalancePresentation.directionLabel(context, row.direction.orEmpty()),
+            )
+        }
     }
     OutlinedTextField(
         value = state.reason,

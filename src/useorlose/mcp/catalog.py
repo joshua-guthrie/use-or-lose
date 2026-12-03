@@ -263,7 +263,7 @@ def discover(root=None) -> dict[str, Command]:
     discovered = []
 
     def walk(command, path, parents):
-        params = list(command.params)
+        params = [p for p in command.params if not getattr(p, "hidden", False)]
         # Click's automatically registered --help is also an execution surface.
         context = command.context_class(command, info_name=command.name)
         help_option = command.get_help_option(context)

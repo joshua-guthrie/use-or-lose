@@ -139,12 +139,13 @@ class ShareLeaveYearViewModel(
     }
 
     private fun showOptions(snapshot: StorageSnapshot) {
-        val options = snapshot.files.keys
-            .filter { it.startsWith("leave_years/") && it.endsWith(".json") }
-            .mapNotNull { name ->
-                val year = name.removePrefix("leave_years/").removeSuffix(".json").toIntOrNull()
-                if (year == null) return@mapNotNull null
-                val ledger = runCatching { JSONObject(snapshot.files.getValue(name)) }.getOrNull() ?: return@mapNotNull null
+        val canonicalYear = Regex("""leave_years/(\d{4})\.json""")
+        val options = snapshot.files.entries
+            .mapNotNull { (name, text) ->
+                val match = canonicalYear.matchEntire(name) ?: return@mapNotNull null
+                val year = match.groupValues[1].toInt()
+                val ledger = runCatching { JSONObject(text) }.getOrNull() ?: return@mapNotNull null
+                if (ledger.optInt("leave_year", -1) != year) return@mapNotNull null
                 val start = runCatching { LocalDate.parse(ledger.getString("leave_year_start")) }.getOrNull()
                     ?: return@mapNotNull null
                 val end = runCatching { LocalDate.parse(ledger.getString("leave_year_end")) }.getOrNull()
@@ -238,6 +239,7 @@ class ShareLeaveYearViewModel(
     fun onLaunchFailed(attachment: PreparedAttachment) {
         if (_state.value.prepared?.attempt != attachment.attempt) return
         discardAttachment(attachment)
+        _state.update { it.copy(prepared = null, preparedClaimed = false) }
         fail(CoreError.Read("SHARE_UNAVAILABLE", null, "The Sharesheet could not open."))
     }
 
@@ -247,7 +249,7 @@ class ShareLeaveYearViewModel(
 
     private fun recoveryRequired() = CoreError.Read("RECOVERY_REQUIRED", "store", "Recover saved data before sharing a leave year.")
 
-    private suspend fun prepareAttachment(year: Int, text: String): PreparedAttachment {
+    private suspend fun prepareAttachment(year: Int, text: String): PreparedAttachment = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val currentAttempt = ++attempt
         val directory = cacheMutex.withLock {
             pruneToLimit()
@@ -261,7 +263,7 @@ class ShareLeaveYearViewModel(
             temp.writeText(text, Charsets.UTF_8)
             val file = File(directory, "use-or-lose-leave-year-$year.json")
             check(temp.renameTo(file)) { "Cannot finalize the leave-year attachment." }
-            return PreparedAttachment(currentAttempt, year, file, shareUri(file))
+            PreparedAttachment(currentAttempt, year, file, shareUri(file))
         } catch (error: Exception) {
             runCatching { temp.delete() }
             runCatching { directory.delete() }
