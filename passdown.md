@@ -1,5 +1,32 @@
 # Use or Lose Android planning passdown
 
+## Storage plan SC0/SC1 harness readiness (December 2, 2026)
+
+SC0 is complete: the planner froze the contracts (`android/implementation/briefs/storage-compatibility-plan.md#sc0-contracts`),
+updated the governing docs (`DD-I04-01`, I19/I16–I17 briefs, `docs/ARCHITECTURE.md`,
+Android chapters 04.01/04.02/03.03) and recorded
+`android/specification/passdowns/33-storage-compatibility-sc0-2026-12-02.md`.
+
+The coder's SC1 scratch harnesses are in place and green (full `make check`
+**1124 passed / 3 skipped**):
+
+- `tests/test_config_default_data_dir.py` now pins the PATH-01…08 resolver
+  table (platform/env/home precedence for Linux, Windows, Darwin and other
+  non-Windows; explicit > MCP > default; resolution creates nothing). The
+  current resolver satisfies the table, so the SC1 parent-resolver refactor
+  cannot drift from it.
+- `tests/test_default_store_adoption.py` provides the process
+  hash-and-barrier seams for the ADOPT-09 native cases (tree SHA-256 by
+  relative path; a subprocess holder mode that writes a payload, holds a
+  leaf lock open and rendezvouses on a barrier) with a passing self-check.
+- Native runner availability: **Linux native available on this host**;
+  **Windows native proof unavailable locally** (must run on CI or the
+  owner's Windows machine); macOS N/A per A3.
+
+Next (Sol): SC1 production adoption lands planner-led against the frozen
+contract; the coder then runs the ADOPT matrix through these seams plus the
+Qt harness cases after admission.
+
 ## Storage plan SC0 control record (December 2, 2026)
 
 The storage-compatibility plan is owner-approved (`6ce8e8b`). SC0
@@ -25,11 +52,12 @@ implementation-base checks and the coder-admissible control runs are done:
   calendar-2026 `03e9e175…`, history-2027 `f888acc3…`,
   editable-day-2026 `372b4c72…`, calendar-markers `d60bd8d0…` — all match.
 
-Next: Sol freezes the SC0 contracts (adoption-marker durability and native
-rename proof, codec byte oracles, Restore span/provenance interfaces, the
-acknowledgment-screen mockup, SC4 evidence inputs); the device sweep and
-SC1–SC3 implementation follow the checkpoint split in the plan. The
-emulator stays off for the owner's work session.
+Next: SC0 planner freeze is complete; see the [closure passdown](android/specification/passdowns/33-storage-compatibility-sc0-2026-12-02.md)
+and [admission table](android/implementation/briefs/storage-compatibility-plan.md#coder-admission--checkpoint-split-unchanged).
+Coder starts the SC1 scratch-only PATH-01…08 and Qt/process hash/barrier
+harness slice. Sol owns the SC1 production seams and Linux/Windows native
+proof; later slices wait for their listed admissions. The emulator stays off
+for the owner's work session.
 
 ## Owner decisions for the storage-compatibility plan (December 2, 2026)
 
