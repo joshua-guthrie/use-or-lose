@@ -11,6 +11,7 @@ from shutil import copyfile
 import pytest
 from typer.testing import CliRunner
 
+from android_bridge_support import restore_request
 from leave_year_support import save, store, tree, tx
 from useorlose.cli import app
 from useorlose.cross_year import manual_ledger
@@ -50,28 +51,31 @@ def test_android_packaged_restore_handles_full_config_in_both_modes(tmp_path):
     for name in re.findall(r'include\("([\w.]+\.py)"\)', python_sources):
         copyfile(root / "src/useorlose" / name, package / name)
     bridge = root / "android/bridge/src/useorlose_maintenance.py"
+    copyfile(bridge.with_name("useorlose_creation.py"), tmp_path / "useorlose_creation.py")
     config = {"schema_version": 1, "future_setting": {"name": "Café", "hours": 2.25}}
     archive = {"schema_version": 1, "config": config, "leave_years": {"2026": _ledger()}}
     current_config = {"schema_version": 1, "user": {"display_name": "Current"}}
     current = {"config.json": json.dumps(current_config), YEAR: json.dumps(_ledger())}
+    no_config = {**archive, "config": None}
+    bad_config = {**archive, "config": {"rules": {"annual": False}}}
     cases = [
-        ({}, archive, "merge", config, None),
-        (current, archive, "replace", config, None),
-        (current, archive, "merge", None, None),
-        (current, {**archive, "config": None}, "merge", None, None),
-        (current, {**archive, "config": None}, "replace", None, None),
-        ({}, {**archive, "config": None}, "merge", None, "MISSING_CONFIG"),
-        ({}, {**archive, "config": {"rules": {"annual": False}}}, "merge", None, "UNSUPPORTED_CATEGORY_POLICY"),
+        ({}, archive, "merge", None, "archive", config, None),
+        (current, archive, "replace", None, "archive", config, None),
+        (current, archive, "merge", None, "kept", None, None),
+        (current, no_config, "merge", None, "kept", None, None),
+        (current, no_config, "replace", None, "kept", None, None),
+        ({}, no_config, "merge", None, None, None, "MISSING_CONFIG"),
+        ({}, no_config, "merge", "Asia/Tokyo", "defaults_staged", None, None),
+        ({}, bad_config, "merge", "Asia/Tokyo", None, None, "UNSUPPORTED_CATEGORY_POLICY"),
+        (current, bad_config, "merge", None, None, None, "UNSUPPORTED_CATEGORY_POLICY"),
     ]
     requests = [
         {
             "schema_version": 1,
             "operation": operation,
-            "files": files,
-            "mode": mode,
-            "archive": json.dumps(selected),
+            **restore_request(files, json.dumps(selected), mode, default_zone_id=zone),
         }
-        for files, selected, mode, _, _ in cases
+        for files, selected, mode, zone, _, _, _ in cases
         for operation in ("restore_preview", "restore_apply")
     ]
     script = """\
@@ -89,7 +93,7 @@ print(json.dumps([json.loads(maintain(json.dumps(request))) for request in json.
     )
     assert outcome.returncode == 0, outcome.stderr
     responses = json.loads(outcome.stdout)
-    for index, (_, _, _, expected_config, conflict) in enumerate(cases):
+    for index, (_, _, _, zone, provenance, expected_config, conflict) in enumerate(cases):
         preview, apply = responses[index * 2 : index * 2 + 2]
         assert preview["ok"] and apply["ok"], (preview, apply)
         summary = preview["result"]["preview"]
@@ -98,10 +102,41 @@ print(json.dumps([json.loads(maintain(json.dumps(request))) for request in json.
         assert preview["result"]["files"] == {}
         writes = apply["result"]["files"]
         actual_config = writes.get("config.json")
-        assert (json.loads(actual_config) if actual_config is not None else None) == expected_config
+        assert summary["config_provenance"] == provenance
+        assert summary["defaults_staged"] is (provenance == "defaults_staged")
+        if provenance == "defaults_staged":
+            assert json.loads(actual_config)["user"]["timezone"] == zone
+        else:
+            assert (json.loads(actual_config) if actual_config is not None else None) == expected_config
         if conflict:
             assert summary["conflicts"][0]["code"] == conflict
             assert writes == {}
+
+
+@pytest.mark.parametrize("mode", ["merge", "replace"])
+@pytest.mark.parametrize("shape", ["bare", "omitted", "null"])
+def test_first_use_defaults_are_opt_in_on_verified_empty_only(mode, shape):
+    ledger = _ledger()
+    archive = ledger if shape == "bare" else {"schema_version": 1, "leave_years": {"2026": ledger}}
+    if shape == "null":
+        archive["config"] = None
+    config = {"user": {"timezone": "Asia/Tokyo"}}
+    plain = plan_import({}, archive, mode, current_identity="empty", archive_identity="backup")
+    assert not plain.defaults_staged and plain.writes == {YEAR: ledger}
+    first = plan_import(
+        {}, archive, mode, current_identity="empty", archive_identity="backup", first_use_defaults=config
+    )
+    assert first.defaults_staged and first.writes == {YEAR: ledger, "config.json": config}
+    assert first.changes.count({"file": "config.json", "action": "add"}) == 1
+    for current, identity in (({}, "not-empty"), ({YEAR: ledger}, "empty"), ({YEAR: ledger}, "base")):
+        wrong = plan_import(
+            current, archive, mode, current_identity=identity, archive_identity="backup", first_use_defaults=config
+        )
+        assert not wrong.defaults_staged and "config.json" not in wrong.writes
+    invalid = plan_import(
+        {}, archive, mode, current_identity="empty", archive_identity="backup", first_use_defaults={"user": False}
+    )
+    assert invalid.conflicts and not invalid.writes and not invalid.defaults_staged
 
 
 @pytest.mark.parametrize("field", ["opening", "schedule", "accrual", "rate history", "baseline", "lineage"])

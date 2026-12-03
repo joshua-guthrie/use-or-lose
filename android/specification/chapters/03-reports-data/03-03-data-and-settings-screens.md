@@ -27,8 +27,8 @@ Scheduled follow-up after SC2: [**Share leave year**](../../../implementation/br
 ### First-use defaults acknowledgment
 
 After verified completion of the same live apply that added staged defaults,
-show a dedicated **Default settings applied** screen once. Display “This file
-had no saved settings. Use or Lose is using defaults. You can review them in
+show a dedicated **Default settings applied** screen once. Display “This backup
+had no saved settings. Use or Lose is using defaults. Review them in
 Settings → Preferences.” The sole action is **OK**; the Preferences text is
 guidance, not a link or a required visit. Back does not dismiss this screen.
 OK clears it immediately and reveals Calendar refreshed from the committed
@@ -37,7 +37,7 @@ restore never replays it. No acknowledgment on preview, cancel, a failed or
 stale apply, no-change, or config-bearing restore. Keep ordinary success and
 no-change feedback for those successful routes. The December 2 sign-off
 supersedes the original direct-to-Calendar board for this one path; see the
-[SC3 mockup requirements](../../../implementation/briefs/storage-compatibility-plan.md#sc3-acknowledgment-screen-mockup) for the additional board and review.
+[SC3 annotated screen spec](../../../implementation/briefs/storage-compatibility-plan.md#sc3-acknowledgment-screen-mockup) for the pending additions to the `settings-restore` board and visual review.
 
 ## Manual payroll review
 

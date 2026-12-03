@@ -1,5 +1,15 @@
 # Use or Lose Android planning passdown
 
+## Storage plan SC3 planner handoff (December 2, 2026)
+
+SC3's Python planner and maintenance bridge are in the working tree on
+`f2825ab`, uncommitted. See the [runnable handoff](android/implementation/briefs/storage-compatibility-plan.md#sc3-runnable-handoff--december-2-2026)
+for the exact review/write hashes and completion types, admitted Kotlin seams,
+and annotated `settings-restore` screen spec. The Android UI still needs the
+opt-in and single-use verification wiring. Nonvisual plumbing is bounded by
+that handoff; review the editable board and render before wiring presentation.
+No emulator/connected tests, Kotlin changes, or release acceptance in this slice.
+
 ## Storage plan SC2 landed (December 2, 2026)
 
 SC2 Option A is implemented and committed: one physical encoder

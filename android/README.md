@@ -140,7 +140,7 @@ The shared core is pure standard-library Python — no pydantic or compiled depe
 Rules that every change must respect:
 
 - Reads use an immutable snapshot. Previews and confirmations share a fingerprint; a changed store forces a new review.
-- New ledger writes and generated or edited Python-bridge settings use the same `useorlose.storage.dump_store_json` encoder as the CLI: insertion order, two-space indentation, ASCII escapes, finite numbers and one final LF in UTF-8. Kotlin publishes the inner text unchanged. Opening a store does not reformat its files, and copied snapshots keep their bytes. The [SC2 handoff](implementation/briefs/storage-compatibility-plan.md#sc2-runnable-handoff--december-2-2026) records verification and pending device cases; raw Restore passthrough is a separate SC3 change.
+- New ledger writes and generated or edited Python-bridge settings use the same `useorlose.storage.dump_store_json` encoder as the CLI: insertion order, two-space indentation, ASCII escapes, finite numbers and one final LF in UTF-8. Kotlin publishes the inner text unchanged. Opening a store does not reformat its files, and copied snapshots keep their bytes. The [SC2 handoff](implementation/briefs/storage-compatibility-plan.md#sc2-runnable-handoff--december-2-2026) records verification and pending device cases.
 - Linked-year setup and reconciliation pass the full verified snapshot to the shared CLI planners. Reconciliation reviews all changed successors, then publishes their reviewed ledgers together when the plan token and store generation still match.
 - The day editor gets Add entry choices and editable-row eligibility from the Python bridge. Inactive rows remain visible and stay outside group replacement.
 - History binds corrections and deletions to the generation used to display the selected entry. A store change refreshes the entry and requires confirmation again.
@@ -149,7 +149,7 @@ Rules that every change must respect:
 - Calendar PDF and report sharing are user-initiated Sharesheet handoffs. Printing is out of scope.
 - Share backup exports the verified generation selected at confirmation. The handoff uses a unique JSON attachment in the separate backup cache, which retains the five newest copies.
 - The canonical store stays desktop-compatible; restore is the only inbound file workflow.
-- Restore reads up to 20 MiB from the selected document and verifies UTF-8 before preview. Apply checks the archive identity, write set and store generation against the review. A full backup can initialize an empty store.
+- Restore reads up to 20 MiB from the selected document and verifies UTF-8 before preview. The SC3 Python bridge preserves each unchanged archive value's exact text (the whole file for a bare ledger), and binds the review to write-byte hashes, provenance, mode, and both input identities. It can stage blank-setup settings in a verified empty store when a backup has none. See the [SC3 handoff](implementation/briefs/storage-compatibility-plan.md#sc3-runnable-handoff--december-2-2026) for runnable host tests and pending Kotlin opt-in, publication verification, and acknowledgment wiring.
 
 ## Repository organization
 

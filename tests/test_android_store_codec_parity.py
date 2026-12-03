@@ -15,6 +15,7 @@ from android_bridge_support import (
     freeze_write_clock,
     old_sorted_text,
     put_files,
+    restore_request,
 )
 from leave_year_support import tx
 from useorlose.config_models import Config
@@ -289,16 +290,16 @@ def test_restore_merge_uses_cli_bytes_only_for_synthesized_ledger(tmp_path, monk
             "schema_version": 1,
             "leave_years": {"2026": incoming},
             "config": {"schema_version": 1},
-            "holiday_cache": {"federal_holidays_2026": {}},
+            "holiday_cache": {"federal_holidays_2026": {"holidays": []}},
         }
     )
     archive_path = tmp_path / "backup.json"
     archive_path.write_bytes(archive.encode("utf-8"))
-    preview = _maintenance("restore_preview", files=files, archive=archive, mode="merge")
+    preview = _maintenance("restore_preview", **restore_request(files, archive, "merge"))
     assert preview["ok"] and preview["result"]["files"] == {}
     assert preview["result"]["preview"]["status"] == "ready"
     assert file_hashes(tmp_path, files) == before
-    result = _maintenance("restore_apply", files=files, archive=archive, mode="merge")
+    result = _maintenance("restore_apply", **restore_request(files, archive, "merge"))
     cli(tmp_path, "import-data", "--input", str(archive_path), "--merge", "--json")
     ledger = assert_cli_bytes(result, tmp_path, LEDGER)[LEDGER]
     assert [row["id"] for row in ledger["transactions"][-2:]] == ["current", "added"]
@@ -310,7 +311,7 @@ def test_restore_merge_uses_cli_bytes_only_for_synthesized_ledger(tmp_path, monk
     files[LEDGER] = json.dumps(ledger, sort_keys=True)
     put_files(tmp_path, files)
     before = file_hashes(tmp_path, files)
-    again = _maintenance("restore_apply", files=files, archive=archive, mode="merge")
+    again = _maintenance("restore_apply", **restore_request(files, archive, "merge"))
     assert again["ok"] and again["result"]["preview"]["status"] == "ready"
     assert again["result"]["files"] == {}
     cli(tmp_path, "import-data", "--input", str(archive_path), "--merge", "--json")

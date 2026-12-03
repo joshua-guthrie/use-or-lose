@@ -75,6 +75,19 @@ def tree_digest(hashes):
     return sha256(tree.encode("utf-8")).hexdigest()
 
 
+def restore_request(files, archive, mode, **overrides):
+    return {
+        "files": files,
+        "archive": archive,
+        "mode": mode,
+        "current_identity": tree_digest({path: sha256(text.encode()).hexdigest() for path, text in files.items()})
+        if files
+        else "empty",
+        "archive_identity": sha256(archive.encode("utf-8", errors="surrogatepass")).hexdigest(),
+        **overrides,
+    }
+
+
 def assert_cli_bytes(result, base, *names):
     assert result["ok"], result
     files = result["result"]["files"]

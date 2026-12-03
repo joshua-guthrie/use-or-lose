@@ -470,8 +470,8 @@ it. I04 requires config and at least one ledger. Do not relax that validation.
    plans. Base reopen and I04 publication must agree on the committed candidate.
 4. **Warning lifecycle (A4):** only a verified successful apply that actually adds
    staged defaults shows a dedicated acknowledgment screen, once. Suggested copy:
-   “This file had no saved settings. Use or Lose is using defaults. You can review
-   them in Settings → Preferences.” The user taps **OK** to acknowledge and
+    “This backup had no saved settings. Use or Lose is using defaults. Review
+    them in Settings → Preferences.” The user taps **OK** to acknowledge and
    continue to the Calendar refreshed from the committed generation. Back does not
    dismiss the screen; Preferences is guidance, not an acknowledgment action.
    The app host's retained ViewModel holds only the active screen state in memory.
@@ -510,6 +510,182 @@ or a dedicated `RestoreViewModelTest.kt`, and connected `RestoreFlowTest.kt`.
 | REST-06 JVM state machine | Verified defaults apply; duplicate completion/recomposition/rotation; Back and OK; new host instance; ordinary/identical restore | Idle → acknowledgment screen once for the verified request. Back stays on that screen; OK clears it and reveals refreshed Calendar. The same completion cannot reopen it; a new host after process death starts idle even if no OK was tapped. Later restores do not replay it; config-bearing and no-op completions never raise it. |
 | REST-07 JVM/store faults | Inject rejection, interruption before pointer switch and after switch on separate stores | Before: no acknowledgment, original active bytes. After: only verified reopen of the exact expected commit can show the screen once for the same live apply. Recovery stays recovery; reopening after process death never shows it. No partial config or apply replay. |
 | REST-08 Device acceptance | Real picker from Welcome (bare `.json` and envelope on separate fresh stores), cancel, then review/apply; tap OK; restart without OK on a separate fresh run; config-bearing control | Review discloses defaults; cancel leaves Welcome with no active generation. Verified apply shows the dedicated screen readable with TalkBack/large text; OK opens refreshed Calendar on restored dates/balances without a Preferences visit. No replay on restart or another restore; no screen for the config-bearing control. Compare ledger/cache and source hashes, check unknown FMLA and unchanged hashes on restart. Retest `T-DATA-RESTORE-01/02`. |
+
+### SC3 runnable handoff · December 2, 2026
+
+**Scope/status:** planner candidate on `f2825ab`; no Kotlin, Gradle, fixture or
+I04 format changes. `importing.plan_import` stages opt-in defaults before
+validating the combined candidate, and the maintenance adapter reuses blank
+setup's `default_config(6.0, 4.0, deviceZoneId)`. The shared reader retains the
+entire unchanged bare ledger or the exact unchanged envelope value spans.
+Only defaults, reviewed legacy audit normalization and real merges use SC2;
+unchanged target members and unrelated paths are omitted. CLI callers still
+plan parsed JSON with existing semantics. This candidate is not end-to-end
+acceptance; the Android client has not opted in or wired completion yet.
+
+#### Frozen Python bridge and Kotlin types
+
+```python
+def plan_import(
+    current: dict[str, dict], archive: object, mode: str, *,
+    current_identity: str, archive_identity: str,
+    restore_representation: bool = False, first_use_defaults: dict | None = None,
+) -> ImportPlan: ...
+
+def _restore_plan(body: dict, apply: bool) -> tuple[dict[str, str], dict]: ...
+```
+
+`maintain` takes `schema_version: 1`, `operation: "restore_preview" |
+"restore_apply"`, `files: {path: inner UTF-8 text}`, `archive: String`,
+`mode: "merge" | "replace"`, `current_identity: String`,
+`archive_identity: String`, `default_zone_id: String | null`. Mode defaults to
+`merge`; omitted zone is null. `"empty"` requires an empty file map and means
+`expectedBase = null`; Ready requires the verified generation ID and its exact
+file map, with no zone input. The bridge independently hashes the base map and
+archive. Kotlin obtains **Empty or Ready from I04**, never by inference from
+an empty map or missing config; do not call Restore on Recoverable.
+
+On `ok: true`, `result.files` is `{}` on preview or blocked, otherwise the
+effective path → exact inner text map on apply (possibly empty). `result.preview`
+contains the existing summary fields plus the fields below. `archive_kind`
+is `archive` or `single leave-year backup`; `preview_fingerprint` equals `token`
+in this wire response only. Request/base errors use the existing `ok: false`
+error envelope. A blocked plan has empty hashes/origins and no staged summary
+or defaults hash. A ready plan has matching hash/origin key sets.
+
+```kotlin
+// MaintenanceRead (existing methods with explicit nullable last parameter)
+suspend fun restorePreview(snapshot: StorageSnapshot?, archiveText: String, mode: String,
+    archiveIdentity: String, defaultZoneId: String?): RestoreSummary
+suspend fun restoreApply(snapshot: StorageSnapshot?, archiveText: String, mode: String,
+    archiveIdentity: String, defaultZoneId: String?): RestoreSummary
+
+enum class RestoreConfigProvenance(val wire: String) {
+    KEPT("kept"), ARCHIVE("archive"), DEFAULTS_STAGED("defaults_staged"),
+}
+enum class RestoreWriteOrigin(val wire: String) {
+    ARCHIVE_VERBATIM("archive_verbatim"), ARCHIVE_NORMALIZED("archive_normalized"),
+    MERGED("merged"), DEFAULTS_STAGED("defaults_staged"),
+}
+data class RestoreStagedDefaults(val annualAccrualHours: Double, val sickAccrualHours: Double, val zoneId: String)
+data class RestoreSummary(
+    val status: String, val mode: String, val token: String, val writesFingerprint: String,
+    val affectedYears: List<Int>, val changes: List<RestoreChange>, val warnings: List<String>,
+    val conflicts: List<RestoreConflict>, val files: Map<String, String>,
+    val archiveIdentity: String, val currentIdentity: String, val defaultZoneId: String?,
+    val defaultsSha256: String?, val configProvenance: RestoreConfigProvenance?,
+    val defaultsStaged: Boolean, val stagedDefaults: RestoreStagedDefaults?,
+    val writeHashes: Map<String, String>, val writeOrigins: Map<String, RestoreWriteOrigin>,
+) { val blocked: Boolean get() = status == "blocked" }
+```
+
+Use the snake_case equivalents in `preview` (`staged_defaults` members:
+`annual_accrual_hours`, `sick_accrual_hours`, `zone_id`). Hash UTF-8 file text
+with lowercase SHA-256. `writes_fingerprint` is SHA-256 of the UTF-8 manifest
+`path + NUL + lowercaseFileSha256 + LF`, sorted by ascending path. `token` is
+SHA-256 of `canonical_json(["restore-v1", mode, current_identity,
+archive_identity, default_zone_id, defaults_sha256, config_provenance,
+sorted_write_hash_pairs, sorted_write_origin_pairs])`, with JSON nulls for
+unset inputs and `[path, value]` pairs in path order. Warnings for
+`ARCHIVE_NORMALIZED` and `MERGED` include `file` and a path-specific `message`;
+normalization is disclosed even for a changed member whose origin is `merged`.
+
+#### Frozen verified completion and bounded Kotlin wiring
+
+```kotlin
+data class RestoreCompletion(
+    val requestId: Int, val snapshot: StorageSnapshot, val changedFiles: Int, val defaultsAdded: Boolean,
+)
+// RestoreViewModel; take-and-clear on the main thread.
+fun consumeCompletion(requestId: Int): RestoreCompletion?
+
+// StoreCoordinator; a verification-only seam, under its existing mutex.
+suspend fun verifyPublishedRestore(expectedGenerationId: String, fingerprint: String,
+    retryPointerDirectorySync: Boolean): OpenResult?
+```
+
+1. **`core/MaintenanceBridge.kt`**: implement exactly the typed contract above,
+   preserving inner text. Decode required fields strictly; reject unknown enum
+   values or inconsistent/null/missing ready metadata instead of defaulting
+   them. A staged summary, hash and flag are present together only for
+   `defaults_staged`, from an Empty base, with a `config.json` add, mapping and
+   matching file hash. Keep `RestoreArchive.kt` unchanged: it already limits
+   and strictly decodes the picker bytes and computes their SHA-256.
+2. **`calendar/RestoreViewModel.kt`**: preserve an immutable review with the live
+   archive digest, confirmed mode, verified base, all typed defaults inputs and
+   provenance, token, fingerprint and maps. For Empty sample
+   `ZoneId.systemDefault().id` at review and again at apply, not just from the
+   cached review; use null on Ready. Reopen the verified base and regenerate
+   `restoreApply`; independently hash every returned file and check the exact
+   reviewed keys, digests and origins, and check active request/mode/archive,
+   zone, base and review identity before `publish`. On any mismatch or
+   `StaleBase`, discard returned files and get a fresh preview that requires
+   confirmation. Blocked plans, stale requests, Cancel and recovery do not
+   publish. No-op Ready completes with zero changed files from the exact
+   reopened base and no publication or defaults acknowledgment.
+3. **`storage/StoreCoordinator.kt`**: only the seam above and reading the
+   *existing* pointer's `fingerprint`. Use `openLocked` and check pointer ID
+   and fingerprint under `withStore`; return exact `Ready` on a match, pass
+   through `Recoverable`, otherwise return null. If
+   `retryPointerDirectorySync` is true, retry only `io.syncDirectory(root)`
+   after the match and return null if it throws `IOException`. No pointer
+   rewrite, cleanup, new metadata or change to `publish`. The VM overlays the
+   reviewed files, computes `StoreDigest.treeOfStrings(candidateFiles)`, and
+   publishes once with the reviewed expected base and
+   `restore:<review-token>:<apply-uuid>` (fresh UUID per attempt). On `Published`
+   require the returned ID to equal the expected ID and use the seam with
+   `false`; on `Failed` use it with `true`. Only exact verified durable `Ready`
+   for the still-live request can count as this commit. Follow existing error
+   or recovery routes otherwise; do not retry publication. This narrowly
+   specified coordinator wiring requires independent R3 review.
+4. **`calendar/RestoreReviewScreen.kt`, `ui/UseOrLoseApp.kt`,
+   `ui/AppHostViewModel.kt`, `ui/RestoreDefaultsAcknowledgmentScreen.kt`,
+   and `res/values/strings.xml`**: display the
+   staged settings and per-path change disclosures in review. In the restore VM
+   install a single pending completion only for the matching live request;
+   `defaultsAdded` is true only for a verified Empty commit that actually added
+   `config.json` with `defaults_staged` provenance. `consumeCompletion` returns
+   null after consumption, cancellation or supersession. Replace composition
+   disposal cancellation with explicit navigation/cancel handling so rotation
+   does not invalidate an in-flight apply. Do not allow competing UI actions
+   during publication. Host consumes once from the active Restore route and
+   synchronously refreshes Calendar from the returned snapshot and sets the
+   in-memory `showRestoreDefaultsAcknowledgment` flag in the activity-scoped
+   `AppHostViewModel` if `defaultsAdded`. Render
+   `RestoreDefaultsAcknowledgmentScreen(onOk: () -> Unit)` above navigation
+   while active, not as a saved or restorable route. Use test tags
+   `restore_defaults_ack` and `restore_defaults_ok` for the screen and button.
+   OK clears that flag and reveals refreshed Calendar. Do not show ordinary
+   success feedback on the defaults path; retain it for other successful
+   restores. Fresh process, other restores, and stale/error paths start idle.
+5. **Verification and admission**: the text design below is approved for
+   building the board. Nonvisual bridge/review identity and completion plumbing
+   is admitted to the stated seams only; screen/host presentation wiring waits
+   for review of the editable board and render. Then the coder adds
+   REST-04/05/06/07 JVM coverage with `RestoreViewModelTest.kt` (and existing
+   `StoreCoordinatorTest.kt` fault seams), and REST-08 in `RestoreFlowTest.kt`
+   when a device is authorized. Use the pinned Calendar/History fixture paths
+   and hashes in `android/qa/fixtures/compatibility.manifest.json`; test regular
+   and staged paths independently. Re-run the commands below before committing,
+   record I17 evidence, and return for independent R3 review. Do not enlarge
+   scope to accounting, generation schema, or SC4/release behavior.
+
+```sh
+QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q tests/test_import_merge.py \
+  tests/test_android_historical_storage.py tests/test_android_restore_bridge.py \
+  tests/test_android_store_codec_parity.py
+QT_QPA_PLATFORM=offscreen make PYTHON=.venv/bin/python check
+# From android/, JDK 21 / Python 3.13 on PATH:
+./gradlew :app:testDebugUnitTest
+```
+
+**Planner-slice verdict: Pass for the host contract on the uncommitted
+`f2825ab`-based candidate; Android integration remains open.** On Linux the
+focused run passed **84** tests; full `make check` passed **1,258**, with **5**
+skips (format, lint and scoped mypy green). Android's unchanged JVM suite
+passed **94**, with **0** skipped or failed (JDK 21 / Python 3.13, forced-run
+baseline and successful recheck after bridge source refresh). No emulator or
+connected command was attempted. See [I17 QA](../../qa/reports/I17.md#sc3-planner-slice-december-2-2026).
 
 ## SC4 · Release oracle re-verification and interchange rehearsal
 
@@ -905,15 +1081,24 @@ zone and distinction from saved ledger facts, (2) the dedicated result screen,
 and (3) OK → refreshed Calendar. Verify the ordinary config-bearing result as
 a control. The approved target is not a dialog, snackbar, error or settings flow.
 
-Dedicated screen: app theme and safe insets; a prominent accessible heading
-**Default settings applied** followed by “This file had no saved settings.
-Use or Lose is using defaults. You can review them in Settings → Preferences.”
-Read heading, explanation then the sole primary **OK** button in that order;
-make arrival announced and OK reachable and visibly focusable (48 dp minimum
-touch target). No up arrow, dismiss/scrim, alternate action, Preferences link,
-or bottom navigation escape. Android Back, including gesture Back, does not
-dismiss. Allow content to wrap/scroll and keep OK reachable and unclipped at
-increased text and compact size. No stale Calendar data visible underneath.
+Add the three frames to the **`settings-restore` board**, whose editable source
+is the `settings-restore.png` board entry in `artwork/mockups/settings.json`.
+Retain `RESTORE-RESULT` as the ordinary result control; do not repurpose it.
+
+| Annotation | Approved text/layout target |
+| --- | --- |
+| A · `RESTORE-DEFAULTS-REVIEW` | Existing review layout, with `config.json` visibly marked **Add · Default settings** before Apply. List annual **6.0 h per pay period**, sick **4.0 h per pay period**, and the captured device zone verbatim. Note standard blank-setup preferences/rules are used and imported leave-year facts are still authoritative. Keep the existing archive name, mode, changes, normalization disclosures and Cancel/Apply actions. |
+| B · `RESTORE-DEFAULTS-ACK` | Dedicated opaque, themed full-screen surface with safe drawing insets. Start-aligned content with 24 dp side and initial top padding inside those insets. Headline (`headlineSmall`, heading and pane title) **Default settings applied**; 16 dp below, `bodyLarge`, “This backup had no saved settings. Use or Lose is using defaults. Review them in Settings → Preferences.” Then 24 dp to the sole start-aligned filled primary **OK** button (at least 48 dp touch target). Use theme surface/foreground/primary roles; this is informational, not an error. No dialog, scrim, up arrow, close, visible underlying Calendar, app navigation or links. Back, including gesture Back, stays here. |
+| C · `RESTORE-DEFAULTS-CALENDAR` | OK immediately clears the active flag and reveals ordinary Calendar refreshed from the verified committed snapshot. Show restored year/date/balances; no snackbar or persistent defaults badge, no required Preferences visit. |
+
+Announce arrival with the pane/heading semantics. TalkBack order is heading →
+explanation → OK; do not jump straight to OK on entry. OK has a visible
+keyboard/switch focus indicator and standard button semantics; no fake focus
+stops or links. Use a vertically scrollable column including OK; let the title,
+body and action grow and wrap (no ellipsis or fixed text height) at large font
+and compact height. Do not re-announce as a new completion on recomposition or
+rotation. Only the retained host ViewModel's active in-memory flag drives this
+screen, never `config.json` or saved navigation.
 
 Image agent: compare candidate with the annotated board side by side on the
 matched compact and regular profiles, light/dark and normal/large text; pin

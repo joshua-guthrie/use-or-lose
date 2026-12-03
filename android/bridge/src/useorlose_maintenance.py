@@ -10,6 +10,7 @@ formats previews. The final store publish remains the Kotlin I04 writer.
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 
 from useorlose.cross_year import (
     AccountingError,
@@ -288,54 +289,98 @@ def _set_rules(body: dict) -> tuple[dict, dict]:
     return files, preview
 
 
-def _restore_plan(body: dict, apply: bool):
-    """Run the shared import planner for the restore review or the apply (I17)."""
-    import hashlib
-
+def _restore_plan(body: dict, apply: bool) -> tuple[dict[str, str], dict]:
+    """Regenerate the pure SC3 review; only I04 can publish returned files."""
     from useorlose.importing import canonical_json, plan_import
 
     files = _parse_files(body)
-    archive_raw = body.get("archive")
-    if not isinstance(archive_raw, str):
-        raise AccountingError("INVALID_REQUEST", "archive must be a JSON string.")
-    try:
-        archive = json.loads(archive_raw)
-    except ValueError as exc:
-        raise AccountingError("INVALID_REQUEST", "archive is not valid JSON.") from exc
+    archive = _require_str(body, "archive")
     mode = body.get("mode", "merge")
-    if mode not in {"merge", "replace"}:
+    if mode not in ("merge", "replace"):
         raise AccountingError("INVALID_REQUEST", "mode must be merge or replace.")
-    current_identity = body.get("current_identity")
-    if not isinstance(current_identity, str):
-        current_identity = ""
-    archive_identity = body.get("archive_identity")
-    if not isinstance(archive_identity, str):
-        archive_identity = hashlib.sha256(archive_raw.encode("utf-8")).hexdigest()
+    current_identity = _require_str(body, "current_identity")
+    archive_identity = _require_str(body, "archive_identity")
+    base_hashes = _restore_file_hashes(body["files"])
+    expected_identity = _restore_manifest_digest(base_hashes) if files else "empty"
+    if current_identity != expected_identity or (
+        files and ("config.json" not in files or not any(path.startswith("leave_years/") for path in files))
+    ):
+        raise AccountingError("INVALID_RESTORE_BASE", "Restore requires the verified Empty or Ready base.")
+
+    default_zone_id = body.get("default_zone_id")
+    first_use_defaults = None
+    if default_zone_id is not None:
+        if current_identity != "empty" or not isinstance(default_zone_id, str) or not default_zone_id.strip():
+            raise AccountingError("INVALID_REQUEST", "default_zone_id requires a device zone and an Empty base.")
+        default_zone_id.encode("utf-8", errors="strict")
+        from useorlose_creation import default_config
+
+        first_use_defaults = default_config(6.0, 4.0, default_zone_id)
+
     plan = plan_import(
         files,
         archive,
         mode,
         current_identity=current_identity,
         archive_identity=archive_identity,
+        restore_representation=True,
+        first_use_defaults=first_use_defaults,
     )
-    if not plan.conflicts and "config.json" not in files and "config.json" not in plan.writes:
-        plan.block("MISSING_CONFIG", "The first restore needs a full backup with settings.")
-        plan.writes.clear()
-    summary = plan.summary()
-    summary["token"] = plan.preview_fingerprint
-    summary["writes_fingerprint"] = hashlib.sha256(canonical_json(plan.writes)).hexdigest()
-    summary["archive_kind"] = "archive"
-    # SC3 adds raw-entry passthrough. Until then, change the encoder only for
-    # ledgers materialized by this path, not imported settings or cache files.
-    writes = (
-        {
-            name: dump_store_json(value) if name.startswith("leave_years/") else json.dumps(value, sort_keys=True)
-            for name, value in plan.writes.items()
+    write_hashes = _restore_file_hashes(plan.file_texts)
+    config_provenance = None
+    staged_defaults = None
+    defaults_sha256 = None
+    if plan.defaults_staged:
+        config_provenance = "defaults_staged"
+        defaults_sha256 = write_hashes["config.json"]
+        staged = plan.writes["config.json"]
+        staged_defaults = {
+            "annual_accrual_hours": staged["defaults"]["annual_leave_accrual_hours"],
+            "sick_accrual_hours": staged["defaults"]["sick_leave_accrual_hours"],
+            "zone_id": staged["user"]["timezone"],
         }
-        if apply
-        else {}
+    elif not plan.conflicts:
+        config_provenance = "archive" if "config.json" in write_hashes else "kept"
+    token = sha256(
+        canonical_json(
+            [
+                "restore-v1",
+                mode,
+                current_identity,
+                archive_identity,
+                default_zone_id,
+                defaults_sha256,
+                config_provenance,
+                sorted(write_hashes.items()),
+                sorted(plan.write_origins.items()),
+            ]
+        )
+    ).hexdigest()
+    return (plan.file_texts if apply else {}), dict(
+        plan.summary(),
+        token=token,
+        preview_fingerprint=token,
+        archive_kind=plan.archive_kind,
+        archive_identity=archive_identity,
+        current_identity=current_identity,
+        default_zone_id=default_zone_id,
+        defaults_sha256=defaults_sha256,
+        config_provenance=config_provenance,
+        defaults_staged=plan.defaults_staged,
+        staged_defaults=staged_defaults,
+        write_hashes=write_hashes,
+        write_origins=plan.write_origins,
+        writes_fingerprint=_restore_manifest_digest(write_hashes),
     )
-    return writes, summary
+
+
+def _restore_file_hashes(files: dict[str, str]) -> dict[str, str]:
+    return {path: sha256(files[path].encode("utf-8", errors="strict")).hexdigest() for path in sorted(files)}
+
+
+def _restore_manifest_digest(file_hashes: dict[str, str]) -> str:
+    manifest = "".join(f"{path}\0{file_hashes[path]}\n" for path in sorted(file_hashes))
+    return sha256(manifest.encode("utf-8")).hexdigest()
 
 
 def _repair_plan(body: dict, apply: bool):

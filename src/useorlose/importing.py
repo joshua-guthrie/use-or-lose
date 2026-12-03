@@ -7,7 +7,8 @@ import json
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import date
-from math import isclose, isfinite
+from math import copysign, isclose, isfinite
+from typing import Literal
 
 from .config_models import Config
 from .cross_year import AccountingError, Snapshot, checked_ledger, effective_rules, resolve_snapshot_from
@@ -15,11 +16,14 @@ from .expirations import EPSILON, synchronize_expirations
 from .ledger import TRANSACTION_CATEGORIES, calculate_balances
 from .parental import validate_parental_state
 from .payperiods import pay_period_pay_date
-from .storage import remove_legacy_transaction_history
+from .storage import dump_store_json, remove_legacy_transaction_history
 from .transaction_effects import direction_effect, signed_balance_effect, transaction_is_effective
 
 FORCED_DIRECTIONS = {"forced_increase", "forced_decrease"}
 MERGE_CONFLICT_CODES = {"FORCED_BALANCE_CONFLICT", "FORCED_BALANCE_BASIS_CHANGED", "INCOMPATIBLE_LEDGER_BASIS"}
+RESTORE_MAX_BYTES = 20 * 1024 * 1024
+RESTORE_MAX_DEPTH = 128
+RestoreWriteOrigin = Literal["archive_verbatim", "archive_normalized", "merged", "defaults_staged"]
 
 
 @dataclass
@@ -31,6 +35,10 @@ class ImportPlan:
     warnings: list[dict] = field(default_factory=list)
     conflicts: list[dict] = field(default_factory=list)
     affected_years: list[int] = field(default_factory=list)
+    archive_kind: str = "archive"
+    defaults_staged: bool = False
+    write_origins: dict[str, RestoreWriteOrigin] = field(default_factory=dict)
+    file_texts: dict[str, str] = field(default_factory=dict)
 
     def summary(self) -> dict:
         return {
@@ -46,12 +54,153 @@ class ImportPlan:
     def block(self, code: str, message: str, **details) -> None:
         self.conflicts.append({"code": code, "message": message, **details})
 
+    def discard_writes(self) -> None:
+        self.writes.clear()
+        self.write_origins.clear()
+        self.file_texts.clear()
+        self.defaults_staged = False
+
 
 def canonical_json(value) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
 
 
-def normalize_archive(value: object) -> tuple[dict[str, dict], str]:
+def _same_json(left: object, right: object) -> bool:
+    """JSON equality without Python's bool/int/float coercion or signed-zero loss."""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(_same_json(value, right[key]) for key, value in left.items())
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(_same_json(a, b) for a, b in zip(left, right))
+    if isinstance(left, float) and isinstance(right, float) and left == right == 0.0:
+        return copysign(1.0, left) == copysign(1.0, right)
+    return left == right
+
+
+class _RestoreReader:
+    """One bounded forward JSON scan. Index only shallow object values, not tokens.
+
+    Leaf syntax (including escapes) is decoded by the stdlib. Spans use byte
+    offsets into the same UTF-8 buffer from which the values were parsed.
+    """
+
+    def __init__(self, text: object, identity: str):
+        if not isinstance(text, str):
+            raise AccountingError("INVALID_REQUEST", "Restore requires the selected archive text.")
+        if len(text) > RESTORE_MAX_BYTES:
+            raise AccountingError("BACKUP_TOO_LARGE", "The backup exceeds the 20 MiB limit.")
+        try:
+            self.raw = text.encode("utf-8", errors="strict")
+        except UnicodeEncodeError as exc:
+            raise AccountingError("BACKUP_NOT_UTF8", "The backup is not valid UTF-8.") from exc
+        if len(self.raw) > RESTORE_MAX_BYTES:
+            raise AccountingError("BACKUP_TOO_LARGE", "The backup exceeds the 20 MiB limit.")
+        if hashlib.sha256(self.raw).hexdigest() != identity:
+            raise AccountingError("ARCHIVE_IDENTITY_MISMATCH", "The selected backup no longer matches its digest.")
+        self.pos = 0
+        self.spans: dict[int, tuple[int, int]] = {}
+
+    def read(self) -> object:
+        value = self._value(1, capture=True)
+        self._space()
+        if self.pos != len(self.raw):
+            raise ValueError("Trailing data after the JSON document")
+        return value
+
+    def _space(self) -> None:
+        while self.pos < len(self.raw) and self.raw[self.pos] in b" \t\r\n":
+            self.pos += 1
+
+    def _take(self, byte: bytes) -> bool:
+        if self.raw.startswith(byte, self.pos):
+            self.pos += 1
+            return True
+        return False
+
+    def _string(self) -> str:
+        start = self.pos
+        if not self._take(b'"'):
+            raise ValueError("Expected a JSON string")
+        end = self.raw.find(b'"', self.pos)
+        while end >= 0:
+            slash = end - 1
+            while self.raw[slash] == 92:  # backslash
+                slash -= 1
+            if (end - slash) % 2 == 1:
+                self.pos = end + 1
+                return json.loads(self.raw[start : self.pos].decode("utf-8"))
+            end = self.raw.find(b'"', end + 1)
+        raise ValueError("Unterminated JSON string")
+
+    def _value(self, depth: int, *, capture: bool = False):
+        self._space()
+        start = self.pos
+        if self._take(b"{"):
+            self._check_depth(depth)
+            obj = self._object(depth, capture)
+            if capture:
+                self.spans[id(obj)] = (start, self.pos)
+            return obj
+        if self._take(b"["):
+            self._check_depth(depth)
+            return self._array(depth)
+        if self.raw.startswith(b'"', start):
+            return self._string()
+        while self.pos < len(self.raw) and self.raw[self.pos] not in b' \t\r\n,]}{[:"':
+            self.pos += 1
+        value = json.loads(self.raw[start : self.pos].decode("utf-8"))
+        if isinstance(value, float) and not isfinite(value):
+            raise ValueError("JSON numbers must be finite")
+        return value
+
+    @staticmethod
+    def _check_depth(depth: int) -> None:
+        if depth > RESTORE_MAX_DEPTH:
+            raise AccountingError("BACKUP_TOO_DEEP", "The backup exceeds the 128-level JSON limit.")
+
+    def _object(self, depth: int, capture: bool) -> dict:
+        obj: dict = {}
+        self._space()
+        if self._take(b"}"):
+            return obj
+        while True:
+            key = self._string()
+            if key in obj:
+                raise AccountingError("DUPLICATE_ARCHIVE_KEY", "The backup has duplicate JSON keys.")
+            self._space()
+            if not self._take(b":"):
+                raise ValueError("Expected a JSON colon")
+            obj[key] = self._value(depth + 1, capture=capture and depth < 3)
+            self._space()
+            if self._take(b"}"):
+                return obj
+            if not self._take(b","):
+                raise ValueError("Expected a JSON comma")
+            self._space()
+
+    def _array(self, depth: int) -> list:
+        items = []
+        self._space()
+        if self._take(b"]"):
+            return items
+        while True:
+            items.append(self._value(depth + 1))
+            self._space()
+            if self._take(b"]"):
+                return items
+            if not self._take(b","):
+                raise ValueError("Expected a JSON comma")
+
+    def verbatim(self, source: dict, planned: dict, *, bare: bool) -> str:
+        span = (0, len(self.raw)) if bare else self.spans.get(id(source))
+        if span is None or not _same_json(source, planned):
+            raise AccountingError("ARCHIVE_REPRESENTATION_MISMATCH", "Cannot preserve a backup entry as reviewed.")
+        start, end = span
+        return self.raw[start:end].decode("utf-8")
+
+
+def _archive_sources(value: object, *, restore: bool) -> tuple[dict[str, dict], str]:
     if not isinstance(value, dict):
         raise ValueError("Import archive must be a JSON object")
     if (
@@ -63,7 +212,8 @@ def normalize_archive(value: object) -> tuple[dict[str, dict], str]:
         kind = "single leave-year backup"
     else:
         kind = "archive"
-    if value.get("schema_version") != 1:
+    version = value.get("schema_version")
+    if version != 1 or (restore and type(version) is not int):
         raise ValueError("Unsupported import archive schema_version")
     years = value.get("leave_years")
     holidays = value.get("holiday_cache", {})
@@ -76,17 +226,33 @@ def normalize_archive(value: object) -> tuple[dict[str, dict], str]:
     if value.get("config") is not None:
         if not isinstance(value["config"], dict):
             raise ValueError("config must be an object")
-        incoming["config.json"] = deepcopy(value["config"])
+        incoming["config.json"] = value["config"]
     for year, ledger in years.items():
         if not valid_year_key(year) or not isinstance(ledger, dict):
             raise ValueError("Invalid leave-year entry in backup")
-        ledger = deepcopy(ledger)
-        remove_legacy_transaction_history(ledger)
         incoming[f"leave_years/{year}.json"] = ledger
     for name, cache in holidays.items():
         if not valid_cache_key(name) or not isinstance(cache, dict):
             raise ValueError("Invalid holiday cache entry in backup")
-        incoming[f"holiday_cache/{name}.json"] = deepcopy(cache)
+        if restore and (not name.isascii() or not all(c.isalnum() or c in "_-" for c in name)):
+            raise AccountingError("INVALID_PATH", "The backup contains a noncanonical Android cache path.")
+        incoming[f"holiday_cache/{name}.json"] = cache
+    return incoming, kind
+
+
+def _normalize_ledger(path: str, ledger: dict) -> bool:
+    if not path.startswith("leave_years/"):
+        return False
+    # The normalizer removes this audit-only key even when its value is null.
+    had_opening_history = "starting_balance_history" in ledger
+    return remove_legacy_transaction_history(ledger) or had_opening_history
+
+
+def normalize_archive(value: object) -> tuple[dict[str, dict], str]:
+    sources, kind = _archive_sources(value, restore=False)
+    incoming = {path: deepcopy(payload) for path, payload in sources.items()}
+    for path, payload in incoming.items():
+        _normalize_ledger(path, payload)
     return incoming, kind
 
 
@@ -453,6 +619,31 @@ def _check_portable_paths(current: dict[str, dict], incoming: dict[str, dict]) -
         seen.add(folded)
 
 
+def _validate_restore_source(path: str, value: dict) -> None:
+    version = value.get("schema_version", 1)
+    if type(version) is not int or version != 1:
+        raise AccountingError("UNSUPPORTED_SCHEMA", f"Unsupported schema version in {path}.")
+    if path == "config.json":
+        if any(field in value and not isinstance(value[field], dict) for field in ("user", "defaults", "holidays")):
+            raise AccountingError("INVALID_CONFIG", "Saved user, defaults and holiday settings must be objects.")
+        Config.model_validate(value)
+        effective_rules(value)
+    elif path.startswith("leave_years/"):
+        if (
+            type(value.get("leave_year")) is not int
+            or not isinstance(value.get("transactions"), list)
+            or any(
+                not isinstance(value.get(field), dict)
+                for field in ("starting_balances", "carryover_from_previous_year")
+            )
+        ):
+            raise ValueError("The backup ledger is incomplete")
+    elif path.startswith("holiday_cache/"):
+        if not isinstance(value.get("holidays"), list):
+            raise ValueError("Cached holidays must be a list")
+        _validate_cache(value)
+
+
 def plan_import(
     current: dict[str, dict],
     archive: object,
@@ -460,15 +651,44 @@ def plan_import(
     *,
     current_identity: str,
     archive_identity: str,
+    restore_representation: bool = False,
+    first_use_defaults: dict | None = None,
 ) -> ImportPlan:
-    """Classify and validate an import from immutable data. Callers publish its writes."""
+    """Classify and validate immutable input; never publish.
+
+    The CLI supplies parsed JSON. Restore opts into strict archive text and
+    exact file texts. Only a caller that verified Empty may pass the identity
+    ``empty`` and a first-use defaults proposal; still require an empty map.
+    """
 
     token = hashlib.sha256(canonical_json([mode, current_identity, archive_identity])).hexdigest()
     plan = ImportPlan(mode, token)
     try:
         if mode not in {"merge", "replace", "create"}:
             raise ValueError("Unsupported import mode")
-        incoming, _ = normalize_archive(archive)
+        reader = _RestoreReader(archive, archive_identity) if restore_representation else None
+        strict_restore = restore_representation or first_use_defaults is not None
+        sources, plan.archive_kind = _archive_sources(reader.read() if reader else archive, restore=strict_restore)
+        has_ledger = any(path.startswith("leave_years/") for path in sources)
+        if restore_representation and not has_ledger:
+            raise AccountingError("MISSING_LEDGER", "The backup must contain at least one leave year.")
+        incoming = {path: deepcopy(value) for path, value in sources.items()}
+        normalized = {path for path, value in incoming.items() if _normalize_ledger(path, value)}
+        if strict_restore:
+            for path, value in sources.items():
+                _validate_restore_source(path, value)
+        if (
+            first_use_defaults is not None
+            and current_identity == "empty"
+            and not current
+            and mode in {"merge", "replace"}
+            and has_ledger
+            and "config.json" not in incoming
+        ):
+            incoming["config.json"] = deepcopy(first_use_defaults)
+            plan.defaults_staged = True
+        if restore_representation and "config.json" not in current and "config.json" not in incoming:
+            raise AccountingError("MISSING_CONFIG", "The first restore needs saved settings or reviewed defaults.")
         _check_portable_paths(current, incoming)
         candidate = dict(current)
         origins = {**current, **incoming}
@@ -477,6 +697,9 @@ def plan_import(
         for path, payload in sorted(incoming.items()):
             old = current.get(path)
             year = None
+            origin: RestoreWriteOrigin = "archive_normalized" if path in normalized else "archive_verbatim"
+            if path == "config.json" and plan.defaults_staged:
+                origin = "defaults_staged"
             if path.startswith("leave_years/"):
                 year = int(path.split("/")[1][:-5])
                 payload = _ledger(incoming, year)
@@ -503,7 +726,8 @@ def plan_import(
                 )
                 if payload is None:
                     continue
-            if old == payload and mode != "replace":
+                origin = "merged"
+            if _same_json(current.get(path), payload) if strict_restore else old == payload and mode != "replace":
                 plan.changes.append({"file": path, "action": "unchanged"})
                 continue
             change = {"file": path, "action": "add" if old is None else mode}
@@ -515,11 +739,29 @@ def plan_import(
                 )
             plan.changes.append(change)
             plan.writes[path] = candidate[path] = deepcopy(payload)
+            if strict_restore:
+                plan.write_origins[path] = origin
+                if path in normalized:
+                    plan.warnings.append(
+                        {
+                            "code": "ARCHIVE_NORMALIZED",
+                            "file": path,
+                            "message": f"{path}: Removed legacy audit history.",
+                        }
+                    )
+                if origin == "merged":
+                    plan.warnings.append(
+                        {"code": "MERGED", "file": path, "message": f"{path}: Combined saved and backup records."}
+                    )
 
         if not plan.conflicts:
             if "config.json" in plan.writes:
-                Config.model_validate(candidate["config.json"])
-                effective_rules(candidate["config.json"])
+                config = candidate["config.json"]
+                if plan.defaults_staged:
+                    _validate_restore_source("config.json", config)
+                elif not strict_restore:
+                    Config.model_validate(config)
+                    effective_rules(config)
             for name, value in plan.writes.items():
                 if name.startswith("holiday_cache/"):
                     _validate_cache(value)
@@ -545,6 +787,13 @@ def plan_import(
                         sources.append(_resolve(origins, year, incoming_cache))
                     _validate_force_replay(plan, year, snapshot, tuple(sources))
             canonical_json(plan.writes)
+            if reader and not plan.conflicts:
+                for path, payload in plan.writes.items():
+                    plan.file_texts[path] = (
+                        reader.verbatim(sources[path], payload, bare=plan.archive_kind == "single leave-year backup")
+                        if plan.write_origins[path] == "archive_verbatim"
+                        else dump_store_json(payload)
+                    )
     except AccountingError as exc:
         plan.block(exc.code, str(exc))
     except ValueError as exc:
@@ -556,10 +805,10 @@ def plan_import(
                 "INVALID_LEDGER",
                 "The backup or an affected ledger has invalid fields or an unreadable accounting basis.",
             )
-    except (AttributeError, KeyError, TypeError):
+    except (AttributeError, KeyError, TypeError, OverflowError, RecursionError):
         plan.block(
             "INVALID_LEDGER", "The backup or an affected ledger has invalid fields or an unreadable accounting basis."
         )
     if plan.conflicts:
-        plan.writes.clear()
+        plan.discard_writes()
     return plan

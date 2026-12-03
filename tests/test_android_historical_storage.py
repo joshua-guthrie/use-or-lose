@@ -10,6 +10,7 @@ from useorlose.cross_year import resolve_snapshot
 from useorlose.import_storage import build_archive
 from useorlose.importing import canonical_json, plan_import
 from useorlose.ledger import calculate_balances
+from useorlose.storage import dump_store_json
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = json.loads((ROOT / "android/qa/fixtures/compatibility.manifest.json").read_text(encoding="utf-8"))
@@ -33,6 +34,18 @@ def _preview(archive, mode):
         mode,
         current_identity="empty",
         archive_identity=sha256(canonical_json(archive)).hexdigest(),
+    )
+
+
+def _restore_from_empty(raw, mode, *, defaults=None):
+    return plan_import(
+        {},
+        raw.decode("utf-8"),
+        mode,
+        current_identity="empty",
+        archive_identity=sha256(raw).hexdigest(),
+        restore_representation=True,
+        first_use_defaults=defaults,
     )
 
 
@@ -62,6 +75,10 @@ def test_pre_rename_desktop_store_and_bare_leave_year_are_readable(tmp_path):
     path = case["single_year_file"]
     ledger = json.loads(files[path])
     assert _preview(ledger, "merge").writes == {path: ledger}
+    restore = _restore_from_empty(files[path], "merge", defaults={"user": {"timezone": MANIFEST["timezone"]}})
+    assert restore.defaults_staged
+    assert restore.write_origins == {"config.json": "defaults_staged", path: "archive_verbatim"}
+    assert sha256(restore.file_texts[path].encode()).hexdigest() == case["store"]["files"][path]
 
 
 def test_legacy_void_and_superseded_activity_normalizes_to_the_pinned_ledger():
@@ -79,6 +96,22 @@ def test_legacy_void_and_superseded_activity_normalizes_to_the_pinned_ledger():
     result = _preview(ledger, "merge")
     assert result.writes == {path: json.loads(original)}
     assert sha256(canonical_json(ledger)).hexdigest() == case["input_sha256"]
+    raw = canonical_json(ledger)
+    defaults = {"user": {"timezone": MANIFEST["timezone"]}}
+    restore = _restore_from_empty(raw, "replace", defaults=defaults)
+    assert restore.write_origins == {"config.json": "defaults_staged", path: "archive_normalized"}
+    assert [(warning["code"], warning["file"]) for warning in restore.warnings] == [("ARCHIVE_NORMALIZED", path)]
+    assert restore.file_texts[path] == dump_store_json(json.loads(original))
+    assert sha256(raw).hexdigest() == case["input_sha256"]
+    kept = plan_import(
+        restore.writes,
+        raw.decode(),
+        "merge",
+        current_identity="ready",
+        archive_identity=case["input_sha256"],
+        restore_representation=True,
+    )
+    assert not kept.conflicts and kept.file_texts == {} and kept.warnings == []
 
 
 @pytest.mark.parametrize("mode", ["merge", "replace"])
@@ -89,6 +122,10 @@ def test_linked_archive_keeps_unknown_successor_fields(mode):
     plan = _preview(archive, mode)
     assert plan.writes == files
     assert plan.affected_years == case["expected_affected_years"]
+    restore = _restore_from_empty(canonical_json(archive), mode)
+    assert not restore.conflicts and not restore.defaults_staged
+    assert restore.file_texts == {path: canonical_json(value).decode("utf-8") for path, value in files.items()}
+    assert set(restore.write_origins.values()) == {"archive_verbatim"}
 
 
 def test_future_archive_version_blocks_without_any_writes():
@@ -100,3 +137,6 @@ def test_future_archive_version_blocks_without_any_writes():
     assert plan.summary()["status"] == "blocked"
     assert plan.conflicts[0]["code"] == case["expected_conflict"]
     assert plan.writes == {}
+    restore = _restore_from_empty(canonical_json(archive), "replace", defaults={})
+    assert restore.conflicts[0]["code"] == case["expected_conflict"]
+    assert not restore.defaults_staged and restore.file_texts == restore.write_origins == {}
