@@ -1,5 +1,28 @@
 # Use or Lose Android planning passdown
 
+## Share leave year intake and R2 admission (December 2, 2026)
+
+A6 is schedulable and the coder slice is admitted on post-SC2 base
+`fb2fa7c50f7ddca8445616bacc26efef2907b4bf`, with shared codec ancestor
+`f2825ab0cfba5ad793c0e6f5f871aa133160e8ef`. See the
+[frozen contract and assignment](android/implementation/briefs/share-leave-year.md#contract-and-admission--december-2-2026),
+[annotated boards and navigation](android/specification/chapters/03-reports-data/03-03-data-and-settings-screens.md#share-leave-year),
+and [acceptance 01–03](android/specification/verification/acceptance-tests.md#share-leave-year-acceptance).
+The read-only codec comparison matched all three pinned Calendar/History
+ledger hashes. Intake changed no production code, tests, or fixtures; the
+emulator stays off. Sol budget was untracked on this route, with no usage-limit
+errors reported in the last five hours.
+
+**Next (coder / DeepSeek):** start `ShareLeaveYearViewModel` and its JVM cases
+against a typed read callback matching `MaintenanceRead.leaveYearExport` and
+fake opener/attachment dependencies; wire the Data row, picker, states,
+strings, navigation and one-shot chooser. Stage `ShareLeaveYearFlowTest` for the later
+device run. Sol retains the new Python bridge operation and Kotlin adapter,
+FileProvider declaration, and independent review. Integrate the live path
+after that seam lands; do not change store/Restore/Share backup/PDF behavior.
+Host candidate checks, device/handset and installed round-trip evidence remain
+pending. No owner sub-decision blocks this slice; it is not an SC4 prerequisite.
+
 ## Storage plan SC3 planner handoff (December 2, 2026)
 
 SC3's Python planner and maintenance bridge are in the working tree on

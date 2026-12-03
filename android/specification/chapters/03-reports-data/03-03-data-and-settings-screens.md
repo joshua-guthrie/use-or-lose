@@ -12,8 +12,27 @@ Settings groups week and display preferences, leave-year maintenance, holiday an
 | --- | --- | --- |
 | 1–3 | Open Settings, then Data and backups. Show which years are on this phone and make Share backup and Restore backup easy to find. Shared backups include ledger data and comments. Report preparation status and allow retry after error. | `DATA-SHARE-01`, `DATA-RESTORE-01` |
 | 4–5 | Hand the prepared backup to Android Share. For restore open Android's file picker. Dismissing either returns to the caller, with the active store intact. | `DATA-SHARE-01`, `DATA-RESTORE-01` |
+| 6 | In **Settings → Data**, put **Share leave year** between **Share backup** and **Restore backup**. The action opens the picker; it does not send a file by itself. | `DATA-SHARE-YEAR-01` |
 
-Scheduled follow-up after SC2: [**Share leave year**](../../../implementation/briefs/share-leave-year.md) beside **Share backup** in Data. Choose one stored year and send a bare JSON attachment through the Sharesheet for direct desktop/CLI import. Use the existing Restore picker to select a received ledger on Android. This is not a new inbound route, a replacement for Share backup, or an SC4 prerequisite.
+## Share leave year
+
+![One-year and multi-year pickers, explicit selection, and a stale selection that must be made again](../../artwork/mockups/settings-share-year-picker.png)
+
+| Callout | Interaction and states |
+| --- | --- |
+| 1 | Explain that the attachment includes one year’s leave records and comments, not preferences, caches or other years. Point to **Share backup** for a complete backup. Disclose that a linked year may need its predecessor on the receiving store. |
+| 2–3 | List stored years newest first with their actual start and end dates. Use one scrollable single-choice list. **Share** is disabled until the user selects a year, even when there is only one option. |
+| 4–5 | **Share** checks that the reviewed generation is still current. If it changed, show the fresh list with no selection and announce “Leave data changed. Choose a year again.” Require a new selection and **Share**. |
+
+![Cancellable preparation, unavailable and retry states, and return to Data with focus on Share leave year](../../artwork/mockups/settings-share-year-states.png)
+
+| Callout | Interaction and states |
+| --- | --- |
+| 7 | Announce indeterminate preparation progress. **Cancel** or Back stops the current attempt and returns to Data. Hand off only the confirmed snapshot’s selected ledger as a single JSON attachment; the Sharesheet and receiver chrome are system-owned. |
+| 8–9 | Do not offer export without a verified year. Keep Recoverable on the existing recovery path. If preparation or chooser launch fails, offer **Retry** for a fresh attempt and generation check, and **Cancel** to return. |
+| 10 | After cancellation or return from Android Share, restore focus to **Share leave year** in Data. No share replay or delivery confirmation. |
+
+This is the A6 outbound follow-up, not a Calendar entry, a replacement for **Share backup**, or an SC4 prerequisite. The result is a bare JSON ledger for compatible desktop/CLI import. **Restore backup** remains the only inbound picker on Android. [Frozen contract and copy](../../../implementation/briefs/share-leave-year.md#contract-and-admission--december-2-2026) · [Acceptance 01–03](../../verification/acceptance-tests.md#share-leave-year-acceptance)
 
 ## Restore review and recovery
 
