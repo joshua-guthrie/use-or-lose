@@ -1,5 +1,23 @@
 # Use or Lose Android planning passdown
 
+## SC1 cutover exclusion design (December 4, 2026)
+
+Sol completed [DD-SC1](android/specification/detailed-design/DD-SC1-cutover-exclusion.md):
+require a real admission fence before moving a store; two quiet post-move
+checks cannot exclude an archived writer. Linux and Windows cutover remain
+blocked. See [checkpoint 36](android/specification/passdowns/36-sc1-cutover-exclusion-2026-12-04.md)
+for the native proof dependencies and the optional owner decision on an offline
+maintenance rollout. No production changes or commit.
+
+## Logo candidate visual review (December 4, 2026)
+
+The image agent reviewed both contact sheets against the concepts:
+PASS 01/02/08/12 (01 noted as missing the umbrella handle; 12 flagged for a
+minor defect alongside its strong silhouette), WEAK 03/04/05/06/07/09/10,
+FAIL 11. Agent top-3: 02, 12, 01. The owner's pick remains the gate; the
+chosen concept then goes through Sol for the final artwork, Android
+launcher foreground/background, desktop PNG/ICO and README banner.
+
 ## Date-picker rollout complete (December 4, 2026)
 
 The owner's "no typed dates" rule is now applied across the app. A shared

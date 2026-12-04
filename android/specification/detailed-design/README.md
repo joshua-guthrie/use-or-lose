@@ -6,3 +6,5 @@ The [offline pilot fixture design](DD-OR01-01-offline-pilot-fixture.md) describe
 The [I04 storage compatibility design](DD-I04-01-storage-compatibility.md)
 records reviewed-generation invariants, a proposed legacy desktop upgrade,
 and the historical fixture gate.
+The [SC1 cutover exclusion design](DD-SC1-cutover-exclusion.md) specifies the
+desktop admission fence, recovery checks, and native proof gates.

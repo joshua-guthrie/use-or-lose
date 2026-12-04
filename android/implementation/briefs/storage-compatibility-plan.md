@@ -118,6 +118,13 @@ do not change expectations just to turn parity green.
 rolling out, prove native Linux and Windows locking and namespace behavior on
 scratch directories with the archived pre-rename writer as well as the candidate.
 
+**SC1-GATE-09 status: Sol design complete; implementation and native proof pending.**
+See [DD-SC1: Cutover exclusion](../../specification/detailed-design/DD-SC1-cutover-exclusion.md).
+An open archived lock handle or a command paused before opening it is not
+excluded by `flock` and a quiet grace period. The design requires a proven
+pre-move admission fence; the two post-move checks are for recovery, not a
+substitute for exclusion. Both platform gates remain closed.
+
 ### Entry points and directory rules
 
 1. Keep `src/useorlose/config.py::get_default_data_dir` pure. Factor one platform
