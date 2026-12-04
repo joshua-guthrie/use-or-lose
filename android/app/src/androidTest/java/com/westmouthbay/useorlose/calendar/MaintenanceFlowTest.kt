@@ -113,7 +113,17 @@ class MaintenanceFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("maintenance_date")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("maintenance_date").performScrollTo().performTextInput("2026-01-16")
+        // The date field opens the Android calendar picker at the leave
+        // year's January; pick day 16 and confirm.
+        composeRule.onNodeWithTag("maintenance_date").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("maintenance_date_confirm")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("16").performClick()
+        composeRule.onNodeWithTag("maintenance_date_confirm").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("2026-01-16").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("maintenance_category").performScrollTo().performTextInput("annual")
         composeRule.onNodeWithTag("maintenance_hours").performScrollTo().performTextInput("88.5")
         composeRule.onNodeWithTag("maintenance_reason").performScrollTo().performTextInput("Payroll review")
@@ -182,7 +192,17 @@ class MaintenanceVisualCaptureTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("maintenance_date")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("maintenance_date").performScrollTo().performTextInput("2026-01-16")
+        // The date field opens the Android calendar picker at the leave
+        // year's January; pick day 16 and confirm.
+        composeRule.onNodeWithTag("maintenance_date").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("maintenance_date_confirm")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("16").performClick()
+        composeRule.onNodeWithTag("maintenance_date_confirm").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("2026-01-16").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("maintenance_category").performScrollTo().performTextInput("annual")
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("maintenance_current_balance")).fetchSemanticsNodes().isNotEmpty()

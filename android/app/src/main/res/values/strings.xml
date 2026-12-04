@@ -11,6 +11,7 @@
     <string name="calendar_year_row">Calendar year</string>
     <string name="calendar_current">Current</string>
     <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
     <string name="calendar_choose_date">Choose date</string>
     <string name="back_to_calendar">Back to Calendar</string>
     <string name="calendar_full_list">Full list</string>
@@ -318,8 +319,8 @@
     <string name="maintenance_accrual_save">Change accrual</string>
     <string name="maintenance_starting_title">Correct starting balance</string>
     <string name="maintenance_starting_save">Correct starting balance</string>
-    <string name="maintenance_date">Date (YYYY-MM-DD)</string>
-    <string name="maintenance_effective_date">Effective date (YYYY-MM-DD)</string>
+    <string name="maintenance_date">Date</string>
+    <string name="maintenance_effective_date">Effective date</string>
     <string name="maintenance_category">Category</string>
     <string name="maintenance_hours">Hours</string>
     <string name="maintenance_reason">Reason</string>

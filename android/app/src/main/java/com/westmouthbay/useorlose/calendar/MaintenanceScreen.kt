@@ -1,6 +1,8 @@
 package com.westmouthbay.useorlose.calendar
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,7 +15,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -21,16 +26,23 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.CarryoverStatusRow
@@ -344,6 +356,74 @@ private fun StartingBalanceForm(viewModel: MaintenanceViewModel, state: Maintena
     )
 }
 
+/**
+ * A date field that opens the Android calendar date picker instead of
+ * requiring a typed date. The selected date is written back as ISO text.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun DatePickerField(
+    value: String,
+    initialMonth: LocalDate?,
+    label: String,
+    tag: String,
+    onDateSelected: (String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            singleLine = true,
+            trailingIcon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+        )
+        // The read-only field swallows taps for focus; the overlay opens the picker.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clickable { open = true }
+                .testTag(tag),
+        )
+    }
+    if (open) {
+        val dateState = rememberDatePickerState(
+            initialSelectedDateMillis = (runCatching { LocalDate.parse(value) }.getOrNull() ?: initialMonth)
+                ?.atStartOfDay(ZoneId.systemDefault())
+                ?.toInstant()
+                ?.toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { open = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        dateState.selectedDateMillis?.let { millis ->
+                            val date = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
+                            onDateSelected(date.toString())
+                        }
+                        open = false
+                    },
+                    modifier = Modifier.testTag("${tag}_confirm"),
+                ) {
+                    Text(stringResource(R.string.ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { open = false }, modifier = Modifier.testTag("${tag}_cancel")) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        ) {
+            DatePicker(state = dateState)
+        }
+    }
+}
+
 @Composable
 private fun FormFields(
     viewModel: MaintenanceViewModel,
@@ -353,15 +433,12 @@ private fun FormFields(
     hoursLabel: Int = R.string.maintenance_hours,
 ) {
     if (includeDate) {
-        OutlinedTextField(
+        DatePickerField(
             value = state.date,
-            onValueChange = viewModel::onDateChanged,
-            label = { Text(stringResource(dateLabel)) },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp)
-                .testTag("maintenance_date"),
+            initialMonth = state.year?.let { LocalDate.of(it, 1, 1) },
+            label = stringResource(dateLabel),
+            tag = "maintenance_date",
+            onDateSelected = viewModel::onDateChanged,
         )
     }
     OutlinedTextField(
