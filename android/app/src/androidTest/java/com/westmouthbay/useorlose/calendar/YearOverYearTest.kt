@@ -3,6 +3,7 @@ package com.westmouthbay.useorlose.calendar
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -69,9 +70,15 @@ class YearOverYearTest : CalendarUiTestBase() {
         composeRule.waitUntil(15_000) {
             composeRule.onAllNodesWithTag("yoy_row_2024").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("yoy_row_2024").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("yoy_row_2024").performScrollTo()
+        composeRule.waitUntil(30_000) {
+            composeRule.onAllNodesWithText("19 h", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("19 h", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("yoy_row_2025").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("yoy_row_2025").performScrollTo()
+        composeRule.waitUntil(30_000) {
+            composeRule.onAllNodesWithText("28 h", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("28 h", substring = true).assertIsDisplayed()
     }
 
@@ -86,10 +93,14 @@ class YearOverYearTest : CalendarUiTestBase() {
             composeRule.onAllNodesWithTag("yoy_row_2024").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("yoy_category").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Sick leave").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Sick leave").performClick()
         // Sick has zero opening and zero use in both years: 0 h rows.
-        composeRule.waitUntil(15_000) {
-            composeRule.onAllNodesWithTag("yoy_row_2024").fetchSemanticsNodes().isNotEmpty()
+        composeRule.waitUntil(30_000) {
+            composeRule.onAllNodesWithText("2024 \u00b7 2024-02-29 \u00b7 0 h", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("2024 \u00b7 2024-02-29 \u00b7 0 h", substring = true).assertIsDisplayed()
     }

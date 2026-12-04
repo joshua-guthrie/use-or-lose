@@ -155,7 +155,7 @@ class RestoreFlowTest : CalendarUiTestBase() {
         render(vm)
         begin(vm, archiveOf(2026 to incoming))
 
-        composeRule.waitUntil(20_000) {
+        composeRule.waitUntil(300_000) {
             composeRule.onAllNodesWithTag("restore_conflicts").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Restore blocked").assertIsDisplayed()

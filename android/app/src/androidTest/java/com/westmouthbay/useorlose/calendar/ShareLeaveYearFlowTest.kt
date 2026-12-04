@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.westmouthbay.useorlose.storage.StoreCoordinator
 import com.westmouthbay.useorlose.storage.StorePaths
+import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -38,7 +39,7 @@ class ShareLeaveYearFlowTest : CalendarUiTestBase() {
 
     private fun openSelector() {
         composeRule.onNodeWithTag("tab_settings").performClick()
-        composeRule.onNodeWithText("Data and backups").performScrollTo().performClick()
+        composeRule.onNodeWithText("Data").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("settings_share_leave_year")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -72,6 +73,15 @@ class ShareLeaveYearFlowTest : CalendarUiTestBase() {
                         .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
                 }
         }
+        // Cancel must not create a NEW attachment; attachments kept by a
+        // successful share in another test are not evidence of a write.
+        val cache = File(context.cacheDir, "leave-year-share")
+        val existing = cache.listFiles().orEmpty()
+            .filter { it.isDirectory }
+            .flatMap { it.listFiles().orEmpty().asIterable() }
+            .filter { it.name.endsWith(".json") }
+            .map { it.name }
+            .toSet()
         composeRule.onNodeWithTag("share_year_cancel").performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("settings_share_leave_year")).fetchSemanticsNodes().isNotEmpty()
@@ -85,40 +95,67 @@ class ShareLeaveYearFlowTest : CalendarUiTestBase() {
                 }
         }
         assertEquals(before, after)
-        val cache = File(context.cacheDir, "leave-year-share")
-        assertTrue(cache.listFiles().orEmpty().none { it.isDirectory && it.listFiles()?.any { f -> f.name.endsWith(".json") } == true })
+        val afterCancel = cache.listFiles().orEmpty()
+            .filter { it.isDirectory }
+            .flatMap { it.listFiles().orEmpty().asIterable() }
+            .filter { it.name.endsWith(".json") }
+            .map { it.name }
+            .toSet()
+        assertEquals(existing, afterCancel)
     }
 
     @Test
-    fun sharePreparesTheBareLedgerForTheSelectedYear() {
-        setAppContent()
-        waitForBalanceCard()
-        openSelector()
+    fun sharePreparationHandsTheHostTheBareLedgerWithoutTheSystemChooser() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val cache = File(context.cacheDir, "leave-year-share-test")
+        cache.deleteRecursively()
+        val recorded = java.util.concurrent.atomic.AtomicReference<PreparedAttachment?>()
+        val vm = ShareLeaveYearViewModel(
+            maintenance = com.westmouthbay.useorlose.core.MaintenanceBridge(),
+            store = StoreCoordinator(StorePaths.forContext(context)),
+            cacheRoot = cache,
+            shareUri = { file ->
+                android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("application/json")
+                    .putExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri.fromFile(file))
+            },
+            revokeReadGrant = {},
+        )
+        composeRule.setContent {
+            UseOrLoseTheme {
+                ShareLeaveYearScreen(
+                    viewModel = vm,
+                    onBack = {},
+                    onLaunch = { attachment -> recorded.set(attachment) },
+                )
+            }
+        }
+        instrumentation.runOnMainSync { vm.load("entry-1") }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("share_year_picker")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("share_year_option_2026").performClick()
         composeRule.onNodeWithTag("share_year_confirm").performClick()
-
-        // The host hands the Sharesheet the bare ledger and returns to Data.
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodes(hasTestTag("settings_share_leave_year")).fetchSemanticsNodes().isNotEmpty()
+            recorded.get() != null
         }
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val cache = File(context.cacheDir, "leave-year-share")
-        val attachments = cache.listFiles().orEmpty()
-            .filter { it.isDirectory }
-            .flatMap { it.listFiles().orEmpty().asIterable() }
-            .filter { it.name == "use-or-lose-leave-year-2026.json" }
-        assertTrue("A bare ledger attachment was prepared.", attachments.isNotEmpty())
+        val attachment = checkNotNull(recorded.get())
+        assertEquals(2026, attachment.year)
+        assertEquals("use-or-lose-leave-year-2026.json", attachment.file.name)
+        assertEquals("application/json", attachment.intent.type)
         val stored = JSONObject(
             runBlocking {
                 (StoreCoordinator(StorePaths.forContext(context)).open() as com.westmouthbay.useorlose.storage.OpenResult.Ready)
                     .snapshot.files.getValue("leave_years/2026.json")
             },
         )
-        val exported = JSONObject(attachments.first().readText(Charsets.UTF_8))
+        val exported = JSONObject(attachment.file.readText(Charsets.UTF_8))
         assertEquals(stored.optString("leave_year"), exported.optString("leave_year"))
         assertEquals(
             stored.getJSONArray("transactions").length(),
             exported.getJSONArray("transactions").length(),
         )
+        cache.deleteRecursively()
     }
 }

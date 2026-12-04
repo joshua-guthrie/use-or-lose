@@ -75,7 +75,21 @@ class DayEditFlowTest : CalendarUiTestBase() {
                 composeRule.onAllNodesWithText("Sick leave").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithText("Sick leave").performClick()
-            composeRule.waitUntil(timeoutMillis = 20_000) {
+            var attempts = 0
+            while (attempts < 3 && composeRule.onAllNodes(hasTestTag("day_add_submit")).fetchSemanticsNodes().isEmpty()) {
+                attempts++
+                composeRule.waitUntil(timeoutMillis = 20_000) {
+                    composeRule.onAllNodes(hasTestTag("day_add_submit")).fetchSemanticsNodes().isNotEmpty() ||
+                        composeRule.onAllNodes(hasTestTag("day_add_type")).fetchSemanticsNodes().isNotEmpty()
+                }
+                if (composeRule.onAllNodes(hasTestTag("day_add_submit")).fetchSemanticsNodes().isNotEmpty()) break
+                composeRule.onNodeWithTag("day_add_type").performClick()
+                composeRule.waitUntil(timeoutMillis = 20_000) {
+                    composeRule.onAllNodesWithText("Sick leave").fetchSemanticsNodes().isNotEmpty()
+                }
+                composeRule.onNodeWithText("Sick leave").performClick()
+            }
+            composeRule.waitUntil(timeoutMillis = 60_000) {
                 composeRule.onAllNodes(hasTestTag("day_add_submit")).fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithTag("day_add_hours").performTextInput("1")

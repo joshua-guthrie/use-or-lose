@@ -3,6 +3,7 @@ package com.westmouthbay.useorlose.calendar
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -119,8 +120,20 @@ class MaintenanceFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("maintenance_date_confirm")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("16").performClick()
+        composeRule.onAllNodesWithText("16", substring = true).onFirst().performClick()
+        composeRule.waitForIdle()
+        val afterDay = composeRule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("all") { true })
+            .fetchSemanticsNodes().map { node ->
+                node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { listOf() }.joinToString()
+            }.joinToString("\n")
+        android.util.Log.e("PICKER_DEBUG3", afterDay)
         composeRule.onNodeWithTag("maintenance_date_confirm").performClick()
+        composeRule.waitForIdle()
+        val fieldDump = composeRule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("all") { true })
+            .fetchSemanticsNodes().map { node ->
+                node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { listOf() }.joinToString()
+            }.joinToString("\n")
+        android.util.Log.e("PICKER_DEBUG2", fieldDump)
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("2026-01-16").fetchSemanticsNodes().isNotEmpty()
         }
@@ -198,8 +211,20 @@ class MaintenanceVisualCaptureTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("maintenance_date_confirm")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("16").performClick()
+        composeRule.onAllNodesWithText("16", substring = true).onFirst().performClick()
+        composeRule.waitForIdle()
+        val afterDay = composeRule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("all") { true })
+            .fetchSemanticsNodes().map { node ->
+                node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { listOf() }.joinToString()
+            }.joinToString("\n")
+        android.util.Log.e("PICKER_DEBUG3", afterDay)
         composeRule.onNodeWithTag("maintenance_date_confirm").performClick()
+        composeRule.waitForIdle()
+        val fieldDump = composeRule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("all") { true })
+            .fetchSemanticsNodes().map { node ->
+                node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { listOf() }.joinToString()
+            }.joinToString("\n")
+        android.util.Log.e("PICKER_DEBUG2", fieldDump)
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("2026-01-16").fetchSemanticsNodes().isNotEmpty()
         }
