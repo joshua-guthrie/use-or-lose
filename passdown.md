@@ -1,5 +1,9 @@
 # Use or Lose Android planning passdown
 
+## Shared report PNGs (December 3, 2026)
+
+Sol 6.2 traced the current phone taps and desktop renderers in [Row 8](android/implementation/briefs/row-08-reports-charts-and-share.md). The owner requires one PNG pipeline across Windows, Linux and Android; Compose and Qt stay distinct and display/share the same bytes. Next: owner review of the pure Python renderer and cutover timing, then a Sol-owned prototype and byte proof before admitting coder UI work. See [checkpoint 35](android/specification/passdowns/35-shared-report-pngs-2026-12-03.md). No code, tests, or commits; Sol budget untracked, no OpenAI usage-limit errors in the last five hours.
+
 ## Remediation briefs for owner review (December 3, 2026)
 
 Read these in [disposition order](android/implementation/briefs/final-candidate-dispositions.md#repair-in-dependency-order):
