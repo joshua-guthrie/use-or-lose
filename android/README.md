@@ -24,7 +24,42 @@ Step-by-step, verified on this host (Ubuntu x86-64). The project is feature-comp
 
 1. **Android Studio** — install the current stable release from developer.android.com (this host used the latest Hedgehog-series stable; any recent stable works).
 2. **JDK 21** — Gradle runs on JDK 21. On Ubuntu: `sudo apt install openjdk-21-jdk`. Studio bundles its own JBR, but the pinned Gradle commands below use `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64`.
-3. **Emulator support** — install a system image for your host architecture (API 36, `google_apis`, `x86_64` on this host) and enable hardware virtualization (KVM on Linux: `ls /dev/kvm`).
+3. **Emulator support** — the device tests and the interactive run need an API 36 `google_apis` `x86_64` system image plus the emulator. Android Studio usually offers to install these during the first sync (Settings → Languages & Frameworks → Android SDK → SDK Tools: tick *Android Emulator*; SDK Platforms: tick *Android 36* and its *Google APIs Intel x86_64 Atom System Image*). To do it all from a terminal instead (Ubuntu example, SDK root `~/Android/Sdk`):
+
+   ```bash
+   # 1. Command-line tools (needed for sdkmanager/avdmanager).
+   mkdir -p ~/Android/Sdk/cmdline-tools
+   curl -LO https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+   unzip -q commandlinetools-linux-11076708_latest.zip -d /tmp/cmdline-tools
+   mv /tmp/cmdline-tools/cmdline-tools ~/Android/Sdk/cmdline-tools/latest
+   rm commandlinetools-linux-11076708_latest.zip
+
+   # 2. The exact SDK packages this project pins (plus the emulator and image).
+   ~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=$HOME/Android/Sdk \
+     "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
+     "cmdline-tools;latest" "emulator" "system-images;android-36;google_apis;x86_64"
+
+   # 3. Accept the licenses (type y at each prompt).
+   yes | ~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=$HOME/Android/Sdk --licenses
+   ```
+
+   Hardware acceleration is required — the image is x86_64 and runs through KVM on Linux. Check and fix:
+
+   ```bash
+   ls -l /dev/kvm                      # should exist and be readable
+   groups                              # your user must be in the kvm group
+   sudo usermod -aG kvm "$USER"        # if not; log out and back in afterwards
+   ```
+
+   On Windows use Hyper-V or the Android Emulator Hypervisor Driver (the emulator installer warns you if acceleration is missing); on macOS it is built in (Apple Silicon needs an arm64 image instead of x86_64). The pinned AVD below is pixel_5, API 36, 1080×2340 @ 440 dpi, 1536 MB RAM — create it exactly once, with:
+
+   ```bash
+   echo no | ~/Android/Sdk/cmdline-tools/latest/bin/avdmanager create avd \
+     -n fedleave_test -k "system-images;android-36;google_apis;x86_64" -d pixel_5
+   ~/Android/Sdk/emulator/emulator -list-avds   # should print fedleave_test
+   ```
+
+   (`echo no` answers the "custom hardware profile?" prompt so the AVD keeps the pinned defaults.)
 
 ### 2. Open the project
 
@@ -49,9 +84,7 @@ The first build creates the local Python venv only if it doesn't exist — the r
 
 The app's frozen-clock developer config and the pinned fixtures are wired for the test harness; a plain interactive run starts from an **empty store** and walks the real first-use flow (Welcome → Set up leave year → Calendar).
 
-1. **Create the development AVD if it does not exist** (name, device and profile are pinned so tests and captures match). It already exists on this host — check with `~/Android/Sdk/emulator/emulator -list-avds` and skip to step 2 if `fedleave_test` is listed. Otherwise:
-   - Android Studio: **Device Manager → Create Virtual Device** → *Pixel 5* → system image **API 36, google_apis, x86_64** → name it **`fedleave_test`**.
-   - Or from the terminal: `avdmanager create avd -n fedleave_test -k "system-images;android-36;google_apis;x86_64" -d pixel_5`.
+1. **Create the development AVD if it does not exist** (the pinned name, device and profile keep tests and captures reproducible — see the one-time prerequisites above for the exact `avdmanager` command; in Android Studio, Device Manager → Create Virtual Device → *Pixel 5* → **API 36, google_apis, x86_64** → name it **`fedleave_test`**). Check with `~/Android/Sdk/emulator/emulator -list-avds` and skip to step 2 if `fedleave_test` is listed.
 2. **Boot it with a visible window** (stop the Gradle daemon first on memory-constrained hosts like this one):
    ```bash
    ./gradlew --stop
