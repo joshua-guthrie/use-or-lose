@@ -1,5 +1,21 @@
 # Use or Lose Android planning passdown
 
+## Date-picker rollout complete (December 4, 2026)
+
+The owner's "no typed dates" rule is now applied across the app. A shared
+`DatePickerField` (calendar/DatePickerField.kt) opens the Android date
+picker dialog and returns ISO dates converted in UTC (fixing a real
+timezone bug where the selection shifted a day). Applied to: Change
+accrual **Effective date**, **Force Balance** date, History **correction
+date**, History **range start/end**, and the expiration **extension
+date**. Labels dropped the "(YYYY-MM-DD)" hints. Device-verified:
+MaintenanceFlowTest, HistoryFlowTest, HistoryEditableFlowTest all green
+on the emulator (including the R3 out-of-year rejections driven through
+the picker's year navigation and the 90 h/239 h delete review). Desktop
+`make check` 1307/5; Android 108 JVM + assemble + lint green. The
+rejected beach-umbrella logo iteration was discarded; the 12 committed
+candidates under `assets/logo-candidates/` await the owner's pick.
+
 ## Overnight device run (December 3–4, 2026)
 
 The owner approved source pushes (no release). The emulator ran pinned to
