@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <path d="M15 20H113Q119 20 119 26V36A5 5 0 0 0 119 46V55A5 5 0 0 0 119 65V74A5 5 0 0 0 119 84V93A5 5 0 0 0 119 103V111Q119 117 113 117H102A5 5 0 0 0 92 117H82A5 5 0 0 0 72 117H56A5 5 0 0 0 46 117H36A5 5 0 0 0 26 117H15Q9 117 9 111V103A5 5 0 0 0 9 93V84A5 5 0 0 0 9 74V65A5 5 0 0 0 9 55V46A5 5 0 0 0 9 36V26Q9 20 15 20Z" fill="#2C3966"/>
+  <path d="M36 14v16m56-16v16" fill="none" stroke="#2C3966" stroke-width="11" stroke-linecap="round"/>
+  <rect x="20" y="42" width="88" height="64" rx="4" fill="#FFFFFF"/>
+  <path d="M29 51h11v11H29zM46 51h11v11H46zM29 68h11v11H29zM46 68h11v11H46zM29 85h11v11H29zM46 85h11v11H46z" fill="#2C3966"/>
+  <rect x="62" y="47" width="42" height="54" rx="3" fill="#F09A76"/>
+  <path d="M75 94C76 82 80 70 85 63" fill="none" stroke="#2C3966" stroke-width="6"/>
+  <path d="M84 67C80 60 73 60 65 64 67 54 75 52 82 57 81 51 86 48 94 48 90 51 89 54 90 57 96 53 101 56 103 63 98 60 94 62 91 65 97 65 100 70 100 77 95 72 91 68 84 67ZM62 96Q83 85 104 96V98Q104 101 101 101H65Q62 101 62 98Z" fill="#2C3966"/>
+</svg>
