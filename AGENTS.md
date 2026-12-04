@@ -5,7 +5,7 @@
 Three project agents handle work by task type (`.opencode/agents/`):
 
 - `coder` (default primary, DeepSeek V4 Pro at max) implements briefs and milestones. It spawns the other two instead of doing their work: `planner` for design, architecture, milestone planning, brief approval, storage/accounting/R3 questions and independent review; `image` for visual and mockup comparisons.
-- `planner` (Sol 6.2, `openai/gpt-6.2-sol` at xhigh) owns design decisions and reviews. It checks the `sol_budget` tool before Sol work and obeys the usage window below.
+- `planner` (Sol 6.2, `openai/gpt-6.2-sol` at xhigh) owns design decisions and reviews. It also owns **all customer-facing documentation** — READMEs, manuals, wiki documents and user-facing Help copy. The coder never authors these: documentation requests route to the planner via the task tool. Internal working records (QA reports, passdowns, briefs, review files) stay with the coder. It checks the `sol_budget` tool before Sol work and obeys the usage window below.
 - `image` (DeepSeek Flash at max, read-only) reports visual differences in text. Its Sol vision fallback also goes through the guardrail.
 
 The OpenAI 5-hour usage window is guarded by the host-level **sol-guard**

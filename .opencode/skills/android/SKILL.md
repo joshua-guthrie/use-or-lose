@@ -44,7 +44,8 @@ Expected fixture tree digest: `03e9e1757f73015b356b900703a13a88390e854f274c7bce7
 
 ## Workflow rules
 
-- Read `android/README.md` and root `AGENTS.md` first. Update `android/README.md` in the same change when setup, build/test commands, toolchain, architecture, or layout changes.
+- Read `android/README.md` and root `AGENTS.md` first.
+- **Customer-facing documentation is Sol-owned.** The planner (Sol 6.2) writes and edits the READMEs (repository root and `android/`), manuals, wiki documents and user-facing Help copy. The coder never authors them: route every documentation request to the planner with the task tool, review its output, and commit it. When setup, build/test commands, toolchain, architecture or layout change, have the planner update `android/README.md` in the same change instead of editing it directly. Internal working records (QA reports, passdowns, briefs, review files) remain coder-maintained.
 - Milestones I01-I20: follow the brief in `android/implementation/briefs/`, record QA in `android/qa/reports/Ixx.md`, independent review in `android/reviews/code/Ixx.md`, resume notes in `android/implementation/passdowns/Ixx.md`, and update root `passdown.md`.
 - Commit each verified increment locally. A source push to `master` requires the Distribution workflow and stable `beta` assets per AGENTS.md.
 - Accounting, storage generations, restore and release stay with the stronger model and the owner; bounded UI/plumbing tasks can use the orchestration briefs.
