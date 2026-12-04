@@ -17,7 +17,16 @@ from pathlib import Path
 from typing import Any
 
 from useorlose.config import get_default_data_dir
-from useorlose.default_store import SESSION, WRITE_DENIAL, Selection, check_new_root
+from useorlose.default_store import (
+    SESSION,
+    SESSION_OPTION,
+    SESSION_STAMP,
+    SESSION_UPDATE,
+    WRITE_DENIAL,
+    Selection,
+    check_new_root,
+    session_write_warning,
+)
 from useorlose.executable_search import is_executable, iter_executable_candidates, validate_backend
 
 
@@ -118,26 +127,53 @@ class UseOrLoseBackend:
         except subprocess.TimeoutExpired as exc:
             raise BackendError(f"useorlose backend did not respond within {timeout:g} seconds.") from exc
 
-    def _store_env(self, args, include_data_dir, readonly):
+    def _run_cli(self, args, include_data_dir, readonly):
         selected = self.options.selected_store
-        if not (include_data_dir and selected and selected.default):
-            return None
-        if not selected.safe:
-            raise BackendError(selected.warning)
-        try:
-            check_new_root(selected.path)
-        except OSError as exc:
-            raise BackendError(str(exc)) from exc
-        if args[0] == "export-data":
-            readonly = not Path(args[args.index("--output") + 1]).resolve().is_relative_to(selected.path.resolve())
-        if not readonly and not selected.writable:
-            raise BackendError(selected.warning)
-        env = {**os.environ, SESSION: str(selected.path)}
-        if selected.writable:
-            env.pop(WRITE_DENIAL, None)
-        else:
-            env[WRITE_DENIAL] = selected.warning
-        return env
+        env = None
+        data_dir = self.options.data_dir
+        guard = False
+        if include_data_dir and selected and selected.default:
+            if not selected.safe:
+                raise BackendError(selected.warning)
+            if args[0] == "export-data":
+                readonly = not Path(args[args.index("--output") + 1]).resolve().is_relative_to(selected.path.resolve())
+            if not readonly and (not selected.writable or selected.session is None):
+                raise BackendError(
+                    selected.warning or session_write_warning(selected.path, ValueError("No session stamp"))
+                )
+            if readonly:
+                try:
+                    check_new_root(selected.path)
+                except OSError as exc:
+                    raise BackendError(str(exc)) from exc
+            env = {**os.environ, SESSION: str(selected.path)}
+            if selected.writable:
+                env.pop(WRITE_DENIAL, None)
+            else:
+                env[WRITE_DENIAL] = selected.warning
+            env.pop(SESSION_STAMP, None)
+            if selected.session is not None:
+                env[SESSION_STAMP] = selected.session.stamp
+            data_dir = str(selected.path)
+            # An older backend rejects the option before dispatch; it must
+            # not interpret guarded writes as ordinary explicit selections.
+            guard = not readonly or args[0] == "export-data"
+
+        useorlose = find_useorlose(self.options.useorlose_path)
+        command = [str(useorlose), *([SESSION_OPTION] if guard else []), *args]
+        if include_data_dir and data_dir:
+            command.extend(["--data-dir", data_dir])
+        result = self._run_command(command, env=env) if env is not None else self._run_command(command)
+        if guard and selected and selected.session is not None and env is not None:
+            messages = []
+            for line in result.stderr.splitlines():
+                if line.startswith(SESSION_UPDATE):
+                    if env[SESSION_STAMP] == selected.session.stamp:
+                        selected.session.stamp = line.removeprefix(SESSION_UPDATE)
+                else:
+                    messages.append(line)
+            result.stderr = "\n".join(messages)
+        return result
 
     def run_json(
         self,
@@ -148,12 +184,7 @@ class UseOrLoseBackend:
         readonly=False,
     ) -> dict[str, Any]:
         """Run a CLI command and require a successful JSON object response."""
-        env = self._store_env(args, include_data_dir, readonly)
-        useorlose = find_useorlose(self.options.useorlose_path)
-        command = [str(useorlose), *args]
-        if include_data_dir and self.options.data_dir:
-            command.extend(["--data-dir", self.options.data_dir])
-        result = self._run_command(command, env=env) if env is not None else self._run_command(command)
+        result = self._run_cli(args, include_data_dir, readonly)
         if result.returncode not in accepted_exit_codes:
             message = (result.stderr or result.stdout or "useorlose command failed").strip()
             raise BackendError(message)
@@ -180,12 +211,7 @@ class UseOrLoseBackend:
 
     def run_text(self, args: list[str], *, include_data_dir: bool = True, readonly=False) -> str:
         """Run a CLI command and return its successful standard output."""
-        env = self._store_env(args, include_data_dir, readonly)
-        useorlose = find_useorlose(self.options.useorlose_path)
-        command = [str(useorlose), *args]
-        if include_data_dir and self.options.data_dir:
-            command.extend(["--data-dir", self.options.data_dir])
-        result = self._run_command(command, env=env) if env is not None else self._run_command(command)
+        result = self._run_cli(args, include_data_dir, readonly)
         if result.returncode != 0:
             message = (result.stderr or result.stdout or "useorlose command failed").strip()
             raise BackendError(message)

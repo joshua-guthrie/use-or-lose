@@ -189,6 +189,51 @@ class RestoreFlowTest : CalendarUiTestBase() {
     }
 
     @Test
+    fun configLessBareLedgerStagesDefaultsAndCompletesWithTheAcknowledgmentFlag() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val root = Files.createTempDirectory(instrumentation.targetContext.cacheDir.toPath(), "restore-defaults-").toFile()
+        try {
+            // A bare single-year ledger with no config: the SC3 first-use path.
+            val fixture = currentFiles()
+            val bareLedger = JSONObject(fixture.getValue("leave_years/2026.json"))
+            val store = StoreCoordinator(root)
+            val vm = RestoreViewModel(MaintenanceBridge(), store)
+            render(vm)
+            begin(vm, bareLedger.toString())
+
+            composeRule.waitUntil(20_000) {
+                composeRule.onAllNodesWithTag("restore_defaults_staged").fetchSemanticsNodes().isNotEmpty()
+            }
+            val review = checkNotNull(vm.state.value.review)
+            assertTrue(review.summary.defaultsStaged)
+            assertEquals(6.0, review.summary.stagedDefaults?.annualAccrualHours ?: -1.0, 0.001)
+            assertEquals(4.0, review.summary.stagedDefaults?.sickAccrualHours ?: -1.0, 0.001)
+
+            composeRule.onNodeWithTag("restore_apply").performScrollTo().performClick()
+            val deadline = System.currentTimeMillis() + 30_000L
+            var completion: RestoreCompletion? = null
+            while (System.currentTimeMillis() < deadline) {
+                completion = vm.state.value.completion
+                if (completion != null) break
+                Thread.sleep(250)
+            }
+            assertTrue("The defaults restore did not complete.", completion != null)
+            assertTrue(completion!!.defaultsAdded)
+            val files = runBlocking { (store.open() as OpenResult.Ready).snapshot.files }
+            assertTrue(files.containsKey("config.json"))
+            assertTrue(files.containsKey("leave_years/2026.json"))
+            val config = JSONObject(files.getValue("config.json"))
+            assertEquals(
+                6.0,
+                config.getJSONObject("defaults").getDouble("annual_leave_accrual_hours"),
+                0.001,
+            )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun thePackagedPlannerRestoresAFullBackupIntoAnEmptyStore() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val root = Files.createTempDirectory(instrumentation.targetContext.cacheDir.toPath(), "restore-empty-").toFile()

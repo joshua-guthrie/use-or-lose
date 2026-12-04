@@ -1,5 +1,21 @@
 # Use or Lose Android planning passdown
 
+## Remediation briefs for owner review (December 3, 2026)
+
+Read these in [disposition order](android/implementation/briefs/final-candidate-dispositions.md#repair-in-dependency-order):
+
+1. [Row 6 · Parental leave and accounting preferences](android/implementation/briefs/row-06-parental-and-preferences.md) — The phone can save parental entries and rules the desktop would refuse, and file interchange still needs device proof.
+2. [Row 7 · Expirations, Settings and Data](android/implementation/briefs/row-07-expirations-and-settings-data.md) — Deadline warnings don't appear, repairs can touch an unreviewed year, and some Settings and Data actions are missing or incomplete.
+3. [Row 8 · Reports, charts and sharing](android/implementation/briefs/row-08-reports-charts-and-share.md) — Reports are missing routes and exact results, and shared files can be wrong, incomplete or replaced.
+4. [Row 9 · Calendar rollover, Back and the full menu walkthrough](android/implementation/briefs/row-09-calendar-lifecycle-and-walkthrough.md) — Today can stay on yesterday, the picker arrow doesn't fully cancel, and the final menu and Back paths haven't all been proved.
+
+Sol budget check: no tracked percentage on this route; no OpenAI usage-limit
+errors in the last five hours. Planning only: no code or test changes, no new
+candidate verdicts. Next: owner review of the recommendations and named
+sign-offs, then Sol pins each starting revision, fixtures and checks before
+admitting its bounded work. The integrated row 9 walkthrough follows the
+repaired Settings and Reports routes.
+
 ## D2 fixes landed (December 3, 2026)
 
 Every finding from the December 2 independent review is fixed on `master`

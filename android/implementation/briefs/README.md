@@ -15,6 +15,10 @@ Start with the [milestones and dependencies](../../specification/chapters/06-del
 | [I06–I10 follow-up · Reviewed ledger writes](I06-I10-reviewed-ledger-writes.md) | Bind setup and Force Balance to the reviewed base and share linked-year planning with the CLI. |
 | [I16–I17 follow-up · Backup and restore](I16-I17-backup-restore-follow-up.md) | Correct the backup handoff and apply only an exact reviewed restore plan. |
 | [I19 follow-up · Upgrade and parity](I19-storage-upgrade-and-parity.md) | Safe adoption of legacy desktop defaults and candidate-bound historical fixture evidence. |
+| [Row 6 · Parental leave and accounting preferences](row-06-parental-and-preferences.md) | Owner-review draft. Shared save checks, safe rule edits and byte-for-byte file exchange proof. |
+| [Row 7 · Expirations, Settings and Data](row-07-expirations-and-settings-data.md) | Owner-review draft. Separate guarded data actions from display, Help and deadline reminders. |
+| [Row 8 · Reports, charts and sharing](row-08-reports-charts-and-share.md) | Owner-review draft. Finish the approved reports and share the exact selected result. |
+| [Row 9 · Calendar rollover, Back and the full menu walkthrough](row-09-calendar-lifecycle-and-walkthrough.md) | Owner-review draft. Keep Today current, cancel either way, and exercise all approved routes. |
 | [Storage compatibility](storage-compatibility-plan.md) | Owner-approved December 2, 2026. Resume at planner-led SC0; bounded test/harness work only as admitted. |
 | [Share leave year (bare ledger)](share-leave-year.md) | Owner-approved product scope; separate follow-up after SC2, not part of SC0–SC4. |
 | [Inputs by milestone](milestone-inputs.md) | Source anchors, acceptance families and handoffs for I01–I20. |
