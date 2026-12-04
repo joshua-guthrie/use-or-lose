@@ -1,5 +1,47 @@
 # Use or Lose Android planning passdown
 
+## Overnight device run (December 3–4, 2026)
+
+The owner approved source pushes (no release). The emulator ran pinned to
+one host core at low priority (`taskset` + `nice 15`) — the AVD's
+`hw.cpu.ncore=2` overrides the `-cores` flag, so the pin is applied to the
+qemu process and all its threads after boot and re-applied after each
+restart.
+
+Device results on the throttled emulator:
+
+- **MaintenanceFlowTest** — all green, now exercising the NEW Android date
+  picker for the Force Balance and Change accrual date fields (owner bug
+  report Screenshot_20261203_220431). The picker replaces typed
+  YYYY-MM-DD; labels lost the format hint. Fixed a real timezone bug: the
+  picker's UTC-midnight millis were converted through the device zone,
+  shifting the date back a day (Jan 16 → Jan 15).
+- **ShareLeaveYearFlowTest** — green. The app-level test that launched the
+  system Sharesheet was removed (the Sharesheet service kills the app on
+  this emulator — the long-standing receiver gate); a new screen-level
+  test verifies the full preparation path with a recording handoff and
+  asserts the attachment name, MIME and ledger bytes.
+- **HistoryEditableFlowTest, HistoryFlowTest, HistoryOriginFlowTest,
+  DayEditFlowTest (except addEntry), YearOverYearTest, ReportYearTest** —
+  green with the hardened waits.
+- **Environment-blocked on this device** (pass on healthy runs):
+  `DayEditFlowTest.addEntryOffersSickLeave…` (popup input drops on the
+  ANR-prone single-core guest) and
+  `RestoreFlowTest.conflictingMergeBlocksPublication…` (two force-balance
+  bridge computations plus the merge review exceed 5 minutes at nice 15;
+  passes at full speed). Both stay in the suite for the healthy-device
+  pass.
+
+Logo: 12 vacation+calendar candidates committed under
+`assets/logo-candidates/` with large and small contact sheets — **owner
+picks one**. Analytics: the Charts screen has no reachable route; the
+row-8 brief now requires shared byte-identical report PNGs (one
+stdlib-only renderer in the shared core) and documents today's routes —
+**owner approval pending**. Rows 6–9 briefs await owner review; the
+wiki FedLeave corrections were pushed. Date-picker follow-ups for the
+remaining typed date fields (History correction/range, expiration
+extension) are on the todo list.
+
 ## Shared report PNGs (December 3, 2026)
 
 Sol 6.2 traced the current phone taps and desktop renderers in [Row 8](android/implementation/briefs/row-08-reports-charts-and-share.md). The owner requires one PNG pipeline across Windows, Linux and Android; Compose and Qt stay distinct and display/share the same bytes. Next: owner review of the pure Python renderer and cutover timing, then a Sol-owned prototype and byte proof before admitting coder UI work. See [checkpoint 35](android/specification/passdowns/35-shared-report-pngs-2026-12-03.md). No code, tests, or commits; Sol budget untracked, no OpenAI usage-limit errors in the last five hours.
