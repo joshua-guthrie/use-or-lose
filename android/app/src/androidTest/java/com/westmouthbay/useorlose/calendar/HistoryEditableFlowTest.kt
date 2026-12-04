@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -143,8 +144,7 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("history_correct").performScrollTo().performClick()
         composeRule.onNodeWithTag("history_corrected_hours").performTextClearance()
         composeRule.onNodeWithTag("history_corrected_hours").performTextInput("1")
-        composeRule.onNodeWithTag("history_corrected_date").performTextClearance()
-        composeRule.onNodeWithTag("history_corrected_date").performTextInput("2026-01-17")
+        pickDate("history_corrected_date", "January 17, 2026")
         composeRule.onNodeWithTag("history_corrected_direction").performScrollTo().performClick()
         composeRule.onNodeWithText("Earn").performClick()
         composeRule.onNodeWithTag("history_reason").performTextInput("Reclassified")
@@ -190,8 +190,7 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         val (generation, digest) = storeState()
 
         // Just outside the stored leave-year start (2026-01-11).
-        composeRule.onNodeWithTag("history_corrected_date").performTextClearance()
-        composeRule.onNodeWithTag("history_corrected_date").performTextInput("2026-01-10")
+        pickDate("history_corrected_date", "January 10, 2026")
         composeRule.onNodeWithTag("history_save_correction").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText(
@@ -202,8 +201,7 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         assertEquals(generation to digest, storeState())
 
         // Just outside the stored leave-year end (2027-01-09).
-        composeRule.onNodeWithTag("history_corrected_date").performTextClearance()
-        composeRule.onNodeWithTag("history_corrected_date").performTextInput("2027-01-10")
+        pickDateInYear("history_corrected_date", "January 2026", 2027, "January 10, 2027")
         composeRule.onNodeWithTag("history_save_correction").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText(
@@ -236,9 +234,8 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("history_correct").performScrollTo().performClick()
         composeRule.onNodeWithTag("history_corrected_hours").performTextClearance()
         composeRule.onNodeWithTag("history_corrected_hours").performTextInput("1")
-        composeRule.onNodeWithTag("history_corrected_date").performTextClearance()
         // The stored 2026 leave year ends 2027-01-09 (inclusive).
-        composeRule.onNodeWithTag("history_corrected_date").performTextInput("2027-01-09")
+        pickDateInYear("history_corrected_date", "January 2026", 2027, "January 9, 2027")
         composeRule.onNodeWithTag("history_reason").performTextInput("Moved to the boundary")
         composeRule.onNodeWithTag("history_save_correction").performScrollTo().performClick()
         // The moved row leaves the frozen Jan 16 cutoff: 89 h + 1 h = 90 h.
@@ -253,4 +250,31 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         }
         assertEquals("2027-01-09", edited.getString("date"))
     }
+
+    private fun pickDate(tag: String, dayText: String) {
+        composeRule.onNodeWithTag(tag).performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("${tag}_confirm")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText(dayText, substring = true).onFirst().performClick()
+        composeRule.onNodeWithTag("${tag}_confirm").performClick()
+    }
+
+    private fun pickDateInYear(tag: String, headerText: String, year: Int, dayText: String) {
+        composeRule.onNodeWithTag(tag).performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("${tag}_confirm")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(headerText).performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Navigate to year $year").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Navigate to year $year").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText(dayText, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText(dayText, substring = true).onFirst().performClick()
+        composeRule.onNodeWithTag("${tag}_confirm").performClick()
+    }
+
 }

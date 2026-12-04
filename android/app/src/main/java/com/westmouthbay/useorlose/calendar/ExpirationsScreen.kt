@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.ExpiringLot
@@ -185,15 +186,13 @@ private fun ExtensionReview(
         )
     }
     if (lot.allowExtension) {
-        OutlinedTextField(
+        DatePickerField(
             value = state.newDate,
-            onValueChange = viewModel::onNewDateChanged,
-            label = { Text(stringResource(R.string.expirations_new_date)) },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp)
-                .testTag("expirations_new_date"),
+            initialMonth = runCatching { LocalDate.parse(state.newDate) }.getOrNull()
+                ?: lot.expirationDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+            label = stringResource(R.string.expirations_new_date),
+            tag = "expirations_new_date",
+            onDateSelected = viewModel::onNewDateChanged,
         )
         OutlinedTextField(
             value = state.reason,

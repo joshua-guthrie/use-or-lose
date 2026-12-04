@@ -231,19 +231,19 @@ private fun HistoryListStep(
                     }
                     if (editing) {
                         Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
+                        DatePickerField(
                             value = startText,
-                            onValueChange = { startText = it },
-                            label = { Text(stringResource(R.string.history_range_start)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("history_start"),
+                            initialMonth = runCatching { LocalDate.parse(startText) }.getOrNull() ?: start,
+                            label = stringResource(R.string.history_range_start),
+                            tag = "history_start",
+                            onDateSelected = { startText = it },
                         )
-                        OutlinedTextField(
+                        DatePickerField(
                             value = endText,
-                            onValueChange = { endText = it },
-                            label = { Text(stringResource(R.string.history_range_end)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("history_end"),
+                            initialMonth = runCatching { LocalDate.parse(endText) }.getOrNull() ?: end,
+                            label = stringResource(R.string.history_range_end),
+                            tag = "history_end",
+                            onDateSelected = { endText = it },
                         )
                         PrimaryAction(
                             text = stringResource(R.string.history_range_apply),
@@ -499,20 +499,21 @@ private fun HistoryCorrectStep(
             modifier = Modifier.padding(vertical = 4.dp),
         )
     } else {
-        OutlinedTextField(
+        DatePickerField(
             value = state.correctedDate,
-            onValueChange = viewModel::onCorrectedDateChanged,
-            label = { Text(stringResource(R.string.history_correct_date)) },
-            isError = state.correctedDateError != null,
-            supportingText = state.correctedDateError?.let { error ->
-                { Text(error) }
-            },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp)
-                .testTag("history_corrected_date"),
+            initialMonth = row.year?.let { LocalDate.of(it, 1, 1) } ?: row.date,
+            label = stringResource(R.string.history_correct_date),
+            tag = "history_corrected_date",
+            onDateSelected = viewModel::onCorrectedDateChanged,
         )
+        state.correctedDateError?.let { error ->
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(vertical = 2.dp),
+            )
+        }
         if (state.directionChoices.size > 1) {
             DirectionSelector(viewModel, state, context)
         } else {

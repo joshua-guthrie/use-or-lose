@@ -3,6 +3,7 @@ package com.westmouthbay.useorlose.calendar
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -80,10 +81,8 @@ class HistoryFlowTest : CalendarUiTestBase() {
         // The displayed month is January 2026 with no rows in February:
         // switch the range to a month with no activity.
         composeRule.onNodeWithTag("history_range").performScrollTo().performClick()
-        composeRule.onNodeWithTag("history_start").performTextClearance()
-        composeRule.onNodeWithTag("history_start").performTextInput("2026-01-01")
-        composeRule.onNodeWithTag("history_end").performTextClearance()
-        composeRule.onNodeWithTag("history_end").performTextInput("2026-01-10")
+        pickDate("history_start", "January 1, 2026")
+        pickDate("history_end", "January 10, 2026")
         composeRule.onNodeWithTag("history_apply").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("No entries in this range.").fetchSemanticsNodes().isNotEmpty()
@@ -96,10 +95,8 @@ class HistoryFlowTest : CalendarUiTestBase() {
         waitForBalanceCard()
         openHistory()
         composeRule.onNodeWithTag("history_range").performScrollTo().performClick()
-        composeRule.onNodeWithTag("history_start").performTextClearance()
-        composeRule.onNodeWithTag("history_start").performTextInput("2026-01-24")
-        composeRule.onNodeWithTag("history_end").performTextClearance()
-        composeRule.onNodeWithTag("history_end").performTextInput("2026-01-13")
+        pickDate("history_start", "January 24, 2026")
+        pickDate("history_end", "January 13, 2026")
         composeRule.onNodeWithTag("history_apply").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("The start date must not be after the end date.")
@@ -177,6 +174,14 @@ class HistoryFlowTest : CalendarUiTestBase() {
             }
         assertTrue(annualUse.isEmpty())
     }
+    private fun pickDate(tag: String, dayText: String) {
+        composeRule.onNodeWithTag(tag).performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("${tag}_confirm")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText(dayText, substring = true).onFirst().performClick()
+        composeRule.onNodeWithTag("${tag}_confirm").performClick()
+    }
 }
 
 /**
@@ -235,4 +240,5 @@ class HistoryVisualCaptureTest : CalendarUiTestBase() {
         }
         capture("history-delete")
     }
+
 }
