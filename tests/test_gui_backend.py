@@ -1,5 +1,6 @@
 """Exercise the GUI-to-CLI subprocess contract and bundle discovery rules."""
 
+import os
 import subprocess
 import sys
 import types
@@ -419,6 +420,7 @@ def test_selected_store_write_identity_binds_creates_and_guards(tmp_path, monkey
     assert (selected.path / "leave_years" / "2026.json").is_file()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the fake pre-v2 CLI is a POSIX shell script")
 def test_older_backend_without_the_session_guard_rejects_guarded_writes(tmp_path, monkeypatch):
     """A fake pre-v2 CLI must reject guarded commands before dispatch."""
     from useorlose.default_store import select_store
