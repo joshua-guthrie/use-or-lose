@@ -101,11 +101,29 @@ record item 13):
   (188.50 / 228.00 as of 2026-07-01, pay period 5 closing 146.50,
   `set-day` requires `--authoritative`, `correct --search-*`).
 
-The desktop screenshot capture pass (the owner's denser annotated
-standard) needs the 1.1.1 bundle; the host currently has 1.1.0 installed.
+The desktop screenshot capture pass (the owner's denser annotated standard)
+needs the 1.1.1 bundle; the host currently has 1.1.0 installed.
 Installing 1.1.1 with the documented bootstrap and running the capture
 pass is the next wiki item, then the remaining review of the Desktop
 manual's GUI labels against the released bundle.
+
+### Manual images integrated (night, December 5, 2026)
+
+The prepared visual inventory from the December 4 draft session
+(`.build/operator-wiki.srhdIA/`, which also holds the downloaded 1.1.1
+Linux release bundle and its verified CLI/MCP evidence) is now in the
+wiki (`063a704`): 7 CLI, 20 Desktop, and 2 MCP figures with captions,
+alt text, and click-to-enlarge notes; `.dot` diagram sources and the
+asset record are versioned alongside. Six captures were recaptured this
+pass because the originals were unusable (loading screen on Cumulative
+Usage, wrong tab for the Overtime/Comp/Credit view, mid-argument wraps
+in the terminal capture); the new captures use the tagged 1.1.1 Qt
+source with the released CLI and synthetic data. **Visual
+re-verification of those six is pending the owner's review on GitHub.**
+A stale hung capture process from the December 4 session was stopped.
+The ROLLOUT's remaining publication checks (Windows captures and
+installer shots, a named GUI MCP client, the remaining screenshot
+states, new-reader trials, Android publication gates) are unchanged.
 
 ## Nightly resume plan (start after the Sol window resets, ~2 AM, December 6, 2026)
 
