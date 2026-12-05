@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 
 from android_bridge_support import ROOT, cli, put_files
 
+
 def _backend_cli():
     """The real use-or-lose CLI: the runner's installed script first (CI),
     the repository venv as the local fallback."""
@@ -19,6 +20,7 @@ def _backend_cli():
         return Path(found)
     candidate = ROOT / ".venv/bin/use-or-lose"
     return candidate if candidate.is_file() else None
+
 
 from useorlose_gui.backend import BackendOptions, UseOrLoseBackend
 from useorlose_gui.main_window import (
@@ -157,9 +159,7 @@ def _parental_window(monkeypatch, qtbot, tmp_path, *, seed_use=True):
     cli_executable = _backend_cli()
     if cli_executable is None:
         pytest.skip("use-or-lose backend executable unavailable on this runner")
-    backend = UseOrLoseBackend(
-        BackendOptions(useorlose_path=str(cli_executable), data_dir=str(tmp_path))
-    )
+    backend = UseOrLoseBackend(BackendOptions(useorlose_path=str(cli_executable), data_dir=str(tmp_path)))
     monkeypatch.setattr(MainWindow, "_backend", lambda self: backend)
     monkeypatch.setattr(MainWindow, "refresh", lambda self: None)
     monkeypatch.setattr(MainWindow, "_ensure_leave_year", lambda self, selected: 2026)

@@ -7,6 +7,7 @@ from datetime import date
 
 from android_bridge_support import ROOT, bridge_call, put_files
 
+
 def _backend_cli():
     """The real use-or-lose CLI: the runner's installed script first (CI),
     the repository venv as the local fallback."""
@@ -18,6 +19,7 @@ def _backend_cli():
         return Path(found)
     candidate = ROOT / ".venv/bin/use-or-lose"
     return candidate if candidate.is_file() else None
+
 
 import pytest
 
@@ -123,9 +125,7 @@ def test_calendar_gui_reopens_bridge_settings_and_ledgers(tmp_path, qtbot, monke
     cli_executable = _backend_cli()
     if cli_executable is None:
         pytest.skip("use-or-lose backend executable unavailable on this runner")
-    backend = UseOrLoseBackend(
-        BackendOptions(useorlose_path=str(cli_executable), data_dir=str(tmp_path))
-    )
+    backend = UseOrLoseBackend(BackendOptions(useorlose_path=str(cli_executable), data_dir=str(tmp_path)))
     monkeypatch.setattr(MainWindow, "_backend", lambda self: backend)
     window = MainWindow()
     qtbot.addWidget(window)
