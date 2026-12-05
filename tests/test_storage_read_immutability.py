@@ -41,7 +41,7 @@ def sha256(path: Path) -> str:
 
 
 def snapshot_hashes(root: Path) -> dict[str, str]:
-    return {str(p.relative_to(root)): sha256(p) for p in sorted(root.rglob("*")) if p.is_file()}
+    return {p.relative_to(root).as_posix(): sha256(p) for p in sorted(root.rglob("*")) if p.is_file()}
 
 
 def parsed_store(root: Path) -> dict[str, dict]:
@@ -49,7 +49,7 @@ def parsed_store(root: Path) -> dict[str, dict]:
     for path in sorted(root.rglob("*")):
         if not path.is_file():
             continue
-        relative = str(path.relative_to(root))
+        relative = path.relative_to(root).as_posix()
         if relative.endswith(".json") and not relative.endswith(".manifest.json"):
             store[relative] = json.loads(path.read_text())
     return store

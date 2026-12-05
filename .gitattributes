@@ -1,0 +1,5 @@
+# Byte-pinned QA fixtures: keep committed bytes verbatim on every checkout.
+# The storage compatibility manifests pin SHA-256 digests of these files
+# (including deliberately malformed inputs), so git must never translate
+# their line endings on Windows checkouts.
+android/qa/fixtures/**/*.json -text

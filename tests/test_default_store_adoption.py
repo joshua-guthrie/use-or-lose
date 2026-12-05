@@ -111,6 +111,10 @@ def _stop(worker):
     worker.communicate(timeout=15)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="SC1-GATE-09: scratch harness stats and hashes live lock files; Windows native exclusion/durability proof is pending.",
+)
 def test_harness_self_check(tmp_path):
     """Two holders rendezvous on barriers; payload hashes stay stable and the
     seams behave the same way the ADOPT-09 process cases will drive them."""
