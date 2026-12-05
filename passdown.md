@@ -1,5 +1,36 @@
 # Use or Lose Android planning passdown
 
+## Nightly resume plan (start after the Sol window resets, ~2 AM, December 6, 2026)
+
+The owner answered every remediation question and authorized source pushes
+(no release). Sol usage was exhausted for the night, so the planner-heavy
+work below was parked until the window resets. Resume in this order:
+
+1. Check `sol_budget`, then spawn the planner for the **row-6 6A/6B
+   admission**: pin the shared save contracts (parental overlap/duplicate
+   checks, accounting-settings validator), the exact call sites in all
+   apps (desktop CLI/GUI + Android bridges), fixtures, and the desktop and
+   Android unit checks. Coder implementation is NOT yet admitted.
+2. Spawn the planner for the **terminology brief admission**
+   (`android/implementation/briefs/terminology-leave-category.md`): the
+   exact Leave Category string map across Android strings, desktop GUI,
+   CLI text and docs is already scoped; admission unblocks the coder.
+3. Coder then implements, in order: row 6 (shared-core safeguards + all
+   app call sites + unit tests), the Leave Category terminology change,
+   then rows 7, 8 (owner reviews the report prototype screens before
+   sign-off) and 9 as each admission lands.
+4. No-Sol device work available any time: the two environment-blocked
+   emulator tests from the overnight run
+   (`DayEditFlowTest.addEntryOffersSickLeave…` popup input on the
+   ANR-prone guest; `RestoreFlowTest.conflictingMergeBlocksPublication…`
+   two force-balance bridge computations at nice 15) pass at full speed —
+   re-run them at normal priority to close them out.
+
+State at stop: `master` pushed at `8f2e289`; GitHub CI green on the last
+runs. All owner decisions are recorded in the row briefs' "Owner
+decisions" sections. The logo is live on GitHub; the flip-flop logo polish
+notes (navy wedge between the heels, flat-export margins) remain optional.
+
 ## Owner final decision: manual FedLeave desktop migration (December 5, 2026)
 
 The owner accepts that any legacy FedLeave desktop user must
