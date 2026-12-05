@@ -1,5 +1,36 @@
 # Use or Lose Android planning passdown
 
+## Owner-requested operator manual wiki edits (December 5, 2026)
+
+The owner asked for two changes to the operator manual wiki. Both are applied,
+pushed to the wiki repository, and recorded in
+`docs/operator-manual-specification.md` (Writing standard, CLI and Desktop
+chapter rows, implementation record items 5 and 10).
+
+1. **Defaults and overrides.** Every setting, option, path, or other choice a
+   reader encounters must state its default, what keeping it does, when to
+   change it, and — when the choice applies to one command only — that it is
+   not remembered, with the consequence spelled out. The worked case is
+   `--data-dir`, verified in `src/useorlose/config.py` to be per-command and
+   never persisted (nothing writes it to config). The CLI manual and command
+   reference now teach the platform defaults, the non-default situations, and
+   the two-locations risk of omitting the argument later. The remaining task
+   chapters were rechecked and already comply (`--pay-periods`,
+   `--authoritative`, `--as-of`, `--show-transaction-ids`, `--merge`/
+   `--overwrite`, MCP `--config`, Desktop cutoff and horizon defaults).
+2. **No FedLeave.** No operator-facing wiki page mentions FedLeave; the
+   manuals are written as if the product has always been Use or Lose. Removed
+   from the CLI manual (upgrade section), Desktop manual (upgrade section and
+   troubleshooting row), command reference (global note and adoption clause),
+   and Admin-Manual-File-Locations. The released program itself is unchanged —
+   its warning text and CLI help still describe the fedleave check; say the
+   word if those in-app strings should be stripped too (that is a code and
+   test change).
+
+Wiki pushed: `60b3d81` (defaults teaching), `ea6efbe` (FedLeave removal).
+Main-repository spec and passdown commit follows locally; pushing it awaits
+owner authorization.
+
 ## Nightly resume plan (start after the Sol window resets, ~2 AM, December 6, 2026)
 
 The owner answered every remediation question and authorized source pushes
