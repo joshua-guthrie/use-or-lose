@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -12,63 +13,70 @@ import typer
 from typer.core import TyperCommand
 
 from .default_store import (
-    INTENT,
-    LEAF_LOCKS,
-    OLD,
-    PARENT_LOCK,
+    RESELECT_FOLDER,
     SESSION,
     SESSION_STAMP,
     SESSION_UPDATE,
-    WRITE_DENIAL,
     UnsafeStore,
-    adopt_default,
-    check_explicit_root,
+    check_current_root,
     check_new_root,
-    explicit_root_stamp,
+    current_root_stamp,
     is_default_selection,
     session_identity,
-    session_write_warning,
     store_namespace,
 )
 
+LEAF_LOCK = ".useorlose.lock"
+_selected_default = ContextVar("selected_default", default=None)
 _session_write = ContextVar("default_session_write", default=None)
 
 
-def _write_refused(base, exc):
+def _write_refused():
     from .cross_year import AccountingError
 
-    return AccountingError("DEFAULT_STORE_WRITE_REFUSED", session_write_warning(base, exc))
+    return AccountingError("DEFAULT_STORE_WRITE_REFUSED", RESELECT_FOLDER)
+
+
+def _check_selected_root(base, *, default):
+    from .cross_year import AccountingError
+
+    try:
+        check_new_root(base)
+    except UnsafeStore as exc:
+        if default:
+            raise AccountingError("UNSAFE_DEFAULT_STORE", str(exc)) from exc
+        raise
 
 
 def _verify_session(base, parent, expected):
     try:
         current = session_identity(base, parent)
-        if current.encode() != expected:
-            raise UnsafeStore("Inherited default-store identity or durable adoption intent changed")
-        return current
     except OSError as exc:
-        raise _write_refused(base, exc) from exc
+        raise _write_refused() from exc
+    if current.encode() != expected:
+        raise _write_refused()
+    return current
 
 
 def _create_session_root(base, parent, initial):
     try:
+        # On Linux the nested namespace has already created (and locked) a
+        # missing parent. Elsewhere, refuse if another process created it.
+        if sys.platform != "linux" and initial.parent is None:
+            base.parent.mkdir(parents=True)
         current = session_identity(base, parent)
         if (
-            current.new is not None
-            or current.intent != initial.intent
+            current.root is not None
+            or current.parent is None
             or (initial.parent is not None and current.parent != initial.parent)
         ):
-            raise UnsafeStore("Default-store identity or protection changed before creation")
-        base.mkdir(parents=True)
+            raise _write_refused()
+        base.mkdir()
         bound = session_identity(base, parent)
-        if (
-            bound.new is None
-            or bound.intent != initial.intent
-            or (current.parent is not None and bound.parent != current.parent)
-        ):
-            raise UnsafeStore("Could not bind the created directory to the default session")
+        if bound.root is None or bound.parent != current.parent:
+            raise _write_refused()
     except OSError as exc:
-        raise _write_refused(base, exc) from exc
+        raise _write_refused() from exc
     return bound
 
 
@@ -82,58 +90,82 @@ def datastore_lock(data_dir: Path | str, timeout: float | None = None):
     # Keep an inherited name unresolved so a replaced leaf cannot redirect
     # either the lock or its identity check to a different directory.
     requested = Path(data_dir).absolute()
+    selected = _selected_default.get()
+    lexical = selected is not None and requested == selected[0]
     session = _session_write.get()
     expected = session[1] if session is not None and requested == session[0] else None
-    data_dir = requested if expected is not None else requested.resolve()
-    before = explicit_root_stamp(data_dir) if expected is None else None
+    data_dir = requested if lexical else requested.resolve()
+    before = None if lexical else current_root_stamp(data_dir)
     timeout = float(os.environ.get("FEDLEAVE_LOCK_TIMEOUT", "30")) if timeout is None else timeout
-    with store_namespace(data_dir, create_parent=True) as parent:
-        check_explicit_root(data_dir, before)
-        created = expected is not None and expected.new is None
+    with ExitStack() as stack:
+        if expected is not None:
+            # Recheck absence before entering the parent-creating lock path.
+            parent = stack.enter_context(store_namespace(data_dir))
+            _verify_session(data_dir, parent, expected.encode())
+        try:
+            parent = stack.enter_context(store_namespace(data_dir, create_parent=True))
+        except TimeoutError:
+            raise
+        except OSError as exc:
+            if expected is not None:
+                raise _write_refused() from exc
+            raise
+        check_current_root(data_dir, before)
+        created = expected is not None and expected.root is None
         if created:
             expected = _create_session_root(data_dir, parent, expected)
         elif expected is not None:
             _verify_session(data_dir, parent, expected.encode())
         else:
+            if lexical:
+                _check_selected_root(data_dir, default=selected[1])
             data_dir.mkdir(parents=True, exist_ok=True)
-        with _legacy_lock(data_dir, shared=False), _leaf_lock(data_dir / LEAF_LOCKS[1], shared=False, timeout=timeout):
+        with _leaf_lock(data_dir / LEAF_LOCK, shared=False, timeout=timeout):
+            check_current_root(data_dir, before)
             if expected is not None:
                 _verify_session(data_dir, parent, expected.encode())
                 if created:
                     _session_write.set((data_dir, expected))
                     typer.echo(SESSION_UPDATE + expected.encode(), err=True)
+            elif lexical:
+                _check_selected_root(data_dir, default=selected[1])
             yield
 
 
 @contextmanager
 def datastore_read_lock(data_dir: Path | str):
     """Share an existing lock without creating a datastore during a preview."""
-    base = Path(data_dir).resolve()
-    before = explicit_root_stamp(base)
-    with store_namespace(base):
-        check_explicit_root(base, before)
-        with _legacy_lock(base, shared=True), _leaf_lock(base / LEAF_LOCKS[1], shared=True):
+    requested = Path(data_dir).absolute()
+    selected = _selected_default.get()
+    lexical = selected is not None and requested == selected[0]
+    base = requested if lexical else requested.resolve()
+    before = None if lexical else current_root_stamp(base)
+    with store_namespace(base) as parent:
+        check_current_root(base, before)
+        session = _session_write.get()
+        expected = session[1] if session is not None and requested == session[0] else None
+
+        def recheck():
+            if expected is not None:
+                _verify_session(base, parent, expected.encode())
+            elif lexical:
+                _check_selected_root(base, default=selected[1])
+
+        recheck()
+        with _leaf_lock(base / LEAF_LOCK, shared=True):
+            check_current_root(base, before)
+            recheck()
             yield
 
 
 @contextmanager
-def _legacy_lock(base, *, shared):
-    path = base / LEAF_LOCKS[0]
-    if base.name == OLD and (path.exists() or path.is_symlink()):
-        with _leaf_lock(path, shared=shared, create=False):
-            yield
-    else:
-        yield
-
-
-@contextmanager
-def _leaf_lock(lock_path, *, shared, timeout=None, create=True):
+def _leaf_lock(lock_path, *, shared, timeout=None):
     if lock_path.is_symlink():
         raise ValueError("Datastore lock must not be a symbolic link")
-    if (create and not shared) or lock_path.exists():
+    if not shared or lock_path.exists():
         with portalocker.Lock(
             str(lock_path),
-            mode="r" if shared else "a" if create else "r+",
+            mode="r" if shared else "a",
             flags=(portalocker.LOCK_SH if shared else portalocker.LOCK_EX) | portalocker.LOCK_NB,
             timeout=float(os.environ.get("FEDLEAVE_LOCK_TIMEOUT", "30")) if timeout is None else timeout,
         ):
@@ -181,15 +213,13 @@ class LockedCommand(TyperCommand):
             default = is_default_selection(explicit)
             base = Path(get_default_data_dir(explicit)).absolute()
             inherited = explicit is not None and os.environ.get(SESSION) == str(base)
-            if ctx.find_root().params.get("require_default_session_v1") and not inherited:
-                raise _write_refused(
-                    base, UnsafeStore("The inherited default session does not match the selected path")
-                )
+            if ctx.find_root().params.get("require_default_session_v2") and not inherited:
+                raise _write_refused()
             if not (default or inherited):
                 base = base.resolve()
             exporting = ctx.info_name == "export-data"
             guarded = inherited and (not readonly or exporting)
-            before = explicit_root_stamp(base) if not (default or guarded) else None
+            before = None if default or inherited else current_root_stamp(base)
             with ExitStack() as stack:
                 try:
                     parent = stack.enter_context(store_namespace(base, exclusive=default or guarded or not readonly))
@@ -197,36 +227,21 @@ class LockedCommand(TyperCommand):
                     raise
                 except OSError as exc:
                     if guarded:
-                        raise _write_refused(base, exc) from exc
+                        raise _write_refused() from exc
+                    if default:
+                        _check_selected_root(base, default=True)
                     raise
-                check_explicit_root(base, before)
-                denial = os.environ.get(WRITE_DENIAL) if inherited else None
-                if default:
-                    selected = adopt_default(base, parent)
-                    if selected.warning:
-                        typer.echo(selected.warning, err=True)
-                    if not selected.safe:
-                        raise AccountingError("UNSAFE_DEFAULT_STORE", selected.warning)
-                    if not selected.writable:
-                        denial = selected.warning
+                check_current_root(base, before)
+                if default or (inherited and readonly):
+                    _check_selected_root(base, default=default)
                 store_write = not readonly
                 if exporting:
                     output = Path(ctx.params["output"]).resolve()
-                    if default or inherited:
-                        parent_path = base.parent.resolve()
-                        if output.name in {INTENT, PARENT_LOCK} and output.parent == parent_path:
-                            raise AccountingError("INVALID_PATH", "Export cannot replace adoption control files")
-                        if output.is_relative_to(parent_path / OLD):
-                            raise AccountingError("INVALID_PATH", "Export cannot write into the legacy default store")
                     store_write = output.is_relative_to(base.resolve())
-                if denial and store_write:
-                    raise AccountingError("DEFAULT_STORE_WRITE_REFUSED", denial)
-                stamp = None
-                if inherited:
-                    if store_write:
-                        stamp = _verify_session(base, parent, os.environ.get(SESSION_STAMP))
-                    else:
-                        check_new_root(base)
+                stamp = (
+                    _verify_session(base, parent, os.environ.get(SESSION_STAMP)) if inherited and store_write else None
+                )
+                selection_token = _selected_default.set((base, default) if default or inherited else None)
                 token = _session_write.set((base, stamp) if stamp is not None else None)
                 try:
                     if "data_dir" in ctx.params:
@@ -239,8 +254,6 @@ class LockedCommand(TyperCommand):
                         preflight_creation(base, ctx.info_name, ctx.params)
                     if readonly:
                         with datastore_read_lock(base):
-                            if stamp is not None:  # export to the store, after waiting for the leaf lock
-                                _verify_session(base, parent, stamp.encode())
                             check_pending_import(base)
                             return super().invoke(ctx)
                     check_pending_import(base)
@@ -249,6 +262,7 @@ class LockedCommand(TyperCommand):
                         return super().invoke(ctx)
                 finally:
                     _session_write.reset(token)
+                    _selected_default.reset(selection_token)
         except (portalocker.exceptions.LockException, TimeoutError):
             typer.echo("Datastore busy: lock wait timed out; retry the command.", err=True)
             raise typer.Exit(75) from None

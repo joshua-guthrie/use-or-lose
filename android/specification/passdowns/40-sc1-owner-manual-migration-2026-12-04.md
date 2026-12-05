@@ -1,5 +1,7 @@
 # Checkpoint 40 · SC1 owner-manual migration (December 4, 2026)
 
+**Superseded in full:** The [later December 5 owner decision](../../implementation/briefs/storage-compatibility-plan.md#owner-decision--december-5-legacy-fedleave-data-is-out-of-scope) removes manual and automatic migration from scope. This is a historical decision record, not user guidance.
+
 **Question 5, Sol ruling:** Yes for the owner's machine, where there are no
 production users to migrate. A manual transfer avoids first-run cutover, not
 the archived-writer hazard. An old command that's still running or waiting on

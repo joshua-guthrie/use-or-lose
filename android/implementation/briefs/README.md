@@ -14,13 +14,14 @@ Start with the [milestones and dependencies](../../specification/chapters/06-del
 | [I04 follow-up · Private generation recovery](I04-recovery-hardening.md) | Verify complete generations, block writes during recovery, and wire the recovery screen. |
 | [I06–I10 follow-up · Reviewed ledger writes](I06-I10-reviewed-ledger-writes.md) | Bind setup and Force Balance to the reviewed base and share linked-year planning with the CLI. |
 | [I16–I17 follow-up · Backup and restore](I16-I17-backup-restore-follow-up.md) | Correct the backup handoff and apply only an exact reviewed restore plan. |
-| [I19 follow-up · Upgrade and parity](I19-storage-upgrade-and-parity.md) | Manual legacy desktop migration rehearsal and candidate-bound historical fixture evidence. |
+| [I19 follow-up · Storage and interchange verification](I19-storage-upgrade-and-parity.md) | Supported portable-format and byte-parity evidence. |
 | [Row 6 · Parental leave and accounting preferences](row-06-parental-and-preferences.md) | Owner approved December 5. Start with Sol-led 6A/6B contract and baseline freeze; 6C is physical file proof. |
 | [Leave Category terminology](terminology-leave-category.md) | Separate R0 cross-app copy task after row 6 and explicit admission. |
 | [Row 7 · Expirations, Settings and Data](row-07-expirations-and-settings-data.md) | Owner approved December 5. Guarded data actions, ordinary payroll correction, and Calendar deadline notation without alerts. Admission pending. |
 | [Row 8 · Reports, charts and sharing](row-08-reports-charts-and-share.md) | Owner approved December 5. [Shared PNG decision](row-08-reports-charts-and-share.md#binding-decision-one-shared-png-pipeline); owner visual sign-off follows the prototype. |
 | [Row 9 · Calendar rollover, Back and the full menu walkthrough](row-09-calendar-lifecycle-and-walkthrough.md) | Owner approved December 5. Keep Today current, cancel either way, and exercise all approved routes after integration. Admission pending. |
-| [Storage compatibility](storage-compatibility-plan.md) | Owner-approved December 2, 2026; December 5 decision makes FedLeave migration manual and desktop-only. SC4 verifies the instructions, not a migration feature. |
+| [Storage compatibility](storage-compatibility-plan.md) | Selected-store safety, supported portable formats, and SC2–SC4 verification. |
+| [Remove FedLeave handling](SC-legacy-removal.md) | December 5 owner decision. Frozen removal plan; bounded Qt wiring and tests admitted, storage and installer changes Sol-owned. |
 | [Share leave year (bare ledger)](share-leave-year.md) | Owner-approved product scope; separate follow-up after SC2, not part of SC0–SC4. |
 | [Inputs by milestone](milestone-inputs.md) | Source anchors, acceptance families and handoffs for I01–I20. |
 | [Implementation brief template](template.md) | Required for each bounded implementation task, including splits within a milestone. |

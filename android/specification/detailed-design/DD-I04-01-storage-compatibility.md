@@ -12,9 +12,9 @@ the same reviewed-generation contract.
 **December 2, 2026 disposition:** the [approved storage plan and sign-offs](../../implementation/briefs/storage-compatibility-plan.md#owner-sign-offs-answered-december-2-2026)
 supersede this draft's unresolved startup scope, preserve-all-collisions rule,
 physical parity question and old-package inventory question. The
-[December 5 final owner decision](../../implementation/briefs/storage-compatibility-plan.md#owner-final-decision-december-5-2026)
-supersedes automatic desktop adoption and cleanup. These requirements are not
-evidence of implementation.
+[December 5 owner decision](../../implementation/briefs/storage-compatibility-plan.md#owner-decision--december-5-legacy-fedleave-data-is-out-of-scope)
+retires SC1. The [removal brief](../../implementation/briefs/SC-legacy-removal.md)
+governs selected-store safety. These requirements are not evidence of implementation.
 
 [Owner directive](../../../passdown.md#storage-compatibility-policy-november-30-2026) ·
 [Canonical storage and recovery](../chapters/04-architecture/04-02-device-storage.md) ·
@@ -123,41 +123,15 @@ test-only and does not depend on this feature.
 
 ### Prior Android builds
 
-`34bfa36` changed both the package ID and the no-backup directory name in
-source. The earlier `com.westmouthbay.fedleave` and `no_backup/fedleave/`
-pair was never installed. Android builds have used `com.westmouthbay.useorlose`
-and `no_backup/useorlose/` from the first installation. The FedLeave rename
-has no Android migration path. Keep ordinary same-package update, recovery
-and reinstall/portable-restore verification.
+Keep same-package update, recovery, and reinstall/portable-restore verification.
 
 [I04-FC02](../../reviews/code/I04.md#final-candidate-supplement-november-30-2026)
 
-## Desktop default-path migration
+<a id="desktop-default-path-migration"></a>
 
-The current and pre-rename desktop paths share the same parent on each
-platform. Resolve the parent using the existing precedence. The source is
-`fedleave` and the destination is `use-or-lose`.
+## Desktop default-path safety
 
-| Platform | Parent in order of precedence |
-| --- | --- |
-| Linux | `XDG_DATA_HOME`, then the user's `.local/share` |
-| Windows | `LOCALAPPDATA`, then `XDG_DATA_HOME`, then the user's `AppData/Local` |
-
-Explicit `--data-dir` or GUI custom settings take precedence over trusted
-`USE_OR_LOSE_MCP_DATA_DIR`, then the platform default. The app does not move,
-merge or purge a legacy store. Legacy desktop users follow the
-[manual procedure](../../implementation/briefs/storage-compatibility-plan.md#manual-desktop-procedure):
-close both versions, copy the whole store, keep the original aside while
-verifying, and delete it only after success. On conflict or uncertainty,
-preserve both. No wizard, installer move or maintenance tool is planned.
-
-Keep the existing startup preservation, warning and write-refusal safeguards.
-SC1-GATE-09 is deferred, not passed, and automatic cutover remains disabled.
-macOS is outside installer and acceptance scope; there is no Library scan.
-
-[Desktop architecture](../../../docs/ARCHITECTURE.md#desktop-data-directory-and-startup) ·
-[Current default path](../../../src/useorlose/config.py#L199) ·
-[CLI locking](../../../src/useorlose/locking.py#L49)
+Only the selected Use or Lose path is opened. See [Desktop data directory and startup](../../../docs/ARCHITECTURE.md#desktop-data-directory-and-startup) and the [selected-store safety contract](../../implementation/briefs/SC-legacy-removal.md).
 
 ## Verification and disposition
 
@@ -171,19 +145,15 @@ macOS is outside installer and acceptance scope; there is no Library scan.
 - Upgrade fixtures. Keep exact historical schema-v1 inputs separately from
   newly generated parity fixtures. Pin release revision, generated or
   extracted synthetic source, file hashes, dates, expected IDs and
-  normalized fields. Include older legacy single-year backup, prior default
-  path, reviewed void/superseded normalization, linked ancestry with an
+  normalized fields. Include a supported single-year backup, reviewed
+  void/superseded normalization, linked ancestry with an
   unknown additive field, and a schema the app must reject. Current 1.1.1
   oracle source is `97d10bc97f7e69647e57b56e39ed52fc8cd1f893`.
-- Desktop migration rehearsal. Use a disposable old-default profile with the
-  pinned 2026 and linked 2027 ledgers and a backup. Follow the documented manual
-  steps on installed Linux and Windows builds; verify original preservation,
-  exact copied bytes, expected data on first open, and an ordinary write and
-  reopen after cleanup. Preserve existing gated-startup safety regressions
-  separately. [SC4 evidence](../../implementation/briefs/storage-compatibility-plan.md#sc4--release-oracle-re-verification-and-interchange-rehearsal)
 - Required release evidence. Retain signed handset update, reinstall and
   restore evidence and all four installed Linux and Windows GUI interchange
-  directions. Host and emulator tests support those gates.
+  directions. Retain the separate exact-byte and semantic assertions for archive
+  and loose-file interchange. Host and emulator tests support those gates.
+  [SC4 evidence](../../implementation/briefs/storage-compatibility-plan.md#sc4--release-oracle-re-verification-and-interchange-rehearsal)
 
 The Android generation and recovery contract restates approved I04 and
 04.02 invariants. [I04 recovery hardening](../../implementation/briefs/I04-recovery-hardening.md)

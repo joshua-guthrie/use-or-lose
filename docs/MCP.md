@@ -75,7 +75,7 @@ Windows:
 The ordinary CLI datastore default applies exactly, including platform
 environment variables. No MCP-only directory is selected. A tool's `data_dir`
 argument can select any datastore accepted by the CLI under the same OS account.
-Startup performs no datastore migration. Each command uses its selected store exclusively.
+Each command uses only the data folder selected by its arguments and launch configuration.
 
 For an optional policy, add `"args": ["--config", "/absolute/path/policy.json"]`
 (escape Windows backslashes in JSON), or configure the trusted launch environment
@@ -213,8 +213,8 @@ tools that can rewrite its own policy or installed application.
 Reports, discovery and previews resolve legacy history, missing accruals,
 expiration events and linked carryovers on private snapshots. They never persist
 maintenance changes or create missing lock files/directories. Existing shared
-locks coordinate with CLI writers. Read-only connectors can inspect legacy data
-without a separate maintenance pass. `use_or_lose_snapshot` exposes the same
+locks coordinate with CLI writers. Read-only connectors can inspect supported
+records without a separate maintenance pass. `use_or_lose_snapshot` exposes the same
 canonical state to chart/analytics consumers. Creation and reconciliation preview
 flags are side-effect-free; explicit apply remains governed by launch policy.
 Full-access children clear inherited MCP datastore pins/write guards;
@@ -413,8 +413,8 @@ Use or Lose remains the same standard stdio server used by other clients.
 ## Synchronization, limits, and operations
 
 The CLI coordinates leaf commands with an OS-backed datastore lock in the
-selected data directory. MCP startup never moves data directories on its own;
-it operates on the directory the policy or launch configuration selects.
+selected data directory. Each command uses only the data folder selected by its
+arguments and launch configuration.
 The MCP parent does not acquire a competing lock, avoiding
 parent/child deadlocks. Existing GUI ledger writes use CLI subprocesses and
 therefore participate. GUI preference files are separate from ledger writes.

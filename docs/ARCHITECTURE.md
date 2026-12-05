@@ -40,8 +40,7 @@ interpreter or bundle directory before `PATH`.
 
 CLI leaf invocations hold a per-datastore OS file lock for their entire
 read/modify/write cycle. Ordinary reads use an existing shared lock without
-creating leaf coordination files. Default-store startup may record protective
-metadata as described below; it does not move a datastore or rewrite JSON.
+creating leaf coordination files.
 This coordinates standalone CLI processes, GUI backend subprocesses, and MCP
 CLI children without transferring locks between parent and child processes.
 Direct importers of the storage/calculation APIs must acquire `datastore_lock`
@@ -49,32 +48,22 @@ around their own transactions; an atomic JSON replacement alone is insufficient.
 
 ### Desktop data directory and startup
 
-Path resolution alone is pure. The default is `use-or-lose` beside the
-pre-rename `fedleave` under the same parent: on Linux use `XDG_DATA_HOME`,
-else `$HOME/.local/share` (resolved home if `HOME` is unset); on Windows use
-`LOCALAPPDATA`, else `XDG_DATA_HOME`, else `Path.home()/AppData/Local`. Unset and empty overrides
-are equivalent. The generic non-Windows resolver is unchanged; macOS is out
-of scope for acceptance and installers, with no separate Library scan.
+The default folder is `use-or-lose` under `XDG_DATA_HOME` or the user's
+`.local/share` on Linux, and under `LOCALAPPDATA`, `XDG_DATA_HOME` or the
+user's `AppData/Local` on Windows, in that order. Empty overrides are treated
+as unset. Explicit `--data-dir` or a custom GUI setting takes precedence over
+the trusted MCP directory and then the platform default. Help, version and
+discovery do not open the datastore.
 
-Explicit `--data-dir` or GUI custom preference wins over trusted
-`USE_OR_LOSE_MCP_DATA_DIR`, then the platform default. Those overrides select
-only the requested store. Help, version, discovery and other store-independent
-operations do not inspect a store for migration.
+Path resolution alone is pure. Other non-Windows platforms use the same
+fallback as Linux; there is no separate macOS Library scan. macOS is outside
+installer and acceptance scope.
 
-Legacy FedLeave desktop users follow the [manual migration procedure](../android/implementation/briefs/storage-compatibility-plan.md#manual-desktop-procedure):
-quit both versions, copy the complete store, keep the original aside during
-verification, and delete it only after success. There is no first-run move,
-installer migration, wizard or maintenance tool. The app does not merge,
-move, or delete the legacy store. This is a directory rename concern, not a
-schema change, and it does not apply to Android.
-
-Keep existing startup safety checks. With legacy data or an unresolved intent,
-preserve the source and diagnose the situation on CLI stderr or in a visible
-Qt notice. Default sessions use only a safe new path, never the old path as a
-fallback. Refuse default-session writes when source protection cannot be
-established; carry the restriction through Calendar's backend subprocesses.
-SC1-GATE-09 remains deferred and unproven; automatic cutover is disabled on
-Linux and Windows. See the [current SC1 scope](../android/implementation/briefs/storage-compatibility-plan.md#sc1--desktop-default-directory-adoption-decision-1).
+The CLI checks the selected default folder before opening it. On Linux, a
+directory lock coordinates access to the current default name without
+creating lock files on reads. Writers still take the per-datastore
+transaction lock. A Calendar write checks that its selected default folder
+has not been replaced between selection and the CLI operation.
 
 ## Compatibility policy
 

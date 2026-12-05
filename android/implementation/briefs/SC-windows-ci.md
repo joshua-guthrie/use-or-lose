@@ -1,5 +1,7 @@
 # Storage controls · Restore Windows CI
 
+**Historical (December 4, 2026).** The dated adoption-harness step and its verification below are superseded. SC1-GATE-09 is retired, not passed; use the [removal brief](SC-legacy-removal.md) for current safety coverage. The fixture-byte and read-immutability evidence remains tied to the original candidate.
+
 ## Assignment
 
 Sol-approved for implementation on December 4, 2026; R0 test infrastructure only. Base: `a3d8e7d3e6701e92bd08e961de0034adbe91c7eb` (`origin/master` at intake). The four reported Windows runs agree: 10 failures, 1235 passes, 67 skips. Keep the local logo commit `62d96bb` out of this candidate and its push unless separately authorized. This does not change the [storage contract](storage-compatibility-plan.md) or [SC1 cutover design](../../specification/detailed-design/DD-SC1-cutover-exclusion.md).

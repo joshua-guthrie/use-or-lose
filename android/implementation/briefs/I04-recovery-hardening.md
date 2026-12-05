@@ -6,8 +6,7 @@ Planner-prepared R3 brief for I04-FC01. Source baseline
 `80e99b578ad3e14ae6592a97aabe500407adf8a4`, production revision `2fe230d`,
 specification v1.4. The design restates the approved I04 invariants for the
 current app host. The changes cover Android's private coordinator and the
-recovery screen. Desktop adoption and the cross-package Android inventory
-have separate dispositions.
+recovery screen.
 
 [Storage design](../../specification/detailed-design/DD-I04-01-storage-compatibility.md#android-private-generations) ·
 [I04 acceptance](I04-private-store.md#verification) ·

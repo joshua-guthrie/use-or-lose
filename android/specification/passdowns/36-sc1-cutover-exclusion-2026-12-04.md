@@ -1,5 +1,7 @@
 # Checkpoint 36 · SC1 cutover exclusion design (December 4, 2026)
 
+**Superseded scope:** The [December 5 owner decision](../../implementation/briefs/storage-compatibility-plan.md#owner-decision--december-5-legacy-fedleave-data-is-out-of-scope) retires the SC1 work and proof gate. The observations below remain historical evidence.
+
 Sol 6.2, R3, base `2ca9bf681d345be5fb46139edc028abccc8bff5f`. The owner approved
 the design work, not a rollout change. [DD-SC1](../detailed-design/DD-SC1-cutover-exclusion.md)
 retains A2: require a real pre-move admission fence, use the two post-move

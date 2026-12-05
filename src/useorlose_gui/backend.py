@@ -18,14 +18,13 @@ from typing import Any
 
 from useorlose.config import get_default_data_dir
 from useorlose.default_store import (
+    RESELECT_FOLDER,
     SESSION,
     SESSION_OPTION,
     SESSION_STAMP,
     SESSION_UPDATE,
-    WRITE_DENIAL,
     Selection,
     check_new_root,
-    session_write_warning,
 )
 from useorlose.executable_search import is_executable, iter_executable_candidates, validate_backend
 
@@ -132,47 +131,46 @@ class UseOrLoseBackend:
         env = None
         data_dir = self.options.data_dir
         guard = False
+        session = None
+        sent_stamp = None
         if include_data_dir and selected and selected.default:
-            if not selected.safe:
-                raise BackendError(selected.warning)
-            if args[0] == "export-data":
-                readonly = not Path(args[args.index("--output") + 1]).resolve().is_relative_to(selected.path.resolve())
-            if not readonly and (not selected.writable or selected.session is None):
-                raise BackendError(
-                    selected.warning or session_write_warning(selected.path, ValueError("No session stamp"))
-                )
-            if readonly:
+            exporting = args[0] == "export-data"
+            if readonly or exporting:
                 try:
                     check_new_root(selected.path)
                 except OSError as exc:
                     raise BackendError(str(exc)) from exc
+            if exporting:
+                readonly = not Path(args[args.index("--output") + 1]).resolve().is_relative_to(selected.path.resolve())
+            session = selected.session
+            if not readonly and (selected.write_error is not None or session is None):
+                raise BackendError(selected.write_error or RESELECT_FOLDER)
             env = {**os.environ, SESSION: str(selected.path)}
-            if selected.writable:
-                env.pop(WRITE_DENIAL, None)
-            else:
-                env[WRITE_DENIAL] = selected.warning
             env.pop(SESSION_STAMP, None)
-            if selected.session is not None:
-                env[SESSION_STAMP] = selected.session.stamp
+            if session is not None and selected.write_error is None:
+                sent_stamp = session.stamp
+                env[SESSION_STAMP] = sent_stamp
             data_dir = str(selected.path)
             # An older backend rejects the option before dispatch; it must
             # not interpret guarded writes as ordinary explicit selections.
-            guard = not readonly or args[0] == "export-data"
+            guard = not readonly or exporting
+        elif SESSION in os.environ or SESSION_STAMP in os.environ:
+            env = {key: value for key, value in os.environ.items() if key not in {SESSION, SESSION_STAMP}}
 
         useorlose = find_useorlose(self.options.useorlose_path)
         command = [str(useorlose), *([SESSION_OPTION] if guard else []), *args]
         if include_data_dir and data_dir:
             command.extend(["--data-dir", data_dir])
         result = self._run_command(command, env=env) if env is not None else self._run_command(command)
-        if guard and selected and selected.session is not None and env is not None:
+        if SESSION_UPDATE in result.stderr:
             messages = []
-            for line in result.stderr.splitlines():
+            for line in result.stderr.splitlines(keepends=True):
                 if line.startswith(SESSION_UPDATE):
-                    if env[SESSION_STAMP] == selected.session.stamp:
-                        selected.session.stamp = line.removeprefix(SESSION_UPDATE)
+                    if guard and session is not None and sent_stamp is not None and session.stamp == sent_stamp:
+                        session.stamp = line.removeprefix(SESSION_UPDATE).rstrip("\r\n")
                 else:
                     messages.append(line)
-            result.stderr = "\n".join(messages)
+            result.stderr = "".join(messages)
         return result
 
     def run_json(

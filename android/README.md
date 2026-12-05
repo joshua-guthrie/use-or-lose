@@ -190,7 +190,7 @@ Rules that every change must respect:
 - Share backup exports the verified generation selected at confirmation. The handoff uses a unique JSON attachment in the separate backup cache, which retains the five newest copies.
 - The Share leave year bridge exports one stored ledger from a verified snapshot using the shared codec, without resolving linked years or writing the store. FileProvider exposes a separate `leave-year-share/` cache path for the future Sharesheet handoff, not the store directory.
 - The canonical store stays desktop-compatible; restore is the only inbound file workflow.
-- [FedLeave folder migration](implementation/briefs/storage-compatibility-plan.md#manual-desktop-procedure) is manual and desktop-only. No Android FedLeave build was installed; Android has used `noBackupFilesDir/useorlose/` from the start.
+- Use Share backup and Restore backup to exchange supported data with the desktop app. Android keeps its working store private.
 - Restore reads up to 20 MiB from the selected document and verifies UTF-8 before preview. The SC3 Python bridge preserves each unchanged archive value's exact text (the whole file for a bare ledger), and binds the review to write-byte hashes, provenance, mode, and both input identities. It can stage blank-setup settings in a verified empty store when a backup has none. See the [SC3 handoff](implementation/briefs/storage-compatibility-plan.md#sc3-runnable-handoff--december-2-2026) for runnable host tests and pending Kotlin opt-in, publication verification, and acknowledgment wiring.
 
 ## Repository organization

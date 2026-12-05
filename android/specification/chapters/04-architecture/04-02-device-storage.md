@@ -16,7 +16,7 @@ Use the same plan fingerprint or generation identity for preview and confirmatio
 
 For app updates, handle any migration as a candidate write with its own validation and recovery. Keep schema-v1 compatibility while desktop still uses it. Support known additive fields and documented legacy reads. Preserve the previous generation if the update cannot interpret data. Remove only documented superseded legacy history as part of a reviewed normalization or import, and maintain the desktop interpretation of existing rows. Never rewrite the active store just to open a report.
 
-Newly encoded canonical files use the [shared Python CLI codec](04-01-core-and-compatibility.md#parity-fixtures), including LF on every platform. Leave copied or untouched members and old verified generation digests intact; byte-preserving Restore is not a new encoding. [Manual FedLeave directory migration](../../../implementation/briefs/storage-compatibility-plan.md#manual-desktop-procedure) is desktop-only. No Android FedLeave package was installed; Android has used `noBackupFilesDir/useorlose/` from its first installation.
+Newly encoded canonical files use the [shared Python CLI codec](04-01-core-and-compatibility.md#parity-fixtures), including LF on every platform. Leave copied or untouched members and old verified generation digests intact; byte-preserving Restore is not a new encoding.
 
 ## Portable Use or Lose archive
 

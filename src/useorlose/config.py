@@ -151,7 +151,7 @@ def get_default_data_dir(data_dir: Path | None = None) -> Path:
         return data_dir
 
     # Only the trusted MCP launcher sets this in its CLI child environment.
-    # Like an explicit selection, this bypasses default-directory adoption.
+    # This is a path selection for the CLI child.
     mcp_data_dir = os.environ.get("USE_OR_LOSE_MCP_DATA_DIR")
     if mcp_data_dir:
         return Path(mcp_data_dir)
@@ -160,7 +160,7 @@ def get_default_data_dir(data_dir: Path | None = None) -> Path:
 
 
 def default_data_parent() -> Path:
-    """Resolve the common parent of the current and pre-rename defaults."""
+    """Resolve the parent of the platform default data directory."""
     if sys.platform.startswith("win"):
         local_appdata = os.getenv("LOCALAPPDATA")
         if local_appdata:

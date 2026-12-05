@@ -225,9 +225,9 @@ Command details and examples:
     use-or-lose validate [--apply] [--json] [--data-dir PATH]
         Validate leave-year JSON files and optionally emit structured issue details.
 Notes on data directory:
-    Default: ~/.local/share/use-or-lose on Linux, `%LOCALAPPDATA%\\use-or-lose` on Windows.
-    A default-store command checks for a previous-version data folder before accessing data.
-    An explicit `--data-dir /path/to/data` bypasses adoption; help and version never adopt.
+    Default: `~/.local/share/use-or-lose` on Linux or `%LOCALAPPDATA%\\use-or-lose` on Windows.
+    Set `--data-dir PATH` to use another folder for this command only.
+    The choice is not saved; omit it on a later command to use the default.
 
 Safety and backups:
     All modifying operations create timestamped backups of JSON files before writing and write changes atomically.
@@ -263,10 +263,10 @@ def main(
         is_eager=True,
         help="Show the useorlose backend version and exit.",
     ),
-    require_default_session_v1: bool = typer.Option(False, SESSION_OPTION, hidden=True),
+    require_default_session_v2: bool = typer.Option(False, SESSION_OPTION, hidden=True),
 ) -> None:
     """Federal leave and time tracker."""
-    # Only store-using leaves select/adopt a store; discovery and help are pure.
+    # Only store-using leaves select a store.
     pass
 
 

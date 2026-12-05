@@ -1,5 +1,30 @@
 # Use or Lose Android planning passdown
 
+## Selected-store removal · Sol handoff (December 5, 2026)
+
+Sol implemented S/P and the live documentation on `66dd5b0` under the
+[frozen removal brief](android/implementation/briefs/SC-legacy-removal.md).
+The [owner decision](android/implementation/briefs/storage-compatibility-plan.md#owner-decision--december-5-legacy-fedleave-data-is-out-of-scope)
+supersedes the earlier manual and automatic migration records below. SC1-GATE-09
+is retired, not passed. SC4 archive, loose-file and exact-byte gates remain open.
+
+Linux S/P verification: Ruff format/check, scoped mypy, `git diff --check`,
+both installer syntax checks and byte comparison passed. Requested existing
+suites: **290 passed, 2 failed**. Both MCP stdio round-trip cases reached the
+Analytics smoke launch and failed on the old `Selection.warning` access (W).
+The old adoption suite collected 77 cases; a representative case failed at
+fixture setup on removed `WRITE_DENIAL` (T). Retained packaging cases: **22
+passed, 1 deselected** (retired old-root ownership oracle). Scratch use of the
+real v2 backend and CLI bound the first `init` and import, refused stale writes,
+and allowed safe reads and external exports. A synthetic install and rerun
+succeeded; a dangling foreign link was preserved and `current` was not activated.
+
+Coder: land W and T against `Selection(path, default, session, write_error)`;
+reuse the same mutable session across Calendar backend rebuilds and port SR-01–07.
+Then rerun the MCP round trips and the integrated gates in the brief. Record
+exact-candidate I19 QA and request fresh independent review. Native Windows,
+Android, installed SC4 and release approval were not exercised in this slice.
+
 ## Overnight implementation checkpoint (December 5, 2026)
 
 Row 6 is implemented end to end and pushed:
