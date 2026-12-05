@@ -1,5 +1,9 @@
 # Use or Lose Android planning passdown
 
+## Row 6 shared save safeguards (December 5, 2026)
+
+Sol answered the [owner's question](android/implementation/briefs/row-06-parental-and-preferences.md#owner-decision-december-5-2026): a single stdlib-only implementation per check, called by both the desktop CLI and Android. 6A/6B remain Sol-led R3; carryover-cap reset sign-off and implementation approval are open. 6C remains byte/interchange proof. [Checkpoint 38](android/specification/passdowns/38-row-06-shared-save-safeguards-2026-12-05.md).
+
 ## Windows storage-test CI repair (December 4, 2026)
 
 Sol approved the [R0 CI repair](android/implementation/briefs/SC-windows-ci.md):

@@ -4,7 +4,7 @@ Draft for owner approval, not a coding assignment. Findings: [I12-01 and I12-02]
 
 ## What is wrong today
 
-- **I12-01:** On the phone you can record 8 h of paid parental leave (PPL), then add 4 h of manual FMLA on the same day without being asked if those are *additional* hours. The desktop command checks that before saving. The phone's Add entry path also misses that same shared check for duplicate grants, work tours and overlapping windows.
+- **I12-01:** On the phone you can record 8 h of paid parental leave (PPL), then add 4 h of manual FMLA on the same day without being asked if those are *additional* hours. The desktop CLI checks that before saving. The phone's Add entry path does not call the desktop save-time checks for duplicate grants, work tours and overlapping windows, even though it shares the parental calculations used for reads.
 - **I12-02:** The phone's rules editor shows three carryover caps. It can save a negative annual cap, can't clear a saved cap correctly, and doesn't offer the promised expiration and extension controls. Reading the right rules is not the same as checking a change before saving it.
 - **I08-03:** The phone used to save the same ledger information in a different file layout. The shared writer now passes the host comparison. What remains is proof of the actual bytes on the phone and Windows and of direct file exchange with installed apps, not another rewrite of the writer.
 
@@ -15,7 +15,7 @@ The phone can save a record the desktop would have refused to save. An unconfirm
 ## What it affects
 
 - **Phone:** Calendar → Edit day → Add entry and any supported day replacement that changes parental accounting (`DayEdit*`, `EditingBridge.kt`, `android/bridge/src/useorlose_editing.py`); Settings → Accounting and leave years → Accounting settings, Paid parental leave and FMLA tracking (`Preferences*`, `Parental*`, `MaintenanceBridge.kt`, `useorlose_maintenance.py`). History's existing lock on changes to parental dates/directions stays until those changes have explicit shared validation and acceptance; don't lift it as a side effect.
-- **Desktop and CLI:** `src/useorlose/parental.py`, `storage.py::validate_write` / `dump_store_json`, `config_models.py`, `rule_defaults.py`, and the CLI `add` / `set-day` reference. The desktop GUI must reopen edited settings and ledgers, not just accept parsed JSON in a test.
+- **Desktop and CLI:** `src/useorlose/parental.py` (`validate_write` and `validate_parental_state`), `storage.py` (`write_json` and `dump_store_json`), `config_models.py`, `rule_defaults.py`, and the CLI `add` / `set-day` reference. The desktop GUI must reopen edited settings and ledgers, not just accept parsed JSON in a test.
 - **Acceptance:** [T-PARENT-01/02 and T-CAL-DAY-01/02](../../specification/verification/acceptance-tests.md#ledger-and-leave-year-acceptance), [T-PREF-RULE-01](../../specification/verification/acceptance-tests.md#data-and-preferences-acceptance), and [SC2](storage-compatibility-plan.md#sc2--one-physical-ledger-serializer-decision-3-option-a) / [SC4](storage-compatibility-plan.md#sc4--release-oracle-re-verification-and-interchange-rehearsal) for physical file parity.
 
 ## Options
@@ -44,3 +44,52 @@ Choose **1**. Plan from the full verified copy of the store. Show the same addit
 
 - **What should clearing a carryover override do?** Recommend an explicit **Use default** action, not treating blank as “leave unchanged,” zero or unlimited. Show the resulting default in review; offer **No cap** separately only where the shared rules allow it.
 - **File format:** no new decision. [Approved December 2](final-candidate-dispositions.md#owner-decisions-answered-december-2-2026): same desktop writer, LF everywhere, exact hashes on untouched files. The remaining work is proof.
+
+## Owner decision (December 5, 2026)
+
+The owner identified the desktop safeguards as the baseline and asked whether
+they should live in the shared library. **Sol's answer: yes, option 1.** The
+desktop CLI and Android bridges must both call the shared checks before saving.
+The CLI is a caller, not a second owner of the rules. This answers the design
+question; it does not record approval to start implementation or close a finding.
+
+1. **Why the behavior differs today.** Both apps share the calculations, rule
+   defaults and `storage.dump_store_json` encoder. The desktop CLI saves through
+   `storage.write_json`, which calls the file-based `parental.validate_write`
+   hook. Android's `useorlose_editing.py` builds and encodes the edited ledger
+   without that hook. On settings, desktop config handling and policy checks are
+   outside the phone save path; `useorlose_maintenance.py` patches the rules and
+   the phone store checks shape, not whether the changed values make sense.
+   Sharing defaults or writing identical JSON does not validate a proposed save.
+2. **6A · Parental writes (R3).** Extract the decision logic from the desktop
+   save hook into a portable check over the original and proposed data and the
+   full verified linked-year context supplied by the caller. Reuse the existing
+   parental validation; do not copy it into the bridge. The core determines
+   when additional FMLA needs confirmation and when duplicate grants, invalid
+   tours or window violations block a save. Route the desktop save hook and the
+   phone's Add entry and supported day replacements through it. Keep the phone
+   prompt and CLI flag/messages in their respective interfaces. An acknowledgment
+   covers only the reviewed change and never overrides a hard failure. On the
+   phone, decline keeps the draft without saving; changed data requires a new
+   review. Keep the existing `planned` status, History restrictions and protected
+   rows.
+3. **6B · Accounting settings (R3).** Provide one shared validator for the
+   supported settings in this brief, using the existing rule defaults and
+   desktop policy checks where applicable. Both the Android maintenance bridge
+   and desktop validation of those changes must use it. This is not a new
+   desktop settings screen or CLI command, nor a stricter rule for opening or
+   restoring legacy files. Keep unrelated and unknown settings intact, and do
+   not rewrite ledgers. **Owner sign-off still open:** make **Use default**
+   explicitly remove the saved cap override and show the resulting default in
+   review; leave untouched fields alone and offer **No cap** as a separate
+   choice only where supported. Blank and zero are not reset actions.
+4. **Packaging, scope and next step.** Both checks and their dependency chain
+   must be standard-library-only Python, with no pydantic or desktop framework
+   imports. Checks work on supplied data; callers load and publish it. Package
+   the same source through `prepareBridgePython`. This makes desktop wiring
+   and regression tests explicit in 6A/6B; it does not widen the supported edit
+   paths or change 6C. Verify matching accept/reject/confirm decisions through
+   both callers, separately from the remaining SC2/SC4 on-device byte and
+   installed interchange proof. After owner sign-off, Sol
+   freezes the interfaces, field and clear rules, and acceptance baseline before
+   admitting coder UI work.
