@@ -855,3 +855,47 @@ Close implementation milestones through the [QA gates and retest loop](android/s
 - The initial commit passed CI and Distribution and produced installer commit `12c2812`. GitHub served it from the latest stable release. [Initial Distribution](https://github.com/joshua-guthrie/fedleave/actions/runs/44658705158)
 - Commit `7041ce9` added the balance-panel workflow. CI and Distribution passed. The latest stable release points to that source commit, identifies the build as `0.2.2.dev0+g7041ce9e`, and has five verified assets matching installer commit `80313ff`. Local `master` is synced. [Follow-up CI](https://github.com/joshua-guthrie/fedleave/actions/runs/44660654466) · [Follow-up Distribution](https://github.com/joshua-guthrie/fedleave/actions/runs/44660654707) · [Stable release](https://github.com/joshua-guthrie/fedleave/releases/latest)
 - The usage check before final release verification showed 23% remaining in the five-hour window. The plan and its publication are complete.
+
+
+## Operator manual wiki — initial draft published (December 5, 2026)
+
+The owner directed the implementation worker (DeepSeek) to write the operator
+manual wiki against `docs/operator-manual-specification.md` and to keep the
+specification updated alongside wiki changes.
+
+**Shipped (wiki repo `joshua-guthrie/use-or-lose.wiki`, `dbebcd1`):**
+
+- `Operator-Manual-CLI.md` (10 chapters: terminal lesson, install/ledger, start
+  a year, record/correct, balances/reports, year-end, PPL/FMLA, backup/move,
+  JSON/scripting, troubleshooting) with all examples verified against the
+  1.1.1 CLI on disposable data.
+- `Operator-Manual-CLI-Command-Reference.md` — rebuilt from the installed
+  executables' own help (all 34 command paths incl. activity, carryover-status,
+  types, validate, holidays subcommands; the use-or-loose alias), corrected
+  JSON-capability lists and exit codes, migrated JSON field reference plus new
+  sections (init/set-day/snapshot/carryover-status/carryover-reconcile/years/
+  compare-leave-balances/expirations/list/import-data), parsing examples.
+- `Operator-Manual-Desktop.md` (8 chapters, exact menu/dialog labels verified
+  in src/useorlose_gui), `Operator-Manual-Android.md` (in-development draft
+  against candidate 0.1.0-test-draft, publication gates listed, Share leave
+  year marked not-yet-verified), `Operator-Manual-MCP.md` (8 chapters,
+  plain-language MCP/stdio, read-only practice path first).
+- Home/_Sidebar reorganization into four manuals plus the administrator track;
+  all ten migrated pages converted to pointer pages preserving URLs and former
+  anchors; Admin-Manual-MCP-Administration links back to the operator manual.
+
+**Shipped (main repo, `af392d1`):** the `user-guide-writing` skill
+(`.opencode/skills/user-guide-writing/`, from skillmd.com/michsindlinger) wired
+into the spec as the drafting standard; the spec's status line, Writing standard
+section, terminology corrections (Leave Category), and the Implementation record
+(nine numbered decisions); README documentation links updated.
+
+**Terminology note:** desktop 1.1.1 still renders some "Leave Type" labels until
+the terminology brief ships; the manuals use the standardized "Leave Category"
+copy per the owner's ruling and the spec records the recheck obligation.
+
+**Remaining:** the visual inventory (CLI/desktop/Android/MCP screenshot sets,
+flowcharts, graphics, asset record), Windows/Linux light-mode capture passes,
+new-reader trials, and publication checks 1–9. Capture rule for that phase:
+open a window only to capture, confirm every image immediately after taking it,
+and close the window when done.
