@@ -50,6 +50,6 @@ Then launch the calendar with `UseOrLoseCalendar`, the analytics with `UseOrLose
 
 ## Documentation
 
-- **[Wiki — User Manual](https://github.com/joshua-guthrie/use-or-lose/wiki)** — end-user guides for the CLI, the Calendar and Analytics GUIs, carryover and reconciliation, backups, and the AI-assistant MCP server.
-- **[Wiki — Software Administrator Manual](https://github.com/joshua-guthrie/use-or-lose/wiki)** — installation and upgrade details, file locations, project organization, the architecture, the JSON file definitions, and the complete CLI command reference (man-page level).
+- **[Wiki — Operator Manuals](https://github.com/joshua-guthrie/use-or-lose/wiki)** — four operator manuals: CLI (with the complete man-page-level command reference), Windows and Linux desktop applications, Android (in development), and MCP for AI assistants.
+- **[Wiki — Software Administrator Manual](https://github.com/joshua-guthrie/use-or-lose/wiki)** — installation and upgrade details, file locations, project organization, the architecture, the JSON file definitions, and MCP administration.
 - **[Android development](android/README.md)** — the phone app's status, architecture and roadmap.
