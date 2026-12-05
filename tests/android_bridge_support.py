@@ -40,6 +40,10 @@ def freeze_write_clock(monkeypatch, day=DAY):
     ):
         monkeypatch.setattr(module, name, FrozenDateTime)
     monkeypatch.setattr(expirations, "date", FrozenDate)
+    from useorlose.commands import transactions as transactions_module
+
+    monkeypatch.setattr(transactions_module, "_datetime", FrozenDateTime)
+    monkeypatch.setattr(transactions_module, "_date", FrozenDate)
 
 
 def bridge_call(adapter, operation, **body):

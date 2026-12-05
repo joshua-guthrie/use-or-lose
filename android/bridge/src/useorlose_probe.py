@@ -88,7 +88,9 @@ def validate(payload: str) -> str:
                 files = {}
                 for file_name, file_text in raw_files.items():
                     files[file_name] = json.loads(file_text)
-                snapshot = resolve_snapshot_from(lambda requested: _load_year_from(files, requested), year, files.get("config.json") or {})
+                snapshot = resolve_snapshot_from(
+                    lambda requested: _load_year_from(files, requested), year, files.get("config.json") or {}
+                )
                 validate_parental_state(snapshot, snapshot.get("config") or {})
             except (ValueError, KeyError, TypeError) as exc:
                 issues.append({"type": "parental", "path": "transactions", "message": str(exc)})

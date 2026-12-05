@@ -463,3 +463,36 @@ def test_original_ids_are_scoped_by_source_year_in_window_audit(tmp_path):
         (2027, "shared-legacy-id"),
     }
     assert tree(tmp_path) == before
+
+
+def test_set_day_review_stales_before_backup(tmp_path):
+    store(
+        tmp_path,
+        transactions=[tx("grant", "2026-06-01", "ppl", "earned", 480), tx("use", "2026-07-01", "ppl", "used", 8)],
+    )
+    preview = cli(tmp_path, "set-day", "--date", "2026-07-01", "--fmla", "-4", "--authoritative", "--preview")
+    assert preview["review_id"]
+    assert [question["code"] for question in preview["questions"]] == ["POSSIBLE_DUPLICATE_FMLA"]
+
+    # An unrelated change lands between preview and apply.
+    cli(tmp_path, "add", "--year", "2026", "--date", "2026-07-02", "--category", "sick", "--used", "2")
+    after_change = tree(tmp_path)
+
+    rejected = cli(
+        tmp_path,
+        "set-day",
+        "--date",
+        "2026-07-01",
+        "--fmla",
+        "-4",
+        "--authoritative",
+        "--acknowledge-fmla-overlap",
+        "--expected-review-id",
+        preview["review_id"],
+        "--write-timestamp",
+        preview["write_timestamp"],
+        success=False,
+    )
+    assert "STALE_REVIEW" in str(rejected.exception) + rejected.output
+    # The stale replay wrote no ledger and no backup.
+    assert tree(tmp_path) == after_change

@@ -39,8 +39,18 @@ def get_font(font_dir, size, bold=False):
 def draw_day_marker(draw, key, x, y, color):
     if key == "holidays":
         draw.polygon(
-            ((x + 4, y), (x + 5, y + 3), (x + 8, y + 3), (x + 6, y + 5), (x + 7, y + 8),
-             (x + 4, y + 6), (x + 1, y + 8), (x + 2, y + 5), (x, y + 3), (x + 3, y + 3)),
+            (
+                (x + 4, y),
+                (x + 5, y + 3),
+                (x + 8, y + 3),
+                (x + 6, y + 5),
+                (x + 7, y + 8),
+                (x + 4, y + 6),
+                (x + 1, y + 8),
+                (x + 2, y + 5),
+                (x, y + 3),
+                (x + 3, y + 3),
+            ),
             fill=color,
         )
     elif key == "paydays":
@@ -107,8 +117,15 @@ class Screen:
         else:
             self.text(self.left, self.cursor, "Use or Lose", 13, PRIMARY, bold=True)
             top_action = self.screen.get("top_action")
-            self.text(self.inner_right, self.cursor, top_action or "9:41", 13, PRIMARY if top_action else MUTED,
-                      bool(top_action), "ra")
+            self.text(
+                self.inner_right,
+                self.cursor,
+                top_action or "9:41",
+                13,
+                PRIMARY if top_action else MUTED,
+                bool(top_action),
+                "ra",
+            )
         self.cursor += 28
         subtitle = self.screen.get("subtitle")
         if not self.screen.get("compact_header"):
@@ -229,8 +246,13 @@ class Screen:
         fill = PRIMARY if emphasis else SELECTED
         self.box(self.left, self.cursor, self.inner_right, self.cursor + 38, fill, 18)
         self.text(
-            (self.left + self.inner_right) // 2, self.cursor + 19, item["text"], 15,
-            "#FFFFFF" if emphasis else PRIMARY, bold=True, anchor="mm",
+            (self.left + self.inner_right) // 2,
+            self.cursor + 19,
+            item["text"],
+            15,
+            "#FFFFFF" if emphasis else PRIMARY,
+            bold=True,
+            anchor="mm",
         )
         self.mark(item.get("note"), self.cursor + 18)
         self.cursor += 47
@@ -302,7 +324,10 @@ class Screen:
             self.box(x + 1, y + 1, x + column_width - 1, y + row_height - 2, SELECTED if today else "#F0F4FC", 7)
             if today:
                 self.draw.rounded_rectangle(
-                    (x + 1, y + 1, x + column_width - 1, y + row_height - 2), 7, outline=PRIMARY, width=1,
+                    (x + 1, y + 1, x + column_width - 1, y + row_height - 2),
+                    7,
+                    outline=PRIMARY,
+                    width=1,
                 )
             self.text(x + 5, y + 4, str(day), 13, PRIMARY if today else INK, bold=today)
             self.day_markers(item, day, x + 26, y + 4)
@@ -352,9 +377,17 @@ class Screen:
                 for position, value in zip(positions, values, strict=True)
             ]
             if item.get("step"):
-                points = [points[0], *[point for previous, current in zip(points, points[1:]) for point in (
-                    (current[0], previous[1]), current,
-                )]]
+                points = [
+                    points[0],
+                    *[
+                        point
+                        for previous, current in zip(points, points[1:])
+                        for point in (
+                            (current[0], previous[1]),
+                            current,
+                        )
+                    ],
+                ]
             self.draw.line(points, fill=PRIMARY, width=3, joint="curve")
             if item.get("mark_endpoint"):
                 x, value_y = points[-1]
@@ -366,8 +399,7 @@ class Screen:
                     continue
                 x = start + index * step + 5
                 selected = index == item.get("selected")
-                self.box(x, base - value * plot_height / scale, x + step - 10, base,
-                         INK if selected else PRIMARY, 4)
+                self.box(x, base - value * plot_height / scale, x + step - 10, base, INK if selected else PRIMARY, 4)
             for index, label in enumerate(item.get("labels", [])):
                 self.text(start + (index + 0.5) * step, base + 12, label, 11, MUTED, anchor="mm")
         self.text(start, base + 6, item.get("start_label", ""), 11, MUTED)
@@ -404,12 +436,12 @@ class Screen:
                 if [row_index, column] == item.get("selected"):
                     self.draw.rounded_rectangle((x, cell_y, x + step - 2, cell_y + height), 2, outline=INK, width=2)
                 if day is not None:
-                    self.text(x + step // 2, cell_y + height // 2, str(day), 11,
-                              "#FFFFFF" if value == 3 else INK, anchor="mm")
+                    self.text(
+                        x + step // 2, cell_y + height // 2, str(day), 11, "#FFFFFF" if value == 3 else INK, anchor="mm"
+                    )
         self.text(self.left + 12, legend_y, "0 h    ·    up to 8 h", 11, MUTED)
         self.mark(item.get("note"), y + 16)
         self.cursor = legend_y + 37
-
 
     def year_heatmap(self, item):
         start, end = date.fromisoformat(item["start"]), date.fromisoformat(item["end"])
@@ -443,7 +475,10 @@ class Screen:
             self.box(x, cell_y, x + week_width - 1, cell_y + row_height - 2, colors[level], 2)
             if day.isoformat() == item["selected"]:
                 self.draw.rounded_rectangle(
-                    (x, cell_y, x + week_width - 1, cell_y + row_height - 2), 2, outline=INK, width=2,
+                    (x, cell_y, x + week_width - 1, cell_y + row_height - 2),
+                    2,
+                    outline=INK,
+                    width=2,
                 )
         self.text(self.left + 12, legend_y, "0 h    ·    up to 8 h", 11, MUTED)
         self.mark(item.get("note"), y + 17)

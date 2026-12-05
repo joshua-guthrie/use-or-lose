@@ -29,6 +29,7 @@ SCHEMA_VERSION = 1
 
 SETUP_REASON = "Balances as of Today \u00b7 leave year setup"
 
+
 def _error(code: str, field: str, message: str) -> str:
     return json.dumps(
         {
@@ -227,12 +228,18 @@ def _today_create(body: dict) -> dict:
     ledger["annual_leave_accrual_hours"] = 0.0
     ledger["sick_leave_accrual_hours"] = 0.0
     upsert_accrual_rate_change(
-        ledger, category="annual", effective_date=today,
-        hours_per_pay_period=annual_accrual, reason=SETUP_REASON,
+        ledger,
+        category="annual",
+        effective_date=today,
+        hours_per_pay_period=annual_accrual,
+        reason=SETUP_REASON,
     )
     upsert_accrual_rate_change(
-        ledger, category="sick", effective_date=today,
-        hours_per_pay_period=sick_accrual, reason=SETUP_REASON,
+        ledger,
+        category="sick",
+        effective_date=today,
+        hours_per_pay_period=sick_accrual,
+        reason=SETUP_REASON,
     )
     # Seed the scheduled accruals through year-end at the dated rates, so an
     # accrual scheduled for Today is part of the pre-adjustment balance (the

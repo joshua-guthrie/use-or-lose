@@ -1,12 +1,28 @@
 """Calendar labels, usage-only FMLA input and same-day grant/use editing."""
 
+import json
+
+from PySide6.QtWidgets import QDialog, QMessageBox
+
+from android_bridge_support import ROOT, cli, put_files
+from useorlose_gui.backend import BackendOptions, UseOrLoseBackend
 from useorlose_gui.main_window import (
     CATEGORY_LABELS,
     DayEditDialog,
     ExpirationStatusDialog,
     ForceBalanceDialog,
+    MainWindow,
     _day_values_by_category,
 )
+
+FIXTURE = ROOT / "android/qa/fixtures/calendar-2026"
+
+
+def _fixture_files():
+    return {
+        "config.json": (FIXTURE / "config.json").read_text(encoding="utf-8"),
+        "leave_years/2026.json": (FIXTURE / "leave_years/2026.json").read_text(encoding="utf-8"),
+    }
 
 
 def test_full_names_and_usage_only_controls(qtbot):
@@ -87,3 +103,106 @@ def test_expiration_dialog_shows_source_window_schedule_and_loss(qtbot):
     text = " ".join(label.text() for label in dialog.findChildren(QLabel))
     for expected in ("2026: last use", "2027-08-31", "2027-09-01", "Scheduled 80.00", "loss 280.00"):
         assert expected in text
+
+
+class _FakeEditDialog(QDialog):
+    def __init__(self, day, parent=None):
+        super().__init__(parent)
+        self._values = {"fmla": -4.0}
+        self._comments: dict[str, str] = {}
+
+    def exec(self):
+        return QDialog.Accepted
+
+    def values(self):
+        return self._values
+
+    def comments(self):
+        return self._comments
+
+
+class _RecordingPreviewDialog(QDialog):
+    instances = []
+
+    def __init__(self, day, existing_values, new_values, parent=None):
+        super().__init__(parent)
+        self.existing_values = dict(existing_values)
+        self.new_values = dict(new_values)
+        _RecordingPreviewDialog.instances.append(self)
+
+    def exec(self):
+        return QDialog.Accepted
+
+
+def _parental_window(monkeypatch, qtbot, tmp_path, *, seed_use=True):
+    put_files(tmp_path, _fixture_files())
+    cli(tmp_path, "add", "--year", "2026", "--date", "2026-06-01", "--category", "ppl", "--earned", "480")
+    if seed_use:
+        cli(tmp_path, "add", "--year", "2026", "--date", "2026-07-01", "--category", "ppl", "--used", "8")
+    backend = UseOrLoseBackend(
+        BackendOptions(useorlose_path=str(ROOT / ".venv/bin/use-or-lose"), data_dir=str(tmp_path))
+    )
+    monkeypatch.setattr(MainWindow, "_backend", lambda self: backend)
+    monkeypatch.setattr(MainWindow, "refresh", lambda self: None)
+    monkeypatch.setattr(MainWindow, "_ensure_leave_year", lambda self, selected: 2026)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    questions = []
+    warnings = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        staticmethod(lambda *args, **kwargs: (questions.append(args), QMessageBox.Yes)[1]),
+    )
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        staticmethod(lambda *args, **kwargs: (warnings.append(args), QMessageBox.Ok)[1]),
+    )
+    return backend, window, questions, warnings
+
+
+def test_calendar_backend_parental_review_and_reopen(qtbot, monkeypatch, tmp_path):
+    _RecordingPreviewDialog.instances.clear()
+    _, window, questions, warnings = _parental_window(monkeypatch, qtbot, tmp_path)
+    monkeypatch.setattr("useorlose_gui.main_window.DayEditDialog", _FakeEditDialog)
+    monkeypatch.setattr("useorlose_gui.main_window.SaveDayPreviewDialog", _RecordingPreviewDialog)
+
+    window.edit_day({"date": "2026-07-01", "entries": []})
+
+    # The shared check asked its question, the preview dialog showed the
+    # backend's actual plan, and no failure warning appeared.
+    assert len(questions) == 1
+    assert not warnings
+    instance = _RecordingPreviewDialog.instances[-1]
+    assert instance.existing_values == {"fmla": 0.0}
+    assert instance.new_values == {"fmla": -4.0}
+
+    # Reopening the saved ledger shows the acknowledged FMLA row.
+    ledger = json.loads((tmp_path / "leave_years/2026.json").read_text(encoding="utf-8"))
+    fmla_rows = [row for row in ledger["transactions"] if row.get("category") == "fmla"]
+    assert len(fmla_rows) == 1
+    assert fmla_rows[0].get("fmla_overlap_acknowledged") is True
+    assert fmla_rows[0].get("hours") == 4
+
+
+def test_calendar_backend_refuses_stale_parental_review(qtbot, monkeypatch, tmp_path):
+    _, window, questions, warnings = _parental_window(monkeypatch, qtbot, tmp_path)
+
+    class StaleBetweenPreviewAndApply(_RecordingPreviewDialog):
+        def exec(self):
+            # The store changes after the backend preview but before apply.
+            cli(tmp_path, "add", "--year", "2026", "--date", "2026-07-02", "--category", "sick", "--used", "2")
+            return QDialog.Accepted
+
+    monkeypatch.setattr("useorlose_gui.main_window.DayEditDialog", _FakeEditDialog)
+    monkeypatch.setattr("useorlose_gui.main_window.SaveDayPreviewDialog", StaleBetweenPreviewAndApply)
+
+    window.edit_day({"date": "2026-07-01", "entries": []})
+
+    assert len(questions) == 1
+    assert len(warnings) == 1
+    assert "STALE_REVIEW" in str(warnings[0])
+    # The stale replay published nothing: no FMLA row exists.
+    ledger = json.loads((tmp_path / "leave_years/2026.json").read_text(encoding="utf-8"))
+    assert not any(row.get("category") == "fmla" for row in ledger["transactions"])

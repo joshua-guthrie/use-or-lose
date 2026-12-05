@@ -110,6 +110,15 @@ def test_edit_day_requires_preview_confirmation(monkeypatch):
         def __init__(self) -> None:
             self.calls: list[tuple[str, dict[str, float], dict[str, str] | None]] = []
 
+        def preview_set_day(self, day: str, values: dict[str, float], comments: dict[str, str] | None = None):
+            return {
+                "before_values": {"annual": -2.0},
+                "changed": [{"category": "annual", "value": -3.0}],
+                "review_id": "review-1",
+                "write_timestamp": "2026-01-16T12:00:00",
+                "questions": [],
+            }
+
         def set_day(self, day: str, values: dict[str, float], comments: dict[str, str] | None = None) -> None:
             self.calls.append((day, values, comments))
 

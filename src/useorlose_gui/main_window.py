@@ -1995,9 +1995,7 @@ class MainWindow(QMainWindow):
         except BackendError as exc:
             QMessageBox.warning(self, "Save Failed", str(exc))
             return
-        existing = {
-            str(category): float(hours) for category, hours in preview_payload.get("before_values", {}).items()
-        }
+        existing = {str(category): float(hours) for category, hours in preview_payload.get("before_values", {}).items()}
         new = {
             str(item["category"]): float(item["value"])
             for item in preview_payload.get("changed", [])

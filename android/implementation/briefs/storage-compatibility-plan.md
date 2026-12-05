@@ -405,7 +405,7 @@ b'{\n  "text": "Caf\\u00e9 \\ud83d\\ude00"\n}\n'
 # Fractional values, float versus integer, and signed zero
 b'{\n  "hours": [\n    2.25,\n    0.125,\n    1.0,\n    -0.0,\n    1\n  ]\n}\n'
 # Minimal object, hex 7b 7d 0a
-b'{}\n'
+b"{}\n"
 ```
 
 Nested NaN, +Infinity and −Infinity each raise `ValueError` with no bytes
@@ -553,10 +553,16 @@ acceptance; the Android client has not opted in or wired completion yet.
 
 ```python
 def plan_import(
-    current: dict[str, dict], archive: object, mode: str, *,
-    current_identity: str, archive_identity: str,
-    restore_representation: bool = False, first_use_defaults: dict | None = None,
+    current: dict[str, dict],
+    archive: object,
+    mode: str,
+    *,
+    current_identity: str,
+    archive_identity: str,
+    restore_representation: bool = False,
+    first_use_defaults: dict | None = None,
 ) -> ImportPlan: ...
+
 
 def _restore_plan(body: dict, apply: bool) -> tuple[dict[str, str], dict]: ...
 ```
@@ -1024,8 +1030,7 @@ disk. Do not generate expectations with either encoder under test.
 ```python
 # Nested unsorted object keys and array order.
 {"z": {"b": 2, "a": 1}, "a": [2, 1]}
-(b'{\n  "z": {\n    "b": 2,\n    "a": 1\n  },\n'
- b'  "a": [\n    2,\n    1\n  ]\n}\n')
+(b'{\n  "z": {\n    "b": 2,\n    "a": 1\n  },\n  "a": [\n    2,\n    1\n  ]\n}\n')
 
 # Literal accented + non-BMP string (U+1F600); lowercase escapes, surrogate pair.
 {"text": "Café 😀"}
@@ -1037,7 +1042,7 @@ b'{\n  "hours": [\n    2.25,\n    0.125,\n    1.0,\n    -0.0,\n    1\n  ]\n}\n'
 
 # Minimal object: exactly 7b 7d 0a, not zero/two terminal newlines or CRLF.
 {}
-b'{}\n'
+b"{}\n"
 ```
 
 Each of `{"nested": [float("nan")]}`, `{"nested": [float("inf")]}` and

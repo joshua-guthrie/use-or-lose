@@ -355,6 +355,7 @@ Use or Lose package with an existing MCP client.
 import asyncio
 from mcp import Client, StdioServerParameters
 
+
 async def main():
     parameters = StdioServerParameters(
         command="/usr/local/bin/use-or-lose-mcp",
@@ -364,12 +365,11 @@ async def main():
     async with Client(parameters, read_timeout_seconds=90) as client:
         tools = await client.list_tools()
         print([tool.name for tool in tools.tools])
-        result = await client.call_tool(
-            "use_or_lose_balance", {"year": 2026, "as_of": "2026-07-01"}
-        )
+        result = await client.call_tool("use_or_lose_balance", {"year": 2026, "as_of": "2026-07-01"})
         if result.is_error:
             raise RuntimeError(result.structured_content)
         print(result.structured_content["data"])
+
 
 asyncio.run(main())
 ```
