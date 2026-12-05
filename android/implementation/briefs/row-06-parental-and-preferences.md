@@ -1,6 +1,6 @@
 # Row 6 · Parental leave and accounting preferences
 
-Draft for owner approval, not a coding assignment. Findings: [I12-01 and I12-02](../../reviews/code/I12.md#findings) and [I08-03, December 2 follow-up](../../reviews/code/I08.md#review-follow-up-december-2-2026).
+Owner-approved direction; 6A/6B are ready for Sol-led R3 admission work, not yet a coder assignment. Findings: [I12-01 and I12-02](../../reviews/code/I12.md#findings) and [I08-03, December 2 follow-up](../../reviews/code/I08.md#review-follow-up-december-2-2026).
 
 ## What is wrong today
 
@@ -20,7 +20,7 @@ The phone can save a record the desktop would have refused to save. An unconfirm
 
 ## Options
 
-1. **Use the desktop checks on every supported phone save.** One set of rules, a real review, and portable files. It takes a shared-core change plus phone wiring and device proof.
+1. **Move the desktop safeguards into the shared core and call them from every app.** One implementation with desktop behavior as the baseline, a real review, and portable files. Desktop GUI uses the checks through its CLI backend for mediated saves and must not bypass them on any direct save in scope.
 2. **Keep parental details and rules read-only on the phone for this release.** Safer than allowing unchecked changes, but users must switch to desktop to enter or change them. This would change the approved scope.
 3. **Defer and leave the current forms alone.** Fastest now, but keeps the invalid-save paths and does not close the release findings.
 
@@ -37,21 +37,13 @@ Choose **1**. Plan from the full verified copy of the store. Show the same addit
 **Acceptance to add:**
 
 - **Parental:** On a 40-hour tour, decline then confirm the 8 h PPL + 4 h manual FMLA overlap: **12 h FMLA, 8 h derived, 8 h physical paid absence**. Reject a duplicate dated grant, verify two 480 h windows have **472 h available, not 944 h**, and keep the grant when same-day use is edited. Exercise a nondefault tour, incomplete coverage, and a stale acknowledgment.
-- **Settings:** Reject negative and conflicting values, distinguish untouched from reset and explicit no-cap where supported, review a tour and history-start change, and reopen the result on desktop with old records and unknown fields intact.
+- **Settings:** Reject negative and conflicting values. Distinguish untouched from **Use default** (delete just the override, show the resulting default) and **No cap** (explicit, only where allowed); blank never resets. Review a tour and history-start change, and reopen the result on desktop with old records and unknown fields intact.
 - **Files:** On copies of identical input, compare actual CLI and connected-phone bytes (same operation, timestamp controlled). Include Unicode, fractional hours, old CRLF, read, no-op, cancelled, rejected and untouched-file checks. Run native Windows LF and [SC4 COPY-01–03](storage-compatibility-plan.md#sc4--release-oracle-re-verification-and-interchange-rehearsal): copy the bare `.json` directly in both directions, open **and edit** on the handset and installed Linux/Windows desktop (check CLI and GUI), then alternate the order. Compare hashes and accounting separately. Do not substitute parsed equality or the December 2 host pass for this evidence.
-
-## Owner sign-offs at approval
-
-- **What should clearing a carryover override do?** Recommend an explicit **Use default** action, not treating blank as “leave unchanged,” zero or unlimited. Show the resulting default in review; offer **No cap** separately only where the shared rules allow it.
-- **File format:** no new decision. [Approved December 2](final-candidate-dispositions.md#owner-decisions-answered-december-2-2026): same desktop writer, LF everywhere, exact hashes on untouched files. The remaining work is proof.
 
 ## Owner decision (December 5, 2026)
 
-The owner identified the desktop safeguards as the baseline and asked whether
-they should live in the shared library. **Sol's answer: yes, option 1.** The
-desktop CLI and Android bridges must both call the shared checks before saving.
-The CLI is a caller, not a second owner of the rules. This answers the design
-question; it does not record approval to start implementation or close a finding.
+The owner asked why the phone diverges if both apps already use the same core.
+The source trace below records Sol's answer. The [full approval](#owner-decisions-december-5-2026) supersedes the pending sign-offs from that exchange.
 
 1. **Why the behavior differs today.** Both apps share the calculations, rule
    defaults and `storage.dump_store_json` encoder. The desktop CLI saves through
@@ -79,7 +71,7 @@ question; it does not record approval to start implementation or close a finding
    and desktop validation of those changes must use it. This is not a new
    desktop settings screen or CLI command, nor a stricter rule for opening or
    restoring legacy files. Keep unrelated and unknown settings intact, and do
-   not rewrite ledgers. **Owner sign-off still open:** make **Use default**
+   not rewrite ledgers. Make **Use default**
    explicitly remove the saved cap override and show the resulting default in
    review; leave untouched fields alone and offer **No cap** as a separate
    choice only where supported. Blank and zero are not reset actions.
@@ -90,6 +82,30 @@ question; it does not record approval to start implementation or close a finding
    and regression tests explicit in 6A/6B; it does not widen the supported edit
    paths or change 6C. Verify matching accept/reject/confirm decisions through
    both callers, separately from the remaining SC2/SC4 on-device byte and
-   installed interchange proof. After owner sign-off, Sol
-   freezes the interfaces, field and clear rules, and acceptance baseline before
-   admitting coder UI work.
+   installed interchange proof.
+
+## Owner decisions (December 5, 2026)
+
+1. **Option 1 approved — one shared set of save-time safeguards.** Move the
+   checks into the shared library, with desktop behavior as the baseline. All
+   apps must use them: desktop CLI, desktop GUI (via its backend where it
+   delegates), and the Android bridge. Sharing read calculations or the JSON
+   encoder alone is not enough. Keep acknowledgment UI and publication in
+   their callers, not in the checks.
+2. **Unit tests required on both desktop and Android.** Add shared/desktop
+   unit coverage and Android JVM unit coverage, with caller/bridge regressions
+   proving matching accept/reject/confirm outcomes, preservation, and no write
+   on refusal or stale review. Test GUI saves through the backend and run the
+   connected phone cases too; those checks do not substitute for the unit tests.
+3. **Carryover-cap clearing approved.** **Use default** explicitly removes the
+   saved override and shows the resulting default in review and on return after
+   save. **No cap** is a separate choice only where rules allow it. Blank is
+   never a reset, and zero is not a reset alias. Leave untouched values alone.
+4. **File contract unchanged.** The [December 2 decision](final-candidate-dispositions.md#owner-decisions-answered-december-2-2026)
+   still applies. 6C is remaining SC2/SC4 byte and direct-interchange proof,
+   not a new writer or a reason to treat host parity as device proof.
+
+**Next step:** Sol freezes the 6A and 6B interfaces, field/clear rules, caller
+inventory, pinned desktop/Android baseline, and executable checks. Both are R3
+and stay Sol-led; no coder bridge or UI slice is admitted yet. Close findings
+only on candidate-bound QA and independent review.

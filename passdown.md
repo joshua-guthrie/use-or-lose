@@ -1,8 +1,20 @@
 # Use or Lose Android planning passdown
 
-## Row 6 shared save safeguards (December 5, 2026)
+## Owner decisions on rows 6–9 and Leave Category (December 5, 2026)
 
-Sol answered the [owner's question](android/implementation/briefs/row-06-parental-and-preferences.md#owner-decision-december-5-2026): a single stdlib-only implementation per check, called by both the desktop CLI and Android. 6A/6B remain Sol-led R3; carryover-cap reset sign-off and implementation approval are open. 6C remains byte/interchange proof. [Checkpoint 38](android/specification/passdowns/38-row-06-shared-save-safeguards-2026-12-05.md).
+The owner approved **Option 1** for all four rows. Execute in this order;
+product approval is not coder admission or a candidate sign-off:
+
+1. **[Row 6](android/implementation/briefs/row-06-parental-and-preferences.md#owner-decisions-december-5-2026) — admission first.** Desktop behavior is the baseline: one shared save-time implementation used by desktop CLI, desktop GUI and Android bridge. Add desktop and Android unit tests. **Use default** deletes the cap override and shows the resulting default; **No cap** is separate where allowed; blank never resets. Sol next pins 6A/6B contracts, callers, fixtures and checks; both are R3, and coder bridge/UI admission is pending. 6C remains SC2/SC4 device byte and installed interchange proof, not a writer change. [Earlier source trace](android/specification/passdowns/38-row-06-shared-save-safeguards-2026-12-05.md).
+2. **[Leave Category terminology](android/implementation/briefs/terminology-leave-category.md) — separate R0 copy task after row 6 and explicit admission.** Use **Leave Category** in user-facing labels and **leave category** in prose. No leave group, choose/edit group, or Leave Type copy. The brief names the combined edit-day wording and the legacy fixed-width Month graphic's **Category** exception. Apply to Android, desktop UI, CLI human text and current Help/docs/boards; keep internal names, flags and data formats. Sol owns Help/docs copy. Require Android string assertions, desktop/CLI tests and screenshot evidence.
+3. **[Row 7](android/implementation/briefs/row-07-expirations-and-settings-data.md#owner-decisions-december-5-2026) — data safety, then display.** Approve each repair individually after showing exactly what changes; Check data announces the damaged leave year and offers recovery; extension needs a confirmation screen. Payroll is ordinary **Correct entry** on the exact row, with reason and review; no separate verification action or old entry shown. `T-DATA-PAYROLL-01` now follows that route, with the same ID and normal correction record, not proof of payroll verification. No notification/iCal/reminder delivery; keep Calendar notation and report thresholds. Offline holidays don't refresh and give no warning; keep a valid cache. Align earlier specs and mockups to the new scope before admitting 7A/7B/7C.
+4. **[Row 8](android/implementation/briefs/row-08-reports-charts-and-share.md#owner-decisions-december-5-2026) — slices.** Shared stdlib core yields byte-identical report PNGs on Windows, Linux and Android; display reuse encouraged, not required. Add extensive regression unit tests. Sol prototypes first; the owner must see screens and reference graphics before sign-off. Old `ChartScreen` stays unreachable, then is deleted at cutover.
+5. **[Row 9](android/implementation/briefs/row-09-calendar-lifecycle-and-walkthrough.md#owner-decisions-december-5-2026) — rollover, picker Back and integrated walkthrough.** Run the final walkthrough on an integrated candidate with the repaired upstream routes, real device and accessibility evidence.
+
+[Checkpoint 39](android/specification/passdowns/39-owner-decisions-rows-06-09-2026-12-05.md).
+No coder admissions, candidate verdicts, release approvals, or production
+changes in this round. Sol budget untracked; no OpenAI usage-limit errors in
+the last five hours.
 
 ## Windows storage-test CI repair (December 4, 2026)
 
