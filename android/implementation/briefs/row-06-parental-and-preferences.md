@@ -192,7 +192,7 @@ Shared issues (first in table order may be surfaced by the bridge; whole propose
 
 ## Executable checks for admission and later QA
 
-All tests below are specified, not run or claimed passing by this checkpoint. The `K/` prefix means `android/app/src/main/java/com/westmouthbay/useorlose/`, `J/` means `android/app/src/test/java/com/westmouthbay/useorlose/` and `D/` means `android/app/src/androidTest/java/com/westmouthbay/useorlose/`.
+The named row-6 checks below define the integration gate; Sol's seam smoke and existing-suite results are recorded in [checkpoint 42](../../specification/passdowns/42-row-06-r3-seams-2026-12-05.md). The `K/` prefix means `android/app/src/main/java/com/westmouthbay/useorlose/`, `J/` means `android/app/src/test/java/com/westmouthbay/useorlose/` and `D/` means `android/app/src/androidTest/java/com/westmouthbay/useorlose/`.
 
 ### Acceptance inputs and expected results
 
@@ -231,4 +231,8 @@ All tests below are specified, not run or claimed passing by this checkpoint. Th
 
 **Open decisions:** none for the admitted wiring/test slices. No authorization to add History parental date/direction edits, weekly-hours override editing, duration/action editing (including authoring an award expiration duration), or a desktop settings writer. Any request to extend that scope returns to Sol/owner. There is no candidate verdict, device proof, or release approval yet.
 
-**Next step:** Sol lands the two frozen R3 seams and their bundle smoke checks; run 6A-W then 6B-W against the corresponding seams. Close findings only on candidate-bound QA (including connected-phone evidence) and independent review; track 6C separately.
+### R3 seam landing · December 5, 2026
+
+Sol landed 6A in `168c794` and 6B in `d829df2`, local to `master`. The generated-source smoke, existing desktop suite (1,307 passed, 5 skipped), and Android Python sync, JVM suite (108 passed), debug assembly and lint passed. [Checkpoint 42](../../specification/passdowns/42-row-06-r3-seams-2026-12-05.md) records the tested source, hashes, exact commands and what was exercised. No contract conflict was found in the seam checks.
+
+**Next step:** Integrate **6A-W, then 6B-W**, on these seams. In 6A-W, the Qt backend preview/replay methods already exist; wire `MainWindow.edit_day` and the Android caller/UI, with no compatibility fallback. In 6B-W, switch Preferences to `settings_view` / `settings_preview`; the old raw `set_rules` route is gone. Add the admitted isolated host driver and JVM transport, plus the named tests. The current APK is a seam build, not an integrated candidate: the Kotlin callers still use the old wire shape. Close findings only on candidate-bound QA (including connected-phone evidence) and independent review; track 6C separately.
