@@ -26,6 +26,36 @@ Pushed with owner authorization and closed green on
 Windows 1244 passed / 68 skipped (the one intended new skip is the
 SC1-GATE-09 harness self-check), Ubuntu and the quality job green.
 SC1-GATE-09 and installed SC4 evidence stay separate.
+## Logo adopted: Flip-Flop Friday (December 4, 2026)
+
+The owner picked candidate 09 "Flip-Flop Friday" — the calendar with the
+flip flops — as the Use or Lose logo and icon. The planner (Sol) produced
+the final artwork and asset set in `assets/logo/` (square master with a
+white keyline, 16–24 px optical variant, horizontal Space Grotesk lockup,
+palette and file map) and replaced `assets/useorlose-logo.png` (1080×360
+lockup), `assets/useorlose-icon-source.png` (1024²) and
+`assets/use-or-lose-icon.ico` (16–256 px frames) in place. The coder wired
+the Android adaptive launcher icon (sand `#FFF3DC` background and the
+redrawn `ic_launcher_foreground.xml` vector, minSdk 26 so no legacy
+mipmaps), updated the README banner alt text, and pointed the About dialog
+at `qrc:/about-useorlose-calendar-logo` (the Python side already
+registered that URI; the HTML still referenced the old fedleave one).
+
+Checks: desktop `make check` **1307 passed / 5 skipped**; Android
+assembleDebug, testDebugUnitTest and lintDebug green. The image agent's
+visual pass over the master, lockup, Windows size sheet and emulated
+launcher renders returned **PASS, no must-fix items**. Two non-blocking
+polish notes for a future artwork touch: an isolated navy wedge between
+the sandal heels (a dark speck at 48 px) and slightly tight margins on
+flat bitmap exports — neither affects the shipped adaptive icon. Known
+drift from the picked candidate, documented in
+[assets/logo/README.md](assets/logo/README.md): coral instead of brick
+red, navy straps on both sandals, a heavier bottom band and a 3+2 date
+grid (the pair takes the last date's place).
+
+The old logo is retired everywhere it shipped (README banner, desktop
+About dialog, Qt/NSIS/manifest icon, Android launcher). No release was
+cut; Distribution stays on demand.
 
 ## SC1 cutover exclusion design (December 4, 2026)
 

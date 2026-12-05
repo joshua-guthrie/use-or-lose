@@ -5,7 +5,7 @@
 Use or Lose is an offline, open-source leave ledger for U.S. federal employees. It computes your annual, sick, credit, compensatory, travel-comp and other balances from the pay-period schedule, accrual rates, expiration rules and carryover caps — and it never sends your data anywhere.
 
 <p align="center">
-  <img src="assets/useorlose-logo.png" alt="Use or Lose logo" width="640">
+  <img src="assets/useorlose-logo.png" alt="Use or Lose wordmark beside a calendar and two flip-flops" width="640">
 </p>
 
 **Official project website:** [westmouthbay.com/UseOrLose-application](https://www.westmouthbay.com/UseOrLose-application/)

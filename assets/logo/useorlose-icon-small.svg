@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Use or Lose: small calendar and flip-flops icon</title>
+  <!-- The page edge, header and first date row sit on the 16px grid. -->
+  <path fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linejoin="round"
+        d="M20 16h12v-4a6 6 0 0 1 12 0v4h32v-4a6 6 0 0 1 12 0v4h12a12 12 0 0 1 12 12v56a12 12 0 0 1-12 12H20A12 12 0 0 1 8 84V28a12 12 0 0 1 12-12Z"/>
+  <path fill="#252C53"
+        d="M20 16h12v-4a6 6 0 0 1 12 0v4h32v-4a6 6 0 0 1 12 0v4h12a12 12 0 0 1 12 12v56a12 12 0 0 1-12 12H20A12 12 0 0 1 8 84V28a12 12 0 0 1 12-12Z"/>
+  <path fill="#FFFFFF" d="M16 32h88v50a6 6 0 0 1-6 6H22a6 6 0 0 1-6-6Z"/>
+  <path fill="#252C53" d="M24 40h8v8h-8Zm16 0h8v8h-8Zm16 0h8v8h-8ZM24 56h8v8h-8Z"/>
+  <path fill="none" stroke="#FFFFFF" stroke-width="15" stroke-linejoin="round"
+        d="M68 57C78 57 82 65 79 76C76 85 69 89 66 100C64 108 65 116 57 118C50 120 44 116 45 108C46 99 53 91 52 82C50 70 55 57 68 57Z
+           M104 54C114 54 119 62 117 74C115 84 110 91 109 102C108 113 103 119 95 118C88 117 84 112 86 104C88 95 94 90 93 82C91 75 87 71 90 63C92 57 97 54 104 54Z"/>
+  <path fill="#DC5C65" stroke="#252C53" stroke-width="3.5" stroke-linejoin="round"
+        d="M68 57C78 57 82 65 79 76C76 85 69 89 66 100C64 108 65 116 57 118C50 120 44 116 45 108C46 99 53 91 52 82C50 70 55 57 68 57Z"/>
+  <path fill="#FFCC66" stroke="#252C53" stroke-width="3.5" stroke-linejoin="round"
+        d="M104 54C114 54 119 62 117 74C115 84 110 91 109 102C108 113 103 119 95 118C88 117 84 112 86 104C88 95 94 90 93 82C91 75 87 71 90 63C92 57 97 54 104 54Z"/>
+  <path fill="none" stroke="#252C53" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"
+        d="M55 78l12-10 7 11M94 76l8-11 12 9"/>
+</svg>
