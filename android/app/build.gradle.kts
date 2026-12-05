@@ -19,6 +19,7 @@ val prepareBridgePython by tasks.registering(Sync::class) {
         include("expirations.py")
         include("cross_year.py")
         include("parental.py")
+        include("accounting_settings.py")
         include("read_api.py")
         include("rule_defaults.py")
         include("config_models.py")
@@ -37,6 +38,16 @@ val prepareBridgePython by tasks.registering(Sync::class) {
         include("useorlose_maintenance.py")
     }
     into(bridgePythonSrc)
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(prepareBridgePython)
+    val driver = rootProject.file("bridge/tests/row06_host_bridge.py")
+    val source = bridgePythonSrc.get().asFile
+    inputs.files(driver)
+    inputs.dir(source)
+    systemProperty("row06.bridgeDriver", driver.absolutePath)
+    systemProperty("row06.bridgeSource", source.absolutePath)
 }
 
 android {

@@ -17,6 +17,28 @@ EXPIRING_CATEGORIES = tuple(name for name, policy in CATEGORY_POLICIES.items() i
 LOT_DIRECTIONS = {"earned", "restored"}
 DISPOSAL_DIRECTIONS = {"used", "expired", "forfeited", "paid_out", "forced_decrease"}
 EPSILON = 0.000001
+EXPIRATION_DURATIONS = {
+    "comp": ("expiration_pay_periods_after_earned", 1, 2600),
+    "travel_comp": ("expiration_pay_periods_after_earned", 1, 2600),
+    "restored_annual": ("expiration_leave_years_after_restored", 0, 100),
+    "time_off_award": ("expiration_days_after_earned", 1, None),
+}
+_DISPOSAL_ACTIONS = {"expire", "expired", "forfeit", "forfeited"}
+
+
+def supported_expiration_policy(category: str, rule: dict) -> bool:
+    """Validate a reviewed effective duration and action without coercing it."""
+    key, minimum, maximum = EXPIRATION_DURATIONS[category]
+    duration = rule.get(key)
+    if type(duration) is not int and not (maximum is not None and type(duration) is float and duration.is_integer()):
+        return False
+    action = rule.get("expiration_action")
+    return (
+        duration >= minimum
+        and (maximum is None or duration <= maximum)
+        and isinstance(action, str)
+        and action.lower() in (_DISPOSAL_ACTIONS | {"warn"})
+    )
 
 
 def expiration_rules(config: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
@@ -52,8 +74,9 @@ def _expiration_for(transaction: dict, rule: dict, leave_year: dict) -> tuple[st
 
         return (anniversary(earned) - timedelta(days=1)).isoformat(), None
     if category in {"comp", "travel_comp"}:
-        periods = int(rule.get("expiration_pay_periods_after_earned", 26))
-        if not 1 <= periods <= 2600:
+        key, minimum, maximum = EXPIRATION_DURATIONS[category]
+        periods = int(rule.get(key, DEFAULT_RULES[category][key]))
+        if not minimum <= periods <= maximum:
             raise ValueError(f"EXPIRATION_OUTSIDE_POLICY: {category}: invalid period count")
         period_end = earned
         for period in leave_year.get("pay_periods", []):
@@ -75,8 +98,9 @@ def _expiration_for(transaction: dict, rule: dict, leave_year: dict) -> tuple[st
                 count = leave_year_period_count(start, year) if start.month == 1 else count
         return expires.isoformat(), None
     if category == "restored_annual":
-        years = int(rule.get("expiration_leave_years_after_restored", 2))
-        if not 0 <= years <= 100:
+        key, minimum, maximum = EXPIRATION_DURATIONS[category]
+        years = int(rule.get(key, DEFAULT_RULES[category][key]))
+        if not minimum <= years <= maximum:
             raise ValueError("EXPIRATION_OUTSIDE_POLICY: invalid restored annual duration")
         end = date.fromisoformat(str(leave_year.get("leave_year_end", earned.isoformat())))
         year = int(leave_year.get("leave_year", earned.year))
@@ -89,8 +113,9 @@ def _expiration_for(transaction: dict, rule: dict, leave_year: dict) -> tuple[st
             )
             end = start + timedelta(days=count * 14 - 1)
         return end.isoformat(), None
-    days = rule.get("expiration_days_after_earned")
-    if not isinstance(days, int) or days < 1:
+    key, minimum, _ = EXPIRATION_DURATIONS["time_off_award"]
+    days = rule.get(key)
+    if not isinstance(days, int) or days < minimum:
         raise ValueError(f"UNSUPPORTED_CATEGORY_POLICY: {category} requires expiration_days_after_earned")
     return (earned + timedelta(days=days)).isoformat(), None
 
@@ -329,11 +354,7 @@ def synchronize_expirations(
             continue
         effective = date.fromisoformat(deadline) + timedelta(days=1)
         action = str(rules[lot["category"]].get("expiration_action", "warn")).lower()
-        if (
-            remaining[lot_id] <= EPSILON
-            or effective > as_of
-            or action not in {"expire", "expired", "forfeit", "forfeited"}
-        ):
+        if remaining[lot_id] <= EPSILON or effective > as_of or action not in _DISPOSAL_ACTIONS:
             continue
         if leave_year.get("leave_year_end") and effective.isoformat() > leave_year["leave_year_end"]:
             continue

@@ -323,14 +323,20 @@ def test_rules_write_uses_desktop_atomic_codec_without_touching_ledger_or_cache(
     files = _inputs(tmp_path)
     before = file_hashes(tmp_path, files)
     original = json.loads(files[CONFIG])
-    same = _maintenance("set_rules", config=files[CONFIG], rules={"annual": original["rules"]["annual"]})
+    field = "rules.annual.carryover_limit_hours"
+    same = _maintenance(
+        "settings_preview",
+        files=files,
+        today=DAY,
+        changes={field: {"op": "set", "value": original["rules"]["annual"]["carryover_limit_hours"]}},
+    )
     assert same["ok"] and same["result"]["files"] == {}
     assert file_hashes(tmp_path, files) == before
     # No equivalent CLI rules editor: compare the resulting config against the
     # desktop byte writer, with a separate independent expectation for the patch.
     expected = json.loads(files[CONFIG])
-    expected["rules"]["annual"]["carryover_cap_hours"] = 300.0
-    result = _maintenance("set_rules", config=files[CONFIG], rules={"annual": {"carryover_cap_hours": 300.0}})
+    expected["rules"]["annual"]["carryover_limit_hours"] = 300.0
+    result = _maintenance("settings_preview", files=files, today=DAY, changes={field: {"op": "set", "value": 300.0}})
     atomic_write_json(tmp_path / CONFIG, expected)
     assert assert_cli_bytes(result, tmp_path, CONFIG)[CONFIG] == expected
     assert file_hashes(tmp_path, (LEDGER, CACHE)) == {name: before[name] for name in (LEDGER, CACHE)}

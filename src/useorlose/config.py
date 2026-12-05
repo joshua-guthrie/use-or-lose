@@ -15,6 +15,8 @@ from typing import Any
 
 from rich.console import Console
 
+from .accounting_settings import accounting_settings_view as accounting_settings_view
+from .accounting_settings import plan_accounting_settings as plan_accounting_settings
 from .config_models import Config as Config
 from .config_models import DefaultsConfig as DefaultsConfig
 from .config_models import HolidaysConfig as HolidaysConfig

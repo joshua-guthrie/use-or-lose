@@ -11,9 +11,12 @@ store publish remains the Kotlin I04 writer.
 from __future__ import annotations
 
 import json
+import re
+from dataclasses import asdict
 from datetime import date
 from hashlib import sha256
 
+from useorlose.accounting_settings import accounting_settings_view, plan_accounting_settings
 from useorlose.cross_year import (
     AccountingError,
     acknowledge_carryover,
@@ -27,10 +30,17 @@ from useorlose.editing import (
     extend_expiring_lot,
     force_balance_entry,
 )
+from useorlose.parental import WriteIssue
 from useorlose.storage import dump_store_json, remove_legacy_transaction_history
 from useorlose.validation import sanitize_text
 
 SCHEMA_VERSION = 1
+
+
+class SettingsRefusal(ValueError):
+    def __init__(self, issue: WriteIssue):
+        super().__init__(issue.message)
+        self.issue = issue
 
 
 def _error(code: str, field: str, message: str) -> str:
@@ -302,29 +312,36 @@ def _expiration_extend(body: dict) -> tuple[dict, dict]:
     return _files_out({f"leave_years/{year}.json": ledger}), preview
 
 
-def _set_rules(body: dict) -> tuple[dict, dict]:
-    """Validate and rewrite the stored config's rules (T-PREF-RULE-01)."""
-    raw = body.get("config")
-    if not isinstance(raw, str):
-        raise AccountingError("INVALID_REQUEST", "config must be the existing config JSON string.")
-    config = json.loads(raw)
-    if not isinstance(config, dict):
-        raise AccountingError("INVALID_REQUEST", "config must decode to a JSON object.")
-    rules_patch = body.get("rules")
-    if not isinstance(rules_patch, dict):
-        raise AccountingError("INVALID_REQUEST", "rules must be an object.")
-    updated = dict(config)
-    updated_rules = dict(updated.get("rules", {}))
-    for category, patch in rules_patch.items():
-        if not isinstance(patch, dict):
-            raise AccountingError("INVALID_REQUEST", f"rules.{category} must be an object.")
-        merged = dict(updated_rules.get(category, {}))
-        merged.update(patch)
-        updated_rules[category] = merged
-    updated["rules"] = updated_rules
-    files = {"config.json": dump_store_json(updated)} if updated != config else {}
-    preview = {"kind": "set_rules", "categories": sorted(rules_patch.keys())}
-    return files, preview
+def _settings_view(body: dict) -> tuple[dict, dict]:
+    config = _parse_files(body).get("config.json")
+    return {}, {"kind": "settings_view", **asdict(accounting_settings_view(config))}
+
+
+def _settings_preview(body: dict) -> tuple[dict, dict]:
+    files = _parse_files(body)
+    config = files.get("config.json")
+    changes = body.get("changes")
+    if not isinstance(changes, dict):
+        raise SettingsRefusal(WriteIssue("INVALID_REQUEST", "changes", "changes must be an object."))
+    raw_today = body.get("today")
+    try:
+        today = date.fromisoformat(raw_today)
+        if today.isoformat() != raw_today:
+            raise ValueError
+    except (TypeError, ValueError) as exc:
+        raise SettingsRefusal(WriteIssue("INVALID_REQUEST", "today", "today must be a local YYYY-MM-DD date.")) from exc
+    ledgers = {}
+    for path, ledger in files.items():
+        match = re.fullmatch(r"leave_years/([1-9][0-9]{0,3})\.json", path)
+        if match:
+            ledgers[int(match[1])] = ledger
+    plan = plan_accounting_settings(config, changes, today=today, ledgers=ledgers)
+    if plan.errors:
+        raise SettingsRefusal(plan.errors[0])
+    updated = plan.updated_config
+    view = accounting_settings_view(config if updated is None else updated)
+    writes = {} if updated is None else {"config.json": dump_store_json(updated)}
+    return writes, {"kind": "settings_preview", **asdict(view), "review": plan.review}
 
 
 def _restore_plan(body: dict, apply: bool) -> tuple[dict[str, str], dict]:
@@ -469,7 +486,8 @@ _OPERATIONS = {
     "restore_apply": _restore_apply,
     "carryover_status": _carryover_status,
     "expiration_extend": _expiration_extend,
-    "set_rules": _set_rules,
+    "settings_view": _settings_view,
+    "settings_preview": _settings_preview,
     "acknowledge_carryover": _acknowledge_carryover,
     "reconcile_preview": _reconcile_preview,
     "force_balance": _force_balance,
@@ -497,6 +515,8 @@ def maintain(payload: str) -> str:
         return _error("UNKNOWN_OPERATION", "operation", f"Unsupported operation: {operation}.")
     try:
         files, preview = function(body)
+    except SettingsRefusal as exc:
+        return _error(exc.issue.code, exc.issue.field, exc.issue.message)
     except AccountingError as exc:
         return _error(exc.code, getattr(exc, "field", None) or "request", str(exc))
     except (ValueError, TypeError, KeyError) as exc:

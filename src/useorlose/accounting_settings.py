@@ -1,0 +1,295 @@
+"""Plan explicit accounting-setting edits without changing saved history."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import dataclass
+from datetime import date
+from math import isfinite
+from typing import Any
+
+from .config_models import DefaultsConfig
+from .expirations import EXPIRATION_DURATIONS, LOT_DIRECTIONS, expiration_rules, supported_expiration_policy
+from .parental import WriteIssue, weekly_hours
+from .rule_defaults import DEFAULT_RULES
+from .transaction_effects import transaction_is_effective
+
+_CAP_FIELDS = (
+    "rules.annual.carryover_limit_hours",
+    "rules.sick.carryover_limit_hours",
+    "rules.credit.max_carryover_hours",
+)
+_SICK_CAP = _CAP_FIELDS[1]
+_EXPIRY_FIELDS = tuple(f"rules.{category}.expires" for category in EXPIRATION_DURATIONS)
+_EXTENSION_FIELDS = tuple(f"rules.{category}.allow_extension" for category in EXPIRATION_DURATIONS)
+_TOUR_FIELDS = tuple(
+    f"defaults.{key}" for key in ("normal_workdays", "workday_start", "workday_end", "lunch_start", "lunch_end")
+)
+_INCREMENT = "defaults.time_increment_hours"
+_ACCRUAL_FIELDS = ("defaults.annual_leave_accrual_hours", "defaults.sick_leave_accrual_hours")
+_HISTORY_START = "rules.fmla.history_complete_from"
+_FIELDS = (
+    *_CAP_FIELDS,
+    *_EXPIRY_FIELDS,
+    *_EXTENSION_FIELDS,
+    *_TOUR_FIELDS,
+    _INCREMENT,
+    *_ACCRUAL_FIELDS,
+    _HISTORY_START,
+)
+_WORKDAYS = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+_CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+_MISSING = object()
+
+
+@dataclass(frozen=True)
+class SettingsView:
+    fields: dict[str, dict[str, Any]]
+    read_only: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class SettingsPlan:
+    errors: list[WriteIssue]
+    updated_config: dict | None
+    review: list[dict]
+
+
+def _at(tree: Any, path: list[str]) -> Any:
+    for key in path:
+        if not isinstance(tree, dict) or key not in tree:
+            return _MISSING
+        tree = tree[key]
+    return tree
+
+
+def _entry(config: dict, field: str, defaults: dict) -> dict:
+    parts = field.split(".")
+    value = _at(config, parts)
+    if value is _MISSING:
+        base = DEFAULT_RULES if parts[0] == "rules" else defaults
+        return {"value": deepcopy(_at(base, parts[1:])), "origin": "default"}
+    return {"value": deepcopy(value), "origin": "override"}
+
+
+def accounting_settings_view(config: dict | None) -> SettingsView:
+    """Project edits and origins without normalizing unrelated imported policy."""
+    config = {} if config is None else config
+    defaults = DefaultsConfig().model_dump()
+    fields = {field: _entry(config, field, defaults) for field in _FIELDS}
+    read_only = {key: deepcopy(config.get(key, {})) for key in ("rules", "defaults")}
+    for field in _FIELDS:
+        *parent, key = field.split(".")
+        container = _at(read_only, parent)
+        if isinstance(container, dict):
+            container.pop(key, None)
+
+    rules = read_only["rules"]
+    if isinstance(rules, dict):
+        for category, (duration, _, _) in EXPIRATION_DURATIONS.items():
+            shown = rules.setdefault(category, {})
+            if isinstance(shown, dict):
+                for key in (duration, "expiration_action"):
+                    shown.setdefault(key, deepcopy(DEFAULT_RULES[category][key]))
+        fmla = rules.setdefault("fmla", {})
+        if isinstance(fmla, dict):
+            fmla.setdefault("weekly_hours", DEFAULT_RULES["fmla"]["weekly_hours"])
+    return SettingsView(fields, read_only)
+
+
+def _valid_number(value: Any) -> bool:
+    return type(value) is int or (type(value) is float and isfinite(value))
+
+
+def _valid_workdays(value: Any) -> bool:
+    return (
+        isinstance(value, list)
+        and bool(value)
+        and all(isinstance(token, str) and token in _WORKDAYS for token in value)
+        and len(set(value)) == len(value)
+    )
+
+
+def _valid_clock(value: Any) -> bool:
+    return isinstance(value, str) and _CLOCK.fullmatch(value) is not None
+
+
+def _valid_history_start(value: Any, today: date) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        start = date.fromisoformat(value)
+    except ValueError:
+        return False
+    return start.isoformat() == value and start <= today
+
+
+def _value_issue(field: str, value: Any, today: date) -> WriteIssue | None:
+    if field in (*_CAP_FIELDS, *_ACCRUAL_FIELDS) and not (_valid_number(value) and value >= 0):
+        return WriteIssue("SETTINGS_INVALID_HOURS", field, "Enter finite hours of zero or more.")
+    if field == _INCREMENT and not (_valid_number(value) and value > 0):
+        return WriteIssue("SETTINGS_INVALID_HOURS", field, "Enter a positive, finite time increment.")
+    if field in (*_EXPIRY_FIELDS, *_EXTENSION_FIELDS) and type(value) is not bool:
+        return WriteIssue("SETTINGS_INVALID_FLAG", field, "Choose on or off.")
+    if field == _TOUR_FIELDS[0] and not _valid_workdays(value):
+        return WriteIssue("SETTINGS_INVALID_TOUR", field, "Choose at least one workday without duplicates.")
+    if field in _TOUR_FIELDS[1:] and not _valid_clock(value):
+        return WriteIssue("SETTINGS_INVALID_TOUR", field, "Enter a time in 24-hour HH:MM format.")
+    if field == _HISTORY_START and not _valid_history_start(value, today):
+        return WriteIssue(
+            "SETTINGS_INVALID_HISTORY_START",
+            field,
+            "Enter a verified start date in YYYY-MM-DD format, no later than today.",
+        )
+    return None
+
+
+def _parent(config: dict, parts: list[str], *, create: bool) -> dict | None:
+    current = config
+    for key in parts:
+        if key not in current and not create:
+            return None
+        child = current.setdefault(key, {})
+        if not isinstance(child, dict):
+            raise TypeError
+        current = child
+    return current
+
+
+def _stage(config: dict, field: str, intent: Any, today: date) -> WriteIssue | None:
+    op = intent.get("op") if isinstance(intent, dict) else None
+    if (
+        not isinstance(op, str)
+        or op not in {"set", "use_default", "no_cap"}
+        or set(intent) != ({"op", "value"} if op == "set" else {"op"})
+    ):
+        return WriteIssue("SETTINGS_INVALID_ACTION", field, "Choose a supported change for this setting.")
+    if op == "no_cap" and field != _SICK_CAP:
+        return WriteIssue("SETTINGS_INVALID_ACTION", field, "No cap is available only for sick leave.")
+    *path, leaf = field.split(".")
+    try:
+        parent = _parent(config, path, create=op != "use_default")
+    except TypeError:
+        return WriteIssue("SETTINGS_INVALID_CONTAINER", field, "The saved settings for this field are not an object.")
+    if op == "use_default":
+        if parent is not None:
+            parent.pop(leaf, None)
+    else:
+        value = intent["value"] if op == "set" else None
+        if op == "set" and (issue := _value_issue(field, value, today)):
+            return issue
+        assert parent is not None
+        before = {"origin": "override", "value": parent.get(leaf, _MISSING)}
+        if not _same_entry(before, {"origin": "override", "value": value}):
+            parent[leaf] = deepcopy(value)
+    return None
+
+
+def _same_entry(before: dict, after: dict) -> bool:
+    if before["origin"] != after["origin"]:
+        return False
+    a, b = before["value"], after["value"]
+    # Submitted values are validated scalars or an array of weekday strings.
+    return (type(a) is type(b) or (_valid_number(a) and _valid_number(b))) and a == b
+
+
+def _tour_issue(view: SettingsView, field: str, today: date) -> WriteIssue | None:
+    tour = {}
+    for path in _TOUR_FIELDS:
+        value = view.fields[path]["value"]
+        if issue := _value_issue(path, value, today):
+            return WriteIssue(issue.code, field, issue.message)
+        tour[path.split(".")[-1]] = value
+    start, end, lunch_start, lunch_end = (
+        tour[key] for key in ("workday_start", "workday_end", "lunch_start", "lunch_end")
+    )
+    if start <= lunch_start <= lunch_end <= end:
+        try:
+            weekly_hours({"defaults": tour})
+            return None
+        except ValueError:
+            pass
+    return WriteIssue(
+        "SETTINGS_CONFLICT", field, "Lunch must be within the workday and the tour must have positive paid hours."
+    )
+
+
+def _has_approved_extensions(category: str, ledgers: Mapping[int, dict]) -> bool:
+    return any(
+        row.get("category") == category
+        and row.get("direction") in LOT_DIRECTIONS
+        and transaction_is_effective(row)
+        and (bool(row.get("expiration_extension_reason")) or row.get("extension_approved_in_leave_year") is not None)
+        for ledger in ledgers.values()
+        for row in ledger.get("transactions", [])
+    )
+
+
+def plan_accounting_settings(
+    config: dict | None,
+    changes: Mapping[str, dict],
+    *,
+    today: date,
+    ledgers: Mapping[int, dict],
+) -> SettingsPlan:
+    """Validate requested leaves atomically and return only the proposed config."""
+    before = accounting_settings_view(config)
+    updated = deepcopy(config) if config is not None else {}
+    errors = []
+    requested = [field for field in _FIELDS if field in changes]
+    for field in requested:
+        if issue := _stage(updated, field, changes[field], today):
+            errors.append(issue)
+    errors.extend(
+        WriteIssue("SETTINGS_UNSUPPORTED_FIELD", field, "This accounting setting cannot be edited here.")
+        for field in changes
+        if field not in _FIELDS
+    )
+    invalid = {issue.field for issue in errors}
+    after = accounting_settings_view(updated)
+    review = [
+        {"field": field, "op": changes[field]["op"], "before": before.fields[field], "after": after.fields[field]}
+        for field in requested
+        if field not in invalid
+    ]
+    changed = {row["field"] for row in review if not _same_entry(row["before"], row["after"])}
+    touched_tour = [field for field in requested if field in _TOUR_FIELDS]
+    if touched_tour and not invalid.intersection(touched_tour):
+        if issue := _tour_issue(after, touched_tour[0], today):
+            errors.append(issue)
+
+    for category in EXPIRATION_DURATIONS:
+        expiry = f"rules.{category}.expires"
+        extension = f"rules.{category}.allow_extension"
+        group = {expiry, extension}
+        if invalid.intersection(group) or not changed.intersection(group):
+            continue
+        group_first = expiry if expiry in changes else extension
+        rule = expiration_rules({"rules": {category: updated["rules"][category]}})[category]
+        expires = rule["expires"]
+        if type(expires) is not bool or (expires and not supported_expiration_policy(category, rule)):
+            errors.append(
+                WriteIssue(
+                    "SETTINGS_CONFLICT",
+                    group_first,
+                    "Expiration requires a supported duration and action for this category.",
+                )
+            )
+        if (
+            before.fields[extension]["value"] is True
+            and rule["allow_extension"] is False
+            and _has_approved_extensions(category, ledgers)
+        ):
+            errors.append(
+                WriteIssue(
+                    "SETTINGS_CONFLICT",
+                    group_first,
+                    "Existing approved extensions prevent disabling extensions for this category.",
+                )
+            )
+    if errors:
+        rank = {field: index for index, field in enumerate(_FIELDS)}
+        return SettingsPlan(sorted(errors, key=lambda issue: rank.get(issue.field, len(rank))), None, [])
+    return SettingsPlan([], updated if changed else None, review)

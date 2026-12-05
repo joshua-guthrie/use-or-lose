@@ -104,6 +104,13 @@ The app's frozen-clock developer config and the pinned fixtures are wired for th
 ./gradlew :app:connectedDebugAndroidTest   # device tests on the booted fedleave_test AVD
 ```
 
+JVM bridge parity tests use `python` from the repository `.venv/bin` on `PATH`
+(Python 3.13). Gradle syncs the packaged bridge sources before the tests. The
+row-6 tests run their host driver in isolated mode (`python -I`) against that
+generated directory, not against desktop sources or an installed app. Missing
+Python, a broken response envelope or a non-standard-library dependency fails
+the test; it is not a skip.
+
 Device evidence screenshots land in the app files dir; refresh the local copies with `android/qa/pull-evidence.sh` after each run (keep `android.injected.androidTest.leaveApksInstalledAfterRun=true` in `gradle.properties`).
 
 ## Compile and test
