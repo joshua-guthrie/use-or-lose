@@ -13,7 +13,7 @@ an independent review of the candidate that fixes it.
 | 1 | Verify generations, reject writes while recovery is unresolved and reopen a verified candidate through the actual app entry point. Retest both sides of publication. | I04-FC01 | [Private store recovery](I04-recovery-hardening.md) |
 | 2 | Bind setup and Force Balance to the reviewed generation. Extract one planning implementation for carryover and full-chain reconciliation. Test 230 h linked carryover, 27-period default, unchanged source bytes and all successors. | I06-FC01, I07-01/02/03, I10-01/02 | [Reviewed ledger writes](I06-I10-reviewed-ledger-writes.md) |
 | 3 | Correct backup MIME and snapshot identity, then exercise a packaged full restore on Empty or Ready. Preserve the reviewed token across plan and apply and refresh Calendar after commit. | I16-01/02, I17-01/02/03/04 | [Backup and restore](I16-I17-backup-restore-follow-up.md) |
-| 4 | Adopt the desktop default directory with approved activation and failure rules, repair fixture regeneration and preserve historical and release oracles. Confirm applicability of an Android old-package transfer. | I03-FC01, I04-FC02, I19-03 | [Upgrade and parity](I19-storage-upgrade-and-parity.md) |
+| 4 | Document and verify manual legacy desktop migration in SC4; no automatic move or Android rename migration. Repair fixture regeneration and preserve historical and release oracles. | I03-FC01, I04-FC02, I19-03 | [Upgrade and parity](I19-storage-upgrade-and-parity.md) |
 | 5 | Authorize supported Add entry choices independently of existing groups. Keep denied/cancelled rows intact. Bind History correction/deletion to the reviewed selection and make descriptive action paths reachable. Run full acceptance on empty day, mixed rows, date-boundary rejection and destructive-review staleness. | I08-01/02, I09-01/02/03 | [Day editing](I08-day-editing.md) · [History](I09-history-and-corrections.md) |
 | 6 | Restore shared parental and rules validation on the normal edit path. Verify additional manual FMLA acknowledgment, duplicate PPL rejection, validated policy changes, exact preserved fields and defaults. Close the write-serialization contract decision alongside the editing parity work. | I08-03, I12-01/02 | [Parental and preferences](I12-parental-and-preferences.md) · [Storage format design](../../specification/detailed-design/DD-I04-01-storage-compatibility.md#portable-formats) |
 | 7 | Split payroll, data check, and legacy repair from display, help and reminder work. Reuse the verified-generation guard for repair. Resolve the affected year and parental config for validation. Complete extension confirmation and once-per-day reminder behavior with the actual thresholds. | I11-01/02, I18-01/02/03 | [Expirations](I11-expirations.md) · [Settings and Data](I18-settings-data.md) |
@@ -43,15 +43,11 @@ on December 2, 2026. **Next step:** planner-led [SC0](storage-compatibility-plan
 freezes the governing docs, interfaces and baseline; coder can begin its admitted
 test-only starter slice. [Approval record](../../specification/passdowns/32-storage-compatibility-approved-2026-12-02.md)
 
-1. **Default-path adoption trigger.** Every CLI command that touches the default
-   store — read or write — attempts adoption first, as does the first ordinary
-   default-store GUI session. Metadata-only help, version, discovery and
-   store-independent update checks stay read-only and do not adopt. In ordinary
-   verified collisions use new and remove old without merging; adopt material
-   legacy data instead if new is empty, including scaffold-only. Preserve and
-   warn on a failed or unsafe move; start on new only when safe, with the
-   protection and fallback-write rules in SC1. Require native Linux/Windows
-   proof and the approved resolver, trigger, collision, failure and byte matrix.
+1. **Desktop default-path migration (superseded December 5).** The original
+   approval for automatic default-store adoption no longer applies. Legacy
+   desktop users follow the [manual procedure](storage-compatibility-plan.md#manual-desktop-procedure).
+   No automatic migration code is in scope. Keep existing safety safeguards;
+   SC1-GATE-09 is deferred and automatic cutover stays disabled.
 2. **First-use legacy restore without a config.** Stage the blank-setup
    config defaults in the Restore review (not applied silently). After
    a verified apply that actually staged defaults, show one dedicated

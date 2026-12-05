@@ -11,8 +11,10 @@ the same reviewed-generation contract.
 
 **December 2, 2026 disposition:** the [approved storage plan and sign-offs](../../implementation/briefs/storage-compatibility-plan.md#owner-sign-offs-answered-december-2-2026)
 supersede this draft's unresolved startup scope, preserve-all-collisions rule,
-physical parity question and old-package inventory question. The requirements
-below are the approved target, not evidence of implementation.
+physical parity question and old-package inventory question. The
+[December 5 final owner decision](../../implementation/briefs/storage-compatibility-plan.md#owner-final-decision-december-5-2026)
+supersedes automatic desktop adoption and cleanup. These requirements are not
+evidence of implementation.
 
 [Owner directive](../../../passdown.md#storage-compatibility-policy-november-30-2026) ·
 [Canonical storage and recovery](../chapters/04-architecture/04-02-device-storage.md) ·
@@ -121,18 +123,16 @@ test-only and does not depend on this feature.
 
 ### Prior Android builds
 
-`34bfa36` changed both the package ID and the no-backup directory name.
-The earlier package `com.westmouthbay.fedleave` used `no_backup/fedleave/`.
-The current package `com.westmouthbay.useorlose` uses `no_backup/useorlose/`.
-An ordinary app cannot read another package's private storage. The review
-found no committed build using the old directory with the new package ID
-before that switch. The owner confirmed the old package was never installed;
-no cross-package transfer is in scope. Keep ordinary same-package update,
-recovery and reinstall/portable-restore verification.
+`34bfa36` changed both the package ID and the no-backup directory name in
+source. The earlier `com.westmouthbay.fedleave` and `no_backup/fedleave/`
+pair was never installed. Android builds have used `com.westmouthbay.useorlose`
+and `no_backup/useorlose/` from the first installation. The FedLeave rename
+has no Android migration path. Keep ordinary same-package update, recovery
+and reinstall/portable-restore verification.
 
 [I04-FC02](../../reviews/code/I04.md#final-candidate-supplement-november-30-2026)
 
-## Desktop default-path adoption
+## Desktop default-path migration
 
 The current and pre-rename desktop paths share the same parent on each
 platform. Resolve the parent using the existing precedence. The source is
@@ -143,36 +143,19 @@ platform. Resolve the parent using the existing precedence. The source is
 | Linux | `XDG_DATA_HOME`, then the user's `.local/share` |
 | Windows | `LOCALAPPDATA`, then `XDG_DATA_HOME`, then the user's `AppData/Local` |
 
-Use a read-only decision step and a separate adoption operation. Explicit
-`--data-dir` or GUI custom settings take precedence over trusted
-`USE_OR_LOSE_MCP_DATA_DIR`, then the platform default. Explicit and MCP
-selection bypass adoption even for a default leaf. At the ordinary default,
-adopt before any CLI leaf that touches the store, including reads, export,
-previews, dry-run import and recovery, and before the first store access in
-ordinary Calendar or standalone Analytics. Metadata-only help (including
-per-command help), version, discovery and store-independent update checks do
-not adopt. Neither do smoke sessions, config resolution or imports of Python
-modules. macOS is outside acceptance/installer scope; the generic non-Windows
-resolver stays in place, with no additional Library scan.
+Explicit `--data-dir` or GUI custom settings take precedence over trusted
+`USE_OR_LOSE_MCP_DATA_DIR`, then the platform default. The app does not move,
+merge or purge a legacy store. Legacy desktop users follow the
+[manual procedure](../../implementation/briefs/storage-compatibility-plan.md#manual-desktop-procedure):
+close both versions, copy the whole store, keep the original aside while
+verifying, and delete it only after success. On conflict or uncertainty,
+preserve both. No wizard, installer move or maintenance tool is planned.
 
-If only legacy exists, move it intact. Treat a new directory with only empty
-known scaffolding as empty; adopt material legacy over verified empty new.
-If both are empty, keep new and remove old scaffolding. In an ordinary verified
-two-store collision, keep new and remove old including backups, without merge
-or a hidden copy. Detach the checked old root first and purge only that verified
-private tree. Recheck with parent → legacy → current lock order and require
-native no-clobber same-parent rename and exclusion evidence on Linux and Windows.
+Keep the existing startup preservation, warning and write-refusal safeguards.
+SC1-GATE-09 is deferred, not passed, and automatic cutover remains disabled.
+macOS is outside installer and acceptance scope; there is no Library scan.
 
-If a move, detach or identity check is unsafe or fails, preserve legacy and
-warn with paths and retry/explicit-selection guidance. Default use proceeds only
-on safe new, never old as fallback. Durably bind intent to the source before
-attempting the move so a failed legacy source never becomes a fresh collision;
-retry automatically only while new is absent or empty. Refuse fallback writes
-if protection cannot be recorded. Never follow links/junctions, copy/delete
-instead of rename, or retry cleanup on a recreated legacy name. An unproven
-native rename blocks release. [SC1 contracts](../../implementation/briefs/storage-compatibility-plan.md#sc1-adoption-intent-and-native-proof)
-
-[Desktop architecture](../../../docs/ARCHITECTURE.md#compatibility-policy) ·
+[Desktop architecture](../../../docs/ARCHITECTURE.md#desktop-data-directory-and-startup) ·
 [Current default path](../../../src/useorlose/config.py#L199) ·
 [CLI locking](../../../src/useorlose/locking.py#L49)
 
@@ -192,11 +175,12 @@ native rename blocks release. [SC1 contracts](../../implementation/briefs/storag
   path, reviewed void/superseded normalization, linked ancestry with an
   unknown additive field, and a schema the app must reject. Current 1.1.1
   oracle source is `97d10bc97f7e69647e57b56e39ed52fc8cd1f893`.
-- Desktop migration fixture. Copy the pinned 2026 and linked 2027 ledgers
-  into the old default root with an extra backup file. Compare all bytes
-  after adoption. Exercise restart, two new invocations, old-writer busy,
-  target collision, and permission/I/O failure. Confirm read-only explicit
-  and MCP calls have no effects on either default root.
+- Desktop migration rehearsal. Use a disposable old-default profile with the
+  pinned 2026 and linked 2027 ledgers and a backup. Follow the documented manual
+  steps on installed Linux and Windows builds; verify original preservation,
+  exact copied bytes, expected data on first open, and an ordinary write and
+  reopen after cleanup. Preserve existing gated-startup safety regressions
+  separately. [SC4 evidence](../../implementation/briefs/storage-compatibility-plan.md#sc4--release-oracle-re-verification-and-interchange-rehearsal)
 - Required release evidence. Retain signed handset update, reinstall and
   restore evidence and all four installed Linux and Windows GUI interchange
   directions. Host and emulator tests support those gates.

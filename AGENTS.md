@@ -28,6 +28,10 @@ Note: opencode's ChatGPT-plan route talks to `chatgpt.com` directly (like
 codex), so the platform's `api.openai.com` credit state does not apply to
 Sol-through-opencode work.
 
+## Keep the operator manual specification current
+
+Update the operator manual specification whenever you make a requested wiki change. Make both updates in the same task and follow the specification’s maintenance section for what to record. [Operator manual specification](docs/operator-manual-specification.md)
+
 ## Keep the Android developer README current
 
 `android/README.md` is the entry point for viewing the project in Android Studio, the build and test commands, the architecture and the directory layout. Update it in the same change whenever those facts change. I01 must replace its placeholder toolchain with the tested versions; I02 records the bridge module and runtime. Do not leave stale instructions in it.

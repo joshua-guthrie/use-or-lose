@@ -1,8 +1,12 @@
 # DD-SC1 · Exclusion for desktop default-store cutover
 
-**Status (2026-12-04): Sol design complete (R3); implementation, native proof
-and release approval pending. Automatic cutover remains disabled on both platforms.**
-The owner authorized this design, not a change to [SC1 / decision A2][sc1] or the
+**Status (2026-12-05): deferred, not passed.** The [final owner decision][manual]
+requires manual desktop migration only. Automatic cutover remains disabled on
+Linux and Windows; this design is not scheduled for implementation or native
+proof. SC1-GATE-09 would apply only to a future owner-approved change in policy.
+
+On December 4 the owner authorized this design, not a change to the then-current
+[SC1 / decision A2][sc1] or the
 [SC0 intent and native proof contract][sc0]. This addresses
 [`SC1-GATE-09`][review] and acceptance cases ADOPT-06–10. Starting source:
 `2ca9bf681d345be5fb46139edc028abccc8bff5f`. This is a directory operation only:
@@ -294,21 +298,15 @@ may admit an **exact supported backend/environment**, not generally “Linux” 
   protection (e.g., block their access or design a durable completion record).
   Do not silently change v1's marker-retirement rules or claim mixed-version
   support.
-- **Release remains separate:** proof on **both** Linux and Windows remains an
-  A2 blocker even if one backend qualifies earlier. [SC4][sc4] still needs the
-  exact installers on disposable v1.0.0 profiles on both platforms, verified
-  archived build/lock behavior, first Calendar/Analytics and CLI use, a real
-  write and restart, warning/fallback and protected GUI-child behavior, and
-  byte hashes including backups/journals/unknown files. Record owner run or
-  approval and independent I19 verdict; the wider SC4 interchange, same-package
-  upgrade, reinstall/restore and other release gates are unchanged.
+- **Separate from current release acceptance:** Cutover proof on **both** Linux
+  and Windows is required only if automatic rollout is reconsidered. Current
+  [SC4][sc4] documents and rehearses manual desktop migration with disposable
+  installed profiles; keep the separate startup-safety, interchange and
+  Android update/reinstall/restore evidence.
 
-**Owner decision:** no new decision is needed to keep cutover blocked. Decide
-whether to pursue a separate, enforced maintenance/installer rollout (and its
-retirement policy for archived clients), or retain the approved first-use scope
-and leave release blocked until an in-app fence can be proved. Recommendation:
-do not ship a timed or move-first workaround. A maintenance proof would not
-authorize ordinary startup adoption.
+**Owner decision (December 5):** do not pursue automatic first-use migration
+or a separate maintenance/installer rollout. The archived-writer hazard is why
+the [manual steps][manual] require users to keep FedLeave closed.
 
 ## 5. Native process proof plan
 
@@ -362,6 +360,7 @@ an unsupported skips-only job cannot close `SC1-GATE-09`.
 [sc1]: ../../implementation/briefs/storage-compatibility-plan.md#sc1--desktop-default-directory-adoption-decision-1
 [sc0]: ../../implementation/briefs/storage-compatibility-plan.md#sc1-adoption-intent-and-native-proof
 [sc4]: ../../implementation/briefs/storage-compatibility-plan.md#sc4--release-oracle-re-verification-and-interchange-rehearsal
+[manual]: ../../implementation/briefs/storage-compatibility-plan.md#owner-final-decision-december-5-2026
 [review]: ../../reviews/code/I19.md
 [tests]: ../../../tests/test_default_store_adoption.py
 [createfile]: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew

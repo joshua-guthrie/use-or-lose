@@ -40,9 +40,8 @@ interpreter or bundle directory before `PATH`.
 
 CLI leaf invocations hold a per-datastore OS file lock for their entire
 read/modify/write cycle. Ordinary reads use an existing shared lock without
-creating leaf coordination files. The approved default-directory startup
-operation below is the narrow exception to read-only startup; it does not
-migrate or rewrite JSON.
+creating leaf coordination files. Default-store startup may record protective
+metadata as described below; it does not move a datastore or rewrite JSON.
 This coordinates standalone CLI processes, GUI backend subprocesses, and MCP
 CLI children without transferring locks between parent and child processes.
 Direct importers of the storage/calculation APIs must acquire `datastore_lock`
@@ -50,56 +49,32 @@ around their own transactions; an atomic JSON replacement alone is insufficient.
 
 ### Desktop data directory and startup
 
-The [approved storage plan](../android/implementation/briefs/storage-compatibility-plan.md#sc1--desktop-default-directory-adoption-decision-1)
-supersedes the blanket no-migration startup rule. This section specifies the
-target behavior; installed acceptance follows SC1/SC4. Path resolution alone
-is pure. The default is `use-or-lose` beside the pre-rename `fedleave` under
-the same parent: on Linux use `XDG_DATA_HOME`, else `$HOME/.local/share`
-(resolved home if `HOME` is unset); on Windows use `LOCALAPPDATA`, else
-`XDG_DATA_HOME`, else `Path.home()/AppData/Local`. Unset and empty overrides
+Path resolution alone is pure. The default is `use-or-lose` beside the
+pre-rename `fedleave` under the same parent: on Linux use `XDG_DATA_HOME`,
+else `$HOME/.local/share` (resolved home if `HOME` is unset); on Windows use
+`LOCALAPPDATA`, else `XDG_DATA_HOME`, else `Path.home()/AppData/Local`. Unset and empty overrides
 are equivalent. The generic non-Windows resolver is unchanged; macOS is out
 of scope for acceptance and installers, with no separate Library scan.
 
 Explicit `--data-dir` or GUI custom preference wins over trusted
-`USE_OR_LOSE_MCP_DATA_DIR`, then the platform default. Both overrides bypass
-adoption even if they name a default leaf. Default-store CLI use, including
-reads, export, previews, import dry-run and recovery, attempts adoption after
-arguments resolve and before preflight, early import dispatch or a store
-read/lock. Help (including per-command help), version, discovery and
-store-independent update checks do not adopt or inspect a store. Calendar and
-standalone Analytics default sessions adopt before first store access and pass
-the selected path to children without persisting it as a custom preference.
-Smoke sessions, config loading and Python module imports do not trigger it.
+`USE_OR_LOSE_MCP_DATA_DIR`, then the platform default. Those overrides select
+only the requested store. Help, version, discovery and other store-independent
+operations do not inspect a store for migration.
 
-Recheck under parent → legacy → current exclusion; use only a proven native,
-same-parent atomic no-clobber move. Move a sole legacy root intact, including
-backups, journals and unknown files. Material legacy wins over verified empty
-new (including known empty scaffolding). Otherwise an ordinary verified
-collision keeps new and removes old including backups, with no merge or hidden
-copy; detach old before purging that exact detached tree. Both empty keeps new.
-With no legacy or pending work, selection does not create a store.
+Legacy FedLeave desktop users follow the [manual migration procedure](../android/implementation/briefs/storage-compatibility-plan.md#manual-desktop-procedure):
+quit both versions, copy the complete store, keep the original aside during
+verification, and delete it only after success. There is no first-run move,
+installer migration, wizard or maintenance tool. The app does not merge,
+move, or delete the legacy store. This is a directory rename concern, not a
+schema change, and it does not apply to Android.
 
-On failure, contention or ambiguity, preserve the legacy source and diagnose
-both paths, preservation status and retry/explicit-selection options. Use only
-safe new by default, never legacy as fallback. A durable identity-bound intent
-protects a failed source across restart; retry adoption only while new is absent
-or empty. If protection cannot be recorded, refuse fallback writes. Diagnostics
-are on CLI stderr (no `--json` stdout contamination) or a visible Qt notice.
-Calendar passes the selected parent and new-root identities and any durable
-intent to its backend children. Before a child writes, it checks those under
-the namespace gate and verifies that the legacy root still matches the intent
-or is absent. It does not retry adoption. A previously absent new root may be
-created by the verified writer; that child returns its identity while holding
-the gate. Safe reads do not require write authorization, and an older backend
-that does not recognize the write guard cannot dispatch a default-session write.
-Do not follow links or junctions, unlink live lock files, or fall back to
-copy/delete. Native Linux and Windows exclusion and namespace proof is a
-release gate. This SC1 candidate preserves rather than switches when the proof
-prerequisite is unmet: Linux has a native no-replace implementation, but an
-archived waiter can still use the old pathname after acquiring the moved lock.
-Windows also lacks a verified native intent/rename implementation. Automatic
-cutover remains disabled on both platforms.
-[SC1 technical contract](../android/implementation/briefs/storage-compatibility-plan.md#sc1-adoption-intent-and-native-proof)
+Keep existing startup safety checks. With legacy data or an unresolved intent,
+preserve the source and diagnose the situation on CLI stderr or in a visible
+Qt notice. Default sessions use only a safe new path, never the old path as a
+fallback. Refuse default-session writes when source protection cannot be
+established; carry the restriction through Calendar's backend subprocesses.
+SC1-GATE-09 remains deferred and unproven; automatic cutover is disabled on
+Linux and Windows. See the [current SC1 scope](../android/implementation/briefs/storage-compatibility-plan.md#sc1--desktop-default-directory-adoption-decision-1).
 
 ## Compatibility policy
 

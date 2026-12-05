@@ -5,73 +5,31 @@
 Planner-prepared R3 brief, December 1, 2026. Source baseline
 `80e99b578ad3e14ae6592a97aabe500407adf8a4`, production revision `2fe230d`,
 specification v1.4. This brief addresses I19-03, I03-FC01 and the
-storage portion of I04-FC02. Desktop upgrade behavior should land
-separately from regeneration of the shared fixtures. Installed Windows,
-Linux and Android round trips remain a release gate.
+storage portion of I04-FC02. The desktop migration rehearsal is separate
+from regeneration of the shared fixtures. Installed Windows, Linux and
+Android interchange remains a release gate.
 
 [Owner storage directive](../../../passdown.md#storage-compatibility-policy-november-30-2026) ·
-[Storage design](../../specification/detailed-design/DD-I04-01-storage-compatibility.md#desktop-default-path-adoption) ·
+[Storage design](../../specification/detailed-design/DD-I04-01-storage-compatibility.md#desktop-default-path-migration) ·
 [I19 review](../../reviews/code/I19.md#findings) ·
 [I03 review](../../reviews/code/I03.md#final-candidate-supplement-november-30-2026)
 
 ## Behavior and contracts
 
-### Change A · Adopt a legacy desktop default safely
+### Change A · Document and verify manual desktop migration
 
-**Superseded for implementation, December 2, 2026.** The original startup,
-collision and package-inventory proposal below is retained for context, not as
-instructions. [SC1](storage-compatibility-plan.md#sc1--desktop-default-directory-adoption-decision-1)
-requires all default-store use (including CLI reads/previews) to adopt first,
-except metadata-only use; explicit, MCP and smoke selection bypass adoption.
-Verified empty new permits adoption; ordinary verified collisions keep new and
-remove old including backups. Failure or ambiguity instead requires preservation,
-warning, durable source protection and fail-closed fallback writes if unprotected.
-Native Linux/Windows proof is required; macOS is outside acceptance/installer
-scope, and the old Android package transfer question is closed.
+The [December 5 final owner decision](storage-compatibility-plan.md#owner-final-decision-december-5-2026)
+supersedes automatic first-run adoption. Legacy desktop users move their files
+themselves from `fedleave` to `use-or-lose`: copy the complete store with both
+versions stopped, keep the original aside through verification, and delete it
+only on success. Follow the [manual procedure](storage-compatibility-plan.md#manual-desktop-procedure)
+for conflicts and path overrides. No migration code, wizard, installer move or
+maintenance tool is in scope. SC1-GATE-09 remains deferred and native cutover
+stays disabled on Linux and Windows; keep the existing startup safeguards.
 
-Read [config.get_default_data_dir](../../../src/useorlose/config.py#L199),
-[LockedCommand.invoke](../../../src/useorlose/locking.py#L49),
-[Calendar startup](../../../src/useorlose_gui/app.py),
-[Backend.data_directory](../../../src/useorlose_gui/backend.py),
-[Analytics startup](../../../src/useorlose_analytics/app.py) and
-[the existing desktop compatibility policy](../../../docs/ARCHITECTURE.md#compatibility-policy).
-The pre-rename resolver and lock are available with
-`git show 4ece606^:src/fedleave/config.py` and
-`git show 4ece606^:src/fedleave/locking.py`.
-
-The owner approved automatic first-run adoption from `fedleave` to
-`use-or-lose`. Keep resolution side-effect-free until reaching the
-approved adoption entry. Apply the policy only when the app actually uses
-the default path. Explicit paths, MCP-selected stores and data-independent
-CLI actions retain their behavior. Calendar and Analytics must agree with
-the CLI about the selected path before sending requests or reading
-directly. Test the import command's separate lock path as well as the
-ordinary CLI wrapper.
-
-If the legacy root is the only default store, move its complete directory
-under verified coordination. Preserve backups, recovery journals, unknown
-data and exact bytes. The physical move neither imports nor rewrites data.
-Do not follow symlink defaults. If both paths exist, a prior process is
-active, an I/O error occurs, or the move primitive is unavailable,
-preserve both paths and provide a retry or explicit store-selection
-instruction. A failed attempt cannot silently create a second default
-store. Keep the existing exit codes and stderr/JSON separation.
-
-**Original decision proposal (superseded by SC1).** The then-current desktop policy prohibits writes from
-startup and read-only operations. The recommended first-run trigger is the
-first ordinary GUI session or first CLI data mutation, with a read-only
-legacy fallback for CLI queries and previews. An alternative is adoption on
-the first CLI data-access command, including a read, with a narrowly
-approved exception to the no-write promise. Help, version, discovery and
-explicit paths remain read-only in either proposal. Verify the Windows
-move and synchronization mechanism before implementation. Resolving
-concurrent old GUI/CLI processes is part of the regression contract.
-
-The Android path rename differs from desktop. The old and new package IDs
-have separate private storage. No tracked revision used the new ID with the
-old private path. Confirm whether any old Android installation with data
-exists before implementing path adoption. Use an owner-approved transfer for
-cross-package records, and test normal same-package retention regardless.
+Android never had an installed FedLeave build; `useorlose` has been its data
+directory from the first installation. Keep normal same-package retention,
+reinstall and Restore verification, not a cross-package migration.
 
 ### Change B · Verify portable format across releases
 
@@ -111,11 +69,8 @@ These span the directory rename and the switch to pure data models.
 
 ## Screen and resource checklist
 
-Desktop GUI adoption uses the existing startup/error presentation. Display
-both paths, reason, preservation status and retry/explicit-selection guidance
-on failed or unsafe adoption. The former collision path-selection rule is
-superseded by SC1's automatic handling of ordinary verified collisions. Keep
-file and command diagnostics actionable.
+No desktop migration screen or resource change. Keep the existing startup
+preservation, warning and write-refusal behavior separate from the manual steps.
 For the manual gates, preserve the Android backup notice and restore review
 layouts, verify real receiving apps, and collect agreed device and desktop
 screens on synthetic records. Keep the public desktop download URLs and
@@ -123,15 +78,13 @@ release assets outside the scope of this work.
 
 ## Verification
 
-In a temporary per-user root create `fedleave` from the pinned History
-fixture, and add a backup and a file the current app does not understand.
-Run a first data command and load the Calendar from the default path.
-After the approved adoption point, the renamed root contains the exact
-original map and the balances match the pinned ledger. Repeat on first
-run, process restart, Linux XDG/home, Windows LOCALAPPDATA/fallback,
-permission failure, target collision, two simultaneous new processes,
-busy old process, and explicit or MCP directory. Compare raw hashes.
-Use a Windows process for rename and open-file behavior.
+In installed [SC4](storage-compatibility-plan.md#sc4--release-oracle-re-verification-and-interchange-rehearsal),
+use disposable Linux and Windows profiles with the pinned History fixture, a
+backup and an opaque file. Follow the written manual steps; check original
+preservation through verification, copied bytes, first CLI/Calendar open and
+balances, then normal write and reopen after scratch cleanup. Verify the
+instructions stop safely when the destination already has data. This verifies
+the instructions, not automatic behavior.
 
 Run the current [path tests](../../../tests/test_config_default_data_dir.py),
 [lock tests](../../../tests/test_datastore_locking.py),
@@ -159,12 +112,11 @@ read-only checks. [Interchange and recovery acceptance](../../specification/veri
 
 ## Handoff
 
-The first change may affect desktop config/path resolution, CLI locking and
-GUI startup/diagnostics, regression tests and desktop architecture docs.
+The first change is documentation and installed rehearsal, not production
+startup, locking or migration work.
 The second can change the fixture builder and manifests, attributed
 fixtures, host/Android parity checks and their developer documentation.
-Use the approved storage plan, not the original activation proposal above, to
-admit startup and parity work. Obtain a
+Use the approved storage plan to admit parity work. Obtain a
 fresh code review on the exact source, keep the release owner gate,
 and update the Android developer README if fixture or run instructions
 change.

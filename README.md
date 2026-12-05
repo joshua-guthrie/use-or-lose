@@ -46,9 +46,10 @@ curl -fsSL https://raw.githubusercontent.com/joshua-guthrie/use-or-lose/master/i
 
 Then launch the calendar with `UseOrLoseCalendar`, the analytics with `UseOrLoseAnalytics`, or the ledger directly with `use-or-lose --help`.
 
+**Upgrading from FedLeave on desktop?** Use or Lose does not move your files automatically. Follow the [manual migration steps](android/implementation/briefs/storage-compatibility-plan.md#manual-desktop-procedure): close both versions, copy the data folder, and verify your records in Use or Lose before deleting the original. This does not apply to Android.
+
 ## Documentation
 
 - **[Wiki — User Manual](https://github.com/joshua-guthrie/use-or-lose/wiki)** — end-user guides for the CLI, the Calendar and Analytics GUIs, carryover and reconciliation, backups, and the AI-assistant MCP server.
 - **[Wiki — Software Administrator Manual](https://github.com/joshua-guthrie/use-or-lose/wiki)** — installation and upgrade details, file locations, project organization, the architecture, the JSON file definitions, and the complete CLI command reference (man-page level).
 - **[Android development](android/README.md)** — the phone app's status, architecture and roadmap.
-

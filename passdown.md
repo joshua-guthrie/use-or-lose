@@ -1,5 +1,23 @@
 # Use or Lose Android planning passdown
 
+## Owner final decision: manual FedLeave desktop migration (December 5, 2026)
+
+The owner accepts that any legacy FedLeave desktop user must
+[move their own files](android/implementation/briefs/storage-compatibility-plan.md#manual-desktop-procedure):
+quit both versions and keep FedLeave closed; copy the whole store, rename the
+original aside, verify years, entries and balances in Use or Lose, then delete
+the original only on success. Preserve both copies if anything is wrong.
+
+This supersedes November 30's automatic first-run move and checkpoint 40's
+owner-only scope. No automatic migration code, wizard, installer migration or
+maintenance tool. SC1-GATE-09 remains deferred and unproven; cutover stays
+disabled on Linux and Windows. FedLeave is expected to retire well before
+Android releases. No `com.westmouthbay.fedleave` build was installed; Android
+has used `useorlose` from the start, so no rename migration applies to it.
+SC4 documents and verifies the manual steps on disposable desktop profiles,
+not an app feature. Other gates stand. [Checkpoint 40](android/specification/passdowns/40-sc1-owner-manual-migration-2026-12-04.md#owner-final-decision-december-5-2026).
+Docs only; no release approval.
+
 ## Owner decisions on rows 6–9 and Leave Category (December 5, 2026)
 
 The owner approved **Option 1** for all four rows. Execute in this order;
@@ -409,6 +427,9 @@ The owner approved the
 and answered the [brief sign-offs](android/implementation/briefs/storage-compatibility-plan.md#owner-sign-offs-answered-december-2-2026).
 [Dated approval record](android/specification/passdowns/32-storage-compatibility-approved-2026-12-02.md)
 
+Item 1 is historical; the [December 5 final decision](#owner-final-decision-manual-fedleave-desktop-migration-december-5-2026)
+replaces automatic adoption with manual desktop migration.
+
 1. **Default-path adoption trigger**: default-store CLI use (reads included)
    and the first ordinary default-store GUI session adopt before access.
    Metadata-only invocations do not adopt. Ordinary verified collisions keep
@@ -578,6 +599,9 @@ changed flows is still pending. QA in
 - **I20**: the Play test-track release manifest DRAFT is at `android/deliverables/0.1.0-test-draft.md`. Publication remains owner-gated (nothing signed or uploaded). QA in `android/qa/reports/I20.md`, passdown in `android/implementation/passdowns/I20.md`. The Android milestone board I01-I20 is now at the owner-approval boundary.
 
 ## Storage compatibility policy (November 30, 2026)
+
+The first-run move recorded below is historical and was superseded by the
+[December 5 owner decision](#owner-final-decision-manual-fedleave-desktop-migration-december-5-2026).
 
 - **Owner directive:** old installs must always keep working data — every new build must read data written by any older version, and the JSON outputs of the desktop app, the CLI, and Android must stay mutually compatible, in both directions.
 - Already holds: leave-year files carry `schema_version: 1`; import archives are version-checked and the legacy single-year backup shape is normalized to v1; the void/superseded audit migration is idempotent on desktop and Android (T-DATA-REPAIR-01); Android writes are parity-locked byte-for-byte against the CLI and share the read facade, `build_archive` and the import planner.

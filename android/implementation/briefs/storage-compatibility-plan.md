@@ -11,13 +11,21 @@ requires new builds to read older data and current desktop GUI, CLI and Android 
 interchange JSON in both directions. A path rename, an Android snapshot digest and
 a portable schema version are three different things.
 
+**SC1 scope update:** The [December 5 final owner decision](#owner-final-decision-december-5-2026)
+supersedes the November 30 automatic first-run move and the automatic rollout
+portions of A1/A2. Legacy desktop users move their own files. There is no
+automatic migration feature to build or maintain. JSON compatibility and data
+preservation requirements are unchanged.
+
 Sol leads R3 (migration, canonical writes, restore, generation policy and release
 verdicts). Coder may implement the bounded test harness, reports and UI wiring
 identified below after Sol freezes their contracts and admits the work; changes
 to R3 behavior stay with Sol. Each checkpoint ends with a runnable subset and a
-handoff. No Android cross-package work: `com.westmouthbay.fedleave` was never
-installed, and I04-FC02's old-package question is closed. Keep ordinary same-package
-update, recovery and reinstall/portable-restore verification.
+handoff. No Android migration work for the FedLeave rename: no build was
+distributed or installed with `com.westmouthbay.fedleave` or FedLeave storage
+locations. Installed Android builds have used `noBackupFilesDir/useorlose/`
+from the start. I04-FC02's old-package question is closed. Keep ordinary
+same-package update, recovery and reinstall/portable-restore verification.
 
 ## SC0 · Freeze the contract and test baseline
 
@@ -30,9 +38,9 @@ do not rewrite dated evidence. Confirm that I04 verified-generation recovery
 implementation base. Run the existing history/restore/recovery and fixture suites
 as a control. Do not reopen or redesign those flows to do this work.
 
-**Technical freeze before behavior work.** Pin the adoption marker's identity,
-durability, retirement and retry rules, the native lock/rename proof plan and
-the fault seams (SC1); pin the shared codec interface and literal byte oracles (SC2); pin
+**Technical freeze before behavior work.** Retain the SC1 marker/native proof
+contract as historical design evidence, not implementation work. Pin the
+shared codec interface and literal byte oracles (SC2); pin
 the span-reader bounds, provenance/write-hash contract and verified completion
 handoff, and review the acknowledgment-screen mockup (SC3). Pin the platform
 runners and evidence inputs for SC4. These are planner-owned execution details,
@@ -98,7 +106,7 @@ any extra assets in test sources only (`android/app/build.gradle.kts` if needed)
 
 | Gate case | Required regression |
 | --- | --- |
-| GEN-01 Original schema-v1 / pre-rename default | Pin the per-file hashes and tree digest. Read untouched on desktop and Android; at `2026-01-16` (`America/New_York`) Calendar 2026 remains 90 h annual / 20 h sick. Test physical adoption with SC1 rather than only a direct read of an explicit legacy path. |
+| GEN-01 Original schema-v1 / pre-rename default | Pin the per-file hashes and tree digest. Read untouched on desktop and Android; at `2026-01-16` (`America/New_York`) Calendar 2026 remains 90 h annual / 20 h sick. Test the manual transfer into the new default in SC4, not just an explicit read of the old path. |
 | GEN-02 Bare ledger and old audit rows | Keep the bare input hash, support Android first-use via SC3, and assert exact bytes with no normalization. For the separate legacy audit overlay, assert the documented normalization and surviving IDs on reviewed apply/repair, the original input hash, and idempotence; no read-time cleanup. |
 | GEN-03 Linked successor/additive field | Manifest case affects 2026 and 2027; verify explicit ancestry, preserved IDs, cache, `Café` and `2.25` field after restore and after a supported edit. Hash untouched predecessor and cache. |
 | GEN-04 Unsupported / damaged | Keep the pinned future archive case (`INVALID_LEDGER` today, empty writes). Include a future ledger version, pointer mismatch, missing/corrupt generation members, and failures on both sides of pointer publication. No replacement, input deletion or ordinary write in `Recoverable`; recover only a verified choice. |
@@ -114,18 +122,23 @@ do not change expectations just to turn parity green.
 
 ## SC1 · Desktop default-directory adoption (decision 1)
 
-**Owner: planner (R3); coder may add isolated matrix/Qt harness cases.** Before
-rolling out, prove native Linux and Windows locking and namespace behavior on
-scratch directories with the archived pre-rename writer as well as the candidate.
+**Manual migration only for legacy FedLeave desktop users.** Follow the
+[owner-approved procedure](#owner-final-decision-december-5-2026). The rest of
+this SC1 section records the gated candidate and the superseded automatic
+rollout contract, not work to implement or maintain. Keep the existing
+preserve/warn and write-refusal safeguards and their regressions.
 
-**SC1-GATE-09 status: Sol design complete; implementation and native proof pending.**
-See [DD-SC1: Cutover exclusion](../../specification/detailed-design/DD-SC1-cutover-exclusion.md).
-An open archived lock handle or a command paused before opening it is not
-excluded by `flock` and a quiet grace period. The design requires a proven
-pre-move admission fence; the two post-move checks are for recovery, not a
-substitute for exclusion. Both platform gates remain closed.
+**SC1-GATE-09: deferred, not passed.** Automatic cutover stays disabled on
+Linux and Windows. The gate is not a prerequisite for manual migration or its
+SC4 rehearsal. Any reversal would require a new owner decision, Sol-led native
+proof and independent review under
+[DD-SC1](../../specification/detailed-design/DD-SC1-cutover-exclusion.md): a real
+pre-move admission fence, both post-move checks, and retained intent and write
+refusal on unresolved switches. Quiet lock checks do not exclude an archived writer.
 
 ### Entry points and directory rules
+
+Historical automatic-adoption design; not the current release contract.
 
 1. Keep `src/useorlose/config.py::get_default_data_dir` pure. Factor one platform
    parent resolver; form exactly the sibling pair `fedleave`, `use-or-lose`. An
@@ -199,6 +212,9 @@ substitute for exclusion. Both platform gates remain closed.
 
 ### SC1 runnable handoff · desktop candidate, release blocked
 
+Historical handoff under A2's original release scope; see the
+[final owner decision](#owner-final-decision-december-5-2026) for current scope.
+
 `default_store.py` owns selection, the Linux namespace transaction and the
 version-1 parent intent; `LockedCommand.invoke` calls it before preflight or
 early import dispatch. Calendar and standalone Analytics select before their
@@ -270,6 +286,9 @@ two junction cases require Windows); traced ADOPT-09 **6 passed**. These are
 runnable candidate results, not installed or release acceptance.
 
 ### Decision 1 test matrix
+
+Historical automatic-adoption matrix. Keep path and gated-safety regressions;
+the positive automatic-move cases are not release acceptance criteria.
 
 Use temporary homes/overrides exclusively. Run the unit path table host-independently
 with mocked platform, env and home; assert the exact pair and that resolution creates
@@ -699,7 +718,7 @@ connected command was attempted. See [I17 QA](../../qa/reports/I17.md#sc3-planne
 **Owner: planner (R3 release/compatibility verdict); coder runs bounded fixture
 reproduction and automated harnesses; owner runs/approves installed evidence.**
 Start the oracle check early against the SC0 control; close the gate only on the
-integrated SC1–SC3 candidate.
+integrated candidate with SC1 safeguards and cutover disabled, plus SC2 and SC3.
 
 **Fixture parity.** Keep historical source attribution
 `7041ce9e9921dd4c407595ed3269de1aca43e699` (object unavailable locally), historical
@@ -753,12 +772,23 @@ received, edited and untouched SHA-256 values for each direction. Do not use a
 backup envelope as a substitute for the loose-file cases. Repeat raw open/edit
 against published v1.1.1 desktop to test compatibility with earlier output
 (including CRLF if produced there); strict physical parity applies to the new
-shared writer, not the old release's encoder. Prove installed desktop adoption
-from a disposable v1.0.0 profile on Linux and Windows, including first GUI read,
-warning/fallback and exact-byte preservation. Signed same-package
-upgrade and reinstall/restore remain separate release gates; no old-package
-transfer or signing/publishing is planned here. A6 does not change this raw-byte
-oracle: extraction stays test-only. The approved [Share leave year](share-leave-year.md)
+shared writer, not the old release's encoder.
+
+**Desktop migration rehearsal (documentation and verification only).** Follow
+the [documented steps](#manual-desktop-procedure) with the exact
+installed candidate and disposable v1.0.0 profiles on Linux and Windows.
+Verify the original stays intact through the first open, the copied payload
+hashes match, and the CLI and GUI show the expected years, entries and balances.
+Only after verification, remove the scratch original, then make an ordinary
+write and reopen the new store. Confirm the stop instructions preserve both
+copies on a conflict or unexpected result. Record any instructions that need
+clarifying. This does not test an app migration feature. Keep gated-startup
+preservation and warning/refusal checks separate.
+
+Signed Android same-package upgrade and reinstall/restore remain separate
+release gates; no FedLeave storage transfer or signing/publishing is planned
+here. A6 does not change the raw-byte oracle: extraction stays test-only.
+The approved [Share leave year](share-leave-year.md)
 product feature is a separate follow-up after SC2; neither gate substitutes for
 the other.
 
@@ -766,11 +796,57 @@ the other.
 
 | ID | Owner decision | Adopted resolution |
 | --- | --- | --- |
-| A1 · “Any CLI use” boundary | Approved as recommended. Metadata-only use stays read-only; every command touching the default store adopts first, including reads. No preference on mechanics. | Keep SC1's `LockedCommand.invoke` hook. `--version`, `--help`, per-command `help`, discovery and store-independent update checks do not adopt. Explicit/MCP selection still bypasses adoption. |
-| A2 · Safety on collision/failure | Approved as recommended, including preservation, durable intent, fail-closed fallback, ordinary collision cleanup and the native-rename blocker. | A scaffold-only new root is empty. Preserve unsafe/ambiguous roots and warn. Record durable, identity-bound intent before a move; a marked legacy root is never a fresh collision. Refuse unprotected fallback writes if intent cannot be recorded. Ordinary verified collisions remove the old tree including backups; no merge or hidden copy. An unproven-safe native rename blocks release; no copy/delete workaround. |
+| A1 · “Any CLI use” boundary | Originally approved default-store adoption on CLI reads and writes, excluding metadata-only commands. | Automatic activation superseded December 5. No first-run move. Metadata-only use remains store-independent; explicit/MCP selections keep their normal behavior. |
+| A2 · Safety on collision/failure | Originally approved native cutover and collision cleanup, conditional on exclusion and durability proof. | Automatic cutover and cleanup superseded December 5. Keep existing preservation, warnings and fail-closed write safeguards. SC1-GATE-09 remains deferred, not passed; it is not a manual migration gate. |
 | A4 · Restore representation and notice | One dedicated screen with **OK**, once, only after verified apply that really staged defaults; no persistence, replay or Preferences-clearing lifecycle. This is a courtesy because a user might expect settings to accompany their data. Blank setup warns about nothing, so one acknowledgment is enough. Chose recommended byte-preservation **Option 1**. | Use SC3's in-memory acknowledgment screen and exact-request completion guard. Pass through the entire unchanged bare-ledger text or exact unchanged embedded-object spans. Keep the bounded reader, duplicate-key refusal and provenance checks; disclose and encode only genuinely changed imported content through SC2. |
 | A5 · Windows newlines | “Write LF everywhere, keep everyone the same.” | SC2 writes LF on all platforms. Prior CRLF files stay untouched until normally edited and then use LF; no sweep or schema bump. |
 | A6 · Product file access | Approved option (b): Android **Share leave year** → pick a year → raw JSON attachment in the Sharesheet → direct desktop/CLI import. Reverse: save the received file and pick it in Android Restore. Only the outbound Android feature is new. | Schedule the separate [Share leave year (bare ledger)](share-leave-year.md) milestone after SC2, using the same serializer. SC4 still takes exact committed bytes by test-only extraction; no product UI dependency. Keep the store private and Share backup an envelope. |
+
+### Owner final decision (December 5, 2026)
+
+**Any legacy FedLeave desktop user who wants to keep their data must move
+their files manually.** The owner accepts that users must do this themselves,
+even if FedLeave is still installed. The project will not build or maintain
+automatic migration code, an app wizard, installer migration, or an offline
+maintenance tool. This supersedes both the November 30 automatic first-run
+move and the owner-only scope of [checkpoint 40's December 4 ruling](../../specification/passdowns/40-sc1-owner-manual-migration-2026-12-04.md).
+
+This is desktop-only. FedLeave is expected to be retired well before Android
+releases. No Android build was distributed or installed under
+`com.westmouthbay.fedleave` or used a FedLeave storage location in an
+installation. Android has used the `useorlose` data directory from its first
+installed build. Normal Android updates, recovery, and Restore are unchanged.
+
+#### Manual desktop procedure
+
+An old command still running or waiting on a lock can write to or recreate
+`fedleave`. Keep FedLeave closed throughout and after the transfer.
+
+1. **Quit both versions** before copying. Let old CLI commands finish and stop
+   any background jobs using either store. Do not reopen FedLeave during or
+   after the transfer; a later launch can recreate the old folder.
+2. **Copy the whole store** (settings, leave years, backups and other files) to
+   the new folder. First check that the destination has no data and there is no
+   adoption intent (`.use-or-lose-adoption.json` in the data parent). Otherwise
+   stop and preserve everything; do not merge, overwrite, clear the intent or
+   bypass a write refusal. On Linux, copy `~/.local/share/fedleave` to
+   `~/.local/share/use-or-lose`. On Windows, copy `%LOCALAPPDATA%\FedLeave` to
+   `%LOCALAPPDATA%\use-or-lose` (the current default is hyphenated, not
+   `UseOrLose`). Confirm the actual paths if you set a different data location
+   or use a platform data-directory override.
+3. **Verify in Use or Lose.** Before opening it, rename the untouched original
+   to an unused backup name such as `fedleave-before-use-or-lose`. This keeps
+   the original and leaves the old default name unused. Open Use or Lose
+   on the new folder; check all expected leave years, familiar entries and
+   balances for the same dates. Optionally run **Tools → Validate Data**.
+4. **Delete the renamed original only after verification succeeds.** If anything
+   is missing, wrong, or the app reports a migration or recovery problem, close
+   it and keep both copies. Do not delete or start entering data until resolved.
+
+**Disposition:** SC1-GATE-09 remains deferred, not passed; automatic cutover
+remains disabled on Linux and Windows. SC4 documents and verifies the manual
+steps on disposable profiles, not an app feature. Other storage and release
+gates remain. No production changes or release approval in this ruling.
 
 ## Verification and closeout files
 
@@ -788,24 +864,29 @@ the other.
   applicable `android/implementation/passdowns/I04.md`, `I08.md`, `I17.md`, `I19.md`.
 - Record GEN and I04 continuity in `android/qa/reports/I04.md`, codec retests in
   `I08.md` (cross-link Creation/History/Maintenance evidence), REST in `I17.md`,
-  and ADOPT/COPY, fixture reference and platform matrix in `I19.md`. Update
-  `android/specification/verification/acceptance-tests.md` and the parity matrix
+  and manual migration, gated-startup safety, COPY, fixture reference and
+  platform matrix in `I19.md`. Update `android/specification/verification/acceptance-tests.md`
+  and the parity matrix
   with the case IDs and evidence links. Obtain fresh independent review in the
   corresponding `android/reviews/code/Ixx.md` before closing any finding.
 - Update `android/README.md` with the actual shared codec and Restore boundaries,
   verified fixture provenance and reproducible commands, and historical and
-  loose-file gate coverage when those changes land. Update the corresponding
-  desktop architecture/help when adoption lands. Do not change production code,
-  tests, fixtures, QA results or the developer README in the planning-only edit.
+  loose-file gate coverage when those changes land. Keep desktop docs aligned
+  with the manual procedure. Record implementation evidence separately from
+  planning decisions.
 
 ## SC0 contracts
 
 Frozen December 2, 2026. These are implementation and evidence contracts, not
 claims that any new behavior has passed. The [coder's SC0 control record](../../../passdown.md#storage-plan-sc0-control-record-december-2-2026)
 at `e6a16f0` is the inherited baseline; it is not SC1–SC4 evidence. The
-checkpoint split and the owner-approved scope are unchanged.
+checkpoint split remains; the December 5 decision supersedes the automatic
+rollout scope of the SC1 contract below.
 
 ### SC1 adoption intent and native proof
+
+Historical automatic-cutover contract. No implementation or positive proof is
+scheduled under the manual-only decision. It does not gate manual migration.
 
 **Identity and durable record.** Use one versioned parent-side intent
 (`.use-or-lose-adoption.json`, version 1) under the stable per-parent adoption
@@ -1120,10 +1201,10 @@ comparison is not lifecycle proof.
 
 | Where | Candidate-bound evidence to collect |
 | --- | --- |
-| Desktop repo root and native CI | Full desktop pytest and `make check` per closeout commands; `.github/workflows/ci.yml` native `ubuntu-latest` (3.11) / `windows-latest` (3.13) pytest runs, with build revision, exact Python/deps, OS/filesystem and run IDs. Attach explicit SC1 native traces and scratch fault/hash matrix; CI on Linux alone or a mocked Windows path isn't native proof. |
+| Desktop repo root and native CI | Full desktop pytest and `make check` per closeout commands; `.github/workflows/ci.yml` native `ubuntu-latest` (3.11) / `windows-latest` (3.13) pytest runs, with build revision, exact Python/deps, OS/filesystem and run IDs. Keep gated-startup safety regressions. Positive SC1 native cutover traces and proof are required only if automatic adoption is revived. |
 | Scratch archived-source runs | Recheck v1.1.1 release tag, asset/installer build and revision against `installers/BUILD.txt` and released artifacts (`97d10bc…` is the recorded reference). Use separate empty builder outputs for release source and exact integrated commit: five stores, nine goldens, 17 defects and all historical pins. Record revision, import path, clock, command, per-file/tree SHA-256 and diffs. Run archive both ways with 1.0.0/1.1.0/1.1.1 and candidate; list unavailable commands as capability limits, not passes. Keep original `7041ce9e…` generator attribution. |
 | Android repo/packaged runner | JDK 21 / Python 3.13, clean `assembleDebug`, `testDebugUnitTest`, `lintDebug`, and `connectedDebugAndroidTest` on pinned Pixel 5/API 36 `fedleave_test`. Capture GEN and I04 recovery, REST review/apply faults and SC2 actual packaged open/edit/hash behavior. Record exact APK/build, ABI/API, profiles and reports. Clock for fixture comparison: `2026-01-16`, `America/New_York`; retain exact IDs and independent balance/rules expectations. Do not start the emulator during the owner's session without coordination. |
-| Owner-installed Linux/Windows and physical handset | Installed v1.0.0 disposable-profile → exact candidate adoption (first GUI read, warning/fallback, bytes), four real GUI ↔ handset archive directions with native receiver/picker, and COPY-01/02/03 alternating raw ledger transfers/open/real edits on candidate plus compatible v1.1.1 open/edit. Test-only extraction from a verified disposable phone generation; never patch a live generation. Record revision, package/installer/asset identity and hash, OS/filesystem/device, actions/clock/IDs, SHA-256 of input, receipt, first open, edited and untouched files, and semantic comparison. Include cancellation/rejection, TalkBack/large-text acknowledgment and real receiver evidence. Signed same-package upgrade and reinstall/restore stay separately gated; no signing or publishing here. |
+| Owner-installed Linux/Windows and physical handset | Installed v1.0.0 disposable-profile → exact candidate manual migration as above, four real GUI ↔ handset archive directions with native receiver/picker, and COPY-01/02/03 alternating raw ledger transfers/open/real edits on candidate plus compatible v1.1.1 open/edit. Test-only extraction from a verified disposable phone generation; never patch a live generation. Record revision, package/installer/asset identity and hash, OS/filesystem/device, actions/clock/IDs, SHA-256 of input, receipt, first open, edited and untouched files, and semantic comparison. Include cancellation/rejection, TalkBack/large-text acknowledgment and real receiver evidence. Signed same-package upgrade and reinstall/restore stay separately gated; no signing or publishing here. |
 
 Keep archive and loose-file results separate. For new writes compare matching
 operations on identical pre-edit bytes; for historical output keep raw-hash
@@ -1133,8 +1214,8 @@ Use synthetic data only. Evidence locations: I04 QA (GEN/recovery), I08 QA
 archive and COPY matrix), supporting `android/qa/evidence/`, and fresh
 candidate-bound `android/reviews/code/Ixx.md`. Record expected vs observed,
 links, run/build identity and Pass/Fail/Blocked per applicable case. Missing
-native, installed or handset evidence is Blocked, not inferred from host or
-emulator success. Sol owns the verdict; the owner supplies/approves installed
+required native, installed or handset evidence is Blocked, not inferred from
+host or emulator success. Sol owns the verdict; the owner supplies/approves installed
 evidence. After a passing review record `verified-against` separately from
 immutable historical provenance. No release authorization is implied.
 
@@ -1147,7 +1228,7 @@ Sol-led; a failed test does not authorize changing policy or pins.
 
 | Checkpoint | Precise admission for the bounded coder portion |
 | --- | --- |
-| SC1 | **Admitted now on `e6a16f0` plus this documentation freeze:** scratch-only `PATH-01…08` resolver/precedence and Qt/process hash/barrier harness preparation in the SC1 test files. Reuse the pinned History tree and scratch overlays; report native runner availability. Behavior-dependent `ADOPT-01…10` assertions attach only after Sol publishes the relevant path/I/O seam or a runnable candidate and pins that revision. No production resolver, lock, rename, delete or UI behavior changes in this coder slice; native proof gates rollout, not scratch harness preparation. |
+| SC1 | No automatic migration work under the December 5 final decision. Retain the existing resolver and gated-startup safety checks. The original scratch-only admission on `e6a16f0` did not authorize resolver, lock, rename, delete or UI behavior changes. |
 | SC2 | After Sol records the runnable SC1 handoff and pins the SC2 test base, shared `dump_store_json` and the concrete equivalent CLI/bridge actions (same bytes, IDs and clock), coder may add just the literal/atomic and parity test plumbing above. Exercise device parity only against the clean APK with the shared encoder wired; record divergences, do not change the writer or historical fixtures. |
 | SC3 | After I04/I17 and the reviewed SC2 codec are present on the pinned base, Sol pins the runnable planner/bridge and exact verified-completion seam (or typed test fakes for that interface), and approves the annotated mockup. Only then coder wires the approved Kotlin presentation/host state and REST cases; no planner, raw-byte provenance, commit verification or generation policy changes. |
 | SC4 | Early oracle reproduction/harness runs only after release/asset/source identity is rechecked and run revisions are pinned against the SC0 control (`e6a16f0`); label them control. Candidate automation starts only after Sol pins the integrated SC1–SC3 revision and exact APK/desktop builds and hands off the evidence matrix. Owner handles installed runs/approval; gate closes only with all required candidate-bound evidence and Sol review. Share leave year is separately admitted after SC2, not an SC4 dependency. |

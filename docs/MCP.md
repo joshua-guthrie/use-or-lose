@@ -412,9 +412,10 @@ Use or Lose remains the same standard stdio server used by other clients.
 
 ## Synchronization, limits, and operations
 
-Every CLI leaf command holds an OS-backed `.use-or-lose.lock` in its canonical
-data directory for the entire command invocation. Startup migrations also
-acquire that lock. The MCP parent does not acquire a competing lock, avoiding
+The CLI coordinates leaf commands with an OS-backed datastore lock in the
+selected data directory. MCP startup does not move desktop FedLeave data;
+that follows the [manual desktop procedure](../android/implementation/briefs/storage-compatibility-plan.md#manual-desktop-procedure).
+The MCP parent does not acquire a competing lock, avoiding
 parent/child deadlocks. Existing GUI ledger writes use CLI subprocesses and
 therefore participate. GUI preference files are separate from ledger writes.
 
