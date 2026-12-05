@@ -155,3 +155,84 @@ def test_select_date_dialog_returns_a_date_for_balance_refresh():
 
     assert selected == date(2026, 5, 8)
     assert isinstance(selected, date)
+
+
+def test_preferences_change_of_data_folder_shows_no_legacy_warning(monkeypatch, tmp_path):
+    """A valid folder change applies silently; no adoption/selection dialog."""
+    from PySide6.QtWidgets import QDialog, QMessageBox
+
+    from useorlose_gui.main_window import MainWindow
+
+    messages = []
+
+    class FakeDialog:
+        def __init__(self, settings, parent=None):
+            self.settings = settings
+
+        def exec(self):
+            return QDialog.Accepted
+
+        def apply(self):
+            self.settings.data_dir = str(tmp_path / "new folder")
+            return self.settings
+
+    selected = tmp_path / "new folder"
+    monkeypatch.setattr("useorlose_gui.main_window.PreferencesDialog", FakeDialog)
+    monkeypatch.setattr(
+        "useorlose_gui.main_window.select_store",
+        lambda explicit: _Selection(explicit if explicit is not None else selected),
+    )
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: messages.append(a)))
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: messages.append(a)))
+    window = MainWindow(settings=None)
+    monkeypatch.setattr(window, "backend", _Backend())
+    window.preferences()
+    assert messages == []
+    assert window.settings.data_dir == str(selected)
+
+
+def test_preferences_keeps_the_working_selection_when_the_new_folder_is_unsafe(monkeypatch, tmp_path):
+    """An unsafe new folder shows the folder error and changes nothing."""
+    from PySide6.QtWidgets import QDialog, QMessageBox
+
+    from useorlose_gui.main_window import MainWindow
+
+    messages = []
+
+    class FakeDialog:
+        def __init__(self, settings, parent=None):
+            self.settings = settings
+
+        def exec(self):
+            return QDialog.Accepted
+
+        def apply(self):
+            self.settings.data_dir = str(tmp_path / "unsafe")
+            return self.settings
+
+    monkeypatch.setattr("useorlose_gui.main_window.PreferencesDialog", FakeDialog)
+
+    def fail(explicit):
+        raise OSError("Unsafe or unreadable default directory")
+
+    monkeypatch.setattr("useorlose_gui.main_window.select_store", fail)
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: messages.append(a)))
+    window = MainWindow()
+    monkeypatch.setattr(window, "backend", _Backend())
+    original_backend = window.backend
+    window.preferences()
+    assert len(messages) == 1
+    assert window.backend is original_backend
+    assert window.settings.data_dir != str(tmp_path / "unsafe")
+
+
+class _Selection:
+    def __init__(self, path):
+        self.path = path
+        self.default = False
+        self.session = None
+        self.write_error = None
+
+
+class _Backend:
+    pass

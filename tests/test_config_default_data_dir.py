@@ -5,9 +5,9 @@ import pytest
 
 from useorlose.config import get_default_data_dir
 
-# SC1 PATH-01..08: the platform parent resolver table pinned by the storage
-# plan. Each case asserts the exact `use-or-lose` leaf, the sibling
-# `fedleave` pair implied by the parent, and that resolution creates nothing.
+# PATH-01..08: the platform parent resolver table pinned by the storage
+# plan. Each case asserts the exact `use-or-lose` leaf and that resolution
+# creates nothing.
 
 
 def _home(root: Path):

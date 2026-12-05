@@ -1175,12 +1175,11 @@ def main(argv: list[str] | None = None) -> int:
                 QFontDatabase.addApplicationFont(str(Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / filename))
                 >= 0
             )
-    selected = select_store(Path(args.data_dir).expanduser() if args.data_dir else None, smoke=args.smoke_test)
-    if selected.warning:
-        if not selected.safe:
-            QMessageBox.critical(None, "Use or Lose Data Directory", selected.warning)
-            return 1
-        QMessageBox.warning(None, "Use or Lose Data Directory", selected.warning)
+    try:
+        selected = select_store(Path(args.data_dir).expanduser() if args.data_dir else None, smoke=args.smoke_test)
+    except OSError as exc:
+        QMessageBox.critical(None, "Use or Lose Data Directory", str(exc))
+        return 1
     data_dir = str(selected.path)
     if args.view == "planning":
         if args.smoke_test:

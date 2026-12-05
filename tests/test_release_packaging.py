@@ -397,8 +397,8 @@ def test_bootstrap_preserves_unrelated_regular_commands(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Linux bootstrap is exercised on POSIX hosts")
-def test_bootstrap_replaces_links_owned_by_the_prerename_install_root(tmp_path: Path) -> None:
-    """Upgrades from the 1.0.0-era install (/opt/fedleave) are ours to replace."""
+def test_bootstrap_preserves_unrelated_command_links(tmp_path: Path) -> None:
+    """A dangling foreign link is not an old install of ours to replace."""
     module = _load_packaging_module()
     bundle = _fake_bundle(module, tmp_path / "bundle")
     artifacts = tmp_path / "assets"
@@ -406,8 +406,9 @@ def test_bootstrap_replaces_links_owned_by_the_prerename_install_root(tmp_path: 
     install_root = tmp_path / "install root"
     bin_dir = tmp_path / "command links"
     bin_dir.mkdir()
+    foreign = tmp_path / "gone"
     legacy_link = bin_dir / "UseOrLoseCalendar"
-    legacy_link.symlink_to("/opt/fedleave/current/UseOrLoseCalendar/UseOrLoseCalendar")
+    legacy_link.symlink_to(foreign / "UseOrLoseCalendar")
 
     result = subprocess.run(
         [
@@ -425,9 +426,11 @@ def test_bootstrap_replaces_links_owned_by_the_prerename_install_root(tmp_path: 
         check=False,
     )
 
-    assert result.returncode == 0, result.stderr or result.stdout
+    assert result.returncode != 0, result.stderr or result.stdout
+    # The unrelated literal link is preserved; no `current` activation replaced it.
     assert legacy_link.is_symlink()
-    assert legacy_link.readlink() == install_root / "current" / "UseOrLoseCalendar"
+    assert legacy_link.readlink() == foreign / "UseOrLoseCalendar"
+    assert not (install_root / "current").exists()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Linux bootstrap is exercised on POSIX hosts")

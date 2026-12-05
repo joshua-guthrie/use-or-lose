@@ -35,12 +35,11 @@ def main(argv: list[str] | None = None) -> int:
         if options
         else load_settings()
     )
-    selected = select_store(Path(settings.data_dir).expanduser() if settings.data_dir else None, smoke=smoke)
-    if selected.warning:
-        if not selected.safe:
-            QMessageBox.critical(None, "Use or Lose Data Directory", selected.warning)
-            return 1
-        QMessageBox.warning(None, "Use or Lose Data Directory", selected.warning)
+    try:
+        selected = select_store(Path(settings.data_dir).expanduser() if settings.data_dir else None, smoke=smoke)
+    except OSError as exc:
+        QMessageBox.critical(None, "Use or Lose Data Directory", str(exc))
+        return 1
     window = MainWindow(settings=settings, selected_store=selected)
     if smoke:
         # Fail before any error dialog can block unattended packaged tests.

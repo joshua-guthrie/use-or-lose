@@ -179,7 +179,6 @@ def test_audit_contains_outcome_not_leave_details(executor, tmp_path):
 
 @pytest.fixture
 def full_access(tmp_path, monkeypatch):
-    # Isolate both platform defaults, including the CLI's adoption check, from
     # real user records. No MCP-only pinning is used by the full-access child.
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg data"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local data"))

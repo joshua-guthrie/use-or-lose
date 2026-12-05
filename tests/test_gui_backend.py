@@ -359,3 +359,92 @@ def test_gui_backend_reports_command_timeout(monkeypatch, tmp_path: Path):
 
     with pytest.raises(backend_module.BackendError, match="did not respond within 30 seconds"):
         backend.version()
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_selected_store_write_identity_binds_creates_and_guards(tmp_path, monkeypatch):
+    """SR-06: the Calendar write identity binds the created root, survives a
+    backend rebuild, and fails closed when the selected folder is replaced."""
+    import shutil
+
+    from useorlose.default_store import select_store
+    from useorlose_gui.backend import BackendError
+
+    cli_path = shutil.which("use-or-lose")
+    if cli_path is None:
+        candidate = ROOT / ".venv/bin/use-or-lose"
+        if not candidate.is_file():
+            pytest.skip("use-or-lose backend executable unavailable on this runner")
+        cli_path = str(candidate)
+    for name in ("LOCALAPPDATA", "XDG_DATA_HOME", "HOME", "USE_OR_LOSE_MCP_DATA_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    parent = tmp_path / "data"
+    monkeypatch.setenv("XDG_DATA_HOME", str(parent))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+
+    selected = select_store()
+    assert selected.default
+    assert selected.write_error is None
+    assert selected.session is not None
+
+    def backend():
+        return UseOrLoseBackend(
+            BackendOptions(useorlose_path=cli_path, data_dir=str(selected.path), selected_store=selected)
+        )
+
+    # First creation binds the absent root's identity under the lock.
+    backend().init_year(
+        year=2026,
+        leave_year_start="2026-01-11",
+        annual_accrual=6,
+        annual_start=90.0,
+        sick_start=20.0,
+    )
+    assert (selected.path / "leave_years" / "2026.json").is_file()
+
+    # A backend rebuild (same mutable session) writes again successfully.
+    second = backend()
+    second.set_day("2026-01-16", {"annual": -3.0})
+    assert second.leave_years()["years"][0]["leave_year"] == 2026
+
+    # Replacing the selected folder fails closed without touching either tree.
+    selected.path.rename(tmp_path / "moved-away")
+    try:
+        with pytest.raises(BackendError):
+            backend().set_day("2026-01-17", {"annual": -2.0})
+    finally:
+        (tmp_path / "moved-away").rename(selected.path)
+    assert (selected.path / "leave_years" / "2026.json").is_file()
+
+
+def test_older_backend_without_the_session_guard_rejects_guarded_writes(tmp_path, monkeypatch):
+    """A fake pre-v2 CLI must reject guarded commands before dispatch."""
+    from useorlose.default_store import select_store
+
+    for name in ("LOCALAPPDATA", "XDG_DATA_HOME", "HOME", "USE_OR_LOSE_MCP_DATA_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    parent = tmp_path / "data"
+    monkeypatch.setenv("XDG_DATA_HOME", str(parent))
+    selected = select_store()
+    fake_cli = tmp_path / "use-or-lose"
+    fake_cli.write_text(
+        "#!/bin/sh\n"
+        'for arg in "$@"; do\n'
+        '  [ "$arg" = "--require-default-session-v2" ] && exit 2\n'
+        "done\n"
+        '[ "$1" = "--version" ] && echo 0.0.0-fake\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    fake_cli.chmod(0o755)
+    backend = UseOrLoseBackend(
+        BackendOptions(useorlose_path=str(fake_cli), data_dir=str(selected.path), selected_store=selected)
+    )
+    from useorlose_gui.backend import BackendError
+
+    with pytest.raises(BackendError):
+        backend.init_year(year=2026, leave_year_start="2026-01-11", annual_accrual=6)
+    # Store-independent reads still work without the guard.
+    assert backend.version() == "0.0.0-fake"

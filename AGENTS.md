@@ -34,13 +34,9 @@ Update the operator manual specification whenever you make a requested wiki chan
 
 ## Communication conventions with the owner
 
-When using the term **"cutover guard"** (or any storage/SC1 cutover jargon)
-in a message to the owner or in user-facing copy, always explain in plain
-language what it means: the fail-closed brake that keeps the app from
-automatically moving legacy FedLeave data folders, why it exists (an
-archived writer could recreate the old folder), and what it does (automatic
-cutover stays disabled; warnings and protection instead). The owner
-requested this gloss on December 5, 2026.
+Explain storage safeguards in plain language. Distinguish checking and locking
+the selected data folder from handling old data folders. Do not describe the
+retired SC1 migration design as supported behavior or give migration instructions.
 
 ## Keep the Android developer README current
 

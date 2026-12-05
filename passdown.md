@@ -25,6 +25,20 @@ Then rerun the MCP round trips and the integrated gates in the brief. Record
 exact-candidate I19 QA and request fresh independent review. Native Windows,
 Android, installed SC4 and release approval were not exercised in this slice.
 
+## Owner decision · FedLeave data is out of scope (December 5, 2026)
+
+“dealing with old data from the application when it was named fedleave is NOT a
+requirement for this application”. This supersedes checkpoint 40, the manual
+decision below, and the earlier automatic-move and warning rulings. Remove
+detection, adoption, warnings and instructions; keep safety for the selected
+store. SC1-GATE-09 is retired, not passed. SC4 retains archive, loose-file and
+byte-parity verification, without a migration rehearsal.
+
+[Frozen removal brief](android/implementation/briefs/SC-legacy-removal.md) on
+`66dd5b0`: coder may start bounded Qt wiring and tests; Sol owns the storage/CLI
+transport, installer and final docs. Planning only; no runtime change or release
+approval.
+
 ## Overnight implementation checkpoint (December 5, 2026)
 
 Row 6 is implemented end to end and pushed:
@@ -258,6 +272,8 @@ decisions" sections. The logo is live on GitHub; the flip-flop logo polish
 notes (navy wedge between the heels, flat-export margins) remain optional.
 
 ## Owner final decision: manual FedLeave desktop migration (December 5, 2026)
+
+**Superseded.** The [later December 5 decision](#owner-decision--fedleave-data-is-out-of-scope-december-5-2026) removes this requirement. Retained as a historical record, not instructions.
 
 The owner accepts that any legacy FedLeave desktop user must
 [move their own files](android/implementation/briefs/storage-compatibility-plan.md#manual-desktop-procedure):

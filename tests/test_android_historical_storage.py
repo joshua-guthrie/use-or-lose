@@ -58,10 +58,10 @@ def _linked_archive(case):
     )
 
 
-def test_pre_rename_desktop_store_and_bare_leave_year_are_readable(tmp_path):
+def test_schema_v1_store_and_bare_leave_year_are_readable(tmp_path):
     case = CASES["pre_rename_store_and_single_year"]
     files = _fixture_bytes(case["store"])
-    legacy = tmp_path / case["legacy_default_leaf"]
+    legacy = tmp_path / "selected-store"
     for name, payload in files.items():
         target = legacy / name
         target.parent.mkdir(parents=True, exist_ok=True)

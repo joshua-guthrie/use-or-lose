@@ -1701,13 +1701,19 @@ class MainWindow(QMainWindow):
         previous_dir = self.settings.data_dir
         dialog = PreferencesDialog(self.settings, self)
         if dialog.exec() == QDialog.Accepted:
-            self.settings = dialog.apply()
+            updated = dialog.apply()
+            if updated.data_dir != previous_dir:
+                explicit = Path(updated.data_dir).expanduser() if updated.data_dir else None
+                try:
+                    selected = select_store(explicit)
+                except OSError as exc:
+                    # Restore the working selection in memory and persist nothing.
+                    updated.data_dir = previous_dir
+                    QMessageBox.critical(None, "Use or Lose Data Directory", str(exc))
+                    return
+                self._selected_store = selected
+            self.settings = updated
             save_settings(self.settings)
-            if self.settings.data_dir != previous_dir:
-                explicit = Path(self.settings.data_dir).expanduser() if self.settings.data_dir else None
-                self._selected_store = select_store(explicit)
-                if self._selected_store.warning:
-                    QMessageBox.warning(self, "Use or Lose Data Directory", self._selected_store.warning)
             self.backend = self._backend()
             # Apply display-only preferences immediately, even if the backend
             # reload subsequently fails or takes time.
