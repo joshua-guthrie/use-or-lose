@@ -40,7 +40,7 @@ An interrupted multi-year reconciliation leaves a *recovery journal*, a file tha
 
 **Disposition — planner:** Centralize pending-operation checks inside the transaction boundary. Block saves that could conflict with either recovery, while retaining an explicit route to the correct recovery action. Store and restore original bytes for new journals, with an explicit compatibility decision for already pending journals. Extend the interruption test to try an ordinary edit before recovery, assert no new backups or ledger changes, and check exact restored bytes on a noncanonical-but-supported input.
 
-**Dispositions landed** — fixed on the working tree, commit pending. Datastore transactions check both journals under their leaf locks; only the matching recovery can proceed (`carryover-reconcile --recover` no longer needs `--year`; `import-data --recover` is unchanged). If both journals exist, neither automatic recovery is safe. New reconciliation journals record original bytes; an unversioned journal still restores its saved JSON objects by re-encoding, so it cannot promise byte identity. `test_cross_year_reconciliation.py` and `test_import_merge.py` exercise interrupted transactions, refusal without new backups or ledger changes, correct recovery, and exact CRLF restoration; the reconciliation suite also covers old journals.
+**Dispositions landed** — fixed in `888d242` (December 5, 2026). Datastore transactions check both journals under their leaf locks; only the matching recovery can proceed (`carryover-reconcile --recover` no longer needs `--year`; `import-data --recover` is unchanged). If both journals exist, neither automatic recovery is safe. New reconciliation journals record original bytes; an unversioned journal still restores its saved JSON objects by re-encoding, so it cannot promise byte identity. `test_cross_year_reconciliation.py` and `test_import_merge.py` exercise interrupted transactions, refusal without new backups or ledger changes, correct recovery, and exact CRLF restoration; the reconciliation suite also covers old journals.
 
 ### CR-H02 — Calendar can overwrite an edit made after an ordinary day review
 
@@ -58,7 +58,7 @@ The backup save dialog passes through the chosen JSON destination. The CLI reads
 
 **Disposition — planner:** Prefer requiring backup destinations outside the selected folder, as for report output. If the owner needs in-folder exports, define permitted destinations that cannot replace live data or coordination files, and use the writer lock. Enforce the chosen rule in the CLI; Qt should present it clearly. Test refused destinations and unchanged source hashes, plus a successful external export and stale default-session behavior.
 
-**Dispositions landed** — fixed on the working tree, commit pending. CLI and Qt share the destination guard; a backup must be outside the selected data folder, including when a link resolves into it. Calendar prompts for an external location and its default-session stamp must still match the backup source. The archive format did not change. `test_export_import.py` checks in-folder and aliased refusals, unchanged file hashes, a successful external archive, and refusal of a stale session after a real folder replacement.
+**Dispositions landed** — fixed in `888d242` (December 5, 2026). CLI and Qt share the destination guard; a backup must be outside the selected data folder, including when a link resolves into it. Calendar prompts for an external location and its default-session stamp must still match the backup source. The archive format did not change. `test_export_import.py` checks in-folder and aliased refusals, unchanged file hashes, a successful external archive, and refusal of a stale session after a real folder replacement.
 
 ### CR-H04 — Windows setup recursively deletes an unverified destination
 
@@ -78,7 +78,7 @@ The setting is the unit for entering hours, such as a quarter-hour. Preferences 
 
 **Disposition — planner:** Decide with the owner whether the new unit applies only to new or materially corrected records, or whether incompatible changes must be refused at settings review. Apply that decision consistently to save, validation and interchange. Do not round history. Add a combined settings → ordinary edit → backup/restore test, not just separate tests of allowed settings and parental writes.
 
-**Dispositions landed** — fixed on the working tree, commit pending. Implemented owner option 1: the parental save planner checks the increment only for a new entry, changed date/category/direction/hours, or reactivated entry. State validation, carryover and import still check the accounting rules, but do not impose the current entry increment on saved or imported history. No rounding or historical precision rewrite. `test_accounting_settings.py` changes quarter-hour to half-hour, saves an unrelated entry, checks off-increment new and corrected entry refusal, validates, exports/restores, and restores settings over retained history.
+**Dispositions landed** — fixed in `888d242` (December 5, 2026). Implemented owner option 1: the parental save planner checks the increment only for a new entry, changed date/category/direction/hours, or reactivated entry. State validation, carryover and import still check the accounting rules, but do not impose the current entry increment on saved or imported history. No rounding or historical precision rewrite. `test_accounting_settings.py` changes quarter-hour to half-hour, saves an unrelated entry, checks off-increment new and corrected entry refusal, validates, exports/restores, and restores settings over retained history.
 
 ## Medium
 
@@ -90,7 +90,7 @@ The forecast adds fallbacks for future pay periods lacking stored automatic accr
 
 **Disposition — planner:** Reuse the date-effective rate resolver for missing future rows and retain the existing no-double-count guard. Compare a projection with the corresponding realized period for both categories, including a zero base rate, a later change, and a period already represented by a stored row.
 
-**Dispositions landed** — fixed on the working tree, commit pending. Forecasts use the same effective rates as realized accruals for missing future rows and continue to count stored automatic rows exactly once. `test_accruals_pay_period.py` compares both categories between forecast and realized balances over three sparse periods.
+**Dispositions landed** — fixed in `888d242` (December 5, 2026). Forecasts use the same effective rates as realized accruals for missing future rows and continue to count stored automatic rows exactly once. `test_accruals_pay_period.py` compares both categories between forecast and realized balances over three sparse periods.
 
 ### CR-M02 — Android Preferences is not bound to the saved version it displays
 
@@ -108,7 +108,7 @@ The form stores values but not the generation they came from. Review silently op
 
 **Disposition — planner:** Keep read-only validation read-only; either require explicit `--apply` or move interactive apply into its own revalidated writer transaction, without holding a lock across a prompt. Use a deterministic test in a custom folder that changes a ledger between review and acceptance and verifies the intervening edit survives.
 
-**Dispositions landed** — fixed on the working tree, commit pending. Plain `validate` never prompts or saves. Explicit `--apply` starts its own writer transaction and recomputes fixes from current files. `test_cli_validate.py` makes an intervening edit after the stale read in a custom folder, supplies an implicit Yes, verifies no write or backup, then verifies explicit apply retains the newer hours. MCP still requires write permission for `--apply`; its recorded catalog reflects the intentional CLI metadata changes.
+**Dispositions landed** — fixed in `888d242` (December 5, 2026). Plain `validate` never prompts or saves. Explicit `--apply` starts its own writer transaction and recomputes fixes from current files. `test_cli_validate.py` makes an intervening edit after the stale read in a custom folder, supplies an implicit Yes, verifies no write or backup, then verifies explicit apply retains the newer hours. MCP still requires write permission for `--apply`; its recorded catalog reflects the intentional CLI metadata changes.
 
 ### CR-M04 — The new selected-folder tests do not enforce key parts of SR-01–06
 
@@ -126,7 +126,7 @@ If a requested version tag already exists, the workflow skips tag creation witho
 
 **Disposition — planner:** Validate the release request before building: require an explicit release version to publish and refuse an existing tag pointing at any other commit. Verify tag and artifact identity before advancing the build pointer. Have the coder add local or mocked checks for both refusal cases; actual distribution remains owner-gated.
 
-**Dispositions landed** — fixed on the working tree, commit pending. Metadata rejects a publish request without an explicit version and rejects a conflicting remote tag (including annotated tags) before either platform build. Release checks the same commit again without moving an existing tag, verifies both build receipts and checksums, and verifies the remote tag and published asset digests before updating `BUILD.txt`. `test_release_packaging.py` exercises both refusal cases and mismatched artifact/asset identity locally. No dispatch or publication.
+**Dispositions landed** — fixed in `888d242` (December 5, 2026). Metadata rejects a publish request without an explicit version and rejects a conflicting remote tag (including annotated tags) before either platform build. Release checks the same commit again without moving an existing tag, verifies both build receipts and checksums, and verifies the remote tag and published asset digests before updating `BUILD.txt`. `test_release_packaging.py` exercises both refusal cases and mismatched artifact/asset identity locally. No dispatch or publication.
 
 ## Low
 
