@@ -39,6 +39,23 @@ byte-parity verification, without a migration rehearsal.
 transport, installer and final docs. Planning only; no runtime change or release
 approval.
 
+## Code review findings fixed (December 5, 2026)
+
+The full review (`docs/code-review-2026-12-05.md`, Fail at `b5eec3a`) is
+fixed in `888d242`: CR-H01 (recovery journals now block conflicting saves
+and restore exact bytes), CR-H02 (every reviewed Calendar save replays its
+review identity), CR-H03 (backup exports require a destination outside the
+data folder), CR-H04 (Windows setup restricts to an owned boundary),
+CR-H05 (the increment applies to new/corrected records only, per the
+owner), CR-M01 (forecast uses date-effective rates), CR-M02/CR-L01
+(Android Preferences binds its displayed generation and shows the imported
+policy), CR-M03 (validate is read-only without --apply), CR-M04
+(selected-folder tests use the real leaf gate and export-identity cases),
+CR-M05 (Distribution validates release identity before building). Gates:
+desktop 1285 passed / 3 skipped, Android build/JVM/lint green, installer
+scripts byte-identical. A fresh independent re-review is next; the
+CR-H04 custom-destination question remains open for the owner.
+
 ## FedLeave legacy-data removal landed (December 5, 2026)
 
 The owner decided legacy FedLeave data handling is not a requirement. The
