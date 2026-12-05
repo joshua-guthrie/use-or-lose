@@ -1,9 +1,11 @@
 import json
+from copy import deepcopy
 from pathlib import Path
 
 from useorlose.cli import accrual_change, balance, pay_period_summary, pay_periods_summary, use_or_lose
 from useorlose.config import init_config
 from useorlose.ledger import calculate_balances, calculate_pay_period_activity, ensure_automatic_accruals
+from useorlose.read_api import dated_balance
 from useorlose.storage import write_json
 
 
@@ -56,6 +58,32 @@ def test_ensure_automatic_accruals_adds_annual_and_sick_once(tmp_path: Path):
     balances = calculate_balances(leave_year, until_date="2026-01-24")
     assert balances["annual"] == 16.0
     assert balances["sick"] == 24.0
+
+
+def test_projection_matches_realized_rates_for_sparse_ledger(tmp_path):
+    ledger = _init_data_dir(tmp_path / "data")
+    first, second, third = "2026-01-24", "2026-02-07", "2026-02-21"
+    ledger["annual_leave_accrual_hours"] = 0
+    ledger["starting_balances"] = {}
+    ledger["transactions"] = [row for row in ledger["transactions"] if row["date"] == second]
+    ledger["accrual_rate_changes"] = [
+        {"category": category, "effective_date": effective, "hours_per_pay_period": hours}
+        for category, effective, hours in (
+            ("annual", second, 6),
+            ("sick", second, 4),
+            ("annual", third, 8),
+            ("sick", third, 2),
+        )
+    ]
+    for through, expected in ((first, (0, 4)), (second, (6, 8)), (third, (14, 10))):
+
+        def balances(**request):
+            return dated_balance({}, request, local_date="2026-01-11", snapshot=deepcopy(ledger))["balances"]
+
+        forecast = balances(as_of="2026-01-11", project_to=through)
+        realized = balances(as_of=through)
+        assert forecast == realized
+        assert (forecast["annual"], forecast["sick"]) == expected
 
 
 def test_init_posts_full_year_automatic_annual_and_sick_accruals(tmp_path: Path):

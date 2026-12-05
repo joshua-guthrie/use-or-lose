@@ -50,6 +50,13 @@ data class SettingsReviewRow(
     val afterOrigin: String,
 )
 
+/** The read-only imported policy shown beside the editable controls (CR-L01). */
+data class ReadOnlyPolicy(
+    /** Category (comp/travel_comp/restored_annual/time_off_award) → "26 pay periods · warn". */
+    val durationLines: Map<String, String> = emptyMap(),
+    val fmlaWeeklyHours: String? = null,
+)
+
 /** The accounting-preferences state (I12, T-PREF-RULE-01, 6B). */
 data class PreferencesUiState(
     val step: PreferencesStep = PreferencesStep.FORM,
@@ -58,10 +65,14 @@ data class PreferencesUiState(
     /** The resulting view returned by the preview. */
     val previewedFields: Map<String, SettingsFieldRow> = emptyMap(),
     val review: List<SettingsReviewRow> = emptyList(),
+    /** The imported read-only policy shown beside the editable controls. */
+    val readOnlyPolicy: ReadOnlyPolicy = ReadOnlyPolicy(),
     /** Dirty intents keyed by dotted field path: {"op": ..., "value": ...}. */
     val draft: Map<String, JSONObject> = emptyMap(),
     val previewedConfig: Map<String, String>? = null,
     val previewedBase: String? = null,
+    /** The store generation the displayed fields were loaded from (CR-M02). */
+    val viewedBase: String? = null,
     val loading: Boolean = false,
     val error: CoreError? = null,
     val published: Boolean = false,
@@ -87,6 +98,7 @@ class PreferencesViewModel(
     val state: StateFlow<PreferencesUiState> = _state.asStateFlow()
 
     private val trackedJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
+    private var requestId = 0
 
     private fun launchRead(block: suspend () -> Unit) {
         val job = scope.launch { block() }
@@ -126,8 +138,10 @@ class PreferencesViewModel(
 
     /** Reload the saved values with their effective origins; keeps [PreferencesUiState.published]. */
     private fun refreshFields() {
+        val current = ++requestId
         launchRead {
             val snapshot = readySnapshot()
+            if (current != requestId) return@launchRead
             if (snapshot == null) {
                 _state.update {
                     it.copy(
@@ -138,12 +152,15 @@ class PreferencesViewModel(
                 return@launchRead
             }
             val result = runCatching { maintenance.settingsView(StoreFiles(snapshot.files)) }
+            if (current != requestId) return@launchRead
             result.fold(
                 onSuccess = { view ->
                     _state.update {
                         it.copy(
                             loading = false,
                             fields = parseFields(view.preview),
+                            readOnlyPolicy = parseReadOnlyPolicy(view.preview),
+                            viewedBase = snapshot.generationId,
                             error = null,
                         )
                     }
@@ -249,13 +266,16 @@ class PreferencesViewModel(
 
     fun onPreview() {
         val state = _state.value
+        if (state.loading) return
         if (state.draft.isEmpty()) {
             _state.update { it.copy(error = CoreError.Read("SETTINGS_INVALID_ACTION", "changes", "Choose a change to review.")) }
             return
         }
+        val current = ++requestId
         _state.update { it.copy(loading = true, error = null, stale = false) }
         launchRead {
             val snapshot = readySnapshot()
+            if (current != requestId) return@launchRead
             if (snapshot == null) {
                 _state.update {
                     it.copy(
@@ -263,6 +283,24 @@ class PreferencesViewModel(
                         error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
                     )
                 }
+                return@launchRead
+            }
+            // The draft belongs to the generation the form displayed; a newer
+            // store requires a reload and a fresh review, never a silent
+            // reapplication to different data (CR-M02).
+            if (state.viewedBase != null && snapshot.generationId != state.viewedBase) {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        stale = true,
+                        error = CoreError.Read(
+                            "STORE_UNAVAILABLE",
+                            "store",
+                            "The saved data changed. Review the change again.",
+                        ),
+                    )
+                }
+                refreshFields()
                 return@launchRead
             }
             val changes = wireChanges(state.draft)
@@ -274,6 +312,7 @@ class PreferencesViewModel(
             val result = runCatching {
                 maintenance.previewSettings(StoreFiles(snapshot.files), changes.getOrThrow(), timeSource.today())
             }
+            if (current != requestId) return@launchRead
             result.fold(
                 onSuccess = { preview ->
                     _state.update {
@@ -282,6 +321,7 @@ class PreferencesViewModel(
                             step = PreferencesStep.REVIEW,
                             previewedFields = parseFields(preview.preview),
                             review = parseReview(preview.preview),
+                            readOnlyPolicy = parseReadOnlyPolicy(preview.preview),
                             previewedConfig = preview.files,
                             previewedBase = snapshot.generationId,
                             error = null,
@@ -301,7 +341,7 @@ class PreferencesViewModel(
         val state = _state.value
         val files = state.previewedConfig ?: return
         val base = state.previewedBase ?: return
-        if (state.published) return
+        if (state.published || state.loading) return
         _state.update { it.copy(loading = true, error = null) }
         launchRead {
             val snapshot = readySnapshot()
@@ -358,16 +398,21 @@ class PreferencesViewModel(
                     // Reload the saved values with their effective origins.
                     refreshFields()
                 }
-                PublishResult.StaleBase -> _state.update {
-                    it.copy(
-                        loading = false,
-                        stale = true,
-                        step = PreferencesStep.FORM,
-                        review = emptyList(),
-                        previewedFields = emptyMap(),
-                        previewedConfig = null,
-                        previewedBase = null,
-                    )
+                PublishResult.StaleBase -> {
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            stale = true,
+                            step = PreferencesStep.FORM,
+                            review = emptyList(),
+                            previewedFields = emptyMap(),
+                            previewedConfig = null,
+                            previewedBase = null,
+                        )
+                    }
+                    // Reload the fields the form displays; the dirty intents
+                    // stay so the user can review again against fresh data.
+                    refreshFields()
                 }
                 is PublishResult.Rejected -> _state.update {
                     it.copy(
@@ -413,8 +458,35 @@ class PreferencesViewModel(
         }
     }
 
-    private fun parseFields(preview: JSONObject): Map<String, SettingsFieldRow> {
-        val fieldsObject = preview.optJSONObject("fields") ?: return emptyMap()
+    /** The read-only imported policy beside the editable controls (CR-L01). */
+    private fun parseReadOnlyPolicy(preview: JSONObject): ReadOnlyPolicy {
+        val readOnly = preview.optJSONObject("read_only") ?: return ReadOnlyPolicy()
+        val rules = readOnly.optJSONObject("rules") ?: return ReadOnlyPolicy()
+        val durations = mapOf(
+            "comp" to ("expiration_pay_periods_after_earned" to "pay periods"),
+            "travel_comp" to ("expiration_pay_periods_after_earned" to "pay periods"),
+            "restored_annual" to ("expiration_leave_years_after_restored" to "leave years"),
+            "time_off_award" to ("expiration_days_after_earned" to "days"),
+        )
+        val lines = mutableMapOf<String, String>()
+        for ((category, pair) in durations) {
+            val (key, unit) = pair
+            val shown = rules.optJSONObject(category) ?: continue
+            val value = shown.opt(key) ?: JSONObject.NULL
+            val action = shown.optString("expiration_action", "")
+            if (value !== JSONObject.NULL && action.isNotBlank()) {
+                lines[category] = "$value $unit · $action"
+            }
+        }
+        val fmla = rules.optJSONObject("fmla")
+        val weekly = fmla?.opt("weekly_hours")
+        return ReadOnlyPolicy(
+            durationLines = lines,
+            fmlaWeeklyHours = if (weekly !== null && weekly !== JSONObject.NULL) "$weekly h per week" else null,
+        )
+    }
+
+    private fun parseFields(preview: JSONObject): Map<String, SettingsFieldRow> {        val fieldsObject = preview.optJSONObject("fields") ?: return emptyMap()
         val rows = mutableMapOf<String, SettingsFieldRow>()
         for (path in fieldsObject.keys()) {
             val entry = fieldsObject.getJSONObject(path)

@@ -71,6 +71,67 @@ def test_release_tag_must_match_project_version() -> None:
         module.verify_tag(f"{expected_tag}-mismatch")
 
 
+def test_distribution_requires_an_explicit_version_to_publish(monkeypatch):
+    module = _load_packaging_module()
+    source = "a" * 40
+
+    def no_git(*args, **kwargs):
+        pytest.fail("A missing release version must be resolved before touching Git")
+
+    monkeypatch.setattr(module.subprocess, "run", no_git)
+    with pytest.raises(module.PackagingError, match="requires an explicit release version"):
+        module.distribution_version("", source, publish=True)
+    assert module.distribution_version("", source, publish=False).endswith(".dev0+gaaaaaaaa")
+
+
+@pytest.mark.parametrize("annotated", (False, True))
+def test_distribution_checks_remote_tag_target_before_build(monkeypatch, annotated):
+    module = _load_packaging_module()
+    source, older, tag_object = "a" * 40, "b" * 40, "c" * 40
+    ref = "refs/tags/v1.0.0"
+    response = ""
+
+    def git(args, **kwargs):
+        assert args == ["git", "ls-remote", "origin", ref, ref + "^{}"]
+        assert kwargs["check"]
+        return subprocess.CompletedProcess(args, 0, stdout=response)
+
+    monkeypatch.setattr(module.subprocess, "run", git)
+    assert module.distribution_version("1.0.0", source, publish=True) == "1.0.0"
+    with pytest.raises(module.PackagingError, match="is missing"):
+        module.check_release_tag("1.0.0", source, required=True)
+    response = f"{tag_object}\t{ref}\n{older}\t{ref}^{{}}\n" if annotated else f"{older}\t{ref}\n"
+    with pytest.raises(module.PackagingError, match="not build commit"):
+        module.distribution_version("1.0.0", source, publish=True)
+    response = response.replace(older, source)
+    assert module.check_release_tag("1.0.0", source, required=True)
+
+
+def test_release_artifact_and_published_asset_identity(tmp_path):
+    module = _load_packaging_module()
+    version, source = "1.0.0", "a" * 40
+    names = []
+    for platform in ("windows", "linux"):
+        path = tmp_path / module.release_artifact_name(platform, version)
+        path.write_bytes(platform.encode())
+        names.extend([path.name, module.write_checksum(path).name])
+        module.write_artifact_receipt(tmp_path, platform, version, source)
+    module.verify_release_artifacts(tmp_path, version, source)
+    with pytest.raises(module.PackagingError, match="Build receipt"):
+        module.verify_release_artifacts(tmp_path, version, "b" * 40)
+    (tmp_path / "install.sh").write_bytes(b"bootstrap")
+    published = {
+        "tag_name": f"v{version}",
+        "assets": [
+            {"name": name, "digest": "sha256:" + module.sha256_file(tmp_path / name)} for name in [*names, "install.sh"]
+        ],
+    }
+    module.verify_published_assets(tmp_path, version, published)
+    published["assets"][0]["digest"] = "sha256:" + "0" * 64
+    with pytest.raises(module.PackagingError, match="Published tag or assets"):
+        module.verify_published_assets(tmp_path, version, published)
+
+
 def test_bundle_validation_is_driven_by_all_project_scripts(tmp_path: Path) -> None:
     module = _load_packaging_module()
     bundle = _fake_bundle(module, tmp_path)
@@ -80,6 +141,40 @@ def test_bundle_validation_is_driven_by_all_project_scripts(tmp_path: Path) -> N
     missing.unlink()
     with pytest.raises(module.PackagingError, match=re.escape(str(missing))):
         module.validate_bundle(bundle, "linux")
+
+
+def test_nsis_payload_uses_exact_shared_install_and_remove_lists(tmp_path):
+    module = _load_packaging_module()
+    bundle = _fake_bundle(module, tmp_path, "windows")
+    nested = bundle / "_internal" / "nested"
+    nested.mkdir()
+    (nested / "runtime file.dll").write_bytes(b"runtime")
+    include = tmp_path / "payload.nsh"
+    module.write_nsis_payload(bundle, include)
+    source = include.read_text()
+    installed = re.findall(r'^  File "\$\{SOURCE_DIR\}\\([^"\n]+)"$', source, re.M)
+    removed = re.findall(r'^  Delete "\$INSTDIR\\([^"\n]+)"$', source, re.M)
+    assert sorted(installed) == sorted(removed)
+    assert set(installed) == {
+        str(path.relative_to(bundle)).replace("/", "\\") for path in bundle.rglob("*") if path.is_file()
+    }
+    assert re.findall(r'^  RMDir "\$INSTDIR\\([^"\n]+)"$', source, re.M) == [r"_internal\nested", "_internal"]
+
+    script = (ROOT / "installer/windows/UseOrLose.nsi").read_text()
+    assert "RMDir /r" not in script and "MUI_PAGE_DIRECTORY" not in script
+    assert script.index('ReadRegStr $0 HKLM "${PRODUCT_REG_KEY}" "Ownership"') < script.index("ExecWait")
+    assert script.index("FindFirst") < script.index("!insertmacro InstallPayload")
+
+
+@pytest.mark.parametrize("name", ["Uninstall.exe", "$INSTDIR.txt"])
+def test_nsis_payload_rejects_reserved_or_nonliteral_filenames(tmp_path, name):
+    module = _load_packaging_module()
+    bundle = _fake_bundle(module, tmp_path, "windows")
+    (bundle / name).write_bytes(b"not installer payload")
+    include = tmp_path / "payload.nsh"
+    with pytest.raises(module.PackagingError, match="Unsupported NSIS payload path"):
+        module.write_nsis_payload(bundle, include)
+    assert not include.exists()
 
 
 def test_glibc_audit_reads_requirements_not_exported_version_definitions():
@@ -201,7 +296,7 @@ def test_distribution_workflow_publishes_only_on_explicit_dispatch() -> None:
     assert "  push:" not in workflow
     assert "pull_request:" not in workflow
     assert "make_release" in workflow
-    assert "github.event.inputs.make_release == 'true'" in workflow
+    assert "if: inputs.make_release && inputs.release_version != ''" in workflow
     assert "release_version" in workflow
 
     # Desktop-only release: no Android artifacts, no rolling channel.
@@ -210,6 +305,10 @@ def test_distribution_workflow_publishes_only_on_explicit_dispatch() -> None:
     assert "beta" not in workflow
     assert "git lfs" not in workflow
     assert "git add installers/BUILD.txt" in workflow
+    assert workflow.index("distribution-version") < workflow.index("\n  windows:")
+    pointer = workflow.split("      - name: Update the committed build pointer\n")[1]
+    assert pointer.index("verify-published-assets") < pointer.index("git add installers/BUILD.txt")
+    assert pointer.index("check-release-tag --required") < pointer.index("git add installers/BUILD.txt")
 
     # Only the tiny build pointer is version controlled.
     assert "installers/BUILD.txt" in workflow

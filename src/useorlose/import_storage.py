@@ -8,7 +8,7 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 
-from .cross_year import AccountingError
+from .cross_year import AccountingError, _require_no_pending_reconciliation
 from .storage import atomic_write_bytes, atomic_write_json, backup_file, ensure_data_dir, load_json
 from .storage_guard import check_write
 
@@ -45,8 +45,7 @@ def read_store(base: Path) -> tuple[dict[str, dict], str]:
     from .importing import canonical_json
 
     check_pending_import(base)
-    if (base / "carryover-reconciliation.json").exists():
-        raise AccountingError("RECOVERY_REQUIRED", "Interrupted reconciliation; run carryover-reconcile --recover")
+    _require_no_pending_reconciliation(base)
     if (base / "backups").is_symlink():
         raise AccountingError("INVALID_PATH", "Datastore backups cannot be a symbolic link")
     files = {}
@@ -72,6 +71,7 @@ def read_store(base: Path) -> tuple[dict[str, dict], str]:
         files[key] = value
         digests[key] = hashlib.sha256(raw).hexdigest()
     check_pending_import(base)
+    _require_no_pending_reconciliation(base)
     return files, hashlib.sha256(canonical_json(digests)).hexdigest()
 
 
@@ -104,6 +104,7 @@ def recover_import(base: Path) -> dict:
 def publish_import(base: Path, plan) -> None:
     """Publish a ready plan after locked revalidation and keep recovery bytes."""
     check_pending_import(base)
+    _require_no_pending_reconciliation(base)
     if plan.conflicts:
         raise ValueError("Cannot publish a blocked import")
     if not plan.writes:

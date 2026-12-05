@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -138,6 +139,37 @@ class TestNoDetection:
         assert payload["years"] == []
         assert list(parent.rglob("*")) == [parent / ".fedleave.lock"]
 
+    def test_first_write_never_probes_former_names_or_scans_the_parent(self, monkeypatch, tmp_path):
+
+        parent = default_parent(monkeypatch, tmp_path)
+        parent.mkdir(parents=True)
+        for sentinel in SENTINELS:
+            (parent / sentinel).mkdir(exist_ok=True) if sentinel not in (
+                ".fedleave.lock",
+                ".use-or-lose-adoption.lock",
+                ".use-or-lose-adoption.json",
+            ) else (parent / sentinel).write_text("opaque", encoding="utf-8")
+        seen = probe_instrument(monkeypatch, within=parent)
+
+        created = cli(
+            "init",
+            "--year",
+            "2026",
+            "--leave-year-start",
+            "2026-01-11",
+            "--annual-accrual",
+            "6",
+            "--annual-start",
+            "90",
+            "--sick-start",
+            "20",
+        )
+        assert created.exit_code == 0, created.output
+        assert (parent / "use-or-lose" / "leave_years" / "2026.json").is_file()
+        assert not seen, f"former-name probe or parent scan during a first write: {seen}"
+        scans = [entry for entry in seen if entry[0] in ("listdir", "scandir")]
+        assert not scans, f"parent directory was enumerated during selection: {scans}"
+
     def test_select_store_returns_the_current_leaf_only(self, monkeypatch, tmp_path):
         default_parent(monkeypatch, tmp_path)
         selected = select_store()
@@ -195,9 +227,11 @@ class TestLeafLockAndRecovery:
         assert before == after
         assert not (parent / "use-or-lose.lock").exists()
 
-    def test_contending_writer_waits_or_exits_75(self, monkeypatch, tmp_path):
+    def test_contending_writer_waits_at_the_current_leaf_gate(self, monkeypatch, tmp_path):
         parent = default_parent(monkeypatch, tmp_path)
-        parent.mkdir(parents=True)
+        leaf = parent / "use-or-lose"
+        leaf.mkdir(parents=True)
+        release = tmp_path / "release"
         holder = subprocess.Popen(
             [
                 sys.executable,
@@ -206,21 +240,39 @@ class TestLeafLockAndRecovery:
                     "import sys, time\n"
                     "from pathlib import Path\n"
                     "from useorlose.default_store import store_namespace\n"
+                    "release = Path(sys.argv[2])\n"
                     "with store_namespace(Path(sys.argv[1]), exclusive=True):\n"
                     "    print('ready', flush=True)\n"
-                    "    time.sleep(4)\n"
+                    "    deadline = time.monotonic() + 15\n"
+                    "    while not release.exists() and time.monotonic() < deadline:\n"
+                    "        time.sleep(0.02)\n"
                 ),
-                str(parent),
+                str(leaf),
+                str(release),
             ],
             stdout=subprocess.PIPE,
             text=True,
         )
         assert holder.stdout.readline().strip() == "ready"
-        result = cli("years", "--json")
-        holder.kill()
-        holder.wait()
-        # Either it waited and completed, or it exited with the busy code.
-        assert result.exit_code in (0, 75)
+        contender = subprocess.Popen(
+            [sys.executable, "-m", "useorlose.cli", "years", "--json"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env={
+                **__import__("os").environ,
+                "XDG_DATA_HOME": str(parent),
+                "HOME": str(tmp_path / "home"),
+                "USE_OR_LOSE_MCP_DATA_DIR": "",
+            },
+        )
+        # The contender deterministically waits while the gate is held.
+        time.sleep(1.0)
+        assert contender.poll() is None, "contender did not wait for the namespace gate"
+        release.touch()
+        out, err = contender.communicate(timeout=30)
+        assert contender.returncode == 0, (out, err)
+        holder.wait(timeout=30)
 
 
 class TestRouting:

@@ -10,7 +10,13 @@ from copy import deepcopy
 from datetime import date
 from pathlib import Path
 
+from typer.testing import CliRunner
+
+from leave_year_support import store, tree
 from useorlose.accounting_settings import accounting_settings_view, plan_accounting_settings
+from useorlose.cli import app
+from useorlose.locking import datastore_lock
+from useorlose.storage import write_json
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "android/qa/fixtures/calendar-2026"
@@ -27,6 +33,57 @@ def _config():
 
 def _plan(config, changes, ledgers=None):
     return plan_accounting_settings(deepcopy(config), changes, today=TODAY, ledgers=ledgers or {})
+
+
+def test_increment_change_ordinary_edit_and_backup_restore_keep_historical_precision(tmp_path):
+    source, restored = tmp_path / "source", tmp_path / "restored"
+    _, config = store(source)
+    runner = CliRunner()
+
+    def cli(base, *args, ok=True):
+        result = runner.invoke(app, [*args, "--data-dir", str(base)])
+        assert (result.exit_code == 0) == ok, result.output
+        return result.output
+
+    parental = ("--category", "fmla", "--used", "0.25")
+    cli(source, "add", "--date", "2026-03-04", *parental)
+    year = source / "leave_years/2026.json"
+    before_settings = year.read_bytes()
+    original = next(row for row in json.loads(before_settings)["transactions"] if row["category"] == "fmla")
+    settings = _plan(config, {"defaults.time_increment_hours": {"op": "set", "value": 0.5}})
+    assert not settings.errors
+    with datastore_lock(source):
+        write_json(source / "config.json", settings.updated_config)
+    assert year.read_bytes() == before_settings
+
+    ordinary = ("--category", "annual", "--used", "1")
+    cli(source, "add", "--date", "2026-03-05", *ordinary)
+    assert original in json.loads(year.read_bytes())["transactions"]
+    before_refusal = tree(source)
+    assert "INVALID_PARENTAL_HOURS" in cli(source, "add", "--date", "2026-03-06", *parental, ok=False)
+    correction = ("correct", "--id", original["id"], "--hours", "0.25", "--reason", "Review")
+    assert "INVALID_PARENTAL_HOURS" in cli(source, *correction, "--date", "2026-03-07", ok=False)
+    assert tree(source) == before_refusal
+    cli(source, "validate", "--json")
+
+    backup = tmp_path / "backup.json"
+    cli(source, "export-data", "--output", str(backup))
+    cli(restored, "import-data", "--input", str(backup))
+    assert (restored / "leave_years/2026.json").read_bytes() == year.read_bytes()
+    assert json.loads((restored / "config.json").read_bytes())["defaults"]["time_increment_hours"] == 0.5
+    cli(restored, "add", "--date", "2026-03-08", *ordinary)
+    cli(restored, *correction)  # No date, category, direction or hours change.
+    cli(restored, "validate", "--json")
+
+    # A settings-only restore is also allowed over existing historical rows.
+    settings_backup = tmp_path / "settings.json"
+    settings_backup.write_text(json.dumps({"schema_version": 1, "config": settings.updated_config, "leave_years": {}}))
+    retained_year = (restored / "leave_years/2026.json").read_bytes()
+    # Restore onto a datastore with a distinct config to exercise revalidation.
+    with datastore_lock(restored):
+        write_json(restored / "config.json", config)
+    cli(restored, "import-data", "--input", str(settings_backup), "--overwrite")
+    assert (restored / "leave_years/2026.json").read_bytes() == retained_year
 
 
 def test_supported_paths_and_defaults():

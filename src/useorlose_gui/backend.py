@@ -140,10 +140,8 @@ class UseOrLoseBackend:
                     check_new_root(selected.path)
                 except OSError as exc:
                     raise BackendError(str(exc)) from exc
-            if exporting:
-                readonly = not Path(args[args.index("--output") + 1]).resolve().is_relative_to(selected.path.resolve())
             session = selected.session
-            if not readonly and (selected.write_error is not None or session is None):
+            if (not readonly or exporting) and (selected.write_error is not None or session is None):
                 raise BackendError(selected.write_error or RESELECT_FOLDER)
             env = {**os.environ, SESSION: str(selected.path)}
             env.pop(SESSION_STAMP, None)

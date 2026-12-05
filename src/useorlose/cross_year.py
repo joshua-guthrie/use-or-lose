@@ -7,6 +7,7 @@ canonical source, target, and policy fingerprints, never modification times.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from collections.abc import Callable, Mapping
@@ -21,7 +22,15 @@ from .expirations import EPSILON, synchronize_expirations
 from .ledger import accrual_hours_for_date, calculate_balances, ensure_automatic_accruals
 from .payperiods import generate_pay_periods, leave_year_period_count, validate_pay_periods
 from .rule_defaults import DEFAULT_RULES
-from .storage import atomic_write_json, backup_file, load_json, remove_legacy_transaction_history
+from .storage import (
+    atomic_write_bytes,
+    atomic_write_json,
+    backup_file,
+    dump_store_json,
+    load_json,
+    remove_legacy_transaction_history,
+)
+from .storage_guard import check_write
 from .transaction_effects import signed_balance_effect, transaction_is_effective
 
 
@@ -194,8 +203,12 @@ def read_explicit_ancestors(target: dict, read_year: Callable[[int], dict]) -> d
     return ancestors
 
 
+RECONCILIATION_JOURNAL = "carryover-reconciliation.json"
+
+
 def _require_no_pending_reconciliation(base: Path) -> None:
-    if (base / "carryover-reconciliation.json").exists():
+    journal = base / RECONCILIATION_JOURNAL
+    if journal.exists() or journal.is_symlink():
         raise AccountingError("RECOVERY_REQUIRED", "Interrupted reconciliation; run carryover-reconcile --recover")
 
 
@@ -920,6 +933,7 @@ def reconciliation_plan_from(
 def apply_reconciliation(base: Path, changes: dict[int, dict], summary: dict, expected: str | None = None) -> dict:
     # Recheck the original files even for direct service callers. CLI callers
     # also hold the datastore lock across planning and all writes.
+    _require_no_pending_reconciliation(base)
     if summary.get("years"):
         _, current_summary = reconciliation_plan(
             base, summary["years"][0]["leave_year"], repair_openings=summary.get("repair_openings", False)
@@ -933,10 +947,12 @@ def apply_reconciliation(base: Path, changes: dict[int, dict], summary: dict, ex
     paths = {year: base / "leave_years" / f"{year}.json" for year in changes}
     if any(path.is_symlink() or path.parent.is_symlink() for path in paths.values()):
         raise AccountingError("INVALID_PATH", "Leave-year paths must not be symbolic links")
-    originals = {str(year): load_json(path) for year, path in paths.items()}
+    originals = {str(year): base64.b64encode(path.read_bytes()).decode("ascii") for year, path in paths.items()}
     backups = [str(backup_file(path)) for path in paths.values()]
-    journal = base / "carryover-reconciliation.json"
-    atomic_write_json(journal, {"state": "pending", "originals": originals, "backups": backups}, overwrite=False)
+    journal = base / RECONCILIATION_JOURNAL
+    atomic_write_json(
+        journal, {"version": 1, "state": "pending", "originals": originals, "backups": backups}, overwrite=False
+    )
     try:
         for year, updated in changes.items():
             atomic_write_json(paths[year], updated)
@@ -955,17 +971,41 @@ def apply_reconciliation(base: Path, changes: dict[int, dict], summary: dict, ex
 
 
 def recover_reconciliation(base: Path) -> dict:
-    journal = base / "carryover-reconciliation.json"
+    journal = base / RECONCILIATION_JOURNAL
+    if journal.is_symlink():
+        raise AccountingError("INVALID_PATH", "Reconciliation recovery journal cannot be a symbolic link")
     if not journal.exists():
         return {"action": "unchanged", "recovered_years": []}
     state = load_json(journal)
-    for year, original in state["originals"].items():
-        if not str(year).isdigit() or int(year) != original.get("leave_year"):
+    if (
+        not isinstance(state, dict)
+        or state.get("state") != "pending"
+        or not isinstance(state.get("originals"), dict)
+        or state.get("version", 0) not in (0, 1)
+    ):
+        raise AccountingError("RECOVERY_REQUIRED", "Invalid reconciliation recovery journal. Keep it for inspection.")
+    # Legacy journals stored objects, not bytes. Recover them as before, by
+    # encoding their contents; do not trust the recorded backup paths.
+    check_write(journal)
+    targets = {}
+    for year, encoded in state["originals"].items():
+        raw = base64.b64decode(encoded, validate=True) if state.get("version") == 1 else None
+        original = json.loads(raw.decode("utf-8")) if raw is not None else encoded
+        if not (
+            year.isascii()
+            and year.isdecimal()
+            and str(int(year)) == year
+            and isinstance(original, dict)
+            and int(year) == original.get("leave_year")
+        ):
             raise AccountingError("INVALID_LEDGER", "Invalid recovery journal year")
-        path = base / "leave_years" / f"{int(year)}.json"
+        path = base / "leave_years" / f"{year}.json"
         if path.is_symlink() or path.parent.is_symlink():
             raise AccountingError("INVALID_PATH", "Invalid recovery target")
-        atomic_write_json(path, original)
+        check_write(path)
+        targets[path] = raw if raw is not None else dump_store_json(original).encode("utf-8")
+    for path, raw in targets.items():
+        atomic_write_bytes(path, raw)
     journal.unlink()
     return {"action": "recovered", "recovered_years": sorted(int(year) for year in state["originals"])}
 

@@ -9,6 +9,23 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from .config import get_default_data_dir
 
 
+def external_export_destination(path: Path | str, data_dir: Path | str | None = None) -> Path:
+    """Resolve the parent and refuse datastore paths or destination links."""
+    path = Path(path).expanduser()
+    selected = Path(data_dir).expanduser() if data_dir else get_default_data_dir()
+    store = selected.resolve()
+    destination = path.parent.resolve() / path.name
+    if (
+        Path(os.path.abspath(path)).is_relative_to(Path(os.path.abspath(selected)))
+        or destination.is_relative_to(store)
+        or destination.resolve().is_relative_to(store)
+    ):
+        raise ValueError("Choose an export location outside the selected leave datastore.")
+    if destination.is_symlink():
+        raise ValueError("Choose an export filename that is not a symbolic link.")
+    return destination
+
+
 @contextmanager
 def export_file(path: Path | str, data_dir: Path | str | None = None, *, overwrite: bool = True):
     """Publish a new inode without following a destination or staging link."""
@@ -17,13 +34,7 @@ def export_file(path: Path | str, data_dir: Path | str | None = None, *, overwri
         version = sys.version_info
         if version < (3, 11, 10) or (3, 12) <= version < (3, 12, 4):
             raise OSError("Secure exports require Python 3.11.10, 3.12.4, or a newer maintained release on Windows.")
-    path = Path(path).expanduser()
-    destination = path.parent.resolve() / path.name
-    store = Path(data_dir).expanduser().resolve() if data_dir else get_default_data_dir().resolve()
-    if destination.is_relative_to(store) or destination.resolve().is_relative_to(store):
-        raise ValueError("Choose an export location outside the selected leave datastore.")
-    if destination.is_symlink():
-        raise ValueError("Choose an export filename that is not a symbolic link.")
+    destination = external_export_destination(path, data_dir)
     destination.parent.mkdir(parents=True, exist_ok=True)
     # External renderers accept filenames. A private directory protects their
     # staging files from pre-planted links and other users in a shared folder.

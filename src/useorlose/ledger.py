@@ -198,8 +198,6 @@ def calculate_balances(
 
     if include_projected:
         pay_periods = leave_year.get("pay_periods", [])
-        annual_accrual = float(leave_year.get("annual_leave_accrual_hours", 0.0))
-        sick_accrual = float(leave_year.get("sick_leave_accrual_hours", 0.0))
 
         for pay_period in pay_periods:
             accrual_date_str = pay_period.get("accrual_date") or pay_period.get("end_date")
@@ -211,10 +209,11 @@ def calculate_balances(
             if accrual_date > projection_end:
                 continue
 
-            if not _has_auto_accrual(leave_year, "annual", accrual_date.isoformat()):
-                totals["annual"] += annual_accrual
-            if not _has_auto_accrual(leave_year, "sick", accrual_date.isoformat()):
-                totals["sick"] += sick_accrual
+            for category in ("annual", "sick"):
+                if not _has_auto_accrual(leave_year, category, accrual_date.isoformat()):
+                    hours = accrual_hours_for_date(leave_year, category, accrual_date.isoformat())
+                    if hours > 0:
+                        totals[category] += hours
 
     if expiration_state is not None:
         as_of = _parse_iso_date(calculation_date) if calculation_date else date.today()

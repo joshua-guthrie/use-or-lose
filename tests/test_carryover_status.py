@@ -105,6 +105,8 @@ def test_T_YEAR_CHG_01_stale_acknowledge_and_change_again(tmp_path):
 
 
 def test_T_YEAR_CHG_02_acknowledgment_travels_with_the_store(tmp_path):
+    archive = tmp_path / "backup.json"
+    tmp_path = tmp_path / "source"
     _carryover_store(tmp_path)
     cli(
         "add",
@@ -124,7 +126,6 @@ def test_T_YEAR_CHG_02_acknowledgment_travels_with_the_store(tmp_path):
     cli("carryover-status", "--year", "2027", "--acknowledge", "--json", "--data-dir", str(tmp_path))
     assert _status(tmp_path, 2027)["rows"][0]["state"] == "acknowledged"
 
-    archive = tmp_path / "backup.json"
     cli("export-data", "--output", str(archive), "--data-dir", str(tmp_path))
 
     restored = tmp_path / "restored"

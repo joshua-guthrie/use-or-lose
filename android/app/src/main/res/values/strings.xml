@@ -247,6 +247,8 @@
     <string name="preferences_annual_accrual">Annual accrual per period</string>
     <string name="preferences_sick_accrual">Sick accrual per period</string>
     <string name="preferences_history_start">Verified FMLA history start</string>
+    <string name="preferences_policy_line">Saved policy · %1$s</string>
+    <string name="preferences_fmla_weekly">FMLA weekly hours · %1$s</string>
     <string name="settings_preferences">Accounting preferences</string>
     <string name="reports_title">Reports</string>
     <string name="reports_summary_title">%1$d summary</string>

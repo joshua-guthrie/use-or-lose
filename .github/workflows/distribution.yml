@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-python@v5
         with:
@@ -41,14 +41,15 @@ jobs:
       - name: Resolve build version
         id: version
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          MAKE_RELEASE: ${{ inputs.make_release }}
         run: |
           set -Eeuo pipefail
-          release_version="${{ github.event.inputs.release_version }}"
-          if [[ -n "$release_version" ]]; then
-            package_version="$release_version"
-          else
-            package_version="$(python installer/package.py version --development --sha "$GITHUB_SHA")"
-          fi
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          args=(--version="$RELEASE_VERSION" --source="$GITHUB_SHA")
+          if [[ "$MAKE_RELEASE" == true ]]; then args+=(--publish); fi
+          package_version="$(python installer/package.py distribution-version "${args[@]}")"
           numeric_version="$(python installer/package.py numeric-version --version "$package_version")"
           echo "package-version=$package_version" >> "$GITHUB_OUTPUT"
           echo "numeric-version=$numeric_version" >> "$GITHUB_OUTPUT"
@@ -60,10 +61,12 @@ jobs:
     env:
       PACKAGE_VERSION: ${{ needs.metadata.outputs.package-version }}
       NUMERIC_VERSION: ${{ needs.metadata.outputs.numeric-version }}
-      FEDLEAVE_BUILD_VERSION: ${{ needs.metadata.outputs.package-version }}
-      FEDLEAVE_SOURCE_COMMIT: ${{ github.sha }}
+      USE_OR_LOSE_BUILD_VERSION: ${{ needs.metadata.outputs.package-version }}
+      USE_OR_LOSE_SOURCE_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-python@v5
         with:
@@ -98,7 +101,10 @@ jobs:
           $ErrorActionPreference = "Stop"
           $artifactDir = Join-Path $PWD "artifacts"
           $sourceDir = Join-Path $PWD "dist\use-or-lose-Windows"
+          $payload = Join-Path $env:RUNNER_TEMP "UseOrLosePayload.nsh"
           New-Item -ItemType Directory -Force -Path $artifactDir | Out-Null
+          python installer/package.py nsis-payload --bundle-dir $sourceDir --output $payload
+          if ($LASTEXITCODE -ne 0) { throw "NSIS payload generation failed" }
           # Chocolatey updates the machine PATH after this job has already
           # started, so use its deterministic install path in the next step.
           $makensis = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
@@ -110,13 +116,18 @@ jobs:
             "/DNUMERIC_VERSION=$env:NUMERIC_VERSION" `
             "/DSOURCE_DIR=$sourceDir" `
             "/DOUTPUT_DIR=$artifactDir" `
+            "/DPAYLOAD_INCLUDE=$payload" `
             "installer\windows\UseOrLose.nsi"
           if ($LASTEXITCODE -ne 0) { throw "NSIS compilation failed with exit code $LASTEXITCODE" }
           $installer = Join-Path $artifactDir "UseOrLose-Setup-$env:PACKAGE_VERSION-Windows-x64.exe"
           if (-not (Test-Path $installer)) { throw "NSIS did not create $installer" }
           python installer/package.py checksum $installer
+          if ($LASTEXITCODE -ne 0) { throw "Installer checksum failed" }
+          $sourceCommit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $sourceCommit -ne $env:GITHUB_SHA) { throw "Checkout does not match the build commit" }
+          python installer/package.py artifact-receipt --directory $artifactDir --platform windows --version $env:PACKAGE_VERSION --source $sourceCommit
 
-      - name: Silent install, CLI, uninstall, and data-preservation smoke test
+      - name: Silent installation, upgrade, refusal, and uninstall smoke test
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -130,19 +141,35 @@ jobs:
           $install = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "Silent installation failed: $($install.ExitCode)" }
           python installer/package.py validate-bundle --platform windows --bundle-dir $installDir
-          & "$installDir\use-or-lose.exe" --version
-          if ($LASTEXITCODE -ne 0) { throw "Installed CLI smoke test failed" }
+          $version = & "$installDir\use-or-lose.exe" --version
+          if ($LASTEXITCODE -ne 0 -or $version -ne "useorlose $env:PACKAGE_VERSION") { throw "Installed CLI version mismatch" }
           python -m pip install "mcp==2.3.0"
           python scripts/lib/common/mcp_smoke.py --server "$installDir\use-or-lose-mcp.exe"
           if ($LASTEXITCODE -ne 0) { throw "Installed MCP stdio read/write smoke test failed" }
 
+          $unrelated = Join-Path $installDir "_internal\ci-unrelated.txt"
+          Set-Content -Path $unrelated -Value "unrelated file"
+          $unrelatedHash = (Get-FileHash $unrelated).Hash
+          $upgrade = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
+          if ($upgrade.ExitCode -ne 0 -or (Get-FileHash $unrelated).Hash -ne $unrelatedHash) {
+            throw "Upgrade failed or changed an unrelated file"
+          }
+
           $uninstall = Start-Process -FilePath "$installDir\Uninstall.exe" -ArgumentList "/S" -Wait -PassThru
           if ($uninstall.ExitCode -ne 0) { throw "Silent uninstall failed: $($uninstall.ExitCode)" }
-          for ($attempt = 0; $attempt -lt 30 -and (Test-Path $installDir); $attempt++) {
+          for ($attempt = 0; $attempt -lt 30 -and (Test-Path "$installDir\Uninstall.exe"); $attempt++) {
             Start-Sleep -Seconds 1
           }
-          if (Test-Path $installDir) { throw "Application files remain after uninstall: $installDir" }
+          $remaining = @(Get-ChildItem $installDir -File -Force -Recurse)
+          if ($remaining.Count -ne 1 -or (Get-FileHash $unrelated).Hash -ne $unrelatedHash) {
+            throw "Uninstall left payload behind or changed an unrelated file"
+          }
           if (-not (Test-Path $sentinel)) { throw "Uninstall incorrectly removed user data: $sentinel" }
+          $refusal = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
+          if ($refusal.ExitCode -eq 0 -or (Get-FileHash $unrelated).Hash -ne $unrelatedHash -or
+              @(Get-ChildItem $installDir -File -Force -Recurse).Count -ne 1) {
+            throw "Setup accepted or changed an unowned nonempty destination"
+          }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -150,6 +177,7 @@ jobs:
           path: |
             artifacts/UseOrLose-Setup-*-Windows-x64.exe
             artifacts/UseOrLose-Setup-*-Windows-x64.exe.sha256
+            artifacts/windows.json
           if-no-files-found: error
 
   linux:
@@ -159,10 +187,12 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       PACKAGE_VERSION: ${{ needs.metadata.outputs.package-version }}
-      FEDLEAVE_BUILD_VERSION: ${{ needs.metadata.outputs.package-version }}
-      FEDLEAVE_SOURCE_COMMIT: ${{ github.sha }}
+      USE_OR_LOSE_BUILD_VERSION: ${{ needs.metadata.outputs.package-version }}
+      USE_OR_LOSE_SOURCE_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-python@v5
         with:
@@ -201,11 +231,16 @@ jobs:
 
       - name: Create archive and checksum
         run: |
+          set -Eeuo pipefail
+          source_commit=$(git rev-parse HEAD)
+          [[ "$source_commit" == "$GITHUB_SHA" ]]
           python installer/package.py linux-archive \
             --bundle-dir dist/use-or-lose-Ubuntu \
             --output-dir artifacts \
             --version "$PACKAGE_VERSION"
           archive="artifacts/UseOrLose-${PACKAGE_VERSION}-Linux-x86_64.tar.gz"
+          python installer/package.py artifact-receipt --directory artifacts --platform linux \
+            --version "$PACKAGE_VERSION" --source "$source_commit"
           python installer/package.py check-size "$archive" --max-mib 300
           archive_size="$(du -h "$archive" | cut -f1)"
           printf '### Linux installer size\n\n- Compressed archive: %s\n- Enforced limit: 300 MiB\n' \
@@ -217,7 +252,7 @@ jobs:
           extract_dir="$(mktemp -d)"
           tar -xzf "artifacts/UseOrLose-${PACKAGE_VERSION}-Linux-x86_64.tar.gz" -C "$extract_dir"
           python installer/package.py validate-bundle --platform linux --bundle-dir "$extract_dir/UseOrLose"
-          "$extract_dir/UseOrLose/use-or-lose" --version
+          [[ "$("$extract_dir/UseOrLose/use-or-lose" --version)" == "useorlose $PACKAGE_VERSION" ]]
 
       - name: Validate and exercise bootstrap installer
         run: |
@@ -251,7 +286,7 @@ jobs:
           path: |
             artifacts/UseOrLose-*-Linux-x86_64.tar.gz
             artifacts/UseOrLose-*-Linux-x86_64.tar.gz.sha256
-            installer/linux/install.sh
+            artifacts/linux.json
           if-no-files-found: error
 
   linux-compatibility:
@@ -264,6 +299,8 @@ jobs:
         image: ["ubuntu:22.04", "debian:12"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@v4
         with:
           name: use-or-lose-linux-${{ needs.metadata.outputs.package-version }}
@@ -278,7 +315,7 @@ jobs:
 
   release:
     name: Publish desktop release
-    if: github.event.inputs.make_release == 'true'
+    if: inputs.make_release && inputs.release_version != ''
     needs: [metadata, windows, linux, linux-compatibility]
     runs-on: ubuntu-latest
     permissions:
@@ -289,29 +326,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          ref: ${{ github.sha }}
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: use-or-lose-*
-          path: release-assets
-          merge-multiple: true
+          name: use-or-lose-windows-${{ needs.metadata.outputs.package-version }}
+          path: release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: use-or-lose-linux-${{ needs.metadata.outputs.package-version }}
+          path: release
 
       - name: Prepare desktop release assets
         shell: bash
         run: |
           set -Eeuo pipefail
-          mkdir release
-          windows_installer=$(find release-assets -type f -name 'UseOrLose-Setup-*-Windows-x64.exe' -print)
-          linux_archive=$(find release-assets -type f -name 'UseOrLose-*-Linux-x86_64.tar.gz' -print)
-          [[ -n "$windows_installer" ]] && [[ -n "$linux_archive" ]] || {
-            echo "Missing desktop artifacts" >&2
-            exit 1
-          }
-          cp "$windows_installer" release/
-          cp "${windows_installer}.sha256" release/
-          cp "$linux_archive" release/
-          cp "${linux_archive}.sha256" release/
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_COMMIT" ]]
+          python installer/package.py verify-release-artifacts --directory release \
+            --version "$PACKAGE_VERSION" --source "$SOURCE_COMMIT"
           cp installer/linux/install.sh release/install.sh
 
       - name: Create the release (desktop only, no Android artifacts)
@@ -320,18 +353,20 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          if ! git rev-parse "v$PACKAGE_VERSION" >/dev/null 2>&1; then
-            git tag "v$PACKAGE_VERSION"
-            git push origin "v$PACKAGE_VERSION"
+          state=$(python installer/package.py check-release-tag --version "$PACKAGE_VERSION" --source "$SOURCE_COMMIT")
+          if [[ "$state" == missing ]]; then
+            # Push without force; if another job creates the tag first, fail.
+            git push origin "$SOURCE_COMMIT:refs/tags/v$PACKAGE_VERSION"
           fi
+          python installer/package.py check-release-tag --required --version "$PACKAGE_VERSION" --source "$SOURCE_COMMIT"
           gh release create "v$PACKAGE_VERSION" \
             --title "Use or Lose $PACKAGE_VERSION" \
             --notes "Desktop release of Use or Lose $PACKAGE_VERSION. Android artifacts are not part of this release." \
-            --target "$SOURCE_COMMIT" \
-            release/UseOrLose-Setup-*-Windows-x64.exe \
-            release/UseOrLose-Setup-*-Windows-x64.exe.sha256 \
-            release/UseOrLose-*-Linux-x86_64.tar.gz \
-            release/UseOrLose-*-Linux-x86_64.tar.gz.sha256 \
+            --verify-tag \
+            "release/UseOrLose-Setup-$PACKAGE_VERSION-Windows-x64.exe" \
+            "release/UseOrLose-Setup-$PACKAGE_VERSION-Windows-x64.exe.sha256" \
+            "release/UseOrLose-$PACKAGE_VERSION-Linux-x86_64.tar.gz" \
+            "release/UseOrLose-$PACKAGE_VERSION-Linux-x86_64.tar.gz.sha256" \
             release/install.sh
 
       - name: Update the committed build pointer
@@ -340,6 +375,10 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$PACKAGE_VERSION" > "$RUNNER_TEMP/release.json"
+          python installer/package.py verify-published-assets --directory release --version "$PACKAGE_VERSION" \
+            --release-json "$RUNNER_TEMP/release.json"
+          python installer/package.py check-release-tag --required --version "$PACKAGE_VERSION" --source "$SOURCE_COMMIT"
           # Only the tiny BUILD.txt is version controlled; the installer
           # binaries live on the release and never enter the repository.
           printf 'source_commit=%s\nversion=%s\n' \

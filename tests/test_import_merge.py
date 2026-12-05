@@ -280,14 +280,23 @@ def test_failed_import_restores_byte_exact_files_and_removes_new_members(tmp_pat
         real_write(path, payload, **kwargs)
 
     with monkeypatch.context() as scoped:
+        from useorlose.locking import datastore_lock
+
         scoped.setattr("useorlose.import_storage.atomic_write_json", fail_on_last_write)
-        with pytest.raises(KeyboardInterrupt if interruption else ValueError):
+        with pytest.raises(KeyboardInterrupt if interruption else ValueError), datastore_lock(base):
             publish_import(base, plan)
     if interruption:
         assert (base / JOURNAL).exists()
         assert (base / "leave_years/2027.json").exists()
         blocked = cli(base, "years", success=False)
         assert "RECOVERY_REQUIRED" in blocked.output
+        before = tree(base)
+        for arguments in (
+            ("add", "--date", "2026-02-02", "--category", "annual", "--used", "1"),
+            ("carryover-reconcile", "--recover"),
+        ):
+            assert "import-data --recover" in cli(base, *arguments, success=False).output
+        assert tree(base) == before
         result = cli(base, "import-data", "--recover")
         assert result["status"] == "recovered"
     assert (base / YEAR).read_bytes() == original_bytes

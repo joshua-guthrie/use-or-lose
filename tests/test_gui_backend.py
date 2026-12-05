@@ -450,3 +450,58 @@ def test_older_backend_without_the_session_guard_rejects_guarded_writes(tmp_path
         backend.init_year(year=2026, leave_year_start="2026-01-11", annual_accrual=6)
     # Store-independent reads still work without the guard.
     assert backend.version() == "0.0.0-fake"
+
+
+def test_export_identity_outside_inside_and_stale(tmp_path, monkeypatch):
+    """CR-M04/CR-H03: valid-stamp outside export succeeds; inside export is
+    refused with the destination untouched; a stale stamp refuses outside
+    export and leaves the existing archive unchanged."""
+    import shutil
+
+    from useorlose.default_store import select_store
+    from useorlose_gui.backend import BackendError
+
+    cli_path = shutil.which("use-or-lose")
+    if cli_path is None:
+        candidate = ROOT / ".venv/bin/use-or-lose"
+        if not candidate.is_file():
+            pytest.skip("use-or-lose backend executable unavailable on this runner")
+        cli_path = str(candidate)
+    for name in ("LOCALAPPDATA", "XDG_DATA_HOME", "HOME", "USE_OR_LOSE_MCP_DATA_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    parent = tmp_path / "data"
+    monkeypatch.setenv("XDG_DATA_HOME", str(parent))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+
+    selected = select_store()
+    assert selected.write_error is None
+
+    def backend():
+        return UseOrLoseBackend(
+            BackendOptions(useorlose_path=cli_path, data_dir=str(selected.path), selected_store=selected)
+        )
+
+    backend().init_year(year=2026, leave_year_start="2026-01-11", annual_accrual=6, annual_start=90.0, sick_start=20.0)
+
+    # Outside export with the valid stamp succeeds.
+    archive = tmp_path / "outside" / "backup.json"
+    archive.parent.mkdir()
+    backend().run_text(["export-data", "--output", str(archive)])
+    assert archive.is_file()
+
+    # Inside export is refused and the live destination stays untouched.
+    inside = selected.path / "backup.json"
+    inside.write_text("untouched", encoding="utf-8")
+    with pytest.raises(BackendError):
+        backend().run_text(["export-data", "--output", str(inside)])
+    assert inside.read_text(encoding="utf-8") == "untouched"
+
+    # A stale stamp refuses an outside export and preserves the archive.
+    before = archive.read_bytes()
+    selected.path.rename(tmp_path / "moved-away")
+    try:
+        with pytest.raises(BackendError):
+            backend().run_text(["export-data", "--output", str(archive)])
+    finally:
+        (tmp_path / "moved-away").rename(selected.path)
+    assert archive.read_bytes() == before

@@ -40,6 +40,8 @@ An interrupted multi-year reconciliation leaves a *recovery journal*, a file tha
 
 **Disposition — planner:** Centralize pending-operation checks inside the transaction boundary. Block saves that could conflict with either recovery, while retaining an explicit route to the correct recovery action. Store and restore original bytes for new journals, with an explicit compatibility decision for already pending journals. Extend the interruption test to try an ordinary edit before recovery, assert no new backups or ledger changes, and check exact restored bytes on a noncanonical-but-supported input.
 
+**Dispositions landed** — fixed on the working tree, commit pending. Datastore transactions check both journals under their leaf locks; only the matching recovery can proceed (`carryover-reconcile --recover` no longer needs `--year`; `import-data --recover` is unchanged). If both journals exist, neither automatic recovery is safe. New reconciliation journals record original bytes; an unversioned journal still restores its saved JSON objects by re-encoding, so it cannot promise byte identity. `test_cross_year_reconciliation.py` and `test_import_merge.py` exercise interrupted transactions, refusal without new backups or ledger changes, correct recovery, and exact CRLF restoration; the reconciliation suite also covers old journals.
+
 ### CR-H02 — Calendar can overwrite an edit made after an ordinary day review
 
 **Where:** [`src/useorlose_gui/main_window.py:2010–2046`](../src/useorlose_gui/main_window.py#L2010), [`src/useorlose/commands/transactions.py:105–114`](../src/useorlose/commands/transactions.py#L105), [`src/useorlose/commands/transactions.py:134–167`](../src/useorlose/commands/transactions.py#L134).
@@ -56,6 +58,8 @@ The backup save dialog passes through the chosen JSON destination. The CLI reads
 
 **Disposition — planner:** Prefer requiring backup destinations outside the selected folder, as for report output. If the owner needs in-folder exports, define permitted destinations that cannot replace live data or coordination files, and use the writer lock. Enforce the chosen rule in the CLI; Qt should present it clearly. Test refused destinations and unchanged source hashes, plus a successful external export and stale default-session behavior.
 
+**Dispositions landed** — fixed on the working tree, commit pending. CLI and Qt share the destination guard; a backup must be outside the selected data folder, including when a link resolves into it. Calendar prompts for an external location and its default-session stamp must still match the backup source. The archive format did not change. `test_export_import.py` checks in-folder and aliased refusals, unchanged file hashes, a successful external archive, and refusal of a stale session after a real folder replacement.
+
 ### CR-H04 — Windows setup recursively deletes an unverified destination
 
 **Where:** [`installer/windows/UseOrLose.nsi:48–51`](../installer/windows/UseOrLose.nsi#L48), [`installer/windows/UseOrLose.nsi:63–84`](../installer/windows/UseOrLose.nsi#L63), [`installer/windows/UseOrLose.nsi:129–140`](../installer/windows/UseOrLose.nsi#L129). The workflow smoke uses only the normal Program Files location ([`.github/workflows/distribution.yml:119–145`](../.github/workflows/distribution.yml#L119)).
@@ -64,6 +68,8 @@ The installer offers a destination-choosing page, starts with elevated permissio
 
 **Disposition — planner:** Define an owned application directory boundary. Refuse unowned nonempty destinations before changing anything, and remove only installer-owned payload on upgrade/uninstall. Have the owner approve the custom-path behavior; verify real Windows clean install, upgrade, refusal, uninstall, and unrelated-file preservation before publishing.
 
+**Dispositions landed** — fixed on the working tree, commit pending; **source-verified only**. The elevated installer now supports only the normal Program Files path and refuses custom overrides or an unowned nonempty destination. A machine registry ownership value plus the registered path identifies installations made by the new setup; legacy unmarked installs are not upgraded in place or auto-uninstalled. The package generator compiles exact install/delete lists from that build's bundle, and upgrade uses the previous owned uninstaller so obsolete payload is removed without recursive deletion. Unrelated files remain, including under `_internal`; a collision with new payload is refused rather than overwritten, though the prior owned payload may already have been removed. Host tests cover manifest membership, path refusal rules in the source, and unsupported names. Distribution's native smoke steps now require clean install, same-package upgrade, preservation, uninstall and unowned nonempty refusal at the normal location; those steps were not run here. Owner decision still open: whether to support custom destinations or offer any separately reviewed compatibility flow for unmarked installations.
+
 ### CR-H05 — A valid precision preference can make previously valid parental records unsavable
 
 **Where:** [`src/useorlose/accounting_settings.py:129–134`](../src/useorlose/accounting_settings.py#L129), [`src/useorlose/accounting_settings.py:252–295`](../src/useorlose/accounting_settings.py#L252), [`src/useorlose/parental.py:380–405`](../src/useorlose/parental.py#L380), [`src/useorlose/parental.py:545–556`](../src/useorlose/parental.py#L545), [`src/useorlose/importing.py:768–775`](../src/useorlose/importing.py#L768).
@@ -71,6 +77,8 @@ The installer offers a destination-choosing page, starts with elevated permissio
 The setting is the unit for entering hours, such as a quarter-hour. Preferences accepts a change from `0.25` to `0.5` without rewriting history, but later validation checks **every** parental row against the new unit. **Host-observed:** a store with a valid quarter-hour Family and Medical Leave Act (FMLA) entry accepted the half-hour preference; adding an unrelated annual-use row to that year then returned `INVALID_PARENTAL_HOURS`. The same whole-year calculation is used during import validation. The application can accept settings that strand a previously valid ledger without identifying the cause at the settings review.
 
 **Disposition — planner:** Decide with the owner whether the new unit applies only to new or materially corrected records, or whether incompatible changes must be refused at settings review. Apply that decision consistently to save, validation and interchange. Do not round history. Add a combined settings → ordinary edit → backup/restore test, not just separate tests of allowed settings and parental writes.
+
+**Dispositions landed** — fixed on the working tree, commit pending. Implemented owner option 1: the parental save planner checks the increment only for a new entry, changed date/category/direction/hours, or reactivated entry. State validation, carryover and import still check the accounting rules, but do not impose the current entry increment on saved or imported history. No rounding or historical precision rewrite. `test_accounting_settings.py` changes quarter-hour to half-hour, saves an unrelated entry, checks off-increment new and corrected entry refusal, validates, exports/restores, and restores settings over retained history.
 
 ## Medium
 
@@ -81,6 +89,8 @@ The setting is the unit for entering hours, such as a quarter-hour. Preferences 
 The forecast adds fallbacks for future pay periods lacking stored automatic accrual rows, but uses the original annual and sick rates instead of the rates effective on each accrual date. **Host-observed:** a synthetic period with base annual rate 6 and an effective rate of 8 projected 6. The forecast can disagree with a later calculation for the same period after the accrual is computed. This is limited to missing projected accrual rows, not every seeded ledger or every year-end command.
 
 **Disposition — planner:** Reuse the date-effective rate resolver for missing future rows and retain the existing no-double-count guard. Compare a projection with the corresponding realized period for both categories, including a zero base rate, a later change, and a period already represented by a stored row.
+
+**Dispositions landed** — fixed on the working tree, commit pending. Forecasts use the same effective rates as realized accruals for missing future rows and continue to count stored automatic rows exactly once. `test_accruals_pay_period.py` compares both categories between forecast and realized balances over three sparse periods.
 
 ### CR-M02 — Android Preferences is not bound to the saved version it displays
 
@@ -98,6 +108,8 @@ The form stores values but not the generation they came from. Review silently op
 
 **Disposition — planner:** Keep read-only validation read-only; either require explicit `--apply` or move interactive apply into its own revalidated writer transaction, without holding a lock across a prompt. Use a deterministic test in a custom folder that changes a ledger between review and acceptance and verifies the intervening edit survives.
 
+**Dispositions landed** — fixed on the working tree, commit pending. Plain `validate` never prompts or saves. Explicit `--apply` starts its own writer transaction and recomputes fixes from current files. `test_cli_validate.py` makes an intervening edit after the stale read in a custom folder, supplies an implicit Yes, verifies no write or backup, then verifies explicit apply retains the newer hours. MCP still requires write permission for `--apply`; its recorded catalog reflects the intentional CLI metadata changes.
+
 ### CR-M04 — The new selected-folder tests do not enforce key parts of SR-01–06
 
 **Where:** [`tests/test_default_store.py:45–102`](../tests/test_default_store.py#L45), [`:112–146`](../tests/test_default_store.py#L112), [`:198–223`](../tests/test_default_store.py#L198), [`:243–260`](../tests/test_default_store.py#L243), [`tests/test_gui_backend.py:413–420`](../tests/test_gui_backend.py#L413).
@@ -113,6 +125,8 @@ The purported contention test locks the **parent** as its argument; the helper d
 If a requested version tag already exists, the workflow skips tag creation without comparing its commit to the build commit. `gh release create --target` does not retarget an existing tag. A tag with no published release can therefore get installers from one commit and source downloads from another, while `BUILD.txt` advertises the build commit. Also, `make_release` alone can enter the publish job with a generated development version, contrary to the documented validation-only behavior for a blank release version. No dispatch was performed.
 
 **Disposition — planner:** Validate the release request before building: require an explicit release version to publish and refuse an existing tag pointing at any other commit. Verify tag and artifact identity before advancing the build pointer. Have the coder add local or mocked checks for both refusal cases; actual distribution remains owner-gated.
+
+**Dispositions landed** — fixed on the working tree, commit pending. Metadata rejects a publish request without an explicit version and rejects a conflicting remote tag (including annotated tags) before either platform build. Release checks the same commit again without moving an existing tag, verifies both build receipts and checksums, and verifies the remote tag and published asset digests before updating `BUILD.txt`. `test_release_packaging.py` exercises both refusal cases and mismatched artifact/asset identity locally. No dispatch or publication.
 
 ## Low
 
@@ -145,6 +159,8 @@ I did not close other prior rows by inference from newer commits or from an earl
 1. **Before further release rehearsal:** planner to close or contain the three destructive storage/installer surfaces (CR-H01, H03, H04); coder to bind every Calendar day save to its review (CR-H02). Use scratch stores to verify both failure and recovery; no release dispatch to prove the workflow.
 2. **Before accounting acceptance:** planner and owner to settle the time-increment rule (CR-H05), then planner to correct the projection and interactive-write contracts (CR-M01, M03). Coder to bind Android Preferences to the displayed version and expose its read-only policy (CR-M02, L01).
 3. **Before sign-off:** strengthen selected-folder tests (CR-M04) and pin Distribution to the build source (CR-M05). Re-run exact-candidate host gates, re-review any unresolved prior source findings, and collect the separate platform evidence below. The owner retains release approval.
+
+**Planner working-tree verification (December 5, 2026, based on `fbaa8af`):** `QT_QPA_PLATFORM=offscreen make PYTHON=.venv/bin/python check` passed (1,282 passed, 3 skipped, plus format, lint, and type checks). `git diff --check` and Bash syntax checks for the Linux installer and launcher passed. This is not verification of the integrated coder candidate, a native Windows run, an Android device run, or a Distribution dispatch.
 
 ## What was not reviewed or run
 

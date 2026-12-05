@@ -772,6 +772,9 @@ def plan_import(
                 _transactions(ledger)
                 _basis(ledger)
                 snapshot = _resolve(candidate, year, cache)
+                # Both archive and retained rows are historical records. An
+                # import can combine different entry increments, even within
+                # one file; validate accounting, not current entry precision.
                 validate_parental_state(snapshot, snapshot.config)
                 state = synchronize_expirations(
                     deepcopy(snapshot), snapshot.config, as_of=_date(snapshot["leave_year_end"])

@@ -93,7 +93,20 @@ class PreferencesViewModelTest {
                 entry(rules.getJSONObject("fmla").getString("history_complete_from"), "override")
             else entry(JSONObject.NULL, "default"),
         )
-        return JSONObject().put("kind", "settings_view").put("fields", fields).put("read_only", JSONObject())
+        val readOnly = JSONObject()
+            .put(
+                "rules",
+                JSONObject()
+                    .put(
+                        "comp",
+                        JSONObject()
+                            .put("expiration_pay_periods_after_earned", 26)
+                            .put("expiration_action", "warn"),
+                    )
+                    .put("fmla", JSONObject().put("weekly_hours", 20)),
+            )
+            .put("defaults", JSONObject())
+        return JSONObject().put("kind", "settings_view").put("fields", fields).put("read_only", readOnly)
     }
 
     private inner class FakeSettings : AccountingSettingsRead {
@@ -304,5 +317,48 @@ class PreferencesViewModelTest {
         val saved = JSONObject((coordinator.open() as OpenResult.Ready).snapshot.files.getValue("config.json"))
         assertTrue(saved.getJSONObject("rules").getJSONObject("annual").has("carryover_limit_hours"))
         assertEquals(300, saved.getJSONObject("rules").getJSONObject("annual").getInt("carryover_limit_hours"))
+    }
+    @Test
+    fun readOnlyPolicyIsExposed() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val settings = FakeSettings()
+        val vm = viewModel(coordinator, settings)
+        vm.begin()
+        vm.awaitIdle()
+
+        val policy = vm.state.value.readOnlyPolicy
+        assertEquals("26 pay periods · warn", policy.durationLines["comp"])
+        assertEquals("20 h per week", policy.fmlaWeeklyHours)
+    }
+
+    @Test
+    fun storeChangeBetweenLoadAndReviewRequiresFreshReview() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val settings = FakeSettings()
+        val vm = viewModel(coordinator, settings)
+        vm.begin()
+        vm.awaitIdle()
+
+        vm.onSetText("rules.annual.carryover_limit_hours", "360")
+        val viewedBase = vm.state.value.viewedBase
+
+        // The store changes between the form load and the review.
+        val base = (coordinator.open() as OpenResult.Ready).snapshot
+        val changedLedger = JSONObject(base.files.getValue("leave_years/2026.json")).put("marker", true)
+        val candidate = StoreCandidate(base.files).put("leave_years/2026.json", changedLedger.toString())
+        assertTrue(coordinator.publish(candidate, base.generationId, "other-write") is PublishResult.Published)
+
+        vm.onPreview()
+        vm.awaitIdle()
+
+        val state = vm.state.value
+        assertTrue(state.stale)
+        assertEquals(PreferencesStep.FORM, state.step)
+        assertNull(state.previewedConfig)
+        // The dirty intent survives for a fresh review against reloaded fields.
+        assertTrue(state.draft.containsKey("rules.annual.carryover_limit_hours"))
+        assertTrue(state.viewedBase != viewedBase)
     }
 }

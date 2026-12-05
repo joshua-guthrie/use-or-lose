@@ -123,8 +123,8 @@ def test_edit_day_requires_preview_confirmation(monkeypatch):
                 "questions": [],
             }
 
-        def set_day(self, day: str, values: dict[str, float], comments: dict[str, str] | None = None) -> None:
-            self.calls.append((day, values, comments))
+        def set_day(self, day: str, values: dict[str, float], comments: dict[str, str] | None = None, **kwargs) -> None:
+            self.calls.append((day, values, comments, kwargs))
 
     fake_backend = FakeBackend()
     monkeypatch.setattr(MainWindow, "refresh", lambda self: None)
@@ -170,4 +170,15 @@ def test_edit_day_requires_preview_confirmation(monkeypatch):
 
     window.edit_day({"date": "2026-07-08", "entries": [{"category": "annual", "direction": "used", "hours": 2.0}]})
 
-    assert fake_backend.calls == [("2026-07-08", {"annual": -3.0}, {"annual": "Doctor visit"})]
+    assert fake_backend.calls == [
+        (
+            "2026-07-08",
+            {"annual": -3.0},
+            {"annual": "Doctor visit"},
+            {
+                "acknowledge_fmla_overlap": False,
+                "expected_review_id": "review-1",
+                "write_timestamp": "2026-01-16T12:00:00",
+            },
+        )
+    ]

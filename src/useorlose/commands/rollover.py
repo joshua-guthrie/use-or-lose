@@ -171,7 +171,7 @@ def carryover_status(
 
 @app.command("carryover-reconcile")
 def carryover_reconcile(
-    year: int = typer.Option(..., help="First linked year to reconcile; includes all dependent successors."),
+    year: int | None = typer.Option(None, help="First linked year to reconcile; not needed with --recover."),
     preview: bool = typer.Option(False, help="Preview all changes without writing."),
     expected_fingerprint: str | None = typer.Option(None, help="Fingerprint from the reviewed preview."),
     repair_openings: bool = typer.Option(
@@ -193,6 +193,8 @@ def carryover_reconcile(
                 raise AccountingError("INVALID_OPTIONS", "--recover cannot be combined with --preview")
             result = recover_reconciliation(base)
         else:
+            if year is None:
+                raise AccountingError("INVALID_OPTIONS", "--year is required unless recovering")
             changes, result = reconciliation_plan(base, year, repair_openings=repair_openings)
             if not preview:
                 result = apply_reconciliation(base, changes, result, expected_fingerprint)

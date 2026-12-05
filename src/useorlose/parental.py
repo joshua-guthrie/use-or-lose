@@ -19,7 +19,8 @@ from .transaction_effects import transaction_is_effective
 
 EPSILON = 1e-6
 CATEGORY_LABELS = {"ppl": "Paid Parental Leave (PPL)", "fmla": "Family and Medical Leave Act (FMLA)"}
-_EVENT_FIELDS = ("date", "category", "direction", "hours", "status", "void")
+_ENTRY_FIELDS = ("date", "category", "direction", "hours")
+_EVENT_FIELDS = (*_ENTRY_FIELDS, "status", "void")
 _REQUEST_FIELDS = (
     "_fmla_overlap_acknowledged",
     "acknowledge_fmla_overlap",
@@ -378,7 +379,7 @@ def ppl_windows(ledger: dict, config: dict | None, as_of: date, *, today: date |
 
 
 def validate_parental_state(ledger: dict, config: dict | None, *, today: date | None = None) -> None:
-    """Validate a complete proposed mutation on copies before any ledger write."""
+    """Validate saved accounting, without imposing today's entry precision on history."""
     for category in CATEGORY_LABELS:
         if float(ledger.get("starting_balances", {}).get(category, 0.0)):
             raise ValueError("INVALID_PARENTAL_OPENING: PPL needs a dated earned entitlement; FMLA is usage only")
@@ -391,13 +392,8 @@ def validate_parental_state(ledger: dict, config: dict | None, *, today: date | 
         if not isfinite(hours) or hours < 0:
             raise ValueError("INVALID_PARENTAL_HOURS: hours must be finite and nonnegative")
         if not tx.get("carryover_generated") and tx.get("source") != "expiration-engine":
-            increment = float((config or {}).get("defaults", {}).get("time_increment_hours", 0.25))
-            if not isfinite(increment) or increment <= 0:
-                raise ValueError("INVALID_PARENTAL_POLICY: time increment must be positive and finite")
-            if hours <= 0 or abs(hours / increment - round(hours / increment)) > EPSILON:
-                raise ValueError(
-                    f"INVALID_PARENTAL_HOURS: record positive hours in increments of {increment}; void unused entries"
-                )
+            if hours <= 0:
+                raise ValueError("INVALID_PARENTAL_HOURS: record positive hours; void unused entries")
             if (
                 ledger.get("leave_year_start")
                 and not ledger["leave_year_start"] <= tx["date"] <= ledger["leave_year_end"]
@@ -483,6 +479,32 @@ def _changed_event(row: dict, previous: dict | None) -> bool:
     return previous is None or any(row.get(key) != previous.get(key) for key in _EVENT_FIELDS)
 
 
+def _validate_entry_precision(rows: list[dict], previous: dict[str, dict], config: dict | None) -> None:
+    for row in rows:
+        if (
+            row.get("category") not in CATEGORY_LABELS
+            or row.get("carryover_generated")
+            or row.get("source") in {"expiration-engine", "expiration-rollover"}
+        ):
+            continue
+        old = previous.get(row.get("id"))
+        if (
+            old is not None
+            and all(row.get(key) == old.get(key) for key in _ENTRY_FIELDS)
+            and not (transaction_is_effective(row) and not transaction_is_effective(old))
+        ):
+            continue
+        increment = float((config or {}).get("defaults", {}).get("time_increment_hours", 0.25))
+        if not isfinite(increment) or increment <= 0:
+            raise ValueError("INVALID_PARENTAL_POLICY: time increment must be positive and finite")
+        hours = float(row["hours"])
+        units = hours / increment
+        if hours <= 0 or not isfinite(units) or abs(units - round(units)) > EPSILON:
+            raise ValueError(
+                f"INVALID_PARENTAL_HOURS: record positive hours in increments of {increment}; void unused entries"
+            )
+
+
 def _questions(rows: list[dict], previous: dict[str, dict]) -> list[ParentalQuestion]:
     by_date: dict[str, list[dict]] = {}
     for row in rows:
@@ -554,6 +576,7 @@ def check_parental_write(
                     [WriteIssue("INVALID_PARENTAL_POLICY", "config", issue.message)], [], None, None
                 )
             _validate_candidate(candidate, config, ancestors, today)
+            _validate_entry_precision(rows, previous, config)
         # Serialize the precise pre-stamp state, not the resolved accounting snapshot.
         digest_input = [
             "parental-write-v1",
@@ -614,7 +637,7 @@ def validate_write(
     acknowledge_fmla_overlap: bool = False,
 ) -> ParentalWriteCheck | None:
     """Adapt the portable check to the locked desktop storage boundary."""
-    from .cross_year import AccountingError, _require_no_pending_reconciliation, read_explicit_ancestors, read_raw
+    from .cross_year import AccountingError, read_explicit_ancestors, read_raw
     from .storage import load_json
 
     if path.parent.name != "leave_years":
@@ -626,7 +649,6 @@ def validate_write(
         return None
 
     base = path.parent.parent
-    _require_no_pending_reconciliation(base)
     config = load_json(base / "config.json") if (base / "config.json").exists() else None
     original = load_json(path) if path.exists() else None
     ancestors = read_explicit_ancestors(data, lambda year: read_raw(base, year))

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -124,13 +125,71 @@ def validate_bundle(bundle_dir: Path, platform: str) -> list[Path]:
     return executables
 
 
-def write_checksum(path: Path) -> Path:
+def write_nsis_payload(bundle_dir: Path, output: Path) -> None:
+    """Embed the exact installed file list in each version's uninstaller."""
+    validate_bundle(bundle_dir, "windows")
+    files, directories = [], []
+    for path in sorted(bundle_dir.rglob("*")):
+        relative = path.relative_to(bundle_dir)
+        # Treat build inputs as literal names, never NSIS source or wildcards.
+        if (
+            path.is_symlink()
+            or (getattr(path.lstat(), "st_file_attributes", 0) & 0x400)  # Windows reparse point
+            or any(
+                not re.fullmatch(r"[A-Za-z0-9_. +()@,=\-]+", part) or part.endswith((".", " "))
+                for part in relative.parts
+            )
+            or relative.parts[0].casefold() == "uninstall.exe"
+        ):
+            raise PackagingError(f"Unsupported NSIS payload path: {relative}")
+        if path.is_dir():
+            directories.append(relative)
+        elif path.is_file():
+            files.append(relative)
+        else:
+            raise PackagingError(f"Not a regular payload member: {relative}")
+
+    def member(path):
+        return '"$INSTDIR\\' + "\\".join(path.parts) + '"'
+
+    by_parent: dict[Path, list[Path]] = {}
+    for path in files:
+        by_parent.setdefault(path.parent, []).append(path)
+    install = []
+    for directory in (Path(), *directories):
+        install.append(f"  SetOutPath {member(directory) if directory.parts else '$INSTDIR'}")
+        for path in by_parent.get(directory, []):
+            install.append('  File "${SOURCE_DIR}\\' + "\\".join(path.parts) + '"')
+    macros = {
+        "CheckPayloadDirectories": [
+            f'  !insertmacro CheckDirectory "${{PAYLOAD_SCOPE}}" {member(path)}' for path in directories
+        ],
+        "CheckPayloadSlots": [f"  !insertmacro CheckVacant {member(path)}" for path in files],
+        "InstallPayload": install,
+        "RemovePayloadFiles": [f"  Delete {member(path)}" for path in files],
+        "RemovePayloadDirectories": [f"  RMDir {member(path)}" for path in reversed(directories)],
+    }
+    lines = []
+    for name, body in macros.items():
+        lines += [
+            f"!macro {name}" + (" PAYLOAD_SCOPE" if name == "CheckPayloadDirectories" else ""),
+            *body,
+            "!macroend",
+        ]
+    output.write_text("\n".join(lines) + "\n", encoding="ascii")
+
+
+def sha256_file(path: Path) -> str:
     """Write a sha256sum-compatible checksum beside an artifact."""
     hasher = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             hasher.update(chunk)
-    digest = hasher.hexdigest()
+    return hasher.hexdigest()
+
+
+def write_checksum(path: Path) -> Path:
+    digest = sha256_file(path)
     checksum_path = path.with_name(path.name + ".sha256")
     checksum_path.write_text(f"{digest}  {path.name}\n", encoding="utf-8")
     return checksum_path
@@ -230,6 +289,72 @@ def verify_tag(tag: str) -> None:
         raise PackagingError(f"Release tag {tag!r} does not match pyproject.toml version; expected {expected!r}")
 
 
+def check_release_tag(version: str, source: str, *, required: bool = False) -> bool:
+    """Read the remote tag, peeling an annotated tag to its commit."""
+    if not SAFE_VERSION.fullmatch(version) or not re.fullmatch(r"[0-9a-f]{40}", source):
+        raise PackagingError("Invalid release version or source commit")
+    tag = f"refs/tags/v{version}"
+    peeled = tag + "^{}"
+    result = subprocess.run(["git", "ls-remote", "origin", tag, peeled], check=True, capture_output=True, text=True)
+    refs = {ref: sha for sha, ref in (line.split() for line in result.stdout.splitlines())}
+    commit = refs.get(peeled, refs.get(tag))
+    if commit is None:
+        if required:
+            raise PackagingError(f"Remote tag v{version} is missing")
+        return False
+    if commit != source:
+        raise PackagingError(f"Remote tag v{version} points at {commit}, not build commit {source}")
+    return True
+
+
+def distribution_version(version: str, source: str, *, publish: bool) -> str:
+    if publish and not version:
+        raise PackagingError("Publishing requires an explicit release version")
+    if version:
+        check_release_tag(version, source)
+        return version
+    return development_version(source)
+
+
+def release_artifact_name(platform: str, version: str) -> str:
+    if not SAFE_VERSION.fullmatch(version):
+        raise PackagingError("Invalid artifact version")
+    if platform == "windows":
+        return f"UseOrLose-Setup-{version}-Windows-x64.exe"
+    return f"UseOrLose-{version}-Linux-x86_64.tar.gz"
+
+
+def write_artifact_receipt(directory: Path, platform: str, version: str, source: str) -> None:
+    name = release_artifact_name(platform, version)
+    (directory / f"{platform}.json").write_text(
+        json.dumps(
+            {"source_commit": source, "version": version, "artifact": name, "sha256": sha256_file(directory / name)}
+        ),
+        encoding="utf-8",
+    )
+
+
+def verify_release_artifacts(directory: Path, version: str, source: str) -> None:
+    for platform in ("windows", "linux"):
+        name = release_artifact_name(platform, version)
+        digest = sha256_file(directory / name)
+        receipt = json.loads((directory / f"{platform}.json").read_text(encoding="utf-8"))
+        if receipt != {"source_commit": source, "version": version, "artifact": name, "sha256": digest}:
+            raise PackagingError(f"Build receipt does not match {name}, version {version}, and commit {source}")
+        if (directory / f"{name}.sha256").read_text(encoding="ascii").split() != [digest, name]:
+            raise PackagingError(f"Checksum does not match {name}")
+
+
+def verify_published_assets(directory: Path, version: str, release: dict) -> None:
+    names = [release_artifact_name(platform, version) for platform in ("windows", "linux")]
+    expected = [*names, *(f"{name}.sha256" for name in names), "install.sh"]
+    remote = {asset["name"]: asset.get("digest") for asset in release["assets"]}
+    if release.get("tag_name") != f"v{version}" or remote != {
+        name: "sha256:" + sha256_file(directory / name) for name in expected
+    }:
+        raise PackagingError("Published tag or assets do not match the verified desktop release")
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the release-packaging command parser."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -248,6 +373,31 @@ def build_parser() -> argparse.ArgumentParser:
     validate_parser = subparsers.add_parser("validate-bundle", help="verify every packaged application")
     validate_parser.add_argument("--platform", choices=("linux", "windows"), required=True)
     validate_parser.add_argument("--bundle-dir", type=Path, required=True)
+
+    nsis_parser = subparsers.add_parser("nsis-payload", help="generate an exact-file NSIS payload include")
+    nsis_parser.add_argument("--bundle-dir", type=Path, required=True)
+    nsis_parser.add_argument("--output", type=Path, required=True)
+
+    request_parser = subparsers.add_parser("distribution-version", help="validate the build and release request")
+    request_parser.add_argument("--version", required=True)
+    request_parser.add_argument("--source", required=True)
+    request_parser.add_argument("--publish", action="store_true")
+
+    check_tag_parser = subparsers.add_parser("check-release-tag", help="compare the authoritative remote tag")
+    check_tag_parser.add_argument("--version", required=True)
+    check_tag_parser.add_argument("--source", required=True)
+    check_tag_parser.add_argument("--required", action="store_true")
+
+    for command in ("artifact-receipt", "verify-release-artifacts", "verify-published-assets"):
+        artifact_parser = subparsers.add_parser(command)
+        artifact_parser.add_argument("--directory", required=True, type=Path)
+        artifact_parser.add_argument("--version", required=True)
+        if command == "verify-published-assets":
+            artifact_parser.add_argument("--release-json", required=True, type=Path)
+        else:
+            artifact_parser.add_argument("--source", required=True)
+        if command == "artifact-receipt":
+            artifact_parser.add_argument("--platform", required=True, choices=("windows", "linux"))
 
     archive_parser = subparsers.add_parser("linux-archive", help="create the Linux tarball and checksum")
     archive_parser.add_argument("--bundle-dir", type=Path, required=True)
@@ -280,6 +430,18 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "validate-bundle":
             executables = validate_bundle(args.bundle_dir.resolve(), args.platform)
             print(f"Validated {len(executables)} {args.platform} application executables.")
+        elif args.command == "nsis-payload":
+            write_nsis_payload(args.bundle_dir, args.output)
+        elif args.command == "distribution-version":
+            print(distribution_version(args.version, args.source, publish=args.publish))
+        elif args.command == "check-release-tag":
+            print("matched" if check_release_tag(args.version, args.source, required=args.required) else "missing")
+        elif args.command == "artifact-receipt":
+            write_artifact_receipt(args.directory, args.platform, args.version, args.source)
+        elif args.command == "verify-release-artifacts":
+            verify_release_artifacts(args.directory, args.version, args.source)
+        elif args.command == "verify-published-assets":
+            verify_published_assets(args.directory, args.version, json.loads(args.release_json.read_bytes()))
         elif args.command == "linux-archive":
             archive, checksum = create_linux_archive(args.bundle_dir.resolve(), args.output_dir.resolve(), args.version)
             print(archive)

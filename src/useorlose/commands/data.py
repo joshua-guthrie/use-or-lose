@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sys
 from datetime import datetime as _datetime
 from pathlib import Path
 
@@ -276,21 +275,9 @@ def init(
         console.print(result)
 
 
-def _read_json_files_by_stem(directory: Path) -> dict[str, dict]:
-    if not directory.exists():
-        return {}
-    result = {}
-    for path in sorted(directory.iterdir()):
-        if not path.is_file() or path.suffix != ".json":
-            continue
-        data = load_json(path)
-        result[path.stem] = data
-    return result
-
-
 @app.command("export-data")
 def export_data(
-    output: Path = typer.Option(..., help="Output JSON archive path."),
+    output: Path = typer.Option(..., help="Output JSON archive path outside the selected data folder."),
     data_dir: Path | None = typer.Option(None, help="Data directory override."),
 ) -> None:
     """Export useorlose data to a portable JSON archive."""
@@ -302,23 +289,11 @@ def export_data(
         console.print(f"[red]ERROR:[/red] Data directory not found: {base}")
         raise typer.Exit(code=1)
 
-    files = {
-        "config.json": load_json(base / "config.json") if (base / "config.json").exists() else None,
-    }
-    files.update(
-        {
-            f"leave_years/{name}.json": payload
-            for name, payload in _read_json_files_by_stem(base / "leave_years").items()
-        }
-    )
-    files.update(
-        {
-            f"holiday_cache/{name}.json": payload
-            for name, payload in _read_json_files_by_stem(base / "holiday_cache").items()
-        }
-    )
+    from ..exporting import external_export_destination
     from ..import_storage import build_archive
 
+    output = external_export_destination(output, base)
+    files, _ = read_store(base)
     archive = build_archive(files, source_label=str(base), exported_at=_datetime.now().isoformat())
 
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -398,8 +373,10 @@ def import_data(
             if input is not None or merge or overwrite or dry_run or expected_fingerprint:
                 raise AccountingError("INVALID_OPTIONS", "--recover is a separate action")
             journal = base / JOURNAL
-            if journal.exists() or journal.is_symlink():
-                with datastore_lock(base):
+            with datastore_read_lock(base, recovery="import"):
+                pending = journal.exists() or journal.is_symlink()
+            if pending:
+                with datastore_lock(base, recovery="import"):
                     result = recover_import(base)
             else:
                 result = {"status": "unchanged", "restored_files": []}
@@ -528,8 +505,8 @@ def validate(
 ) -> None:
     """Validate leave year JSON files in the data directory.
 
-    With `--apply` the command will write back normalized dates for transactions when safe.
-    Noninteractive input reports issues without prompting; use `--apply` to fix them.
+    Without `--apply`, this command only reports issues. Run it again with
+    `--apply` to recompute and write safe fixes under an exclusive lock.
     """
     from ..storage import write_json
 
@@ -577,12 +554,7 @@ def validate(
             console.print(f"{pj.name}: {len(issues)} issues found")
             for iss in issues:
                 console.print(f"  - {iss.get('path')}: {iss.get('message')}")
-        # Piped/stdin-closed callers (including MCP) explicitly select --apply.
-        # Preserve per-file confirmation for ordinary interactive CLI sessions.
-        should_apply = apply or (
-            not json_output and sys.stdin.isatty() and typer.confirm(f"Apply suggested fixes to {pj.name}?")
-        )
-        if should_apply:
+        if apply:
             fixed = apply_fixes_to_leave_year(ly, issues)
             try:
                 write_json(pj, fixed)
@@ -598,6 +570,8 @@ def validate(
     if any_issues:
         if json_output:
             _print_json({"ok": False, "results": results})
+        elif not apply:
+            console.print("Nothing was changed. Rerun validate with --apply to apply safe fixes.")
         raise SystemExit(2)
     if json_output:
         _print_json({"ok": True, "results": results})

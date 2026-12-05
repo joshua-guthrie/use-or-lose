@@ -7,6 +7,7 @@ import sys
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
+from typing import Literal
 
 import portalocker
 import typer
@@ -29,6 +30,21 @@ from .default_store import (
 LEAF_LOCK = ".useorlose.lock"
 _selected_default = ContextVar("selected_default", default=None)
 _session_write = ContextVar("default_session_write", default=None)
+Recovery = Literal["import", "reconciliation"]
+
+
+def _check_pending_operations(base: Path, recovery: Recovery | None) -> None:
+    from .cross_year import RECONCILIATION_JOURNAL, AccountingError, _require_no_pending_reconciliation
+    from .import_storage import JOURNAL, check_pending_import
+
+    if recovery is not None and all(
+        (path := base / name).exists() or path.is_symlink() for name in (JOURNAL, RECONCILIATION_JOURNAL)
+    ):
+        raise AccountingError("RECOVERY_REQUIRED", "Both recovery journals exist. Keep both for inspection.")
+    if recovery != "import":
+        check_pending_import(base)
+    if recovery != "reconciliation":
+        _require_no_pending_reconciliation(base)
 
 
 def _write_refused():
@@ -81,7 +97,7 @@ def _create_session_root(base, parent, initial):
 
 
 @contextmanager
-def datastore_lock(data_dir: Path | str, timeout: float | None = None):
+def datastore_lock(data_dir: Path | str, timeout: float | None = None, *, recovery: Recovery | None = None):
     """Hold an advisory OS lock for a complete read/modify/write operation.
 
     Never unlink the lock file: replacing its inode could let two writers lock
@@ -129,11 +145,12 @@ def datastore_lock(data_dir: Path | str, timeout: float | None = None):
                     typer.echo(SESSION_UPDATE + expected.encode(), err=True)
             elif lexical:
                 _check_selected_root(data_dir, default=selected[1])
+            _check_pending_operations(data_dir, recovery)
             yield
 
 
 @contextmanager
-def datastore_read_lock(data_dir: Path | str):
+def datastore_read_lock(data_dir: Path | str, *, recovery: Recovery | None = None):
     """Share an existing lock without creating a datastore during a preview."""
     requested = Path(data_dir).absolute()
     selected = _selected_default.get()
@@ -155,6 +172,7 @@ def datastore_read_lock(data_dir: Path | str):
         with _leaf_lock(base / LEAF_LOCK, shared=True):
             check_current_root(base, before)
             recheck()
+            _check_pending_operations(base, recovery)
             yield
 
 
@@ -180,7 +198,6 @@ class LockedCommand(TyperCommand):
     def invoke(self, ctx):
         from .config import get_default_data_dir
         from .cross_year import AccountingError, preflight_creation
-        from .import_storage import check_pending_import
 
         if ctx.info_name in {"help", "check-for-updates", "types"}:
             return super().invoke(ctx)
@@ -232,15 +249,9 @@ class LockedCommand(TyperCommand):
                         _check_selected_root(base, default=True)
                     raise
                 check_current_root(base, before)
-                if default or (inherited and readonly):
+                if default or (inherited and readonly and not guarded):
                     _check_selected_root(base, default=default)
-                store_write = not readonly
-                if exporting:
-                    output = Path(ctx.params["output"]).resolve()
-                    store_write = output.is_relative_to(base.resolve())
-                stamp = (
-                    _verify_session(base, parent, os.environ.get(SESSION_STAMP)) if inherited and store_write else None
-                )
+                stamp = _verify_session(base, parent, os.environ.get(SESSION_STAMP)) if guarded else None
                 selection_token = _selected_default.set((base, default) if default or inherited else None)
                 token = _session_write.set((base, stamp) if stamp is not None else None)
                 try:
@@ -250,15 +261,17 @@ class LockedCommand(TyperCommand):
                         # Import takes its own leaf locks inside the namespace gate.
                         return super().invoke(ctx)
                     if ctx.info_name in {"init", "rollover"}:
-                        check_pending_import(base)
-                        preflight_creation(base, ctx.info_name, ctx.params)
+                        with datastore_read_lock(base):
+                            preflight_creation(base, ctx.info_name, ctx.params)
                     if readonly:
                         with datastore_read_lock(base):
-                            check_pending_import(base)
                             return super().invoke(ctx)
-                    check_pending_import(base)
-                    with datastore_lock(base):
-                        check_pending_import(base)
+                    recovery = (
+                        "reconciliation"
+                        if ctx.info_name == "carryover-reconcile" and ctx.params.get("recover")
+                        else None
+                    )
+                    with datastore_lock(base, recovery=recovery):
                         return super().invoke(ctx)
                 finally:
                     _session_write.reset(token)

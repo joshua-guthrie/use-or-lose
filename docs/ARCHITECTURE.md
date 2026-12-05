@@ -64,6 +64,10 @@ directory lock coordinates access to the current default name without
 creating lock files on reads. Writers still take the per-datastore
 transaction lock. A Calendar write checks that its selected default folder
 has not been replaced between selection and the CLI operation.
+Backup export also checks that identity in a Calendar default session. It
+reads the selected store under its read lock and may publish only outside the
+data folder. `validate` without `--apply` reports issues on any input device;
+`validate --apply` re-reads and repairs under the writer lock.
 
 ## Compatibility policy
 
@@ -112,8 +116,12 @@ rechecks reviewed source/target/policy fingerprints under the datastore writer
 lock. Reconciliation previews the whole dependent chain, changes only generated
 openings/lots and preserves genuine destination activity. Backups precede a
 recoverable journal; errors roll back where possible, and interrupted work
-requires explicit `carryover-reconcile --recover`. Per-file atomic replacement
-is not represented as multi-file atomicity.
+requires explicit `carryover-reconcile --recover`. The transaction locks
+refuse ordinary commands if either a reconciliation or an import journal is
+pending; only the corresponding recovery may act (`import-data --recover`
+for import). Reconciliation journals now carry original bytes; unversioned
+journals recover from their saved objects by re-encoding. Per-file atomic
+replacement is not represented as multi-file atomicity.
 
 ## PPL and FMLA accounting
 
@@ -146,9 +154,13 @@ entered source grant works immediately in an already-created successor without
 silently persisting a reconciliation. Same-day ambiguous new use requires the
 explicit CLI acknowledgement and retains a transaction marker. Import validates
 the entire proposed parental graph before any ledger writes; creation and
-reconciliation validate their pure plans. Journal recovery deliberately restores
-original bytes through the atomic storage primitive without revalidating a
-partially restored graph. Queries only recompute effects on private copies.
+reconciliation validate their pure plans. Parental entry precision applies to
+new records and corrections to the date, category, direction, or hours (or
+reactivation), not to validation of saved history. Imported/merged rows are
+history, even when the receiving data folder has a different time increment.
+Journal recovery restores original bytes through the atomic storage primitive
+without revalidating a partially restored graph. Queries only recompute effects
+on private copies.
 
 ## Seasonality selections
 

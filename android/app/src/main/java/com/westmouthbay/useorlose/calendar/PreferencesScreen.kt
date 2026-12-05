@@ -185,6 +185,7 @@ fun PreferencesScreen(
                 reminderThree = it
             }
             Button(
+                enabled = !state.loading,
                 onClick = {
                     val thresholds = buildList {
                         if (reminderOne) add(1)
@@ -232,6 +233,15 @@ private fun FormStep(viewModel: PreferencesViewModel, state: PreferencesUiState)
     EXPIRY_PATHS.forEach { path ->
         val field = state.fields[path] ?: return@forEach
         FlagRow(viewModel, state, path, field)
+        val category = path.removePrefix("rules.").removeSuffix(".expires")
+        state.readOnlyPolicy.durationLines[category]?.let { line ->
+            Text(
+                text = stringResource(R.string.preferences_policy_line, line),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, bottom = 4.dp),
+            )
+        }
     }
 
     SectionHeading(R.string.preferences_extensions_heading)
@@ -280,6 +290,14 @@ private fun FormStep(viewModel: PreferencesViewModel, state: PreferencesUiState)
     }
 
     SectionHeading(R.string.preferences_history_heading)
+    state.readOnlyPolicy.fmlaWeeklyHours?.let { weekly ->
+        Text(
+            text = stringResource(R.string.preferences_fmla_weekly, weekly),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+    }
     val historyStart = state.fields[HISTORY_START_PATH]
     if (historyStart != null) {
         TextFieldRow(viewModel, state, HISTORY_START_PATH, historyStart)
@@ -410,6 +428,7 @@ private fun ReviewStep(viewModel: PreferencesViewModel, state: PreferencesUiStat
         }
     }
     Button(
+        enabled = !state.loading,
         onClick = viewModel::onConfirm,
         modifier = Modifier
             .fillMaxWidth()

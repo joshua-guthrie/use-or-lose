@@ -5,10 +5,12 @@ import pytest
 import typer
 from typer.testing import CliRunner
 
+from leave_year_support import tree
 from useorlose.cli import export_data, import_data
 from useorlose.cli_app import app
 from useorlose.config import init_config
 from useorlose.cross_year import manual_ledger
+from useorlose.default_store import SESSION, SESSION_OPTION, SESSION_STAMP, select_store
 
 
 def _init_data_dir(data_dir: Path) -> None:
@@ -46,6 +48,70 @@ def test_export_import_round_trip(tmp_path: Path):
         (source / "leave_years" / "2026.json").read_text(encoding="utf-8")
     )
     assert (target / "holiday_cache" / "federal_holidays_2026.json").exists()
+
+
+def test_cli_backup_export_refuses_store_paths_and_preserves_source(tmp_path):
+    source = tmp_path / "source"
+    _init_data_dir(source)
+    before = tree(source)
+    runner = CliRunner()
+
+    def export(output):
+        return runner.invoke(app, ["export-data", "--output", str(output), "--data-dir", str(source)])
+
+    for member in ("config.json", "leave_years/2026.json", "backups/new.json", ".useorlose.lock"):
+        result = export(source / member)
+        assert result.exit_code != 0 and "outside the selected leave datastore" in result.output
+        assert tree(source) == before
+
+    archive = tmp_path / "backup.json"
+    result = export(archive)
+    assert result.exit_code == 0, result.output
+    assert json.loads(archive.read_bytes())["leave_years"]["2026"] == json.loads(
+        (source / "leave_years/2026.json").read_bytes()
+    )
+    assert tree(source) == before
+
+
+def test_cli_backup_export_refuses_symlink_alias_into_store(tmp_path):
+    source = tmp_path / "source"
+    _init_data_dir(source)
+    alias = tmp_path / "alias"
+    try:
+        alias.symlink_to(source, target_is_directory=True)
+    except OSError:
+        pytest.skip("Directory symlinks unavailable")
+    before = tree(source)
+    result = CliRunner().invoke(app, ["export-data", "--output", str(alias / "config.json"), "--data-dir", str(source)])
+    assert result.exit_code != 0 and "outside the selected leave datastore" in result.output
+    assert tree(source) == before
+
+
+def test_default_session_export_binds_external_output_to_selected_folder(tmp_path, monkeypatch):
+    parent = tmp_path / "default"
+    source = parent / "use-or-lose"
+    monkeypatch.setenv("XDG_DATA_HOME", str(parent))
+    monkeypatch.setenv("LOCALAPPDATA", str(parent))
+    monkeypatch.delenv("USE_OR_LOSE_MCP_DATA_DIR", raising=False)
+    _init_data_dir(source)
+    selection = select_store()
+    assert selection.path == source and selection.session is not None
+    monkeypatch.setenv(SESSION, str(source))
+    monkeypatch.setenv(SESSION_STAMP, selection.session.stamp)
+    archive = tmp_path / "backup.json"
+    args = [SESSION_OPTION, "export-data", "--output", str(archive), "--data-dir", str(source)]
+    runner = CliRunner()
+    fresh = runner.invoke(app, args)
+    assert fresh.exit_code == 0, fresh.output
+    archive_before = archive.read_bytes()
+    original = parent / "moved"
+    source.rename(original)
+    _init_data_dir(source)
+    before = tree(parent)
+    stale = runner.invoke(app, args)
+    assert stale.exit_code != 0 and "DEFAULT_STORE_WRITE_REFUSED" in stale.output
+    assert archive.read_bytes() == archive_before
+    assert tree(parent) == before
 
 
 def test_import_refuses_overwrite_without_flag(tmp_path: Path):

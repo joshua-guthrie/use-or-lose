@@ -217,7 +217,57 @@ def test_calendar_backend_refuses_stale_parental_review(qtbot, monkeypatch, tmp_
 
     assert len(questions) == 1
     assert len(warnings) == 1
-    assert "STALE_REVIEW" in str(warnings[0])
+    assert "no longer current" in str(warnings[0])
     # The stale replay published nothing: no FMLA row exists.
     ledger = json.loads((tmp_path / "leave_years/2026.json").read_text(encoding="utf-8"))
     assert not any(row.get("category") == "fmla" for row in ledger["transactions"])
+
+
+class _OrdinaryEditDialog(_FakeEditDialog):
+    def __init__(self, day, parent=None):
+        super().__init__(day, parent)
+        self._values = {"annual": -3.0}
+
+
+def test_calendar_backend_refuses_stale_ordinary_review(qtbot, monkeypatch, tmp_path):
+    """CR-H02: an ordinary (question-free) day save replays its review ID, so
+    an intervening edit survives and the reviewed save is refused."""
+    import hashlib
+
+    _, window, questions, warnings = _parental_window(monkeypatch, qtbot, tmp_path)
+    after_preview_hashes = []
+
+    class StaleBetweenPreviewAndApply(_RecordingPreviewDialog):
+        def exec(self):
+            cli(tmp_path, "add", "--year", "2026", "--date", "2026-01-16", "--category", "annual", "--used", "5")
+            after_preview_hashes.append(
+                {
+                    str(path.relative_to(tmp_path)): hashlib.sha256(path.read_bytes()).hexdigest()
+                    for path in sorted(tmp_path.rglob("*"))
+                    if path.is_file()
+                }
+            )
+            return QDialog.Accepted
+
+    monkeypatch.setattr("useorlose_gui.main_window.DayEditDialog", _OrdinaryEditDialog)
+    monkeypatch.setattr("useorlose_gui.main_window.SaveDayPreviewDialog", StaleBetweenPreviewAndApply)
+
+    window.edit_day({"date": "2026-01-16", "entries": []})
+
+    assert questions == []
+    assert len(warnings) == 1
+    assert "no longer current" in str(warnings[0])
+    ledger = json.loads((tmp_path / "leave_years/2026.json").read_text(encoding="utf-8"))
+    assert not any(row.get("hours") == 3 and row.get("source") == "set-day" for row in ledger["transactions"])
+    annual_used = [
+        row
+        for row in ledger["transactions"]
+        if row.get("date") == "2026-01-16" and row.get("category") == "annual" and row.get("direction") == "used"
+    ]
+    assert sum(row["hours"] for row in annual_used) >= 5
+    final_hashes = {
+        str(path.relative_to(tmp_path)): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(tmp_path.rglob("*"))
+        if path.is_file()
+    }
+    assert final_hashes == after_preview_hashes[0]

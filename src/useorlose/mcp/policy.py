@@ -89,7 +89,7 @@ def classification(path, special=None):
     return {
         "kind": kind,
         "startup_migration_possible": False,
-        "interactive": path == ("validate",),
+        "interactive": False,
         "conditional": kind == "conditional",
     }
 

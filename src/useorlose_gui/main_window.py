@@ -2021,8 +2021,19 @@ class MainWindow(QMainWindow):
         preview = SaveDayPreviewDialog(day, existing, new, self)
         if preview.exec() != QDialog.Accepted:
             return
+        # Every reviewed save replays with the returned review identity, so a
+        # concurrent edit can never be silently overwritten (CR-H02).
+        review_id = preview_payload.get("review_id")
+        write_timestamp = preview_payload.get("write_timestamp")
+        if not review_id or not write_timestamp:
+            QMessageBox.warning(
+                self,
+                "Save Failed",
+                "The backend did not return a review for this change. Review the change again before saving.",
+            )
+            return
         questions = preview_payload.get("questions") or []
-        kwargs: dict[str, Any] = {}
+        acknowledge = False
         if questions:
             if (
                 QMessageBox.question(
@@ -2037,15 +2048,21 @@ class MainWindow(QMainWindow):
                 != QMessageBox.Yes
             ):
                 return
-            kwargs = {
-                "acknowledge_fmla_overlap": True,
-                "expected_review_id": preview_payload.get("review_id"),
-                "write_timestamp": preview_payload.get("write_timestamp"),
-            }
+            acknowledge = True
         try:
-            self.backend.set_day(str(day["date"]), values, comments=comments, **kwargs)
+            self.backend.set_day(
+                str(day["date"]),
+                values,
+                comments=comments,
+                acknowledge_fmla_overlap=acknowledge,
+                expected_review_id=review_id,
+                write_timestamp=write_timestamp,
+            )
         except BackendError as exc:
-            QMessageBox.warning(self, "Save Failed", str(exc))
+            if "STALE_REVIEW" in str(exc):
+                QMessageBox.warning(self, "Save Failed", "The reviewed change is no longer current. Review it again.")
+            else:
+                QMessageBox.warning(self, "Save Failed", str(exc))
             return
         self.refresh()
 
@@ -2205,14 +2222,17 @@ class MainWindow(QMainWindow):
         )
 
     def export_data(self) -> None:
+        from useorlose.exporting import external_export_destination
+
         path, _ = QFileDialog.getSaveFileName(
-            self, "Export Use or Lose Data", "useorlose_backup.json", "JSON files (*.json)"
+            self, "Save Backup Outside the Data Folder", "useorlose_backup.json", "JSON files (*.json)"
         )
         if not path:
             return
         try:
+            external_export_destination(path, self.backend.data_directory())
             self.backend.run_text(["export-data", "--output", path], readonly=True)
-        except BackendError as exc:
+        except (BackendError, ValueError, OSError) as exc:
             QMessageBox.warning(self, "Export Failed", str(exc))
             return
         QMessageBox.information(self, "Export Use or Lose Data", "Export complete.")

@@ -5,9 +5,11 @@ from pathlib import Path
 from runpy import run_path
 
 import pytest
+from typer.testing import CliRunner
 
 import useorlose.cross_year as service
 from leave_year_support import save, store, tree, tx
+from useorlose.cli import app
 from useorlose.cross_year import (
     apply_creation,
     apply_reconciliation,
@@ -244,8 +246,12 @@ def test_REC_022_FS_024_interruption_journal_requires_recovery(tmp_path, monkeyp
     source, _ = linked(tmp_path, last=2028)
     source["starting_balances"]["annual"] = 80
     save(tmp_path, 2026, source)
+    path = tmp_path / "leave_years/2027.json"
+    path.write_bytes(
+        (json.dumps(json.loads(path.read_bytes()), sort_keys=True, indent=1) + "\n").replace("\n", "\r\n").encode()
+    )
     changes, preview = reconciliation_plan(tmp_path, 2027)
-    originals = {year: json.loads((tmp_path / f"leave_years/{year}.json").read_text()) for year in changes}
+    originals = {year: (tmp_path / f"leave_years/{year}.json").read_bytes() for year in changes}
     real_write = service.atomic_write_json
 
     def interrupted(path, data, overwrite=True):
@@ -254,21 +260,41 @@ def test_REC_022_FS_024_interruption_journal_requires_recovery(tmp_path, monkeyp
         return real_write(path, data, overwrite=overwrite)
 
     monkeypatch.setattr(service, "atomic_write_json", interrupted)
-    with pytest.raises(KeyboardInterrupt):
+    from useorlose.locking import datastore_lock
+
+    with pytest.raises(KeyboardInterrupt), datastore_lock(tmp_path):
         apply_reconciliation(tmp_path, changes, preview)
     assert (tmp_path / "carryover-reconciliation.json").exists()
+    assert path.read_bytes() != originals[2027]
     with pytest.raises(ValueError, match="RECOVERY_REQUIRED"):
         reconciliation_plan(tmp_path, 2027)
     with pytest.raises(ValueError, match="RECOVERY_REQUIRED"):
         creation_plan(tmp_path, 2028, 2029)
     monkeypatch.setattr(service, "atomic_write_json", real_write)
-    result = recover_reconciliation(tmp_path)
-    assert result["recovered_years"] == [2027, 2028]
-    assert all(
-        json.loads((tmp_path / f"leave_years/{year}.json").read_text()) == original
-        for year, original in originals.items()
+    runner = CliRunner()
+    before = tree(tmp_path)
+    refused = runner.invoke(
+        app, ["add", "--date", "2027-02-01", "--category", "annual", "--used", "1", "--data-dir", str(tmp_path)]
     )
+    assert refused.exit_code != 0 and "carryover-reconcile --recover" in " ".join(refused.output.split())
+    wrong_recovery = runner.invoke(app, ["import-data", "--recover", "--data-dir", str(tmp_path)])
+    assert wrong_recovery.exit_code != 0 and "carryover-reconcile --recover" in wrong_recovery.output
+    assert tree(tmp_path) == before
+    result = runner.invoke(app, ["carryover-reconcile", "--recover", "--json", "--data-dir", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["recovered_years"] == [2027, 2028]
+    assert all((tmp_path / f"leave_years/{year}.json").read_bytes() == raw for year, raw in originals.items())
     assert recover_reconciliation(tmp_path)["action"] == "unchanged"
+
+
+def test_recovery_accepts_legacy_object_journal(tmp_path):
+    original, _ = store(tmp_path)
+    journal = tmp_path / "carryover-reconciliation.json"
+    journal.write_text(json.dumps({"state": "pending", "originals": {"2026": original}, "backups": []}))
+    (tmp_path / "leave_years/2026.json").write_text("{}")
+    assert recover_reconciliation(tmp_path)["recovered_years"] == [2026]
+    assert json.loads((tmp_path / "leave_years/2026.json").read_bytes()) == original
+    assert not journal.exists()
 
 
 def test_EDGE_023_unlinked_consumption_conflict_is_not_hidden(tmp_path):
