@@ -174,15 +174,35 @@ class PreferencesViewModel(
         }
     }
 
+    /** A draft edit invalidates any in-flight preview so a delayed response
+     * can never replace a newer draft (CR-R3). */
+    private fun invalidateInFlightPreview() {
+        if (_state.value.loading) {
+            requestId++
+            _state.update {
+                it.copy(
+                    loading = false,
+                    step = PreferencesStep.FORM,
+                    review = emptyList(),
+                    previewedFields = emptyMap(),
+                    previewedConfig = null,
+                    previewedBase = null,
+                )
+            }
+        }
+    }
+
     /** A text intent: the value is only submitted when it parses for the field. */
     fun onSetText(path: String, text: String) {
         if (path !in _state.value.fields) return
+        invalidateInFlightPreview()
         _state.update {
             it.copy(draft = it.draft + (path to JSONObject().put("op", "set").put("text", text)), error = null, stale = false)
         }
     }
 
     fun onSetFlag(path: String, enabled: Boolean) {
+        invalidateInFlightPreview()
         if (path !in _state.value.fields) return
         _state.update {
             it.copy(draft = it.draft + (path to JSONObject().put("op", "set").put("value", enabled)), error = null, stale = false)
@@ -190,6 +210,7 @@ class PreferencesViewModel(
     }
 
     fun onSetWorkdays(path: String, workdays: List<String>) {
+        invalidateInFlightPreview()
         if (path !in _state.value.fields) return
         val array = JSONArray()
         workdays.forEach { array.put(it) }
@@ -199,6 +220,7 @@ class PreferencesViewModel(
     }
 
     fun onUseDefault(path: String) {
+        invalidateInFlightPreview()
         if (path !in _state.value.fields) return
         _state.update {
             it.copy(draft = it.draft + (path to JSONObject().put("op", "use_default")), error = null, stale = false)
@@ -206,6 +228,7 @@ class PreferencesViewModel(
     }
 
     fun onNoCap(path: String) {
+        invalidateInFlightPreview()
         if (path !in _state.value.fields) return
         _state.update {
             it.copy(draft = it.draft + (path to JSONObject().put("op", "no_cap")), error = null, stale = false)
@@ -214,6 +237,7 @@ class PreferencesViewModel(
 
     /** Revert a touched field back to untouched. */
     fun onClearDraft(path: String) {
+        invalidateInFlightPreview()
         _state.update { it.copy(draft = it.draft - path, error = null, stale = false) }
     }
 

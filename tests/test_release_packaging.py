@@ -166,6 +166,33 @@ def test_nsis_payload_uses_exact_shared_install_and_remove_lists(tmp_path):
     assert script.index("FindFirst") < script.index("!insertmacro InstallPayload")
 
 
+def test_nsis_owned_directory_uses_numeric_attribute_comparison():
+    script = (ROOT / "installer/windows/UseOrLose.nsi").read_text()
+    assert re.search(r"IntOp \$1 \$1 & 0x410\s+\$\{If\} \$1 <> 0x10", script)
+    assert '!insertmacro CheckDirectories ""' in script
+    assert '!insertmacro CheckDirectories "un."' in script
+
+
+def test_nsis_shortcut_slots_use_matched_registry_records_and_targets():
+    script = (ROOT / "installer/windows/UseOrLose.nsi").read_text()
+    install = re.findall(r'!insertmacro InstallShortcut "([^"]+)" "([^"]+)" "([^"]+)"', script)
+    remove = re.findall(r'!insertmacro RemoveShortcut "([^"]+)" "([^"]+)" "([^"]+)" "([^"]+)"', script)
+    assert set(install) == {(f"{parent}\\{name}", exe, record) for parent, name, exe, record in remove}
+    assert len(install) == len(remove) == 4
+    # Setup only publishes to a vacant slot and records only a successful copy.
+    assert 'CreateShortcut "$PLUGINSDIR\\UseOrLose-shortcut.lnk" "$INSTDIR\\${EXE}"' in script
+    assert re.search(
+        r"CopyFileExW\(w r1, w r0, p 0, p 0, p 0, i 0x801\).*?\$\{If\} \$2 <> 0\s+WriteRegStr", script, re.S
+    )
+    # No literal-path deletion; the shared guard checks both the record and the target.
+    assert re.findall(r'^\s*Delete "([^"]+\.lnk)"', script, re.M) == [r"$PLUGINSDIR\UseOrLose-shortcut.lnk"]
+    assert re.search(
+        r'ReadRegStr .*?\$\{If\} \$0 == "\$\{DIRECTORY\}\\\$\{FILE\}".*?Call un.ReadShortcutTarget', script, re.S
+    )
+    assert re.search(r'\$\{If\} \$0 == "\$INSTDIR\\\$\{EXE\}"\s+Delete "\$\{DIRECTORY\}\\\$\{FILE\}"', script)
+    assert script.index('$0 == "UseOrLose-exact-payload-v1"') < script.index("ExecWait")
+
+
 @pytest.mark.parametrize("name", ["Uninstall.exe", "$INSTDIR.txt"])
 def test_nsis_payload_rejects_reserved_or_nonliteral_filenames(tmp_path, name):
     module = _load_packaging_module()

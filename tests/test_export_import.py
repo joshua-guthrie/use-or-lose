@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -84,6 +85,46 @@ def test_cli_backup_export_refuses_symlink_alias_into_store(tmp_path):
     before = tree(source)
     result = CliRunner().invoke(app, ["export-data", "--output", str(alias / "config.json"), "--data-dir", str(source)])
     assert result.exit_code != 0 and "outside the selected leave datastore" in result.output
+    assert tree(source) == before
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlink/.. path semantics")
+def test_cli_backup_export_resolves_symlink_before_dotdot(tmp_path):
+    source = tmp_path / "source"
+    _init_data_dir(source)
+    outside = tmp_path / "outside"
+    (outside / "nested").mkdir(parents=True)
+    alias = tmp_path / "alias"
+    into_store = tmp_path / "into_store"
+    try:
+        alias.symlink_to(outside / "nested", target_is_directory=True)
+        into_store.symlink_to(source / "leave_years", target_is_directory=True)
+    except OSError:
+        pytest.skip("Directory symlinks unavailable")
+
+    before = tree(source)
+    runner = CliRunner()
+    _invoke(runner, source, "export-data", "--output", str(alias / ".." / "source" / "backup.json"))
+    assert json.loads((outside / "source" / "backup.json").read_bytes())["schema_version"] == 1
+
+    result = runner.invoke(
+        app, ["export-data", "--output", str(into_store / ".." / "config.json"), "--data-dir", str(source)]
+    )
+    assert result.exit_code != 0 and "outside the selected leave datastore" in result.output
+    assert tree(source) == before
+
+
+def test_cli_backup_export_skips_json_directories(tmp_path):
+    source = tmp_path / "source"
+    _init_data_dir(source)
+    scratch = source / "holiday_cache" / "scratch.json"
+    scratch.mkdir()
+    (scratch / "note.txt").write_bytes(b"not datastore data")
+    before = tree(source)
+
+    archive = tmp_path / "backup.json"
+    _invoke(CliRunner(), source, "export-data", "--output", str(archive))
+    assert set(json.loads(archive.read_bytes())["holiday_cache"]) == {"federal_holidays_2026"}
     assert tree(source) == before
 
 

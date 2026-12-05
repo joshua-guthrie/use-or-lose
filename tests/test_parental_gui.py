@@ -1,11 +1,16 @@
 """Calendar labels, usage-only FMLA input and same-day grant/use editing."""
 
 import json
+import re
 
 import pytest
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from android_bridge_support import ROOT, cli, put_files
+from leave_year_support import tree
+from useorlose.accounting_settings import plan_accounting_settings
+from useorlose.locking import datastore_lock
+from useorlose.storage import write_json
 from useorlose_gui.backend import BackendOptions, UseOrLoseBackend
 from useorlose_gui.main_window import (
     CATEGORY_LABELS,
@@ -128,11 +133,8 @@ class _FakeEditDialog(QDialog):
     def exec(self):
         return QDialog.Accepted
 
-    def values(self):
-        return self._values
-
-    def comments(self):
-        return self._comments
+    def changes(self):
+        return self._values, self._comments
 
 
 class _RecordingPreviewDialog(QDialog):
@@ -148,11 +150,10 @@ class _RecordingPreviewDialog(QDialog):
         return QDialog.Accepted
 
 
-def _parental_window(monkeypatch, qtbot, tmp_path, *, seed_use=True):
+def _parental_window(monkeypatch, qtbot, tmp_path, *, ppl_hours="8"):
     put_files(tmp_path, _fixture_files())
     cli(tmp_path, "add", "--year", "2026", "--date", "2026-06-01", "--category", "ppl", "--earned", "480")
-    if seed_use:
-        cli(tmp_path, "add", "--year", "2026", "--date", "2026-07-01", "--category", "ppl", "--used", "8")
+    cli(tmp_path, "add", "--year", "2026", "--date", "2026-07-01", "--category", "ppl", "--used", ppl_hours)
     cli_executable = _backend_cli()
     if cli_executable is None:
         pytest.skip("use-or-lose backend executable unavailable on this runner")
@@ -175,6 +176,65 @@ def _parental_window(monkeypatch, qtbot, tmp_path, *, seed_use=True):
         staticmethod(lambda *args, **kwargs: (warnings.append(args), QMessageBox.Ok)[1]),
     )
     return backend, window, questions, warnings
+
+
+def test_calendar_edits_only_changed_groups_after_increment_change(qtbot, monkeypatch, tmp_path):
+    from datetime import date
+
+    _RecordingPreviewDialog.instances.clear()
+    backend, window, questions, warnings = _parental_window(monkeypatch, qtbot, tmp_path, ppl_hours="0.25")
+    year_path = tmp_path / "leave_years/2026.json"
+    before_settings = year_path.read_bytes()
+    config_path = tmp_path / "config.json"
+    config = json.loads(config_path.read_bytes())
+    assert config["defaults"].get("time_increment_hours", 0.25) == 0.25
+    settings = plan_accounting_settings(
+        config, {"defaults.time_increment_hours": {"op": "set", "value": 0.5}}, today=date(2026, 7, 1), ledgers={}
+    )
+    assert not settings.errors
+    with datastore_lock(tmp_path):
+        write_json(config_path, settings.updated_config)
+    assert year_path.read_bytes() == before_settings
+
+    day_date = "2026-07-01"
+
+    def load_day():
+        month = backend.run_json(["month", "--year", "2026", "--month", "7", "--json"], readonly=True)
+        return next(day for day in month["days"] if day["date"] == day_date)
+
+    def ppl_row_bytes(ledger_bytes):
+        for raw in re.findall(rb"^    \{\n.*?^    \}", ledger_bytes, re.M | re.S):
+            row = json.loads(raw)
+            if row.get("date") == day_date and row.get("category") == "ppl" and row.get("direction") == "used":
+                return raw
+        pytest.fail("Historical PPL use not found")
+
+    def edit_annual(dialog):
+        assert dialog.inputs["ppl"].value() == 0.25
+        if "annual" not in dialog.inputs:
+            dialog.add_category.setCurrentIndex(dialog.add_category.findData("annual"))
+            dialog._add_selected_category()
+        dialog.inputs["annual"].setValue(3)
+        return QDialog.Accepted
+
+    monkeypatch.setattr(DayEditDialog, "exec", edit_annual)
+    monkeypatch.setattr("useorlose_gui.main_window.SaveDayPreviewDialog", _RecordingPreviewDialog)
+    window.edit_day(load_day())
+
+    assert not questions and not warnings, warnings
+    assert _RecordingPreviewDialog.instances[-1].new_values == {"annual": -3.0}
+    assert _day_values_by_category(load_day())["annual"] == -3.0
+    assert ppl_row_bytes(year_path.read_bytes()) == ppl_row_bytes(before_settings)
+
+    def edit_ppl(dialog):
+        dialog.inputs["ppl"].setValue(0.75)
+        return QDialog.Accepted
+
+    before_refusal = tree(tmp_path)
+    monkeypatch.setattr(DayEditDialog, "exec", edit_ppl)
+    window.edit_day(load_day())
+    assert len(warnings) == 1 and "INVALID_PARENTAL_HOURS" in str(warnings[0])
+    assert tree(tmp_path) == before_refusal
 
 
 def test_calendar_backend_parental_review_and_reopen(qtbot, monkeypatch, tmp_path):

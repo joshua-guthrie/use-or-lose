@@ -350,6 +350,10 @@ class DayEditDialog(QDialog):
             if not _nonzero(current):
                 continue
             form.addRow(label, self._input_row(category, current, comments.get(category, "")))
+        # Compare against the actual displayed fields, not the raw totals:
+        # displaying a historical value at spin-box precision is not an edit.
+        self._initial_values = self.values()
+        self._initial_comments = self.comments()
         self.add_category = QComboBox()
         for category, (_, label) in CATEGORY_LABELS.items():
             if category not in self.inputs:
@@ -431,6 +435,17 @@ class DayEditDialog(QDialog):
 
     def comments(self) -> dict[str, str]:
         return {category: widget.text().strip() for category, widget in self.comment_inputs.items()}
+
+    def changes(self) -> tuple[dict[str, float], dict[str, str]]:
+        """Collect only changed groups; zero on an existing row means remove it."""
+        comments = self.comments()
+        changed = {
+            category: value
+            for category, value in self.values().items()
+            if value != self._initial_values.get(category, 0.0)
+            or (value != 0.0 and comments[category] != self._initial_comments.get(category, ""))
+        }
+        return changed, {category: comments[category] for category in changed}
 
 
 class SaveDayPreviewDialog(QDialog):
@@ -2003,10 +2018,11 @@ class MainWindow(QMainWindow):
         dialog = DayEditDialog(day, self)
         if dialog.exec() != QDialog.Accepted:
             return
-        values = dialog.values()
+        # Freeze the form delta for both preview and replay. Comparing against
+        # a later CLI read could turn an untouched field into an overwrite.
+        values, comments = dialog.changes()
         if not values:
             return
-        comments = dialog.comments()
         try:
             preview_payload = self.backend.preview_set_day(str(day["date"]), values, comments=comments)
         except BackendError as exc:

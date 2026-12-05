@@ -41,7 +41,7 @@ def import_path(base: Path, key: str) -> Path:
     return path
 
 
-def read_store(base: Path) -> tuple[dict[str, dict], str]:
+def read_store(base: Path, *, for_export: bool = False) -> tuple[dict[str, dict], str]:
     from .importing import canonical_json
 
     check_pending_import(base)
@@ -55,7 +55,11 @@ def read_store(base: Path) -> tuple[dict[str, dict], str]:
         folder = base / directory
         if folder.is_symlink():
             raise AccountingError("INVALID_PATH", "Import destination must be inside the selected datastore")
-        paths.extend(sorted(folder.glob("*.json")))
+        for path in sorted(folder.glob("*.json")):
+            # Archives include only files. Import plans still check occupied
+            # slots, and both readers reject symlinks rather than following them.
+            if not for_export or path.is_symlink() or path.is_file():
+                paths.append(path)
     for path in paths:
         if not path.exists() and not path.is_symlink():
             continue

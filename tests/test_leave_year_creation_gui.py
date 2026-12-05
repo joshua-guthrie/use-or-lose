@@ -400,11 +400,8 @@ def test_confirmed_future_year_resumes_the_original_calendar_edit(qtbot, monkeyp
         def exec(self):
             return QDialog.Accepted
 
-        def values(self):
-            return {"annual": -3}
-
-        def comments(self):
-            return {"annual": "Synthetic test leave"}
+        def changes(self):
+            return {"annual": -3}, {"annual": "Synthetic test leave"}
 
     class Review:
         def __init__(self, *_args):

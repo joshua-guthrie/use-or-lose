@@ -15,11 +15,9 @@ def external_export_destination(path: Path | str, data_dir: Path | str | None = 
     selected = Path(data_dir).expanduser() if data_dir else get_default_data_dir()
     store = selected.resolve()
     destination = path.parent.resolve() / path.name
-    if (
-        Path(os.path.abspath(path)).is_relative_to(Path(os.path.abspath(selected)))
-        or destination.is_relative_to(store)
-        or destination.resolve().is_relative_to(store)
-    ):
+    # Resolve symlinks before interpreting '..'. Check the output slot and
+    # not just its target: an in-store link to an external file is not safe.
+    if destination.is_relative_to(store) or destination.resolve().is_relative_to(store):
         raise ValueError("Choose an export location outside the selected leave datastore.")
     if destination.is_symlink():
         raise ValueError("Choose an export filename that is not a symbolic link.")

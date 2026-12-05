@@ -76,6 +76,28 @@ def test_day_edit_dialog_returns_comments_for_existing_and_new_rows():
     assert dialog.comments() == {"annual": "Updated appointment", "credit": "Late night"}
 
 
+def test_day_edit_delta_uses_displayed_baseline_and_includes_deletion_or_comment_change():
+    _application()
+    dialog = DayEditDialog(
+        {
+            "date": "2026-07-08",
+            "entries": [
+                {"category": "ppl", "hours": 0.375, "direction": "used"},
+                {"category": "annual", "hours": 4, "direction": "used", "description": "Appointment"},
+                {"category": "sick", "hours": 2, "direction": "used", "description": "Original comment"},
+            ],
+        }
+    )
+    dialog.add_category.setCurrentIndex(dialog.add_category.findData("credit"))
+    dialog._add_selected_category()
+    dialog.comment_inputs["credit"].setText("Ignored on a new zero-hour row")
+    assert dialog.changes() == ({}, {})
+
+    dialog.inputs["annual"].setValue(0)
+    dialog.comment_inputs["sick"].clear()
+    assert dialog.changes() == ({"annual": 0, "sick": -2}, {"annual": "Appointment", "sick": ""})
+
+
 def test_save_day_preview_dialog_lists_existing_and_new_values_without_signs():
     _application()
     dialog = SaveDayPreviewDialog(
@@ -140,11 +162,8 @@ def test_edit_day_requires_preview_confirmation(monkeypatch):
         def exec(self):
             return 1
 
-        def values(self):
-            return self._values
-
-        def comments(self):
-            return self._comments
+        def changes(self):
+            return self._values, self._comments
 
     class FakePreviewDialog:
         def __init__(self, day, existing_values, new_values, parent=None):

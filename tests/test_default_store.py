@@ -44,7 +44,8 @@ def default_parent(monkeypatch, tmp_path, *, home_root=None):
 
 
 def probe_instrument(monkeypatch, within: Path):
-    """Record filesystem calls touching a sentinel name inside `within`."""
+    """Record filesystem calls touching a sentinel name inside `within`, and
+    any enumeration of `within` itself."""
     seen = []
 
     def match(path):
@@ -83,14 +84,31 @@ def probe_instrument(monkeypatch, within: Path):
         for sentinel in SENTINELS:
             if sentinel in match(path):
                 seen.append(("listdir", os.fspath(path), sentinel))
+        raw_path = os.fspath(path)
+        if Path(raw_path).is_absolute():
+            try:
+                Path(raw_path).relative_to(within)
+                if Path(raw_path) == within:
+                    seen.append(("listdir-parent", raw_path, ""))
+            except ValueError:
+                pass
         return original_listdir(path)
 
     monkeypatch.setattr(os, "listdir", listdir)
-    monkeypatch.setattr(
-        os,
-        "scandir",
-        record("scandir")(os.scandir),
-    )
+    original_scandir = os.scandir
+
+    def scandir(path="."):
+        raw_path = os.fspath(path)
+        if Path(raw_path).is_absolute():
+            try:
+                Path(raw_path).relative_to(within)
+                if Path(raw_path) == within:
+                    seen.append(("scandir-parent", raw_path, ""))
+            except ValueError:
+                pass
+        return original_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
     builtins_open = builtins.open
 
     def open_tracked(file, *args, **kwargs):
@@ -128,6 +146,8 @@ class TestNoDetection:
         payload = json.loads(listed.output)
         assert any(row["leave_year"] == 2026 for row in payload["years"])
         assert not seen, f"filesystem probed a former-name path: {seen}"
+        scans = [entry for entry in seen if entry[0] in ("listdir-parent", "scandir-parent")]
+        assert not scans, f"parent directory was enumerated during selection: {scans}"
 
     def test_empty_default_reports_no_years_and_creates_nothing(self, monkeypatch, tmp_path):
         parent = default_parent(monkeypatch, tmp_path)
@@ -167,7 +187,7 @@ class TestNoDetection:
         assert created.exit_code == 0, created.output
         assert (parent / "use-or-lose" / "leave_years" / "2026.json").is_file()
         assert not seen, f"former-name probe or parent scan during a first write: {seen}"
-        scans = [entry for entry in seen if entry[0] in ("listdir", "scandir")]
+        scans = [entry for entry in seen if entry[0] in ("listdir-parent", "scandir-parent")]
         assert not scans, f"parent directory was enumerated during selection: {scans}"
 
     def test_select_store_returns_the_current_leaf_only(self, monkeypatch, tmp_path):
@@ -255,7 +275,19 @@ class TestLeafLockAndRecovery:
         )
         assert holder.stdout.readline().strip() == "ready"
         contender = subprocess.Popen(
-            [sys.executable, "-m", "useorlose.cli", "years", "--json"],
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys\n"
+                    "from typer.testing import CliRunner\n"
+                    "from useorlose.cli import app\n"
+                    "print('entering', flush=True)\n"
+                    "result = CliRunner().invoke(app, ['years', '--json'])\n"
+                    "sys.stdout.write(result.output)\n"
+                    "sys.exit(result.exit_code)\n"
+                ),
+            ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -266,7 +298,9 @@ class TestLeafLockAndRecovery:
                 "USE_OR_LOSE_MCP_DATA_DIR": "",
             },
         )
-        # The contender deterministically waits while the gate is held.
+        # The contender signals immediately before entering the gate; it must
+        # then deterministically wait while the holder owns it.
+        assert contender.stdout.readline().strip() == "entering"
         time.sleep(1.0)
         assert contender.poll() is None, "contender did not wait for the namespace gate"
         release.touch()
@@ -292,15 +326,18 @@ class TestRouting:
         assert [row["leave_year"] for row in json.loads(listed.output)["years"]] == [2028]
         assert sorted(path.name for path in (parent / "mcp").iterdir()) == ["config.json", "leave_years"]
 
-    def test_store_independent_commands_never_select(self, monkeypatch, tmp_path):
+    def test_store_independent_commands_never_enter_the_gate(self, monkeypatch, tmp_path):
         default_parent(monkeypatch, tmp_path)
         calls = []
 
         def explode(*args, **kwargs):
             calls.append(args)
-            raise AssertionError("store-independent command entered the store selector")
+            raise AssertionError("store-independent command entered the store gate")
 
-        monkeypatch.setattr(default_store, "select_store", explode)
+        import useorlose.locking as locking_module
+
+        monkeypatch.setattr(default_store, "store_namespace", explode)
+        monkeypatch.setattr(locking_module, "store_namespace", explode)
         for args in (
             ("--help",),
             ("help",),

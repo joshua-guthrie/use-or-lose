@@ -113,6 +113,7 @@ class PreferencesViewModelTest {
         var config: JSONObject = baseConfig()
         var latestChanges: JSONObject? = null
         var failOnPreview: CoreError? = null
+        var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
         override suspend fun settingsView(store: StoreFiles): MaintenanceResult =
             MaintenanceResult(emptyMap(), viewJson(config))
@@ -122,6 +123,7 @@ class PreferencesViewModelTest {
             changes: JSONObject,
             today: LocalDate,
         ): MaintenanceResult {
+            gate?.await()
             failOnPreview?.let { throw it }
             latestChanges = changes
             val updated = JSONObject(config.toString())
@@ -360,5 +362,32 @@ class PreferencesViewModelTest {
         // The dirty intent survives for a fresh review against reloaded fields.
         assertTrue(state.draft.containsKey("rules.annual.carryover_limit_hours"))
         assertTrue(state.viewedBase != viewedBase)
+    }
+    @Test
+    fun draftEditDuringPreviewInvalidatesTheResponse() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val settings = FakeSettings().apply {
+            gate = kotlinx.coroutines.CompletableDeferred()
+        }
+        val vm = viewModel(coordinator, settings)
+        vm.begin()
+        vm.awaitIdle()
+
+        vm.onSetText("rules.annual.carryover_limit_hours", "360")
+        vm.onPreview()
+        // The preview is suspended on the gate; editing the draft must
+        // invalidate the in-flight response (CR-R3).
+        vm.onSetText("rules.annual.carryover_limit_hours", "400")
+        assertFalse(vm.state.value.loading)
+        settings.gate?.complete(Unit)
+        vm.awaitIdle()
+
+        val state = vm.state.value
+        assertEquals(PreferencesStep.FORM, state.step)
+        assertNull(state.previewedConfig)
+        val intent = state.draft.getValue("rules.annual.carryover_limit_hours")
+        assertEquals("set", intent.getString("op"))
+        assertEquals("400", intent.getString("text"))
     }
 }

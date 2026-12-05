@@ -293,7 +293,7 @@ def export_data(
     from ..import_storage import build_archive
 
     output = external_export_destination(output, base)
-    files, _ = read_store(base)
+    files, _ = read_store(base, for_export=True)
     archive = build_archive(files, source_label=str(base), exported_at=_datetime.now().isoformat())
 
     output.parent.mkdir(parents=True, exist_ok=True)
