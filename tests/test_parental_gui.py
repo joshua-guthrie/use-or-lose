@@ -1,10 +1,25 @@
 """Calendar labels, usage-only FMLA input and same-day grant/use editing."""
 
+import pytest
+
 import json
 
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from android_bridge_support import ROOT, cli, put_files
+
+def _backend_cli():
+    """The real use-or-lose CLI: the runner's installed script first (CI),
+    the repository venv as the local fallback."""
+    from pathlib import Path
+    from shutil import which
+
+    found = which("use-or-lose")
+    if found:
+        return Path(found)
+    candidate = ROOT / ".venv/bin/use-or-lose"
+    return candidate if candidate.is_file() else None
+
 from useorlose_gui.backend import BackendOptions, UseOrLoseBackend
 from useorlose_gui.main_window import (
     CATEGORY_LABELS,
@@ -139,8 +154,11 @@ def _parental_window(monkeypatch, qtbot, tmp_path, *, seed_use=True):
     cli(tmp_path, "add", "--year", "2026", "--date", "2026-06-01", "--category", "ppl", "--earned", "480")
     if seed_use:
         cli(tmp_path, "add", "--year", "2026", "--date", "2026-07-01", "--category", "ppl", "--used", "8")
+    cli_executable = _backend_cli()
+    if cli_executable is None:
+        pytest.skip("use-or-lose backend executable unavailable on this runner")
     backend = UseOrLoseBackend(
-        BackendOptions(useorlose_path=str(ROOT / ".venv/bin/use-or-lose"), data_dir=str(tmp_path))
+        BackendOptions(useorlose_path=str(cli_executable), data_dir=str(tmp_path))
     )
     monkeypatch.setattr(MainWindow, "_backend", lambda self: backend)
     monkeypatch.setattr(MainWindow, "refresh", lambda self: None)

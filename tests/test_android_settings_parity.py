@@ -6,6 +6,21 @@ import json
 from datetime import date
 
 from android_bridge_support import ROOT, bridge_call, put_files
+
+def _backend_cli():
+    """The real use-or-lose CLI: the runner's installed script first (CI),
+    the repository venv as the local fallback."""
+    from pathlib import Path
+    from shutil import which
+
+    found = which("use-or-lose")
+    if found:
+        return Path(found)
+    candidate = ROOT / ".venv/bin/use-or-lose"
+    return candidate if candidate.is_file() else None
+
+import pytest
+
 from useorlose.accounting_settings import accounting_settings_view, plan_accounting_settings
 from useorlose.storage import dump_store_json
 from useorlose_gui.backend import BackendOptions, UseOrLoseBackend
@@ -105,8 +120,11 @@ def test_calendar_gui_reopens_bridge_settings_and_ledgers(tmp_path, qtbot, monke
         if path.is_file()
     }
 
+    cli_executable = _backend_cli()
+    if cli_executable is None:
+        pytest.skip("use-or-lose backend executable unavailable on this runner")
     backend = UseOrLoseBackend(
-        BackendOptions(useorlose_path=str(ROOT / ".venv/bin/use-or-lose"), data_dir=str(tmp_path))
+        BackendOptions(useorlose_path=str(cli_executable), data_dir=str(tmp_path))
     )
     monkeypatch.setattr(MainWindow, "_backend", lambda self: backend)
     window = MainWindow()
