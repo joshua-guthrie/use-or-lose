@@ -67,7 +67,45 @@ developer-facing; leave unless told otherwise.
 
 Status: items 1 and 3–6 landed in `a0a5199` (full desktop check 1307
 passed / 5 skipped). Item 2 moves to the nightly resume plan below — the
-owner wants the remaining code edits in the 2 AM workload.
+owner wants the remaining code edits in the 2 AM workload. The review also
+found a related code bug for the same workload: the shipped CLI help text
+(`src/useorlose/cli_app.py` lines 216–224) still advertises
+`holidays generate/fetch/list/import-ics` with `--source`, while the
+runtime has been `--action generate|list|import-ics` since the rename.
+The wiki now documents the runtime form; the help text fix (or a decision
+to restore subcommands) is queued below with the runtime-warning item.
+
+## Wiki review pass (night, December 5, 2026)
+
+The owner asked for a full review of the wiki with the findings
+implemented. Every page was checked against the supported 1.1.1 release
+and the live CLI, all internal links and anchors (0 broken), all external
+URLs (0 failures), and zero FedLeave references remain. Fixed and pushed
+as wiki revision `8c16d9b` (recorded as specification implementation
+record item 13):
+
+- `holidays` is one command with `--action generate|list|import-ics`;
+  the reference's subcommand synopses, the non-existent `fetch`, and the
+  duplicated raw dumps were corrected, and the CLI manual's chapter 7
+  examples now use the `--action` form (the old examples failed on the
+  release).
+- MCP catalog corrected against the release inventory: 33 tools in 1.1.1
+  including `use_or_lose_version`, the `use-or-loose` alias, and
+  `use_or_lose_help`; `use_or_lose_carryover_status` is master-only
+  (arrives after 1.1.1).
+- Admin pages: Android development status updated to the I01–I20 board
+  plus rows 6–9/terminology; desktop suite count refreshed; three broken
+  `docs/*` links pointed at the repository files; duplicate heading
+  removed.
+- Worked CLI examples replayed against the live CLI and verified
+  (188.50 / 228.00 as of 2026-07-01, pay period 5 closing 146.50,
+  `set-day` requires `--authoritative`, `correct --search-*`).
+
+The desktop screenshot capture pass (the owner's denser annotated
+standard) needs the 1.1.1 bundle; the host currently has 1.1.0 installed.
+Installing 1.1.1 with the documented bootstrap and running the capture
+pass is the next wiki item, then the remaining review of the Desktop
+manual's GUI labels against the released bundle.
 
 ## Nightly resume plan (start after the Sol window resets, ~2 AM, December 6, 2026)
 
@@ -99,6 +137,13 @@ work below was parked until the window resets. Resume in this order:
    (`src/useorlose/default_store.py` lines 248, 628) so it never prints
    the old name, then coder implements it with the ADOPT test updates.
    Items 1 and 3–6 landed in `a0a5199`.
+6. Fix the shipped CLI help text for `holidays`
+   (`src/useorlose/cli_app.py` lines 216–224): it advertises
+   `holidays generate/fetch/list/import-ics` with `--source`, while the
+   runtime has been `--action generate|list|import-ics` since the rename.
+   Decide (planner/owner) whether to fix the help text or restore
+   subcommands, then update the pinned tests. The wiki already documents
+   the runtime form (`8c16d9b`).
 
 State at stop: `master` pushed at `8f2e289`; GitHub CI green on the last
 runs. All owner decisions are recorded in the row briefs' "Owner
