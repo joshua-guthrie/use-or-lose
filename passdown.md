@@ -21,8 +21,11 @@ fresh `core.autocrlf=true` clone keeps all 41 fixture JSONs byte-identical
 review: **Pass, no findings**
 ([I19 review](android/reviews/code/I19.md#windows-ci-repair-follow-up-december-4-2026),
 [QA](android/qa/reports/I19.md#windows-ci-repair-follow-up-december-4-2026)).
-Next: owner push authorization, then confirm both CI test jobs and the
-quality job green; SC1-GATE-09 and installed SC4 evidence stay separate.
+Pushed with owner authorization and closed green on
+[CI run 47464276455](https://github.com/joshua-guthrie/use-or-lose/actions/runs/47464276455):
+Windows 1244 passed / 68 skipped (the one intended new skip is the
+SC1-GATE-09 harness self-check), Ubuntu and the quality job green.
+SC1-GATE-09 and installed SC4 evidence stay separate.
 
 ## SC1 cutover exclusion design (December 4, 2026)
 
