@@ -13,8 +13,10 @@ from __future__ import annotations
 import json
 import math
 from copy import deepcopy
+from dataclasses import asdict, dataclass
+from datetime import date, datetime
 
-from useorlose.cross_year import AccountingError
+from useorlose.cross_year import AccountingError, read_explicit_ancestors, read_snapshot_year
 from useorlose.editing import (
     append_entry,
     correct_entry,
@@ -22,8 +24,10 @@ from useorlose.editing import (
     is_editable_day_row,
     is_effective_day_row,
     is_protected,
+    parse_write_timestamp,
     replace_day_group,
 )
+from useorlose.parental import check_parental_write
 from useorlose.read_api import dated_balance
 from useorlose.storage import dump_store_json
 from useorlose.transaction_model import TRANSACTION_CATEGORIES, TRANSACTION_DIRECTIONS
@@ -98,6 +102,64 @@ def _editable(tx: dict) -> bool:
     return is_editable_day_row(tx, protected_sources=_PROTECTED_SOURCES)
 
 
+@dataclass(frozen=True)
+class ReviewInputs:
+    year: int
+    original: dict
+    config: dict | None
+    linked_years: dict[int, dict]
+    review_id: str | None
+    timestamp: str
+    today: date
+
+
+def _review_inputs(body: dict) -> ReviewInputs:
+    year = _require_int(body, "year")
+    files = body.get("files")
+    if not isinstance(files, dict) or any(not isinstance(text, str) for text in files.values()):
+        raise EditRequestError("INVALID_REQUEST", "files", "files must map store file names to JSON strings.")
+    try:
+        original = read_snapshot_year(files, year)
+        linked_years = read_explicit_ancestors(original, lambda ancestor: read_snapshot_year(files, ancestor))
+    except AccountingError as exc:
+        raise EditRequestError(exc.code, "year", str(exc).partition(": ")[2]) from exc
+    config = json.loads(files["config.json"]) if "config.json" in files else None
+    if "config.json" in files and not isinstance(config, dict):
+        raise EditRequestError("INVALID_REQUEST", "config", "config.json must decode to a JSON object.")
+    review_id, timestamp = body.get("review_id"), body.get("write_timestamp")
+    if review_id is None and timestamp is None:
+        timestamp = datetime.now().isoformat()
+    elif not isinstance(review_id, str) or not isinstance(timestamp, str):
+        raise EditRequestError(
+            "INVALID_REQUEST", "review_id", "review_id and write_timestamp must be supplied together."
+        )
+    try:
+        today = parse_write_timestamp(timestamp).date()
+    except ValueError as exc:
+        raise EditRequestError("INVALID_REQUEST", "write_timestamp", str(exc)) from exc
+    return ReviewInputs(year, original, config, linked_years, review_id, timestamp, today)
+
+
+def _review_output(inputs: ReviewInputs, ledger: dict, preview: dict) -> tuple[dict, dict]:
+    decision = check_parental_write(
+        inputs.original,
+        ledger,
+        config=inputs.config,
+        linked_years=inputs.linked_years,
+        today=inputs.today,
+        expected_review_id=inputs.review_id,
+        acknowledged_review_id=inputs.review_id,
+    )
+    if decision.hard_blocks:
+        issue = decision.hard_blocks[0]
+        raise EditRequestError(issue.code, issue.field, issue.message)
+    preview.update(review_id=decision.review_id, write_timestamp=inputs.timestamp, questions=[])
+    if decision.ledger is None:
+        preview["questions"] = [asdict(question) for question in decision.questions]
+        return {}, preview
+    return {f"leave_years/{inputs.year}.json": dump_store_json(decision.ledger)}, preview
+
+
 def _day_options(body: dict) -> tuple[dict, dict]:
     _, ledger = _parse_ledger(body)
     date = _require_str(body, "date")
@@ -119,7 +181,9 @@ def _day_options(body: dict) -> tuple[dict, dict]:
 
 def _edit_day(body: dict) -> tuple[dict, dict]:
     """Replace one ordinary category+direction group on a date (set-day semantics)."""
-    year, ledger = _parse_ledger(body)
+    inputs = _review_inputs(body)
+    year = inputs.year
+    ledger = deepcopy(inputs.original)
     date = _require_str(body, "date")
     category = _require_str(body, "category")
     direction = _require_str(body, "direction")
@@ -184,10 +248,10 @@ def _edit_day(body: dict) -> tuple[dict, dict]:
         comment=comment,
         match_direction=direction,
         protected_sources=_PROTECTED_SOURCES,
+        write_timestamp=inputs.timestamp,
     )
 
     before = sum(float(tx.get("hours", 0.0)) for tx in editable)
-    files = {f"leave_years/{year}.json": dump_store_json(ledger)}
     preview = {
         "kind": "edit_day",
         "year": year,
@@ -201,12 +265,14 @@ def _edit_day(body: dict) -> tuple[dict, dict]:
         "comment": outcome["comment"],
         "protected_rows": [dict(tx) for tx in protected],
     }
-    return files, preview
+    return _review_output(inputs, ledger, preview)
 
 
 def _add_entry(body: dict) -> tuple[dict, dict]:
     """Append one ordinary entry (desktop add semantics)."""
-    year, ledger = _parse_ledger(body)
+    inputs = _review_inputs(body)
+    year = inputs.year
+    ledger = deepcopy(inputs.original)
     date = _require_str(body, "date")
     category = _require_str(body, "category")
     direction = _require_str(body, "direction")
@@ -227,8 +293,8 @@ def _add_entry(body: dict) -> tuple[dict, dict]:
         comment=description,
         status=status,
         source="manual",
+        write_timestamp=inputs.timestamp,
     )
-    files = {f"leave_years/{year}.json": dump_store_json(ledger)}
     preview = {
         "kind": "add_entry",
         "year": year,
@@ -240,7 +306,7 @@ def _add_entry(body: dict) -> tuple[dict, dict]:
         "status": status,
         "created_transaction_ids": [row_id],
     }
-    return files, preview
+    return _review_output(inputs, ledger, preview)
 
 
 def _correction_direction_choices(target: dict | None) -> list[str]:

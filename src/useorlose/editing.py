@@ -12,6 +12,7 @@ direction only). ``append_entry`` reproduces the CLI's ``add`` row append.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import date as _date
 from datetime import datetime
@@ -31,6 +32,12 @@ from .ledger import (
 )
 from .transaction_effects import transaction_is_effective
 from .transaction_model import Transaction
+
+
+def parse_write_timestamp(value: str) -> datetime:
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?", value):
+        raise ValueError("write_timestamp must be a local ISO datetime with seconds and no UTC offset.")
+    return datetime.fromisoformat(value)
 
 
 def is_protected(tx: Mapping[str, Any], *, protected_sources: set[str] | None = None) -> bool:
@@ -62,6 +69,7 @@ def replace_day_group(
     source: str = "set-day",
     match_direction: str | None = None,
     protected_sources: set[str] | None = None,
+    write_timestamp: str | None = None,
 ) -> dict[str, Any]:
     """Replace matching day entries with one new row (none when hours is 0).
 
@@ -103,6 +111,7 @@ def replace_day_group(
             status=status,
             source=source,
             existing_ids=existing_ids,
+            write_timestamp=write_timestamp,
         )
         add_transaction_to_leave_year(ledger, row)
         created_ids.append(row.id)
@@ -409,6 +418,7 @@ def append_entry(
     status: str = "planned",
     source: str = "manual",
     existing_ids: list[str] | None = None,
+    write_timestamp: str | None = None,
 ) -> str:
     """Append one ordinary entry and return the created transaction id."""
     transactions = ledger.setdefault("transactions", [])
@@ -422,6 +432,7 @@ def append_entry(
         status=status,
         source=source,
         existing_ids=ids,
+        write_timestamp=write_timestamp,
     )
     add_transaction_to_leave_year(ledger, row)
     return row.id

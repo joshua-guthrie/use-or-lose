@@ -168,6 +168,32 @@ def _initialization(ledger: dict) -> dict:
     return metadata
 
 
+def explicit_predecessor(ledger: dict) -> int | None:
+    metadata = _initialization(ledger)
+    if metadata.get("mode", metadata.get("method")) != "carryover":
+        return None
+    source = metadata["source_leave_year"]
+    year = ledger["leave_year"]
+    if source != year - 1:
+        raise AccountingError("SOURCE_NOT_CONTIGUOUS", f"Invalid predecessor {source} for {year}")
+    return source
+
+
+def read_explicit_ancestors(target: dict, read_year: Callable[[int], dict]) -> dict[int, dict]:
+    """Read only the explicit chain, nearest ancestor first, retaining raw objects."""
+    ancestors = {}
+    while (year := explicit_predecessor(target)) is not None:
+        try:
+            target = ancestors[year] = read_year(year)
+        except AccountingError as exc:
+            if exc.code == "MISSING_SOURCE_YEAR":
+                raise AccountingError(
+                    exc.code, "History incomplete: PPL/FMLA availability cannot be verified. " + str(exc)
+                ) from exc
+            raise
+    return ancestors
+
+
 def _require_no_pending_reconciliation(base: Path) -> None:
     if (base / "carryover-reconciliation.json").exists():
         raise AccountingError("RECOVERY_REQUIRED", "Interrupted reconciliation; run carryover-reconcile --recover")
@@ -183,7 +209,12 @@ def resolve_snapshot(
 
 
 def resolve_snapshot_from(
-    read_year: Callable[[int], dict], year: int, config: dict, *, cache: dict[int, Snapshot] | None = None
+    read_year: Callable[[int], dict],
+    year: int,
+    config: dict,
+    *,
+    cache: dict[int, Snapshot] | None = None,
+    today: date | None = None,
 ) -> Snapshot:
     """Resolve a leave year against stored or proposed ledgers supplied by the caller."""
     cache = {} if cache is None else cache
@@ -193,15 +224,12 @@ def resolve_snapshot_from(
     rules = effective_rules(config)
     ledger = deepcopy(raw)
     remove_legacy_transaction_history(ledger)
-    metadata = _initialization(ledger)
+    source_year = explicit_predecessor(ledger)
     warnings = []
     entitlement_history = []
-    if metadata.get("mode", metadata.get("method")) == "carryover":
-        source_year = metadata["source_leave_year"]
-        if source_year != year - 1:
-            raise AccountingError("SOURCE_NOT_CONTIGUOUS", f"Invalid predecessor {source_year} for {year}")
+    if source_year is not None:
         try:
-            source = resolve_snapshot_from(read_year, source_year, config, cache=cache)
+            source = resolve_snapshot_from(read_year, source_year, config, cache=cache, today=today)
         except AccountingError as exc:
             if exc.code == "MISSING_SOURCE_YEAR":
                 raise AccountingError(
@@ -212,7 +240,7 @@ def resolve_snapshot_from(
 
         entitlement_history = history(source)
         warnings.extend(source.warnings)
-        if metadata.get("source_fingerprint") != source_fingerprint(source, config):
+        if ledger["initialization"].get("source_fingerprint") != source_fingerprint(source, config):
             derived, _ = derive_carryover(source, year, config, pay_periods=ledger.get("pay_period_count"))
             ledger = replace_generated(ledger, derived, config, allow_parental_conflicts=True)
             warnings.append(
@@ -241,7 +269,7 @@ def resolve_snapshot_from(
     from .parental import validate_parental_state
 
     try:
-        validate_parental_state(snapshot, config)
+        validate_parental_state(snapshot, config, today=today)
     except ValueError as exc:
         snapshot.warnings.append({"code": "INVALID_PARENTAL_HISTORY", "message": str(exc)})
     cache[year] = deepcopy(snapshot)

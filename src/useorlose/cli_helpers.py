@@ -153,7 +153,12 @@ def read_snapshot_payload(year: int, data_dir: Path | None = None) -> dict[str, 
     return result
 
 
-def resolve_leave_year_for_date(transaction_date: str, data_dir: Path | None = None) -> tuple[int, dict[str, Any]]:
+def resolve_leave_year_for_date(
+    transaction_date: str,
+    data_dir: Path | None = None,
+    *,
+    raw: bool = False,
+) -> tuple[int, dict[str, Any]]:
     """Find and load the leave year whose inclusive bounds contain a date."""
     base = get_default_data_dir(data_dir)
     year_dir = base / "leave_years"
@@ -165,18 +170,19 @@ def resolve_leave_year_for_date(transaction_date: str, data_dir: Path | None = N
         if not path.is_file() or path.suffix != ".json":
             continue
         leave_year = load_json(path)
-        remove_legacy_transaction_history(leave_year)
-        try:
-            config = load_config(data_dir)
-        except FileNotFoundError:
-            config = None
         try:
             start = parse_iso_date(str(leave_year.get("leave_year_start", "")))
             end = parse_iso_date(str(leave_year.get("leave_year_end", "")))
         except ValueError:
             continue
         if start <= target <= end:
-            synchronize_expirations(leave_year, config)
+            if not raw:
+                remove_legacy_transaction_history(leave_year)
+                try:
+                    config = load_config(data_dir)
+                except FileNotFoundError:
+                    config = None
+                synchronize_expirations(leave_year, config)
             return int(leave_year.get("leave_year", path.stem)), leave_year
 
     raise FileNotFoundError(f"No leave year contains date {transaction_date}")

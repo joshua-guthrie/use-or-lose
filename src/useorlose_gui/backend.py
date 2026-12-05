@@ -322,6 +322,28 @@ class UseOrLoseBackend:
             raise BackendError("useorlose returned an unexpected transaction list payload.")
         return [item for item in transactions if isinstance(item, dict)]
 
+    def _set_day_args(
+        self,
+        day: str,
+        values: dict[str, float],
+        comments: dict[str, str] | None = None,
+    ) -> list[str]:
+        args = ["set-day", "--date", day, "--authoritative", "--json"]
+        for category, value in values.items():
+            option = f"--{category.replace('_', '-')}"
+            args.extend([option, _format_number(value)])
+            if comments is not None:
+                args.extend([f"{option}-comment", comments.get(category, "")])
+        return args
+
+    def preview_set_day(
+        self,
+        day: str,
+        values: dict[str, float],
+        comments: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        return self.run_json([*self._set_day_args(day, values, comments), "--preview"], readonly=True)
+
     def set_day(
         self,
         day: str,
@@ -329,15 +351,16 @@ class UseOrLoseBackend:
         comments: dict[str, str] | None = None,
         *,
         acknowledge_fmla_overlap: bool = False,
+        expected_review_id: str | None = None,
+        write_timestamp: str | None = None,
     ) -> dict[str, Any]:
-        args = ["set-day", "--date", day, "--authoritative", "--json"]
+        args = self._set_day_args(day, values, comments)
         if acknowledge_fmla_overlap:
             args.append("--acknowledge-fmla-overlap")
-        for category, value in values.items():
-            option = f"--{category.replace('_', '-')}"
-            args.extend([option, _format_number(value)])
-            if comments is not None:
-                args.extend([f"{option}-comment", comments.get(category, "")])
+        if expected_review_id is not None:
+            args.extend(["--expected-review-id", expected_review_id])
+        if write_timestamp is not None:
+            args.extend(["--write-timestamp", write_timestamp])
         return self.run_json(args)
 
     def _creation_args(

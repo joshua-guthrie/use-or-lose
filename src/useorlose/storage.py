@@ -6,7 +6,7 @@ import json
 import os
 import shutil
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -138,11 +138,25 @@ def remove_legacy_transaction_history(data: dict) -> bool:
     return changed
 
 
-def write_json(path: Path, data: dict, backup: bool = True) -> None:
+def write_json(
+    path: Path,
+    data: dict,
+    backup: bool = True,
+    *,
+    today: date | None = None,
+    expected_review_id: str | None = None,
+    acknowledge_fmla_overlap: bool = False,
+) -> None:
     """Optionally back up an existing file, then replace it atomically."""
     from .parental import validate_write
 
-    validate_write(path, data)
+    validate_write(
+        path,
+        data,
+        today=today,
+        expected_review_id=expected_review_id,
+        acknowledge_fmla_overlap=acknowledge_fmla_overlap,
+    )
     if backup and path.exists():
         backup_file(path)
     atomic_write_json(path, data, overwrite=True)

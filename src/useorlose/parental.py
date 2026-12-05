@@ -6,14 +6,50 @@ once to physical absence; explicit FMLA is entitlement tracking only.
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from hashlib import sha256
 from math import isfinite
+from pathlib import Path
 
 from .transaction_effects import transaction_is_effective
 
 EPSILON = 1e-6
 CATEGORY_LABELS = {"ppl": "Paid Parental Leave (PPL)", "fmla": "Family and Medical Leave Act (FMLA)"}
+_EVENT_FIELDS = ("date", "category", "direction", "hours", "status", "void")
+_REQUEST_FIELDS = (
+    "_fmla_overlap_acknowledged",
+    "acknowledge_fmla_overlap",
+    "review_id",
+    "expected_review_id",
+    "acknowledged_review_id",
+    "write_timestamp",
+)
+_OVERLAP_MESSAGE = "PPL already consumes FMLA. Confirm the manual FMLA is additional non-PPL use."
+
+
+@dataclass(frozen=True)
+class WriteIssue:
+    code: str
+    field: str
+    message: str
+
+
+@dataclass(frozen=True)
+class ParentalQuestion(WriteIssue):
+    date: str
+    transaction_ids: list[str]
+
+
+@dataclass(frozen=True)
+class ParentalWriteCheck:
+    hard_blocks: list[WriteIssue]
+    questions: list[ParentalQuestion]
+    review_id: str | None
+    ledger: dict | None
 
 
 def anniversary(first: date) -> date:
@@ -341,7 +377,7 @@ def ppl_windows(ledger: dict, config: dict | None, as_of: date, *, today: date |
     return rows
 
 
-def validate_parental_state(ledger: dict, config: dict | None) -> None:
+def validate_parental_state(ledger: dict, config: dict | None, *, today: date | None = None) -> None:
     """Validate a complete proposed mutation on copies before any ledger write."""
     for category in CATEGORY_LABELS:
         if float(ledger.get("starting_balances", {}).get(category, 0.0)):
@@ -408,65 +444,228 @@ def validate_parental_state(ledger: dict, config: dict | None) -> None:
                 if not tx.get("carryover_generated") and float(tx["hours"]) > 12 * grant_week + EPSILON:
                     raise ValueError("PPL_LIMIT_EXCEEDED: grant exceeds 12 scheduled workweeks")
     cutoff = max(date.fromisoformat(tx["date"]) for tx in relevant)
-    parental_report(ledger, config, as_of=cutoff, strict=True)
+    parental_report(ledger, config, as_of=cutoff, strict=True, today=today)
 
 
-def validate_write(path, data: dict) -> None:
-    """Storage-boundary validation shared by all explicit CLI mutations/imports."""
-    acknowledged = data.pop("_fmla_overlap_acknowledged", False) is True
-    if path.parent.name != "leave_years" or not (
-        any(tx.get("category") in CATEGORY_LABELS for tx in data.get("transactions", []) if isinstance(tx, dict))
-        or any(data.get("starting_balances", {}).get(category) for category in CATEGORY_LABELS)
-    ):
-        return
-    from .cross_year import Snapshot, derive_carryover, replace_generated, resolve_snapshot
+def _has_parental_activity(data: dict) -> bool:
+    return any(
+        tx.get("category") in CATEGORY_LABELS for tx in data.get("transactions", []) if isinstance(tx, dict)
+    ) or any(data.get("starting_balances", {}).get(category) for category in CATEGORY_LABELS)
+
+
+def _write_issue(exc: Exception) -> WriteIssue:
+    code, _, message = str(exc).partition(": ")
+    if not message or not code.isupper() or not code.isidentifier():
+        return WriteIssue("INVALID_PARENTAL_DATA", "ledger", str(exc))
+    if code in {"INVALID_PARENTAL_HOURS", "FMLA_LIMIT_EXCEEDED", "PPL_LIMIT_EXCEEDED", "INVALID_PPL_USAGE"}:
+        field = "hours"
+    elif code in {"INVALID_PARENTAL_DATE", "INVALID_PPL_ANCHOR", "EXPIRATION_OUTSIDE_POLICY"}:
+        field = "date"
+    elif code in {"INVALID_PARENTAL_POLICY", "UNSUPPORTED_CATEGORY_POLICY"}:
+        field = "config"
+    elif code in {
+        "MISSING_SOURCE_YEAR",
+        "INVALID_YEAR",
+        "INVALID_LEDGER",
+        "SOURCE_NOT_CONTIGUOUS",
+        "CONFLICTING_CARRYOVER",
+        "INVALID_PPL_PROVENANCE",
+        "UNSUPPORTED_PAY_PERIODS",
+        "RECOVERY_REQUIRED",
+    }:
+        field = "year"
+    else:
+        field = "category"
+    return WriteIssue(code, field, message)
+
+
+def _changed_event(row: dict, previous: dict | None) -> bool:
+    return previous is None or any(row.get(key) != previous.get(key) for key in _EVENT_FIELDS)
+
+
+def _questions(rows: list[dict], previous: dict[str, dict]) -> list[ParentalQuestion]:
+    by_date: dict[str, list[dict]] = {}
+    for row in rows:
+        if row.get("category") in CATEGORY_LABELS and row.get("direction") == "used" and transaction_is_effective(row):
+            by_date.setdefault(row["date"], []).append(row)
+    questions = []
+    for day, uses in sorted(by_date.items()):
+        if {row["category"] for row in uses} == CATEGORY_LABELS.keys():
+            changed = sorted(row["id"] for row in uses if _changed_event(row, previous.get(row["id"])))
+            if changed:
+                questions.append(ParentalQuestion("POSSIBLE_DUPLICATE_FMLA", "hours", _OVERLAP_MESSAGE, day, changed))
+    return questions
+
+
+def _validate_candidate(candidate: dict, config: dict | None, ancestors: dict[int, dict], today: date) -> None:
+    from .cross_year import Snapshot, derive_carryover, replace_generated, resolve_snapshot_from
+
+    snapshot = Snapshot(deepcopy(candidate))
+    entitlement_history = []
+    if ancestors:
+        ancestor = resolve_snapshot_from(ancestors.__getitem__, next(iter(ancestors)), config or {}, today=today)
+        for warning in ancestor.warnings:
+            if warning["code"] == "INVALID_PARENTAL_HISTORY":
+                raise ValueError(warning["message"])
+        derived, _ = derive_carryover(
+            ancestor, candidate["leave_year"], config or {}, pay_periods=candidate.get("pay_period_count")
+        )
+        snapshot = Snapshot(replace_generated(snapshot, derived, config or {}))
+        entitlement_history = history(ancestor)
+    snapshot.config, snapshot.warnings, snapshot.entitlement_history = config or {}, [], entitlement_history
+    validate_parental_state(snapshot, config, today=today)
+
+
+def check_parental_write(
+    original: dict | None,
+    proposed: dict,
+    *,
+    config: dict | None,
+    linked_years: Mapping[int, dict],
+    today: date,
+    expected_review_id: str | None = None,
+    acknowledged_review_id: str | None = None,
+) -> ParentalWriteCheck:
+    """Validate and review one raw edit; stamp only a publishable private copy."""
+    from .cross_year import AccountingError, checked_ledger, read_explicit_ancestors
+
+    def read_year(year: int) -> dict:
+        if not 1 <= year <= 9998:
+            raise AccountingError("INVALID_YEAR", "Leave-year identifier must be between 1 and 9998")
+        if year not in linked_years:
+            raise AccountingError("MISSING_SOURCE_YEAR", f"Leave year {year} is missing.")
+        return checked_ledger(linked_years[year], year)
+
+    try:
+        candidate = deepcopy(proposed)
+        rows = candidate.get("transactions", [])
+        for obj in (candidate, *rows):
+            for field in _REQUEST_FIELDS:
+                obj.pop(field, None)
+        ancestors = read_explicit_ancestors(candidate, read_year)
+        previous = {row.get("id"): row for row in (original or {}).get("transactions", [])}
+        tour = None
+        if _has_parental_activity(candidate):
+            try:
+                tour = weekly_hours(config)
+            except (ValueError, TypeError, AttributeError, OverflowError) as exc:
+                issue = _write_issue(exc)
+                return ParentalWriteCheck(
+                    [WriteIssue("INVALID_PARENTAL_POLICY", "config", issue.message)], [], None, None
+                )
+            _validate_candidate(candidate, config, ancestors, today)
+        # Serialize the precise pre-stamp state, not the resolved accounting snapshot.
+        digest_input = [
+            "parental-write-v1",
+            today.isoformat(),
+            original,
+            candidate,
+            config,
+            {str(year): raw for year, raw in ancestors.items()},
+        ]
+        encoded = json.dumps(digest_input, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+        questions = _questions(rows, previous) if tour is not None else []
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError) as exc:
+        return ParentalWriteCheck([_write_issue(exc)], [], None, None)
+
+    review_id = sha256(encoded.encode("utf-8")).hexdigest()
+    if any(token is not None and token != review_id for token in (expected_review_id, acknowledged_review_id)):
+        issue = WriteIssue("STALE_REVIEW", "review_id", "The reviewed change is no longer current. Review it again.")
+        return ParentalWriteCheck([issue], [], None, None)
+    if questions and acknowledged_review_id != review_id:
+        return ParentalWriteCheck([], questions, review_id, None)
+
+    candidate.pop("entitlement_history", None)
+    candidate.pop("accounting_warnings", None)
+    confirmed = {row_id for question in questions for row_id in question.transaction_ids}
+    for row in rows:
+        row.pop("ppl_allocations", None)
+        old = previous.get(row.get("id"))
+        if row.get("category") not in CATEGORY_LABELS and (old is None or old.get("category") not in CATEGORY_LABELS):
+            continue
+        changed = _changed_event(row, old)
+        if row.get("id") in confirmed:
+            row["fmla_overlap_acknowledged"] = True
+        elif changed or not old.get("fmla_overlap_acknowledged"):
+            row.pop("fmla_overlap_acknowledged", None)
+        if row.get("category") in CATEGORY_LABELS and old is None:
+            row.setdefault("scheduled_weekly_hours", tour)
+        if (
+            row["category"] == "ppl"
+            and row["direction"] == "earned"
+            and not row.get("carryover_generated")
+            and row.get("source") != "expiration-rollover"
+            and changed
+        ):
+            try:
+                row["expiration_date"] = (anniversary(date.fromisoformat(row["date"])) - timedelta(days=1)).isoformat()
+            except ValueError as exc:
+                return ParentalWriteCheck([_write_issue(exc)], [], None, None)
+    return ParentalWriteCheck([], questions, review_id, candidate)
+
+
+def validate_write(
+    path: Path,
+    data: dict,
+    *,
+    preview: bool = False,
+    today: date | None = None,
+    expected_review_id: str | None = None,
+    acknowledge_fmla_overlap: bool = False,
+) -> ParentalWriteCheck | None:
+    """Adapt the portable check to the locked desktop storage boundary."""
+    from .cross_year import AccountingError, _require_no_pending_reconciliation, read_explicit_ancestors, read_raw
     from .storage import load_json
 
+    if path.parent.name != "leave_years":
+        return None
+    if not (preview or expected_review_id is not None or _has_parental_activity(data)):
+        for obj in (data, *(row for row in data.get("transactions", []) if isinstance(row, dict))):
+            for field in _REQUEST_FIELDS:
+                obj.pop(field, None)
+        return None
+
     base = path.parent.parent
-    config = load_json(base / "config.json") if (base / "config.json").exists() else {}
-    original = load_json(path) if path.exists() else {}
-    previous = {row.get("id"): row for row in original.get("transactions", [])}
-    # Only new or changed effective uses require acknowledgement. Historical
-    # overlap remains intact and is reported as a warning on every query.
-    uses = [
-        row
-        for row in data.get("transactions", [])
-        if row.get("category") in CATEGORY_LABELS and row.get("direction") == "used" and transaction_is_effective(row)
-    ]
-    for row in uses:
-        old = previous.get(row["id"], {})
-        changed = any(
-            row.get(key) != old.get(key) for key in ("date", "category", "direction", "hours", "status", "void")
+    _require_no_pending_reconciliation(base)
+    config = load_json(base / "config.json") if (base / "config.json").exists() else None
+    original = load_json(path) if path.exists() else None
+    ancestors = read_explicit_ancestors(data, lambda year: read_raw(base, year))
+    today = today or date.today()
+
+    def check(acknowledged_id: str | None = None) -> ParentalWriteCheck:
+        return check_parental_write(
+            original,
+            data,
+            config=config,
+            linked_years=ancestors,
+            today=today,
+            expected_review_id=expected_review_id,
+            acknowledged_review_id=acknowledged_id,
         )
-        if changed and any(other["date"] == row["date"] and other["category"] != row["category"] for other in uses):
-            if not acknowledged:
-                raise ValueError(
-                    "POSSIBLE_DUPLICATE_FMLA: PPL already consumes FMLA. Confirm the manual FMLA is additional non-PPL use with --acknowledge-fmla-overlap."
-                )
-            row["fmla_overlap_acknowledged"] = True
-    # Capture the tour when a new entitlement or usage is recorded. Future
-    # schedule changes then convert remaining workweeks, not historical hours.
-    for tx in data.get("transactions", []):
-        if tx.get("category") in CATEGORY_LABELS:
-            if tx["id"] not in previous:
-                tx.setdefault("scheduled_weekly_hours", weekly_hours(config))
-    proposed = Snapshot(deepcopy(data))
-    proposed.config, proposed.warnings = config, []
-    source = data.get("initialization", {}).get("source_leave_year")
-    if source is not None:
-        ancestor = resolve_snapshot(base, source, config)
-        derived, _ = derive_carryover(
-            ancestor, int(data["leave_year"]), config, pay_periods=data.get("pay_period_count")
-        )
-        proposed = Snapshot(replace_generated(proposed, derived, config))
-        proposed.config, proposed.warnings = config, []
-        proposed.entitlement_history = history(ancestor)
-    else:
-        proposed.entitlement_history = []
-    validate_parental_state(proposed, config)
-    # Persist fixed grant deadlines through the CLI only. Uses/allocations and
-    # cross-year credits stay derived; genuine source records remain untouched.
-    for row in data.get("transactions", []):
-        if row.get("category") == "ppl" and row.get("direction") == "earned" and not row.get("carryover_generated"):
-            if not row.get("expiration_date"):
-                row["expiration_date"] = (anniversary(date.fromisoformat(row["date"])) - timedelta(days=1)).isoformat()
+
+    decision = check(expected_review_id if acknowledge_fmla_overlap and not preview else None)
+    if (
+        not decision.hard_blocks
+        and decision.questions
+        and acknowledge_fmla_overlap
+        and not preview
+        and expected_review_id is None
+    ):
+        decision = check(decision.review_id)
+    if decision.hard_blocks:
+        issue = decision.hard_blocks[0]
+        raise AccountingError(issue.code, issue.message)
+    if preview:
+        return decision
+    if decision.ledger is None:
+        raise AccountingError("POSSIBLE_DUPLICATE_FMLA", _OVERLAP_MESSAGE[:-1] + " with --acknowledge-fmla-overlap.")
+
+    # Keep row references for existing CLI callers that display their saved row.
+    for row, stamped in zip(data.get("transactions", []), decision.ledger.get("transactions", []), strict=True):
+        row.clear()
+        row.update(stamped)
+    if "transactions" in decision.ledger:
+        decision.ledger["transactions"] = data["transactions"]
+    data.clear()
+    data.update(decision.ledger)
+    return decision

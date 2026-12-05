@@ -37,10 +37,15 @@ def test_android_add_choices_and_edit_groups_use_day_eligibility():
         tx("inactive-elsewhere", "2026-01-17", "annual", "used", 2, status="denied"),
     ]
     ledger["transactions"].extend([active, *ineffective])
-    request = {"schema_version": 1, "year": 2026, "ledger": json.dumps(ledger), "date": day}
+    request = {"schema_version": 1, "year": 2026, "date": day}
 
     def call(operation, **overrides):
-        return json.loads(edit(json.dumps({**request, "operation": operation, **overrides})))
+        source = (
+            {"ledger": json.dumps(ledger)}
+            if operation == "day_options"
+            else {"files": {"leave_years/2026.json": json.dumps(ledger)}}
+        )
+        return json.loads(edit(json.dumps({**request, **source, "operation": operation, **overrides})))
 
     empty = call("day_options", date="2026-01-18")
     assert empty["ok"], empty

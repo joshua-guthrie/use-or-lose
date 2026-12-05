@@ -253,7 +253,7 @@ def test_mixed_review_lists_editable_rows_and_separates_protected_activity():
     result = _call(
         edit,
         "edit_day",
-        ledger=json.dumps(ledger),
+        files={LEDGER: json.dumps(ledger)},
         date="2026-01-16",
         category="annual",
         direction="used",
@@ -338,12 +338,19 @@ def test_history_new_writes_match_cli_bytes_from_old_sorted_crlf(
     assert rejected["error"]["code"] == "TRANSACTION_NOT_FOUND" and "result" not in rejected
     assert file_hashes(tmp_path, files) == before
 
-    preview = _call(edit, operation, ledger=files[LEDGER], files=files, **fields)
+    day_edit = operation in {"add_entry", "edit_day"}
+    if day_edit:
+        from useorlose.transaction_model import datetime as frozen_datetime
+
+        monkeypatch.setitem(edit.__globals__, "datetime", frozen_datetime)
+    source = {} if day_edit else {"ledger": files[LEDGER]}
+    preview = _call(edit, operation, files=files, **source, **fields)
     # Cancel the review by discarding it; no bytes or generation can change.
     assert preview["ok"], preview
     assert file_hashes(tmp_path, files) == before
 
-    cli(tmp_path, *arguments, "--json")
+    replay_clock = ("--write-timestamp", preview["result"]["preview"]["write_timestamp"]) if day_edit else ()
+    cli(tmp_path, *arguments, *replay_clock, "--json")
     edited = assert_cli_bytes(preview, tmp_path, LEDGER)[LEDGER]
     assert edited["additive"] == {"text": "Café 😀", "hours": 2.25}
     rows = [row for row in edited["transactions"] if row["date"] == DAY]

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
+from datetime import date as _date
 from datetime import datetime as _datetime
 from pathlib import Path
 
@@ -18,6 +20,7 @@ from ..cli_helpers import (
     sanitize_text,
 )
 from ..config import load_config
+from ..cross_year import AccountingError
 from ..editing import (
     append_entry as core_append_entry,
 )
@@ -28,6 +31,7 @@ from ..editing import (
     delete_entry as core_delete_entry,
 )
 from ..editing import (
+    parse_write_timestamp,
     replace_day_group,
     validate_correction_date,
 )
@@ -39,6 +43,7 @@ from ..ledger import (
     create_transaction,
     normalize_direction,
 )
+from ..parental import validate_write
 from ..storage import load_json, write_json
 
 _SET_DAY_CATEGORIES = [
@@ -76,6 +81,39 @@ def _direction_for_signed_day_value(category: str, value: float) -> tuple[str, f
     return "earned", value
 
 
+def _review_clock(
+    preview: bool, expected_review_id: str | None, write_timestamp: str | None
+) -> tuple[_date, str | None]:
+    if expected_review_id is not None and (preview or write_timestamp is None):
+        raise ValueError("--expected-review-id requires --write-timestamp on apply, not --preview.")
+    if preview and write_timestamp is None:
+        write_timestamp = _datetime.now().isoformat()
+    today = parse_write_timestamp(write_timestamp).date() if write_timestamp is not None else _date.today()
+    return today, write_timestamp
+
+
+def _finish_day_write(
+    path: Path,
+    ledger: dict,
+    *,
+    preview: bool,
+    today: _date,
+    write_timestamp: str | None,
+    expected_review_id: str | None,
+    acknowledge: bool,
+) -> tuple[dict, dict]:
+    if preview:
+        decision = validate_write(path, ledger, preview=True, today=today)
+        assert decision is not None
+        return {
+            "review_id": decision.review_id,
+            "questions": [asdict(question) for question in decision.questions],
+            "write_timestamp": write_timestamp,
+        }, decision.ledger if decision.ledger is not None else ledger
+    write_json(path, ledger, today=today, expected_review_id=expected_review_id, acknowledge_fmla_overlap=acknowledge)
+    return {}, ledger
+
+
 def _set_day_values(
     *,
     date: str,
@@ -84,13 +122,18 @@ def _set_day_values(
     authoritative: bool,
     data_dir: Path | None,
     acknowledge_fmla_overlap: bool = False,
+    preview: bool = False,
+    expected_review_id: str | None = None,
+    write_timestamp: str | None = None,
 ) -> dict:
     if not authoritative:
         raise ValueError("--authoritative is required for set-day.")
 
-    date = parse_iso_date(date).isoformat()
-    year, leave_year = resolve_leave_year_for_date(date, data_dir)
+    today, write_timestamp = _review_clock(preview, expected_review_id, write_timestamp)
+    date = today.isoformat() if date.strip().lower() == "today" else parse_iso_date(date).isoformat()
+    year, leave_year = resolve_leave_year_for_date(date, data_dir, raw=True)
     changed: list[dict] = []
+    before_values: dict[str, float] = {}
     removed_ids: list[str] = []
     created_ids: list[str] = []
 
@@ -112,6 +155,12 @@ def _set_day_values(
             hours=hours,
             comment=raw_comment,
             match_direction=("earned" if value > 0 else "used") if category == "ppl" else None,
+            write_timestamp=write_timestamp,
+        )
+        before_values[category] = sum(
+            float(row["hours"]) * (-1 if row["direction"] == "used" else 1)
+            for row in outcome["replaced_rows"]
+            if row["direction"] in {"used", "earned", "worked"}
         )
         removed_ids.extend(outcome["removed_transaction_ids"])
         created_ids.extend(outcome["created_transaction_ids"])
@@ -128,8 +177,15 @@ def _set_day_values(
             }
         )
 
-    leave_year["_fmla_overlap_acknowledged"] = acknowledge_fmla_overlap is True
-    write_json(get_leave_year_path(year, data_dir), leave_year)
+    review, _ = _finish_day_write(
+        get_leave_year_path(year, data_dir),
+        leave_year,
+        preview=preview,
+        today=today,
+        write_timestamp=write_timestamp,
+        expected_review_id=expected_review_id,
+        acknowledge=acknowledge_fmla_overlap,
+    )
     return {
         "action": "set-day",
         "year": year,
@@ -138,6 +194,7 @@ def _set_day_values(
         "changed": changed,
         "removed_transaction_ids": removed_ids,
         "created_transaction_ids": created_ids,
+        **({"before_values": before_values, **review} if preview else {}),
     }
 
 
@@ -167,6 +224,9 @@ def add(
     acknowledge_fmla_overlap: bool = typer.Option(
         False, help="Confirm same-day manual FMLA is additional non-PPL use."
     ),
+    preview: bool = typer.Option(False, hidden=True),
+    expected_review_id: str | None = typer.Option(None, hidden=True),
+    write_timestamp: str | None = typer.Option(None, hidden=True),
 ) -> None:
     if isinstance(status, OptionInfo):
         status = "planned"
@@ -186,8 +246,12 @@ def add(
         raise typer.Exit(code=2)
 
     # validate date and sanitize inputs before proceeding
+    preview = preview is True
+    expected_review_id = expected_review_id if isinstance(expected_review_id, str) else None
+    write_timestamp = write_timestamp if isinstance(write_timestamp, str) else None
     try:
-        parsed = parse_iso_date(date)
+        today, write_timestamp = _review_clock(preview, expected_review_id, write_timestamp)
+        parsed = today if date.strip().lower() == "today" else parse_iso_date(date)
         date = parsed.isoformat()
     except ValueError as exc:
         console.print(f"[red]ERROR:[/red] {exc}")
@@ -202,9 +266,9 @@ def add(
 
     try:
         if year is None:
-            year, leave_year = resolve_leave_year_for_date(date, data_dir)
+            year, leave_year = resolve_leave_year_for_date(date, data_dir, raw=True)
         else:
-            leave_year = load_leave_year(year, data_dir)
+            leave_year = load_json(get_leave_year_path(year, data_dir))
     except FileNotFoundError as exc:
         console.print(f"[red]ERROR:[/red] {exc}")
         raise typer.Exit(code=1)
@@ -233,22 +297,31 @@ def add(
             status=status,
             source=source,
             existing_ids=existing_ids,
+            write_timestamp=write_timestamp,
         )
     except ValueError as exc:
         console.print(f"[red]ERROR:[/red] {exc}")
         raise typer.Exit(code=2)
-    transaction = next(row for row in leave_year["transactions"] if row.get("id") == transaction_id)
-    leave_year["_fmla_overlap_acknowledged"] = acknowledge_fmla_overlap is True
-    write_json(get_leave_year_path(year, data_dir), leave_year)
+    review, reviewed_ledger = _finish_day_write(
+        get_leave_year_path(year, data_dir),
+        leave_year,
+        preview=preview,
+        today=today,
+        write_timestamp=write_timestamp,
+        expected_review_id=expected_review_id,
+        acknowledge=acknowledge_fmla_overlap is True,
+    )
+    transaction = next(row for row in reviewed_ledger["transactions"] if row.get("id") == transaction_id)
     result = {
         "action": "added",
         "year": year,
         "transaction_id": transaction["id"],
-        "transaction": next(row for row in leave_year["transactions"] if row["id"] == transaction["id"]),
+        "transaction": transaction,
         "replaced_transaction_ids": replaced_ids,
         "automatic_accruals_posted": 0,
+        **review,
     }
-    if json_output:
+    if json_output or preview:
         _print_json(result)
         return
     detail = f"transaction [bold]{transaction['id']}[/bold]" if show_transaction_ids else "transaction"
@@ -312,6 +385,9 @@ def set_day(
     acknowledge_fmla_overlap: bool = typer.Option(
         False, help="Confirm same-day manual FMLA is additional non-PPL use."
     ),
+    preview: bool = typer.Option(False, hidden=True),
+    expected_review_id: str | None = typer.Option(None, hidden=True),
+    write_timestamp: str | None = typer.Option(None, hidden=True),
 ) -> None:
     if not isinstance(authoritative, bool):
         authoritative = False
@@ -413,15 +489,25 @@ def set_day(
             authoritative=authoritative,
             data_dir=data_dir,
             acknowledge_fmla_overlap=acknowledge_fmla_overlap is True,
+            preview=preview is True,
+            expected_review_id=expected_review_id if isinstance(expected_review_id, str) else None,
+            write_timestamp=write_timestamp if isinstance(write_timestamp, str) else None,
         )
     except FileNotFoundError as exc:
         console.print(f"[red]ERROR:[/red] {exc}")
         raise typer.Exit(code=1)
+    except AccountingError as exc:
+        if preview is True or isinstance(expected_review_id, str):
+            if json_output:
+                _print_json({"ok": False, "error": {"code": exc.code, "message": str(exc)}})
+                raise typer.Exit(code=2) from exc
+        console.print(f"[red]ERROR:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
     except ValueError as exc:
         console.print(f"[red]ERROR:[/red] {exc}")
         raise typer.Exit(code=2)
 
-    if json_output:
+    if json_output or preview is True:
         _print_json(result)
         return
 
@@ -559,8 +645,9 @@ def reconcile(
         action = "added"
         transaction_id = new_transaction.id
 
-    leave_year["_fmla_overlap_acknowledged"] = acknowledge_fmla_overlap is True
-    write_json(get_leave_year_path(year, data_dir), leave_year)
+    write_json(
+        get_leave_year_path(year, data_dir), leave_year, acknowledge_fmla_overlap=acknowledge_fmla_overlap is True
+    )
 
     result = {
         "action": action,
@@ -742,8 +829,6 @@ def correct(
         return
 
     if protected:
-        from ..cross_year import AccountingError
-
         raise AccountingError(
             "CONFLICTING_CARRYOVER", "Correct the original source entitlement, then reconcile its carryover chain"
         )
@@ -768,8 +853,11 @@ def correct(
     except ValueError as exc:
         console.print(f"[red]ERROR:[/red] {exc}")
         raise typer.Exit(code=2)
-    leave_year["_fmla_overlap_acknowledged"] = acknowledge_fmla_overlap is True
-    write_json(get_leave_year_path(int(leave_year.get("leave_year", 0)), data_dir), leave_year)
+    write_json(
+        get_leave_year_path(int(leave_year.get("leave_year", 0)), data_dir),
+        leave_year,
+        acknowledge_fmla_overlap=acknowledge_fmla_overlap is True,
+    )
     if json_output:
         _print_json(
             {

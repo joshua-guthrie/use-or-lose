@@ -82,6 +82,8 @@ def create_transaction(
     status: str = "planned",
     source: str = "manual",
     existing_ids: list[str] = None,
+    *,
+    write_timestamp: str | None = None,
 ) -> Transaction:
     """Create a validated transaction with a date-based unique identifier."""
     from .pure_models import FieldValidationError
@@ -99,6 +101,7 @@ def create_transaction(
             description=description,
             status=status,
             source=source,
+            **({} if write_timestamp is None else {"created_at": write_timestamp, "updated_at": write_timestamp}),
         )
     except FieldValidationError as exc:
         # Reproduce the previous pydantic reformatting exactly: field-level
