@@ -31,6 +31,33 @@ Wiki pushed: `60b3d81` (defaults teaching), `ea6efbe` (FedLeave removal).
 Main-repository spec and passdown commit follows locally; pushing it awaits
 owner authorization.
 
+## User-visible fedleave rename backlog (December 5, 2026)
+
+Owner-approved: rename the remaining user-visible "fedleave" references to
+Use or Lose; internal identifiers (migration constants, lock file name,
+`FEDLEAVE_*` env vars) stay for now. Tracked locations:
+
+1. `src/useorlose/cli_app.py:230` — CLI `--help` "Notes on data directory"
+   line naming the pre-rename fedleave directory.
+2. `src/useorlose/default_store.py:248,628` — runtime adoption warning
+   ("Default-store adoption: `<...>/fedleave` → ...: Automatic cutover is
+   blocked ..."). Only prints when an old folder exists.
+3. `help/useorlose-calendar-help.html` lines 28, 105, 107 — stale old names
+   (`fedleave carryover-reconcile`, `fedleaveMonthReportGraphic`, "set the
+   fedleave executable path").
+4. `help/about-useorlose-calendar.html` lines 14, 15, 17 — "fedleave backend
+   bundle", the "I wrote fedleave ..." history line, "the fedleave
+   executable".
+5. `README.md:49` — the "Upgrading from FedLeave on desktop?" section with
+   the manual migration steps.
+6. `docs/MCP.md:416` — "MCP startup does not move desktop FedLeave data".
+
+Items 1–2 are code plus their tests; 3–4 ship inside the desktop bundle;
+5–6 are doc pages. The runtime warning wording (item 2) touches the cutover
+guard and should get planner review before landing. Android user-visible
+strings are clean. `docs/ARCHITECTURE.md`'s two historical references are
+developer-facing; leave unless told otherwise.
+
 ## Nightly resume plan (start after the Sol window resets, ~2 AM, December 6, 2026)
 
 The owner answered every remediation question and authorized source pushes
