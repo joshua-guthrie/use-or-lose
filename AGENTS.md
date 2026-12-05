@@ -32,6 +32,16 @@ Sol-through-opencode work.
 
 Update the operator manual specification whenever you make a requested wiki change. Make both updates in the same task and follow the specification’s maintenance section for what to record. [Operator manual specification](docs/operator-manual-specification.md)
 
+## Communication conventions with the owner
+
+When using the term **"cutover guard"** (or any storage/SC1 cutover jargon)
+in a message to the owner or in user-facing copy, always explain in plain
+language what it means: the fail-closed brake that keeps the app from
+automatically moving legacy FedLeave data folders, why it exists (an
+archived writer could recreate the old folder), and what it does (automatic
+cutover stays disabled; warnings and protection instead). The owner
+requested this gloss on December 5, 2026.
+
 ## Keep the Android developer README current
 
 `android/README.md` is the entry point for viewing the project in Android Studio, the build and test commands, the architecture and the directory layout. Update it in the same change whenever those facts change. I01 must replace its placeholder toolchain with the tested versions; I02 records the bridge module and runtime. Do not leave stale instructions in it.

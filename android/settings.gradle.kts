@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "fedleave-android"
+rootProject.name = "useorlose-android"
 include(":app")

@@ -9,7 +9,7 @@ is created. Do not edit these files by hand.
 The public download links in the main README point at the current stable
 release on <https://github.com/joshua-guthrie/use-or-lose/releases>.
 
-Both packages include `fedleave-mcp` beside the CLI. Launching it without a
+Both packages include `use-or-lose-mcp` beside the CLI. Launching it without a
 policy now grants full CLI authority, including destructive operations, to the
 launching OS user. Existing restricted policy files retain their profiles;
 configure `read_only` explicitly to retain the former policy-free restriction.

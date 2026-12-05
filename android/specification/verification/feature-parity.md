@@ -23,9 +23,9 @@ This matrix compares Android with the [pinned desktop build](../specification.md
 
 ### Desktop evidence for these rows
 
-- Calendar initialization, date selection, and Today reset. [Calendar window](../../../src/fedleave_gui/main_window.py#L1352) · [Date selection](../../../src/fedleave_gui/main_window.py#L1602) · [Today reset](../../../src/fedleave_gui/main_window.py#L1853)
-- Period totals and closing balances, accrual cutoffs, and separate pay date markers. [Desktop balance and month commands](../../../src/fedleave/commands/balances.py) · [Month command tests](../../../tests/test_month_command.py)
-- Historical tickets describe the default and future dated balance rules and the desktop period layout. The pinned source defines the shipped result. [Balance dates and accruals #32](https://github.com/joshua-guthrie/fedleave/issues/32) · [Desktop pay-period tables #45](https://github.com/joshua-guthrie/fedleave/issues/45)
+- Calendar initialization, date selection, and Today reset. [Calendar window](../../../src/useorlose_gui/main_window.py#L1352) · [Date selection](../../../src/useorlose_gui/main_window.py#L1602) · [Today reset](../../../src/useorlose_gui/main_window.py#L1853)
+- Period totals and closing balances, accrual cutoffs, and separate pay date markers. [Desktop balance and month commands](../../../src/useorlose/commands/balances.py) · [Month command tests](../../../tests/test_month_command.py)
+- Historical tickets describe the default and future dated balance rules and the desktop period layout. The pinned source defines the shipped result. [Balance dates and accruals #32](https://github.com/joshua-guthrie/use-or-lose/issues/32) · [Desktop pay-period tables #45](https://github.com/joshua-guthrie/use-or-lose/issues/45)
 
 ## Ledger and leave-year workflows
 

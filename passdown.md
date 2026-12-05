@@ -103,9 +103,8 @@ Use or Lose; internal identifiers (migration constants, lock file name,
 
 1. `src/useorlose/cli_app.py:230` — CLI `--help` "Notes on data directory"
    line naming the pre-rename fedleave directory.
-2. `src/useorlose/default_store.py:248,628` — runtime adoption warning
-   ("Default-store adoption: `<...>/fedleave` → ...: Automatic cutover is
-   blocked ..."). Only prints when an old folder exists.
+2. `src/useorlose/default_store.py::_warning` — runtime adoption warning
+   ("Default-store adoption: `<...>/fedleave` → `<...>`: ...").
 3. `help/useorlose-calendar-help.html` lines 28, 105, 107 — stale old names
    (`fedleave carryover-reconcile`, `fedleaveMonthReportGraphic`, "set the
    fedleave executable path").
@@ -116,21 +115,41 @@ Use or Lose; internal identifiers (migration constants, lock file name,
    the manual migration steps.
 6. `docs/MCP.md:416` — "MCP startup does not move desktop FedLeave data".
 
-Items 1–2 are code plus their tests; 3–4 ship inside the desktop bundle;
-5–6 are doc pages. The runtime warning wording (item 2) touches the cutover
-guard and should get planner review before landing. Android user-visible
-strings are clean. `docs/ARCHITECTURE.md`'s two historical references are
-developer-facing; leave unless told otherwise.
+Items 1 and 3–6 landed in `a0a5199` (full desktop check 1307 passed / 5
+skipped). Android user-visible strings are clean. `docs/ARCHITECTURE.md`'s
+two historical references are developer-facing and stay.
 
-Status: items 1 and 3–6 landed in `a0a5199` (full desktop check 1307
-passed / 5 skipped). Item 2 moves to the nightly resume plan below — the
-owner wants the remaining code edits in the 2 AM workload. The review also
-found a related code bug for the same workload: the shipped CLI help text
-(`src/useorlose/cli_app.py` lines 216–224) still advertises
-`holidays generate/fetch/list/import-ics` with `--source`, while the
-runtime has been `--action generate|list|import-ics` since the rename.
-The wiki now documents the runtime form; the help text fix (or a decision
-to restore subcommands) is queued below with the runtime-warning item.
+**Sol ruling (December 5, 2026) — both decisions resolved:**
+
+- **Adoption warning (item 2): Keep as-is.** Both concrete paths are useful;
+  `fedleave` is the actual legacy directory name, not product branding.
+  Hiding it makes the folder harder to identify. No SC1 wording or cutover
+  behavior changes; no warning or ADOPT test edits needed.
+- **Related `holidays` help:** Keep `--action generate|list|import-ics` with
+  `--year YEAR` and require `--file` for `import-ics`. No `fetch`, `--source`,
+  or runtime change. Checked `use-or-lose help` against `use-or-lose holidays
+  --help` and the handler. For the audit commit, use the installed command
+  name `use-or-lose` instead of `useorlose` in the three usage lines and two
+  examples in the `HELP_TEXT` holidays block.
+- **Sol follow-up — CLI help naming (R0):** Supersede the holidays-only naming scope: in `src/useorlose/cli_app.py` `HELP_TEXT`, replace every `useorlose` executable prefix with `use-or-lose` (including usage lines, examples, and inline commands), and set the banner to `use-or-lose — Federal leave and time tracker`. Leave paths, filenames, holidays syntax, and everything outside `HELP_TEXT` unchanged; coder applies only these mechanical substitutions.
+
+## FedLeave name audit follow-up (December 5, 2026)
+
+The owner asked for a full audit of the application and documentation for
+the old name. All user-visible and current-doc references are now fixed and
+pushed: the `HELP_TEXT` command prefix (`useorlose` → `use-or-lose` across
+49 lines plus the banner), the `holidays` help synopsis (matches the
+runtime `--action generate|list|import-ics`), the Makefile bundle echo, the
+Gradle `rootProject.name` (`useorlose-android`), `installers/README.md`
+(`use-or-lose-mcp`), stale `src/fedleave*` source paths in the
+milestone-inputs/feature-parity/acceptance docs, and the stale
+`github.com/joshua-guthrie/fedleave/issues/…` links (now `use-or-lose`).
+Deliberately kept (classified in the commit): legacy folder and lock names
+in migration docs/tests and the adoption warning (folder names are
+required user information, per Sol), the pinned fixture manifests, the
+`fedleave_test` AVD, the `FEDLEAVE_*` env vars, the archived-source path
+`4ece606^:src/fedleave/locking.py`, and all historical records. Desktop
+`make check` 1330/5 and Android JVM/assemble/lint green; CI green.
 
 ## Wiki review pass (night, December 5, 2026)
 
@@ -204,18 +223,9 @@ work below was parked until the window resets. Resume in this order:
    ANR-prone guest; `RestoreFlowTest.conflictingMergeBlocksPublication…`
    two force-balance bridge computations at nice 15) pass at full speed —
    re-run them at normal priority to close them out.
-5. Finish the user-visible fedleave rename backlog: planner review for the
-   default-store adoption warning wording
-   (`src/useorlose/default_store.py` lines 248, 628) so it never prints
-   the old name, then coder implements it with the ADOPT test updates.
-   Items 1 and 3–6 landed in `a0a5199`.
-6. Fix the shipped CLI help text for `holidays`
-   (`src/useorlose/cli_app.py` lines 216–224): it advertises
-   `holidays generate/fetch/list/import-ics` with `--source`, while the
-   runtime has been `--action generate|list|import-ics` since the rename.
-   Decide (planner/owner) whether to fix the help text or restore
-   subcommands, then update the pinned tests. The wiki already documents
-   the runtime form (`8c16d9b`).
+5. **Adoption warning resolved:** Keep unchanged (see backlog ruling above).
+6. **Holidays help resolved:** Document the runtime form with the installed
+   command name in the audit commit (see backlog ruling above).
 
 State at stop: `master` pushed at `8f2e289`; GitHub CI green on the last
 runs. All owner decisions are recorded in the row briefs' "Owner

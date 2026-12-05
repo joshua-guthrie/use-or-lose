@@ -19,7 +19,7 @@ def _print_json(data: dict | list) -> None:
 
 
 HELP_TEXT = """
-useorlose — Federal leave and time tracker
+use-or-lose — Federal leave and time tracker
 
 Official project website:
     __OFFICIAL_PROJECT_URL__
@@ -27,7 +27,7 @@ Author:
     __PROJECT_AUTHOR__
 
 Usage:
-    useorlose COMMAND [OPTIONS]
+    use-or-lose COMMAND [OPTIONS]
 
 Primary commands:
     init        Create a manual year or explicitly carry from a previous year
@@ -69,11 +69,11 @@ Primary commands:
 
 Command details and examples:
 
-    useorlose init --year YEAR --leave-year-start YYYY-MM-DD|today [--manual] [options]
+    use-or-lose init --year YEAR --leave-year-start YYYY-MM-DD|today [--manual] [options]
         Default: Manual Starting Balances, no predecessor import and no generic warning.
         --preview --json            Read-only manual preview
         --pay-periods 26|27         Explicit agency schedule
-    useorlose init --from-year SOURCE --year TARGET [--preview] [--json] [--expected-fingerprint HASH]
+    use-or-lose init --from-year SOURCE --year TARGET [--preview] [--json] [--expected-fingerprint HASH]
         Carry Over From Previous Leave Year; reject manual flags, including zero-valued flags.
         Derives start from source end + one day and refuses an existing destination.
         Original lot origins/deadlines are retained; source history remains unchanged.
@@ -86,16 +86,16 @@ Command details and examples:
         --data-dir PATH              Override default data directory
 
     Examples:
-        useorlose init --year 2026 --leave-year-start 2026-01-11 --annual-accrual 6 \
+        use-or-lose init --year 2026 --leave-year-start 2026-01-11 --annual-accrual 6 \
             --annual-start 120 --sick-start 180 --data-dir ~/.local/share/useorlose
 
     Optional OPM ICS holiday import:
-        useorlose init --year 2026 --leave-year-start 2026-01-11 --annual-accrual 6 \
+        use-or-lose init --year 2026 --leave-year-start 2026-01-11 --annual-accrual 6 \
             --annual-start 120 --sick-start 180 --holiday-source opm_ics \
             --holiday-ics-url https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/holidays.ics \
             --data-dir ~/.local/share/useorlose
 
-    useorlose add --year YEAR --date YYYY-MM-DD|today --category CATEGORY [--earned HOURS | --used HOURS | --worked HOURS | --adjusted HOURS] [--description TEXT] [--status STATUS] [--source SOURCE] [--authoritative] [--json] [--show-transaction-ids]
+    use-or-lose add --year YEAR --date YYYY-MM-DD|today --category CATEGORY [--earned HOURS | --used HOURS | --worked HOURS | --adjusted HOURS] [--description TEXT] [--status STATUS] [--source SOURCE] [--authoritative] [--json] [--show-transaction-ids]
         Exactly one of `--earned`, `--used`, `--worked`, or `--adjusted` must be provided.
         --authoritative removes transactions with the same date, leave category, and direction before adding the new transaction.
         --json emits the created transaction ID and any replaced transaction IDs.
@@ -107,123 +107,122 @@ Command details and examples:
         Same-day manual FMLA and PPL require --acknowledge-fmla-overlap to confirm additional non-PPL use.
 
     Examples:
-        useorlose add --year 2026 --date 2026-03-10 --category annual --used 4 --description "Medical appointment"
-        useorlose add --year 2026 --date 2026-03-10 --category annual --used 3 --status reconciled --authoritative
-        useorlose add --year 2026 --date 2026-03-12 --category overtime --worked 3
-        useorlose add --year 2026 --date 2026-09-01 --category ppl --earned 480
-        useorlose add --year 2026 --date 2026-10-01 --category ppl --used 8
-        useorlose add --year 2026 --date 2026-10-15 --category fmla --used 8
+        use-or-lose add --year 2026 --date 2026-03-10 --category annual --used 4 --description "Medical appointment"
+        use-or-lose add --year 2026 --date 2026-03-10 --category annual --used 3 --status reconciled --authoritative
+        use-or-lose add --year 2026 --date 2026-03-12 --category overtime --worked 3
+        use-or-lose add --year 2026 --date 2026-09-01 --category ppl --earned 480
+        use-or-lose add --year 2026 --date 2026-10-01 --category ppl --used 8
+        use-or-lose add --year 2026 --date 2026-10-15 --category fmla --used 8
 
-    useorlose set-day --date YYYY-MM-DD|today --authoritative --json [--annual HOURS] [--sick HOURS] [--credit HOURS] [--comp HOURS] [--travel-comp HOURS] [--overtime HOURS] [--data-dir PATH]
+    use-or-lose set-day --date YYYY-MM-DD|today --authoritative --json [--annual HOURS] [--sick HOURS] [--credit HOURS] [--comp HOURS] [--travel-comp HOURS] [--overtime HOURS] [--data-dir PATH]
         Authoritatively replace active transactions for the supplied leave categories on a date.
         Positive values are earned or worked; negative values are used; zero clears active values for that leave category.
         --ppl supports positive earned/negative used; zero clears PPL use while retaining the earned entitlement.
         --fmla accepts negative usage only. --acknowledge-fmla-overlap confirms additional same-day non-PPL FMLA.
 
-    useorlose accrual-change [--year YEAR] --as-of YYYY-MM-DD|today --category annual|sick --hours HOURS [--reason TEXT] [--json] [--data-dir PATH]
+    use-or-lose accrual-change [--year YEAR] --as-of YYYY-MM-DD|today --category annual|sick --hours HOURS [--reason TEXT] [--json] [--data-dir PATH]
         Change automatic annual or sick leave accrual hours per pay period from the effective date forward.
         Updates future automatic accrual transactions and records the change in accrual_rate_changes.
     Example:
-        useorlose accrual-change --year 2026 --as-of 2026-07-12 --category annual --hours 6 --reason "15-year service accrual"
+        use-or-lose accrual-change --year 2026 --as-of 2026-07-12 --category annual --hours 6 --reason "15-year service accrual"
 
-    useorlose force-balance --date YYYY-MM-DD|today --category CATEGORY --hours HOURS --comment TEXT [--json] [--data-dir PATH]
+    use-or-lose force-balance --date YYYY-MM-DD|today --category CATEGORY --hours HOURS --comment TEXT [--json] [--data-dir PATH]
         Adds an auditable increase or decrease so the selected leave category has exactly HOURS on that date.
         The adjustment remains in effect for all later balance calculations.
 
-    useorlose check-for-updates [--json]
+    use-or-lose check-for-updates [--json]
         Check the last successfully published installer build and report whether it differs from the installed build.
         When an update exists, prints the official project webpage and installation instructions.
 
-    useorlose expirations [--year YEAR] [--within-pay-periods N] [--category CATEGORY] [--json] [--data-dir PATH]
+    use-or-lose expirations [--year YEAR] [--within-pay-periods N] [--category CATEGORY] [--json] [--data-dir PATH]
         Show each earned expiring-leave lot, remaining hours, expiration date, pay periods remaining,
         and the hours per pay period needed to use it. Uses are linked FIFO to the earliest expiration.
 
-    useorlose expiration-extend --id TRANSACTION_ID --new-date YYYY-MM-DD --reason TEXT [--json] [--data-dir PATH]
+    use-or-lose expiration-extend --id TRANSACTION_ID --new-date YYYY-MM-DD --reason TEXT [--json] [--data-dir PATH]
         Extend an eligible lot when the leave category's configurable rule permits extensions.
 
-    useorlose reconcile --date YYYY-MM-DD|today --category CATEGORY --direction DIRECTION --hours HOURS --reason TEXT [--status STATUS] [--source SOURCE] [--id TRANSACTION_ID] [--json] [--data-dir PATH]
+    use-or-lose reconcile --date YYYY-MM-DD|today --category CATEGORY --direction DIRECTION --hours HOURS --reason TEXT [--status STATUS] [--source SOURCE] [--id TRANSACTION_ID] [--json] [--data-dir PATH]
         Infer the leave year from the date, then set the active transaction for that date, leave category, and direction to the requested hours.
         Adds a transaction when no match exists. Updates exactly one match in place without retaining prior values.
         If multiple active matches exist, rerun with --id to choose the transaction.
 
-    useorlose list --year YEAR [--json] [--show-transaction-ids] [--data-dir PATH]
+    use-or-lose list --year YEAR [--json] [--show-transaction-ids] [--data-dir PATH]
         List active transactions for a leave year. Transaction IDs are hidden unless --show-transaction-ids is passed.
 
-    useorlose years [--json] [--data-dir PATH]
+    use-or-lose years [--json] [--data-dir PATH]
         List valid and invalid leave-year files through the backend data boundary.
 
-    useorlose starting-balance set --year YEAR --category CATEGORY --hours HOURS --reason TEXT [--data-dir PATH]
+    use-or-lose starting-balance set --year YEAR --category CATEGORY --hours HOURS --reason TEXT [--data-dir PATH]
         Set a leave year's starting balance for one leave category, retaining only the final value.
         If the matching carryover_from_previous_year value still equals the old starting balance, it is updated too.
 
-    useorlose balance [--year YEAR] [--as-of YYYY-MM-DD|today|leave-year-end] [--project] [--project-to YYYY-MM-DD|today|leave-year-end] [--use-or-lose] [--json] [--data-dir PATH]
+    use-or-lose balance [--year YEAR] [--as-of YYYY-MM-DD|today|leave-year-end] [--project] [--project-to YYYY-MM-DD|today|leave-year-end] [--use-or-lose] [--json] [--data-dir PATH]
         Show balances calculated from the ledger as of a date. If omitted, --as-of defaults to today and --year is inferred.
         --project-to projects future annual and sick leave accruals through a custom date.
         --project is retained for compatibility with existing scripts.
         --use-or-lose prints projected annual carryover and annual leave lost above the carryover limit.
         --json emits balances, use-or-lose values, and automatic accrual posting details.
 
-    useorlose use-or-lose [--year YEAR] [--json] [--data-dir PATH]
+    use-or-lose use-or-lose [--year YEAR] [--json] [--data-dir PATH]
         Show year-end annual carryover and use-or-lose for a leave year.
-        Alias: useorlose use-or-loose
+        Alias: use-or-lose use-or-loose
         If --year is omitted, the current leave year is inferred from today.
-        --json emits the same projected balance payload used by `useorlose balance --use-or-lose`.
+        --json emits the same projected balance payload used by `use-or-lose balance --use-or-lose`.
 
-    useorlose pay-period --year YEAR --date YYYY-MM-DD|today [--daily] [--json] [--data-dir PATH]
+    use-or-lose pay-period --year YEAR --date YYYY-MM-DD|today [--daily] [--json] [--data-dir PATH]
         Show leave earned/used, overtime worked, optional daily activity, and ending balances for the pay period containing the date.
 
-    useorlose pay-periods --year YEAR [--json] [--data-dir PATH]
+    use-or-lose pay-periods --year YEAR [--json] [--data-dir PATH]
         Show earned/used/worked totals and ending balances for every pay period in the leave year.
 
-    useorlose month --year YEAR --month MONTH [--json] [--data-dir PATH]
+    use-or-lose month --year YEAR --month MONTH [--json] [--data-dir PATH]
         Show calendar days, leave entries, holidays, display lines, and pay-period totals for one month.
 
-    useorlose export-data --output useorlose_backup.json [--data-dir PATH]
+    use-or-lose export-data --output useorlose_backup.json [--data-dir PATH]
         Export config, leave year files, and holiday cache to a portable JSON archive.
 
-    useorlose import-data --input useorlose_backup.json [--merge | --overwrite] [--dry-run] [--json] [--data-dir PATH]
+    use-or-lose import-data --input useorlose_backup.json [--merge | --overwrite] [--dry-run] [--json] [--data-dir PATH]
         Preview or apply a schema-v1 archive or a single leave-year backup. Merge stops on conflicting accounting.
         Pass --expected-fingerprint HASH from a preview to apply only the reviewed inputs.
-    useorlose import-data --recover [--json] [--data-dir PATH]
+    use-or-lose import-data --recover [--json] [--data-dir PATH]
         Restore the previous complete datastore after an interrupted import.
 
-    useorlose import-wms-http --input path/to/FRC-E-WMS-leave-report.html [--data-dir PATH]
+    use-or-lose import-wms-http --input path/to/FRC-E-WMS-leave-report.html [--data-dir PATH]
         Import a FRC-E WMS HTTP Leave Report from HTML and replace matching transactions in the target leave year.
         The importer preserves existing automatic accruals and leaves other leave categories untouched.
 
-    useorlose correct --id TRANSACTION_ID --hours HOURS --reason "TEXT" [--json] [--show-transaction-ids] [--data-dir PATH]
+    use-or-lose correct --id TRANSACTION_ID --hours HOURS --reason "TEXT" [--json] [--show-transaction-ids] [--data-dir PATH]
         Update the selected transaction in place, preserving its ID and retaining only final values.
     Example:
-        useorlose correct --id 20260310-001 --hours 3 --reason "Only used 3 hours"
+        use-or-lose correct --id 20260310-001 --hours 3 --reason "Only used 3 hours"
 
-    useorlose void --id TRANSACTION_ID --reason "TEXT" [--json] [--show-transaction-ids] [--data-dir PATH]
+    use-or-lose void --id TRANSACTION_ID --reason "TEXT" [--json] [--show-transaction-ids] [--data-dir PATH]
         Delete a transaction. The `void` name is retained for compatibility with existing scripts.
     Example:
-        useorlose void --id 20260310-002 --reason "Entered in error"
+        use-or-lose void --id 20260310-002 --reason "Entered in error"
 
-    useorlose rollover --from-year YEAR --to-year YEAR [--preview] [--json] [--data-dir PATH]
+    use-or-lose rollover --from-year YEAR --to-year YEAR [--preview] [--json] [--data-dir PATH]
         Uses the same create-only service as init --from-year, with carryover by leave category; preview never writes.
     Example:
-        useorlose rollover --from-year 2026 --to-year 2027 --preview
+        use-or-lose rollover --from-year 2026 --to-year 2027 --preview
 
-    useorlose carryover-reconcile --year YEAR [--preview] [--json] [--expected-fingerprint HASH] [--data-dir PATH]
+    use-or-lose carryover-reconcile --year YEAR [--preview] [--json] [--expected-fingerprint HASH] [--data-dir PATH]
         Reconcile generated carryover records across all dependent successor years.
         Preserve genuine transactions; back up revised files and journal multi-year apply.
         --repair-openings removes legacy mirrored opening rows without linking a manual year.
         --recover restores originals after an interrupted reconciliation.
-    useorlose snapshot --year YEAR --json [--data-dir PATH]
+    use-or-lose snapshot --year YEAR --json [--data-dir PATH]
         Resolve explicit ancestry once for a read-only chart/analytics snapshot.
 
-    useorlose holidays generate --year YEAR [--source python_holidays|opm_ics] [--data-dir PATH]
-    useorlose holidays fetch --year YEAR --file path/to/opm.ics [--data-dir PATH]
-    useorlose holidays list --year YEAR [--data-dir PATH]
-    useorlose holidays import-ics --year YEAR --file path/to/opm.ics [--data-dir PATH]
+    use-or-lose holidays --action generate --year YEAR [--data-dir PATH]
+    use-or-lose holidays --action list --year YEAR [--data-dir PATH]
+    use-or-lose holidays --action import-ics --year YEAR --file path/to/opm.ics [--data-dir PATH]
         Manage federal holiday data sources, cache, and manual overrides.
     Examples:
-        useorlose holidays generate --year 2026
-        useorlose holidays import-ics --year 2026 --file opm-holidays.ics
+        use-or-lose holidays --action generate --year 2026
+        use-or-lose holidays --action import-ics --year 2026 --file opm-holidays.ics
 
-    useorlose validate [--apply] [--json] [--data-dir PATH]
+    use-or-lose validate [--apply] [--json] [--data-dir PATH]
         Validate leave-year JSON files and optionally emit structured issue details.
 Notes on data directory:
     Default: ~/.local/share/use-or-lose on Linux, `%LOCALAPPDATA%\\use-or-lose` on Windows.
