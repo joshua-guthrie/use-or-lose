@@ -18,6 +18,13 @@ chapter rows, implementation record items 5 and 10).
    chapters were rechecked and already comply (`--pay-periods`,
    `--authoritative`, `--as-of`, `--show-transaction-ids`, `--merge`/
    `--overwrite`, MCP `--config`, Desktop cutoff and horizon defaults).
+3. **Screenshot standards.** The owner added desktop capture rules, now in
+   the specification (implementation record item 12): every major screen
+   and each walkthrough step gets its own annotated capture (arrows or
+   callouts where they help); all captures are light mode — never dark
+   mode; open each capture immediately after taking it to confirm it is
+   suitable; close any capture-only window or app as soon as the shot is
+   taken and checked.
 2. **No FedLeave.** No operator-facing wiki page mentions FedLeave; the
    manuals are written as if the product has always been Use or Lose. Removed
    from the CLI manual (upgrade section), Desktop manual (upgrade section and
@@ -58,6 +65,10 @@ guard and should get planner review before landing. Android user-visible
 strings are clean. `docs/ARCHITECTURE.md`'s two historical references are
 developer-facing; leave unless told otherwise.
 
+Status: items 1 and 3–6 landed in `a0a5199` (full desktop check 1307
+passed / 5 skipped). Item 2 moves to the nightly resume plan below — the
+owner wants the remaining code edits in the 2 AM workload.
+
 ## Nightly resume plan (start after the Sol window resets, ~2 AM, December 6, 2026)
 
 The owner answered every remediation question and authorized source pushes
@@ -83,6 +94,11 @@ work below was parked until the window resets. Resume in this order:
    ANR-prone guest; `RestoreFlowTest.conflictingMergeBlocksPublication…`
    two force-balance bridge computations at nice 15) pass at full speed —
    re-run them at normal priority to close them out.
+5. Finish the user-visible fedleave rename backlog: planner review for the
+   default-store adoption warning wording
+   (`src/useorlose/default_store.py` lines 248, 628) so it never prints
+   the old name, then coder implements it with the ADOPT test updates.
+   Items 1 and 3–6 landed in `a0a5199`.
 
 State at stop: `master` pushed at `8f2e289`; GitHub CI green on the last
 runs. All owner decisions are recorded in the row briefs' "Owner
