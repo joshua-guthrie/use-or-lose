@@ -413,8 +413,8 @@ Use or Lose remains the same standard stdio server used by other clients.
 ## Synchronization, limits, and operations
 
 The CLI coordinates leaf commands with an OS-backed datastore lock in the
-selected data directory. MCP startup does not move desktop FedLeave data;
-that follows the [manual desktop procedure](../android/implementation/briefs/storage-compatibility-plan.md#manual-desktop-procedure).
+selected data directory. MCP startup never moves data directories on its own;
+it operates on the directory the policy or launch configuration selects.
 The MCP parent does not acquire a competing lock, avoiding
 parent/child deadlocks. Existing GUI ledger writes use CLI subprocesses and
 therefore participate. GUI preference files are separate from ledger writes.

@@ -227,7 +227,7 @@ Command details and examples:
         Validate leave-year JSON files and optionally emit structured issue details.
 Notes on data directory:
     Default: ~/.local/share/use-or-lose on Linux, `%LOCALAPPDATA%\\use-or-lose` on Windows.
-    A default-store command checks for the pre-rename fedleave directory before accessing data.
+    A default-store command checks for a previous-version data folder before accessing data.
     An explicit `--data-dir /path/to/data` bypasses adoption; help and version never adopt.
 
 Safety and backups:

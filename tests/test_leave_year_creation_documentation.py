@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
         "**MCP server** (`use-or-lose-mcp`)",
         "| **1.1.1** |",
         "curl -fsSL https://raw.githubusercontent.com/joshua-guthrie/use-or-lose/master/installer/linux/install.sh",
-        "Wiki — User Manual",
+        "Wiki — Operator Manuals",
         "Wiki — Software Administrator Manual",
         "releases/latest",
     ],
