@@ -467,6 +467,32 @@ private fun ReviewStep(
             modifier = Modifier.padding(bottom = 8.dp),
         )
     }
+    if (state.questions.isNotEmpty()) {
+        state.questions.forEach { question ->
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp)
+                    .testTag("day_edit_fmla_question"),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = stringResource(R.string.day_review_fmla_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = question.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+        }
+    }
     when (val preview = state.preview) {
         is EditPreview.Day -> {
             Surface(
@@ -530,16 +556,29 @@ private fun ReviewStep(
                 }
             }
             state.untouchedRows.forEach { row -> UntouchedActivityRow(row) }
-            PrimaryAction(
-                text = stringResource(R.string.day_save),
-                onClick = viewModel::onConfirm,
-                modifier = Modifier.padding(vertical = 4.dp).testTag("day_edit_save"),
-            )
-            SecondaryAction(
-                text = stringResource(R.string.day_back_draft),
-                onClick = viewModel::onBackToDraft,
-                modifier = Modifier.padding(vertical = 4.dp),
-            )
+            if (state.questions.isNotEmpty()) {
+                PrimaryAction(
+                    text = stringResource(R.string.day_review_fmla_yes),
+                    onClick = viewModel::onConfirmAdditionalFmla,
+                    modifier = Modifier.padding(vertical = 4.dp).testTag("day_edit_fmla_yes"),
+                )
+                SecondaryAction(
+                    text = stringResource(R.string.day_review_fmla_no),
+                    onClick = viewModel::onBackToDraft,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            } else {
+                PrimaryAction(
+                    text = stringResource(R.string.day_save),
+                    onClick = viewModel::onConfirm,
+                    modifier = Modifier.padding(vertical = 4.dp).testTag("day_edit_save"),
+                )
+                SecondaryAction(
+                    text = stringResource(R.string.day_back_draft),
+                    onClick = viewModel::onBackToDraft,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
         }
         is EditPreview.Add -> {
             Surface(
@@ -569,16 +608,29 @@ private fun ReviewStep(
                     }
                 }
             }
-            PrimaryAction(
-                text = stringResource(R.string.day_save),
-                onClick = viewModel::onConfirm,
-                modifier = Modifier.padding(vertical = 4.dp).testTag("day_edit_save"),
-            )
-            SecondaryAction(
-                text = stringResource(R.string.day_back_draft),
-                onClick = viewModel::onBackToDraft,
-                modifier = Modifier.padding(vertical = 4.dp),
-            )
+            if (state.questions.isNotEmpty()) {
+                PrimaryAction(
+                    text = stringResource(R.string.day_review_fmla_yes),
+                    onClick = viewModel::onConfirmAdditionalFmla,
+                    modifier = Modifier.padding(vertical = 4.dp).testTag("day_edit_fmla_yes"),
+                )
+                SecondaryAction(
+                    text = stringResource(R.string.day_review_fmla_no),
+                    onClick = viewModel::onBackToDraft,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            } else {
+                PrimaryAction(
+                    text = stringResource(R.string.day_save),
+                    onClick = viewModel::onConfirm,
+                    modifier = Modifier.padding(vertical = 4.dp).testTag("day_edit_save"),
+                )
+                SecondaryAction(
+                    text = stringResource(R.string.day_back_draft),
+                    onClick = viewModel::onBackToDraft,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
         }
         is EditPreview.Correct, is EditPreview.Delete -> Unit
         is EditPreview.Mixed -> {

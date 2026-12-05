@@ -216,6 +216,9 @@ class DayEditViewModel(
                 step = DayEditStep.FORM,
                 preview = null,
                 previewedFiles = null,
+                reviewId = null,
+                writeTimestamp = null,
+                questions = emptyList(),
                 error = null,
                 stale = false,
                 reviewChanged = false,
@@ -224,12 +227,30 @@ class DayEditViewModel(
         }
     }
 
-    fun onHoursChanged(value: String) = _state.update { it.copy(hoursText = value) }
+    fun onHoursChanged(value: String) = _state.update {
+        val updated = it.copy(hoursText = value)
+        if (it.reviewId == null) updated
+        else updated.copy(reviewId = null, writeTimestamp = null, questions = emptyList(), preview = null, previewedFiles = null, step = DayEditStep.FORM)
+    }
 
-    fun onCommentChanged(value: String) = _state.update { it.copy(comment = value) }
+    fun onCommentChanged(value: String) = _state.update {
+        val updated = it.copy(comment = value)
+        if (it.reviewId == null) updated
+        else updated.copy(reviewId = null, writeTimestamp = null, questions = emptyList(), preview = null, previewedFiles = null, step = DayEditStep.FORM)
+    }
 
     fun onBackToDraft() = _state.update {
-        it.copy(step = DayEditStep.FORM, preview = null, previewedFiles = null, error = null, stale = false, reviewChanged = false)
+        it.copy(
+            step = DayEditStep.FORM,
+            preview = null,
+            previewedFiles = null,
+            reviewId = null,
+            writeTimestamp = null,
+            questions = emptyList(),
+            error = null,
+            stale = false,
+            reviewChanged = false,
+        )
     }
 
     fun onPreview() {
@@ -278,7 +299,7 @@ class DayEditViewModel(
                             direction = direction,
                             hours = hours,
                             comment = state.comment.takeIf { it.isNotBlank() },
-                            ledgerJson = ledger,
+                            files = snapshot.files,
                         ),
                     )
                     options.rows to preview
@@ -293,6 +314,9 @@ class DayEditViewModel(
                                     preview = editResult.preview,
                                     previewedFiles = null,
                                     previewedBase = snapshot.generationId,
+                                    reviewId = null,
+                                    writeTimestamp = null,
+                                    questions = emptyList(),
                                     dayRows = rows,
                                     groups = editableGroups(rows),
                                     reviewChanged = false,
@@ -305,6 +329,9 @@ class DayEditViewModel(
                                     preview = editResult.preview,
                                     previewedFiles = editResult.files,
                                     previewedBase = snapshot.generationId,
+                                    reviewId = editResult.reviewId,
+                                    writeTimestamp = editResult.writeTimestamp,
+                                    questions = editResult.questions,
                                     dayRows = rows,
                                     groups = editableGroups(rows),
                                     loading = false,
@@ -359,7 +386,7 @@ class DayEditViewModel(
                             hours = hours,
                             comment = state.comment,
                             status = state.defaultStatus,
-                            ledgerJson = ledger,
+                            files = snapshot.files,
                         ),
                     )
                 }
@@ -371,6 +398,9 @@ class DayEditViewModel(
                                 preview = editResult.preview,
                                 previewedFiles = editResult.files,
                                 previewedBase = snapshot.generationId,
+                                reviewId = editResult.reviewId,
+                                writeTimestamp = editResult.writeTimestamp,
+                                questions = editResult.questions,
                                 loading = false,
                                 error = null,
                             )
@@ -391,6 +421,144 @@ class DayEditViewModel(
         if (files == null || year == null || state.published) {
             return
         }
+        // A pending parental question must be answered explicitly; the generic
+        // confirm never publishes around it.
+        if (state.questions.isNotEmpty()) {
+            return
+        }
+        publishReviewed(state.previewedBase ?: return, files, year)
+    }
+
+    /**
+     * Answer the shared additional-FMLA question with Yes: reopen a Ready
+     * snapshot of the reviewed generation, replay the same request with the
+     * returned review ID and timestamp, and publish only the accepted files.
+     * Decline is [onBackToDraft]; any edit or store change requires a fresh
+     * preview.
+     */
+    fun onConfirmAdditionalFmla() {
+        val state = _state.value
+        val reviewId = state.reviewId ?: return
+        val writeTimestamp = state.writeTimestamp ?: return
+        val base = state.previewedBase ?: return
+        val date = state.date ?: return
+        val year = state.year ?: return
+        if (state.questions.isEmpty() || state.published) {
+            return
+        }
+        _state.update { it.copy(loading = true, error = null) }
+        launchRead {
+            val opened = store.open()
+            if (opened is OpenResult.Recoverable) {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = CoreError.Read(
+                            "STORE_UNAVAILABLE",
+                            "store",
+                            "The existing data needs review before this day can be saved.",
+                        ),
+                    )
+                }
+                return@launchRead
+            }
+            val snapshot = (opened as? OpenResult.Ready)?.snapshot
+            if (snapshot == null) {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
+                    )
+                }
+                return@launchRead
+            }
+            if (snapshot.generationId != base) {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        stale = true,
+                        step = DayEditStep.FORM,
+                        preview = null,
+                        previewedFiles = null,
+                        reviewId = null,
+                        writeTimestamp = null,
+                        questions = emptyList(),
+                    )
+                }
+                return@launchRead
+            }
+            val result = runCatching {
+                when (state.mode) {
+                    EditMode.EDIT -> {
+                        val category = state.selectedCategory ?: error("no category")
+                        val direction = state.selectedDirection ?: error("no direction")
+                        val hours = state.hoursText.trim().toDoubleOrNull() ?: error("no hours")
+                        editing.previewEditDay(
+                            EditDayRequest(
+                                year = year,
+                                date = date,
+                                category = category,
+                                direction = direction,
+                                hours = hours,
+                                comment = state.comment.takeIf { it.isNotBlank() },
+                                files = snapshot.files,
+                                reviewId = reviewId,
+                                writeTimestamp = writeTimestamp,
+                            ),
+                        )
+                    }
+                    EditMode.ADD -> {
+                        val category = state.selectedCategory ?: error("no category")
+                        val direction = state.selectedDirection ?: error("no direction")
+                        val hours = state.hoursText.trim().toDoubleOrNull() ?: error("no hours")
+                        editing.previewAddEntry(
+                            AddEntryRequest(
+                                year = year,
+                                date = date,
+                                category = category,
+                                direction = direction,
+                                hours = hours,
+                                comment = state.comment,
+                                status = state.defaultStatus,
+                                files = snapshot.files,
+                                reviewId = reviewId,
+                                writeTimestamp = writeTimestamp,
+                            ),
+                        )
+                    }
+                }
+            }
+            result.fold(
+                onSuccess = { editResult ->
+                    if (editResult.files.isEmpty() || editResult.questions.isNotEmpty()) {
+                        // The accepted replay must return the stamped ledger and
+                        // no pending questions; anything else is not publishable.
+                        _state.update {
+                            it.copy(
+                                loading = false,
+                                error = CoreError.Unexpected("The reviewed save did not return an accepted ledger."),
+                            )
+                        }
+                        return@fold
+                    }
+                    publishReviewed(base, editResult.files, year)
+                },
+                onFailure = { error ->
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            error = error.toCoreError(),
+                            reviewId = null,
+                            writeTimestamp = null,
+                            questions = emptyList(),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    private fun publishReviewed(base: String, files: Map<String, String>, year: Int) {
         _state.update { it.copy(loading = true, error = null) }
         launchRead {
             val opened = store.open()
@@ -424,7 +592,7 @@ class DayEditViewModel(
             }
             val published = store.publish(
                 candidate,
-                expectedBase = state.previewedBase,
+                expectedBase = base,
                 fingerprint = "day-edit:$year",
             )
             when (published) {

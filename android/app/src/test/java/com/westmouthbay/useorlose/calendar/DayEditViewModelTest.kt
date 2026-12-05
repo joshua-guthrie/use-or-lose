@@ -2,6 +2,7 @@ package com.westmouthbay.useorlose.calendar
 
 import com.westmouthbay.useorlose.core.AddEntryPreview
 import com.westmouthbay.useorlose.core.AddEntryRequest
+import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.DayEditorOptions
 import com.westmouthbay.useorlose.core.DayEditorRow
 import com.westmouthbay.useorlose.core.EditDayPreview
@@ -9,6 +10,7 @@ import com.westmouthbay.useorlose.core.EditDayRequest
 import com.westmouthbay.useorlose.core.EditPreview
 import com.westmouthbay.useorlose.core.EditResult
 import com.westmouthbay.useorlose.core.EditingRead
+import com.westmouthbay.useorlose.core.ParentalQuestion
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.PublishResult
 import com.westmouthbay.useorlose.storage.StoreCandidate
@@ -109,6 +111,18 @@ class DayEditViewModelTest {
         /** When true, previewEditDay returns the mixed-metadata preview. */
         var mixed = false
 
+        /** When set, Add/Edit previews return this question with no files. */
+        var question: com.westmouthbay.useorlose.core.ParentalQuestion? = null
+
+        /** When set, Add/Edit previews fail with this error before any result. */
+        var hardBlock: CoreError? = null
+
+        /** The number of accepted replays (requests carrying a review id). */
+        var questionReplies = 0
+
+        private fun ledgerOf(files: Map<String, String>, year: Int): JSONObject =
+            JSONObject(files.getValue("leave_years/$year.json"))
+
         override suspend fun dayOptions(year: Int, date: LocalDate, ledgerJson: String): DayEditorOptions {
             val stored = JSONObject(ledgerJson).getJSONArray("transactions")
             val rows = (0 until stored.length()).map { stored.getJSONObject(it) }
@@ -125,8 +139,9 @@ class DayEditViewModelTest {
 
         override suspend fun previewEditDay(request: EditDayRequest): EditResult {
             requests += "edit:${request.category}/${request.direction}=${request.hours}"
+            hardBlock?.let { throw it }
+            val ledger = ledgerOf(request.files, request.year)
             if (mixed) {
-                val ledger = JSONObject(request.ledgerJson)
                 val rows = ledger.getJSONArray("transactions")
                 val mixedRows = (0 until rows.length()).map { rows.getJSONObject(it) }
                     .filter {
@@ -158,7 +173,6 @@ class DayEditViewModelTest {
                     ),
                 )
             }
-            val ledger = JSONObject(request.ledgerJson)
             val rows = ledger.getJSONArray("transactions")
             val kept = JSONArray()
             val removed = mutableListOf<String>()
@@ -187,23 +201,49 @@ class DayEditViewModelTest {
                 )
             }
             ledger.put("transactions", kept)
-            return EditResult(
-                files = mapOf("leave_years/${request.year}.json" to ledger.toString()),
-                preview = EditPreview.Day(
-                    EditDayPreview(
-                        year = request.year,
-                        date = request.date,
-                        category = request.category,
-                        direction = request.direction,
-                        beforeHours = 3.0,
-                        afterHours = request.hours,
-                        removedTransactionIds = removed,
-                        createdTransactionIds = if (request.hours > 0) listOf("20260116-009") else emptyList(),
-                        comment = request.comment ?: "",
-                        protectedRows = emptyList(),
-                    ),
+            val accepted = mapOf("leave_years/${request.year}.json" to ledger.toString())
+            val preview = EditPreview.Day(
+                EditDayPreview(
+                    year = request.year,
+                    date = request.date,
+                    category = request.category,
+                    direction = request.direction,
+                    beforeHours = 3.0,
+                    afterHours = request.hours,
+                    removedTransactionIds = removed,
+                    createdTransactionIds = if (request.hours > 0) listOf("20260116-009") else emptyList(),
+                    comment = request.comment ?: "",
+                    protectedRows = emptyList(),
                 ),
             )
+            if (request.reviewId != null) {
+                questionReplies += 1
+                return EditResult(
+                    files = accepted,
+                    preview = preview,
+                    reviewId = request.reviewId,
+                    writeTimestamp = request.writeTimestamp,
+                    questions = emptyList(),
+                )
+            }
+            val pending = question
+            return if (pending != null) {
+                EditResult(
+                    files = emptyMap(),
+                    preview = preview,
+                    reviewId = "review-1",
+                    writeTimestamp = "2026-01-16T10:00:00",
+                    questions = listOf(pending),
+                )
+            } else {
+                EditResult(
+                    files = accepted,
+                    preview = preview,
+                    reviewId = "review-1",
+                    writeTimestamp = "2026-01-16T10:00:00",
+                    questions = emptyList(),
+                )
+            }
         }
 
         override suspend fun previewCorrectEntry(
@@ -248,7 +288,8 @@ class DayEditViewModelTest {
 
         override suspend fun previewAddEntry(request: AddEntryRequest): EditResult {
             requests += "add:${request.category}/${request.direction}=${request.hours}"
-            val ledger = JSONObject(request.ledgerJson)
+            hardBlock?.let { throw it }
+            val ledger = ledgerOf(request.files, request.year)
             val rows = ledger.getJSONArray("transactions")
             rows.put(
                 JSONObject()
@@ -262,21 +303,47 @@ class DayEditViewModelTest {
                     .put("source", "manual"),
             )
             ledger.put("transactions", rows)
-            return EditResult(
-                files = mapOf("leave_years/${request.year}.json" to ledger.toString()),
-                preview = EditPreview.Add(
-                    AddEntryPreview(
-                        year = request.year,
-                        date = request.date,
-                        category = request.category,
-                        direction = request.direction,
-                        hours = request.hours,
-                        comment = request.comment,
-                        status = request.status,
-                        createdTransactionIds = listOf("20260116-010"),
-                    ),
+            val accepted = mapOf("leave_years/${request.year}.json" to ledger.toString())
+            val preview = EditPreview.Add(
+                AddEntryPreview(
+                    year = request.year,
+                    date = request.date,
+                    category = request.category,
+                    direction = request.direction,
+                    hours = request.hours,
+                    comment = request.comment,
+                    status = request.status,
+                    createdTransactionIds = listOf("20260116-010"),
                 ),
             )
+            if (request.reviewId != null) {
+                questionReplies += 1
+                return EditResult(
+                    files = accepted,
+                    preview = preview,
+                    reviewId = request.reviewId,
+                    writeTimestamp = request.writeTimestamp,
+                    questions = emptyList(),
+                )
+            }
+            val pending = question
+            return if (pending != null) {
+                EditResult(
+                    files = emptyMap(),
+                    preview = preview,
+                    reviewId = "review-1",
+                    writeTimestamp = "2026-01-16T10:00:00",
+                    questions = listOf(pending),
+                )
+            } else {
+                EditResult(
+                    files = accepted,
+                    preview = preview,
+                    reviewId = "review-1",
+                    writeTimestamp = "2026-01-16T10:00:00",
+                    questions = emptyList(),
+                )
+            }
         }
     }
 
@@ -500,6 +567,166 @@ class DayEditViewModelTest {
         assertEquals("annual", returned.selectedCategory)
         assertEquals("used", returned.selectedDirection)
         assertNull(returned.preview)
+    }
+
+    @Test
+    fun overlapDeclineKeepsDraft() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val before = storeTree(root)
+        val editing = FakeEditing().apply {
+            question = ParentalQuestion(
+                code = "POSSIBLE_DUPLICATE_FMLA",
+                field = "hours",
+                message = "PPL already consumes FMLA. Confirm the manual FMLA is additional non-PPL use.",
+                date = LocalDate.parse("2026-01-16"),
+                transactionIds = listOf("20260116-010"),
+            )
+        }
+        val vm = viewModel(coordinator, editing)
+        vm.begin(LocalDate.parse("2026-01-16"), mode = EditMode.ADD)
+        vm.awaitIdle()
+        vm.onSelectGroup("fmla", "used")
+        vm.onHoursChanged("4")
+        vm.onPreview()
+        vm.awaitIdle()
+
+        val state = vm.state.value
+        assertEquals(DayEditStep.REVIEW, state.step)
+        assertEquals(1, state.questions.size)
+        assertEquals("review-1", state.reviewId)
+        assertTrue(state.previewedFiles?.isEmpty() == true)
+
+        // The generic confirm never publishes around a pending question.
+        vm.onConfirm()
+        vm.awaitIdle()
+        assertFalse(vm.state.value.published)
+        assertEquals(0, editing.questionReplies)
+
+        // Decline keeps the draft and writes nothing.
+        vm.onBackToDraft()
+        vm.awaitIdle()
+        val declined = vm.state.value
+        assertEquals(DayEditStep.FORM, declined.step)
+        assertEquals("4", declined.hoursText)
+        assertTrue(declined.questions.isEmpty())
+        assertNull(declined.reviewId)
+        assertEquals(before, storeTree(root))
+    }
+
+    @Test
+    fun additionalFmlaYesPublishesOnce() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val editing = FakeEditing().apply {
+            question = ParentalQuestion(
+                code = "POSSIBLE_DUPLICATE_FMLA",
+                field = "hours",
+                message = "PPL already consumes FMLA. Confirm the manual FMLA is additional non-PPL use.",
+                date = LocalDate.parse("2026-01-16"),
+                transactionIds = listOf("20260116-009"),
+            )
+        }
+        val vm = viewModel(coordinator, editing)
+        vm.begin(LocalDate.parse("2026-01-16"), mode = EditMode.ADD)
+        vm.awaitIdle()
+        vm.onSelectGroup("fmla", "used")
+        vm.onHoursChanged("4")
+        vm.onPreview()
+        vm.awaitIdle()
+
+        vm.onConfirmAdditionalFmla()
+        vm.awaitIdle()
+
+        assertTrue(vm.state.value.published)
+        assertEquals(1, editing.questionReplies)
+        val files = (coordinator.open() as OpenResult.Ready).snapshot.files
+        val ledger = JSONObject(files.getValue("leave_years/2026.json"))
+        val rows = ledger.getJSONArray("transactions")
+        val fmla = (0 until rows.length()).map { rows.getJSONObject(it) }
+            .filter { it.optString("date") == "2026-01-16" && it.optString("category") == "fmla" }
+        assertEquals(1, fmla.size)
+        assertEquals(4.0, fmla[0].getDouble("hours"), 0.0001)
+        // The unrelated annual and sick rows stay untouched.
+        val annual = (0 until rows.length()).map { rows.getJSONObject(it) }
+            .count { it.optString("category") == "annual" }
+        assertEquals(2, annual)
+    }
+
+    @Test
+    fun staleOrChangedDraftRequiresNewReview() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val editing = FakeEditing().apply {
+            question = ParentalQuestion(
+                code = "POSSIBLE_DUPLICATE_FMLA",
+                field = "hours",
+                message = "PPL already consumes FMLA. Confirm the manual FMLA is additional non-PPL use.",
+                date = LocalDate.parse("2026-01-16"),
+                transactionIds = listOf("20260116-009"),
+            )
+        }
+        val vm = viewModel(coordinator, editing)
+        vm.begin(LocalDate.parse("2026-01-16"), mode = EditMode.ADD)
+        vm.awaitIdle()
+        vm.onSelectGroup("fmla", "used")
+        vm.onHoursChanged("4")
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals(1, vm.state.value.questions.size)
+
+        // A draft edit invalidates the pending review and returns to the form.
+        vm.onHoursChanged("5")
+        assertEquals(DayEditStep.FORM, vm.state.value.step)
+        assertNull(vm.state.value.reviewId)
+        assertTrue(vm.state.value.questions.isEmpty())
+
+        // Preview again, then advance the store generation behind the review.
+        vm.onHoursChanged("4")
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals(1, vm.state.value.questions.size)
+        val base = (coordinator.open() as OpenResult.Ready).snapshot
+        val ledger = JSONObject(base.files.getValue("leave_years/2026.json"))
+        ledger.getJSONArray("transactions").getJSONObject(0).put("hours", 4.5)
+        val candidate = StoreCandidate(base.files).put("leave_years/2026.json", ledger.toString())
+        assertTrue(coordinator.publish(candidate, base.generationId, "history-correct") is PublishResult.Published)
+
+        // Yes cannot replay across the generation change: it stales and keeps the draft.
+        vm.onConfirmAdditionalFmla()
+        vm.awaitIdle()
+        val staled = vm.state.value
+        assertFalse(staled.published)
+        assertTrue(staled.stale)
+        assertEquals(DayEditStep.FORM, staled.step)
+        assertTrue(staled.questions.isEmpty())
+        assertNull(staled.reviewId)
+        assertEquals(0, editing.questionReplies)
+    }
+
+    @Test
+    fun hardBlockDoesNotPublish() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val before = storeTree(root)
+        val editing = FakeEditing().apply {
+            hardBlock = CoreError.Read("DUPLICATE_GRANT", "hours", "A dated PPL grant already exists for this date.")
+        }
+        val vm = viewModel(coordinator, editing)
+        vm.begin(LocalDate.parse("2026-01-16"), mode = EditMode.ADD)
+        vm.awaitIdle()
+        vm.onSelectGroup("fmla", "used")
+        vm.onHoursChanged("4")
+        vm.onPreview()
+        vm.awaitIdle()
+
+        val state = vm.state.value
+        assertEquals(DayEditStep.FORM, state.step)
+        assertNotNull(state.error)
+        assertEquals("DUPLICATE_GRANT", state.error?.code)
+        assertNull(state.preview)
+        assertNull(state.reviewId)
+        assertEquals(before, storeTree(root))
     }
 
     private fun assertNull(value: Any?) {

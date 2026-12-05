@@ -2,6 +2,7 @@ package com.westmouthbay.useorlose.calendar
 
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.DayEditorRow
+import com.westmouthbay.useorlose.core.ParentalQuestion
 import java.time.LocalDate
 
 /** The editor modes: replace one existing group or add a single entry. */
@@ -54,6 +55,10 @@ data class DayEditUiState(
     val previewedFiles: Map<String, String>? = null,
     /** The store generation at preview time; saves must match it. */
     val previewedBase: String? = null,
+    /** The reviewed edit identity and pending questions from the shared check (6A). */
+    val reviewId: String? = null,
+    val writeTimestamp: String? = null,
+    val questions: List<ParentalQuestion> = emptyList(),
     val loading: Boolean = false,
     val error: CoreError? = null,
     val published: Boolean = false,

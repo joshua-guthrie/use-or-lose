@@ -1989,25 +1989,46 @@ class MainWindow(QMainWindow):
         values = dialog.values()
         if not values:
             return
-        preview = SaveDayPreviewDialog(day, _day_values_by_category(day), values, self)
+        comments = dialog.comments()
+        try:
+            preview_payload = self.backend.preview_set_day(str(day["date"]), values, comments=comments)
+        except BackendError as exc:
+            QMessageBox.warning(self, "Save Failed", str(exc))
+            return
+        existing = {
+            str(category): float(hours) for category, hours in preview_payload.get("before_values", {}).items()
+        }
+        new = {
+            str(item["category"]): float(item["value"])
+            for item in preview_payload.get("changed", [])
+            if "value" in item
+        }
+        preview = SaveDayPreviewDialog(day, existing, new, self)
         if preview.exec() != QDialog.Accepted:
             return
-        overlap = values.get("ppl", 0) < 0 and values.get("fmla", 0) < 0
-        if (
-            overlap
-            and QMessageBox.question(
-                self,
-                "Check FMLA Tracking",
-                "PPL automatically consumes FMLA. Confirm these manual FMLA hours represent additional non-PPL usage on this date.",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            != QMessageBox.Yes
-        ):
-            return
+        questions = preview_payload.get("questions") or []
+        kwargs: dict[str, Any] = {}
+        if questions:
+            if (
+                QMessageBox.question(
+                    self,
+                    "Check FMLA Tracking",
+                    questions[0].get("message")
+                    or "PPL automatically consumes FMLA. Confirm these manual FMLA hours represent "
+                    "additional non-PPL usage on this date.",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                != QMessageBox.Yes
+            ):
+                return
+            kwargs = {
+                "acknowledge_fmla_overlap": True,
+                "expected_review_id": preview_payload.get("review_id"),
+                "write_timestamp": preview_payload.get("write_timestamp"),
+            }
         try:
-            kwargs = {"acknowledge_fmla_overlap": True} if overlap else {}
-            self.backend.set_day(str(day["date"]), values, comments=dialog.comments(), **kwargs)
+            self.backend.set_day(str(day["date"]), values, comments=comments, **kwargs)
         except BackendError as exc:
             QMessageBox.warning(self, "Save Failed", str(exc))
             return

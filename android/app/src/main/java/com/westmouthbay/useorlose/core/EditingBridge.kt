@@ -21,7 +21,10 @@ data class EditDayRequest(
     val direction: String,
     val hours: Double,
     val comment: String?,
-    val ledgerJson: String,
+    val files: Map<String, String>,
+    /** A pair: only supplied when answering a parental question from a review. */
+    val reviewId: String? = null,
+    val writeTimestamp: String? = null,
 )
 
 data class AddEntryRequest(
@@ -32,7 +35,19 @@ data class AddEntryRequest(
     val hours: Double,
     val comment: String,
     val status: String,
-    val ledgerJson: String,
+    val files: Map<String, String>,
+    /** A pair: only supplied when answering a parental question from a review. */
+    val reviewId: String? = null,
+    val writeTimestamp: String? = null,
+)
+
+/** One shared save-time question the user must answer before a write (6A). */
+data class ParentalQuestion(
+    val code: String,
+    val field: String,
+    val message: String,
+    val date: LocalDate,
+    val transactionIds: List<String>,
 )
 
 data class EditDayPreview(
@@ -129,6 +144,10 @@ sealed interface EditPreview {
 data class EditResult(
     val files: Map<String, String>,
     val preview: EditPreview,
+    /** Populated on Add/Edit previews (6A); null/empty on other result kinds. */
+    val reviewId: String? = null,
+    val writeTimestamp: String? = null,
+    val questions: List<ParentalQuestion> = emptyList(),
 )
 
 data class DayEditorRow(
@@ -155,7 +174,10 @@ interface EditingRead {
     suspend fun previewDeleteEntry(request: DeleteEntryRequest): EditResult
 }
 
-class EditingBridge : EditingRead {
+class EditingBridge(
+    /** Test-only JSON transport; production uses the Chaquopy call. */
+    private val wireCall: ((String) -> String)? = null,
+) : EditingRead {
 
     override suspend fun dayOptions(year: Int, date: LocalDate, ledgerJson: String): DayEditorOptions =
         withContext(Dispatchers.IO) {
@@ -185,18 +207,18 @@ class EditingBridge : EditingRead {
 
     override suspend fun previewEditDay(request: EditDayRequest): EditResult =
         withContext(Dispatchers.IO) {
-            val envelope = invoke(
-                JSONObject()
-                    .put("operation", "edit_day")
-                    .put("year", request.year)
-                    .put("date", request.date.toString())
-                    .put("category", request.category)
-                    .put("direction", request.direction)
-                    .put("hours", request.hours)
-                    .put("comment", request.comment ?: JSONObject.NULL)
-                    .put("ledger", request.ledgerJson),
-            )
-            parseResult(envelope)
+            val filesPayload = filesObject(request.files)
+            val body = JSONObject()
+                .put("operation", "edit_day")
+                .put("year", request.year)
+                .put("date", request.date.toString())
+                .put("category", request.category)
+                .put("direction", request.direction)
+                .put("hours", request.hours)
+                .put("comment", request.comment ?: JSONObject.NULL)
+                .put("files", filesPayload)
+            request.reviewId?.let { body.put("review_id", it).put("write_timestamp", request.writeTimestamp ?: "") }
+            parseResult(invoke(body))
         }
 
     override suspend fun previewCorrectEntry(request: CorrectEntryRequest): EditResult =
@@ -280,25 +302,25 @@ class EditingBridge : EditingRead {
 
     override suspend fun previewAddEntry(request: AddEntryRequest): EditResult =
         withContext(Dispatchers.IO) {
-            val envelope = invoke(
-                JSONObject()
-                    .put("operation", "add_entry")
-                    .put("year", request.year)
-                    .put("date", request.date.toString())
-                    .put("category", request.category)
-                    .put("direction", request.direction)
-                    .put("hours", request.hours)
-                    .put("comment", request.comment)
-                    .put("status", request.status)
-                    .put("ledger", request.ledgerJson),
-            )
-            parseResult(envelope)
+            val body = JSONObject()
+                .put("operation", "add_entry")
+                .put("year", request.year)
+                .put("date", request.date.toString())
+                .put("category", request.category)
+                .put("direction", request.direction)
+                .put("hours", request.hours)
+                .put("comment", request.comment)
+                .put("status", request.status)
+                .put("files", filesObject(request.files))
+            request.reviewId?.let { body.put("review_id", it).put("write_timestamp", request.writeTimestamp ?: "") }
+            parseResult(invoke(body))
         }
 
     private suspend fun invoke(request: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         val payload = JSONObject(request.toString()).put("schema_version", 1)
         val raw = try {
-            Python.getInstance().getModule("useorlose_editing").callAttr("edit", payload.toString()).toString()
+            wireCall?.invoke(payload.toString())
+                ?: Python.getInstance().getModule("useorlose_editing").callAttr("edit", payload.toString()).toString()
         } catch (error: Throwable) {
             throw CoreError.Unexpected("Editing call failed: ${error.message}", error)
         }
@@ -312,6 +334,9 @@ class EditingBridge : EditingRead {
         }
         envelope
     }
+
+    private fun filesObject(files: Map<String, String>): JSONObject =
+        JSONObject().apply { for ((name, text) in files) put(name, text) }
 
     private fun filesOf(result: JSONObject): Map<String, String> {
         val files = mutableMapOf<String, String>()
@@ -388,8 +413,34 @@ class EditingBridge : EditingRead {
             )
             else -> throw CoreError.Unexpected("Editing bridge returned an unknown preview kind.")
         }
-        return EditResult(files = files, preview = preview)
+        val isReviewedDayEdit = preview is EditPreview.Day || preview is EditPreview.Add
+        return EditResult(
+            files = files,
+            preview = preview,
+            reviewId = if (isReviewedDayEdit) previewObject.requireNonNullString("review_id") else null,
+            writeTimestamp = if (isReviewedDayEdit) previewObject.requireNonNullString("write_timestamp") else null,
+            questions = if (isReviewedDayEdit) previewObject.questions() else emptyList(),
+        )
     }
+
+    private fun JSONObject.questions(): List<ParentalQuestion> =
+        optJSONArray("questions")?.let { array ->
+            (0 until array.length()).map { index ->
+                val question = array.getJSONObject(index)
+                ParentalQuestion(
+                    code = question.getString("code"),
+                    field = question.getString("field"),
+                    message = question.getString("message"),
+                    date = LocalDate.parse(question.getString("date")),
+                    transactionIds = question.optJSONArray("transaction_ids")
+                        ?.let { ids -> (0 until ids.length()).map { ids.getString(it) } } ?: emptyList(),
+                )
+            }
+        } ?: emptyList()
+
+    private fun JSONObject.requireNonNullString(key: String): String =
+        if (isNull(key)) throw CoreError.Unexpected("Editing bridge omitted required review member $key.")
+        else getString(key)
 }
 
 private fun JSONObject.nullableString(key: String): String? =
