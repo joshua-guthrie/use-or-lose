@@ -1,5 +1,29 @@
 # Use or Lose Android planning passdown
 
+## Windows storage-test CI repair (December 4, 2026)
+
+Sol approved the [R0 CI repair](android/implementation/briefs/SC-windows-ci.md):
+preserve byte-pinned fixture checkouts, emit LF from the fixture builder, use
+POSIX test-map keys, and skip only the ADOPT harness self-check on Windows.
+[Checkpoint 37](android/specification/passdowns/37-storage-windows-ci-2026-12-04.md)
+records the scope. The coder implemented it as `2a0a6fa` on the remote base
+`a3d8e7d` (the logo commit was parked on `logo/flip-flop-friday` so the fix
+pushes alone): `.gitattributes` pins `android/qa/fixtures/**/*.json -text`,
+the builder writes `newline="\n"`, the read-immutability test keys its maps
+with `as_posix()`, and `test_harness_self_check` skips on Windows with the
+SC1-GATE-09 reason.
+
+Verification: focused suite 118 passed / 2 skipped; full
+`QT_QPA_PLATFORM=offscreen make PYTHON=.venv/bin/python check` **1307 passed /
+5 skipped**; the builder control reproduced `03e9e175…` and `d60bd8d0…`; a
+fresh `core.autocrlf=true` clone keeps all 41 fixture JSONs byte-identical
+(`-text`, `w/lf`) with only the builder checked out as text. Independent
+review: **Pass, no findings**
+([I19 review](android/reviews/code/I19.md#windows-ci-repair-follow-up-december-4-2026),
+[QA](android/qa/reports/I19.md#windows-ci-repair-follow-up-december-4-2026)).
+Next: owner push authorization, then confirm both CI test jobs and the
+quality job green; SC1-GATE-09 and installed SC4 evidence stay separate.
+
 ## SC1 cutover exclusion design (December 4, 2026)
 
 Sol completed [DD-SC1](android/specification/detailed-design/DD-SC1-cutover-exclusion.md):
