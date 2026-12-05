@@ -30,7 +30,7 @@ def force_balance(
     try:
         effective_date = parse_iso_date(date).isoformat()
         if category not in TRANSACTION_CATEGORIES:
-            raise ValueError(f"Invalid category: {category}.")
+            raise ValueError(f"Invalid leave category: {category}.")
         if category in {"ppl", "fmla"}:
             raise ValueError("PPL/FMLA balances cannot be forced; correct the original dated entitlement or usage.")
         if hours < 0:

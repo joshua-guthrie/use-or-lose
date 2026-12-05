@@ -347,8 +347,9 @@ class DayEditVisualCaptureTest : CalendarUiTestBase() {
             composeRule.onAllNodes(hasTestTag("day_add_entry")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("day_add_entry").performClick()
-        // Choose the leave type and direction for the new entry.
-        composeRule.onAllNodesWithText("Choose a group").onFirst().performClick()
+        // The empty prompts use the frozen Leave Category copy.
+        composeRule.onAllNodesWithText("Choose a leave category").onFirst().assertIsDisplayed()
+        composeRule.onNodeWithTag("day_add_type").performClick()
         composeRule.onNodeWithText("Annual leave").performClick()
         composeRule.onNodeWithTag("day_add_hours").performTextClearance()
         composeRule.onNodeWithTag("day_add_hours").performTextInput("1")

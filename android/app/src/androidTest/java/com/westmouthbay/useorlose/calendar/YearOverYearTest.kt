@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -92,6 +93,7 @@ class YearOverYearTest : CalendarUiTestBase() {
         composeRule.waitUntil(15_000) {
             composeRule.onAllNodesWithTag("yoy_row_2024").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onAllNodesWithText("Leave Category").onFirst().assertIsDisplayed()
         composeRule.onNodeWithTag("yoy_category").performClick()
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithText("Sick leave").fetchSemanticsNodes().isNotEmpty()

@@ -127,7 +127,7 @@ def test_planner_uses_starting_date_unified_rows_and_two_result_tabs(planner, mo
     assert [
         planner.scenario_table.horizontalHeaderItem(index).text()
         for index in range(planner.scenario_table.columnCount())
-    ] == ["Source", "Date", "Leave Type", "Hours", "Operation", "Replacement Leave Type", "Note"]
+    ] == ["Source", "Date", "Leave Category", "Hours", "Operation", "Replacement Leave Category", "Note"]
     assert not hasattr(planner, "replace_button")
     assert not hasattr(planner, "remove_button")
     assert not hasattr(planner, "scheduled_table")
@@ -138,7 +138,7 @@ def test_planner_uses_starting_date_unified_rows_and_two_result_tabs(planner, mo
     assert not planner.scenario_table.cellWidget(scheduled, 5).isEnabled()
     summary = planner.tables["Summary"]
     assert [summary.horizontalHeaderItem(index).text() for index in range(summary.columnCount())] == [
-        "Leave Type",
+        "Leave Category",
         "Balance on 2026-07-31",
         "Starting Balance",
         "Min Balance",

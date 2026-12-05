@@ -118,7 +118,7 @@ def test_planner_summary_is_baseline_four_columns_with_latest_minimum_date_and_f
 
     rows, columns = session.rows("annual")["Summary"]
     assert [label for _key, label in columns] == [
-        "Leave Type",
+        "Leave Category",
         "Balance on 2026-07-31",
         "Starting Balance",
         "Min Balance",

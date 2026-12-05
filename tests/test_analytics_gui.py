@@ -307,6 +307,14 @@ def test_seasonality_exactly_two_selectors_preserve_analysis_and_option_state(qt
     import useorlose_analytics.app as module
 
     window = _seasonality_window(qtbot)
+    # The frozen Leave Category copy on the selector label and tooltip.
+    assert window.seasonality_selector.toolTip() == (
+        "The first three analyses choose the time grouping; Leave Category chooses usage or new credits."
+    )
+    assert any(
+        label.text() == "Leave Category"
+        for label in window.seasonality_page.findChildren(__import__("PySide6.QtWidgets", fromlist=["QLabel"]).QLabel)
+    )
     assert len(window.seasonality_page.findChildren(QComboBox)) == 2
     assert window.seasonality_selector.currentText() == "Leave Used by Month"
     assert window.leave_type_selector.currentData() == "all-used"

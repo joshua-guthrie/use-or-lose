@@ -1,5 +1,42 @@
 # Use or Lose Android planning passdown
 
+## Overnight implementation checkpoint (December 5, 2026)
+
+Row 6 is implemented end to end and pushed:
+
+- **Sol seams** (`168c794`, `d829df2`, `7804dd3`): `parental.check_parental_write`,
+  the CLI/GUI preview-replay plumbing, the Android Add/Edit producers, and
+  `accounting_settings.py` with the bridge `settings_view`/`settings_preview`
+  ops and Gradle packaging.
+- **6A-W** (`df780fb`, `76c522e`): Android EditingBridge/DayEdit wiring with
+  the additional-FMLA question and exact-ID replay, Qt `edit_day` preview →
+  review → replay, the host bridge transport (`Row06HostBridge` +
+  `android/bridge/tests/row06_host_bridge.py`), and the desktop shared/parity/
+  GUI test files.
+- **6B-W** (`20d5afc`): the Preferences rewrite (shared view, per-path
+  intents, review, config-only publish, `Use default`/`No cap`), bridge
+  `AccountingSettingsRead`, JVM and desktop test files.
+- **Terminology · Leave Category** (this commit): the full R0 copy
+  allowlist — Android strings/bindings/bridge message, desktop Calendar
+  (11), Analytics (28), Month graphic short headings, CLI (31), bundled
+  Help (33), specs (30), mockup JSONs (22) with the 13 re-rendered boards —
+  plus the named test gates. [QA](android/qa/reports/terminology-leave-category.md).
+
+Gates at this checkpoint: desktop `make check` **1330 passed / 5 skipped**;
+Android `prepareBridgePython testDebugUnitTest assembleDebug lintDebug
+compileDebugAndroidTestKotlin` green. Copy audit: zero unresolved
+user-facing hits (remaining matches are kept source comments/docstrings,
+generated metadata and historical records).
+
+**Still open:** the device run of the four terminology cases and the
+6A/6B connected cases (DayEditFlowTest, MaintenanceFlowTest,
+ExpirationsTerminologyTest), the image-agent visual comparisons (boards +
+screens), the nine example recaptures, the independent review of row 6 and
+the terminology candidate, 6C SC2/SC4 byte/interchange proof, and rows 7–9
+(the row 8 prototype needs the owner to see the report screens). The
+planner should also record the row-6 QA/passdown closeout in the row-6
+brief and review the new terminology review file.
+
 ## Row 6 · 6A/6B bounded admission (December 5, 2026)
 
 Sol froze the shared parental write and accounting settings contracts in the

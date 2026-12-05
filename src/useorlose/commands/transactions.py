@@ -211,7 +211,8 @@ def add(
     status: str = typer.Option("planned", help="Transaction status."),
     source: str = typer.Option("manual", help="Transaction source."),
     authoritative: bool = typer.Option(
-        False, help="Remove existing same-date/category/direction transactions before adding this one."
+        False,
+        help="Remove existing transactions with the same date, leave category, and direction before adding this one.",
     ),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
     show_transaction_ids: bool = typer.Option(
@@ -339,7 +340,9 @@ def add(
 @app.command(name="set-day")
 def set_day(
     date: str = typer.Option(..., help="Date to update YYYY-MM-DD or today."),
-    authoritative: bool = typer.Option(False, help="Replace active transactions for supplied categories on this date."),
+    authoritative: bool = typer.Option(
+        False, help="Replace active transactions for supplied leave categories on this date."
+    ),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
     annual: float | None = typer.Option(None, help="Signed annual leave hours."),
     annual_comment: str | None = typer.Option(None, help="Annual leave comment."),
@@ -558,7 +561,7 @@ def reconcile(
         raise typer.Exit(code=2)
     if category not in TRANSACTION_CATEGORIES:
         console.print(
-            f"[red]ERROR:[/red] Invalid category: {category}. Valid categories: {', '.join(TRANSACTION_CATEGORIES)}."
+            f"[red]ERROR:[/red] Invalid leave category: {category}. Valid leave categories: {', '.join(TRANSACTION_CATEGORIES)}."
         )
         raise typer.Exit(code=2)
     if direction not in TRANSACTION_DIRECTIONS:
@@ -673,11 +676,11 @@ def correct(
     hours: float = typer.Option(..., help="Corrected hours to record."),
     reason: str = typer.Option(..., help="Reason for correction."),
     date: str | None = typer.Option(None, help="Optional corrected transaction date YYYY-MM-DD or today."),
-    category: str | None = typer.Option(None, help="Optional corrected transaction category."),
+    category: str | None = typer.Option(None, help="Optional corrected leave category."),
     direction: str | None = typer.Option(None, help="Optional corrected direction (earned/used/worked/adjusted)."),
     # human-friendly lookup: find transaction by date and type/category
     search_date: str | None = typer.Option(None, help="Find transaction by this transaction date YYYY-MM-DD or today."),
-    search_type: str | None = typer.Option(None, help="Find transaction by this transaction category/type."),
+    search_type: str | None = typer.Option(None, help="Find a transaction by this leave category."),
     preview: bool = typer.Option(False, help="Preview the correction without writing changes."),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
     show_transaction_ids: bool = typer.Option(
@@ -734,7 +737,9 @@ def correct(
                 if t.get("date") == search_date and t.get("category") == search_type
             ]
             if not matches:
-                console.print(f"[red]ERROR:[/red] No matching transaction on {search_date} for category {search_type}")
+                console.print(
+                    f"[red]ERROR:[/red] No matching transaction on {search_date} for leave category {search_type}"
+                )
                 raise typer.Exit(code=1)
             if len(matches) > 1:
                 console.print("[red]ERROR:[/red] Multiple matching transactions found; specify the transaction id:")
@@ -1043,7 +1048,7 @@ def void(
 
 @app.command()
 def types(
-    which: str = typer.Option("both", help="Which types to show: 'categories', 'directions', or 'both'."),
+    which: str = typer.Option("both", help="Which to show: 'categories', 'directions', or 'both'."),
 ) -> None:
     """Show supported leave categories and transaction directions."""
     valid = {"categories", "directions", "both"}
@@ -1052,7 +1057,7 @@ def types(
         raise typer.Exit(code=2)
 
     if which in ("categories", "both"):
-        console.print("Supported leave categories:")
+        console.print("Supported Leave Categories:")
         console.print("  " + ", ".join(TRANSACTION_CATEGORIES))
         console.print("  ppl: Paid Parental Leave (PPL); fmla: Family and Medical Leave Act (FMLA), usage only")
 

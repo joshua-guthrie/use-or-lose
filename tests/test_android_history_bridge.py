@@ -371,3 +371,25 @@ def test_history_new_writes_match_cli_bytes_from_old_sorted_crlf(
     parsed = {name: json.loads(text) for name, text in files.items()}
     parsed[LEDGER] = edited
     assert dated_balance(parsed, {"year": 2026, "as_of": DAY}, local_date=DAY)["balances"]["annual"] == balance
+
+
+def test_no_editable_group_uses_leave_category_and_direction_copy():
+    edit = _edit()
+    ledger = _ledger_with()
+    result = _call(
+        edit,
+        "edit_day",
+        date="2026-01-16",
+        category="annual",
+        direction="used",
+        hours=3,
+        comment=None,
+        files={LEDGER: json.dumps(ledger)},
+    )
+    assert not result["ok"]
+    assert result["error"]["code"] == "NO_EDITABLE_GROUP"
+    assert result["error"]["field"] == "category"
+    assert result["error"]["message"] == (
+        "NO_EDITABLE_GROUP: There are no editable entries for this leave category and direction."
+    )
+    assert "result" not in result

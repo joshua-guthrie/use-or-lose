@@ -86,6 +86,8 @@ def test_comparison_uses_only_the_window_open_chart_button(qtbot):
 
 def test_controls_reuse_cached_sources_and_keep_exact_result(qtbot, comparison, monkeypatch):
     view = comparison
+    # The frozen Leave Categories copy on the category control.
+    assert view.category_button.text() == "Leave Categories: Annual Leave"
     assert view.result.summary["total_hours"] == 104
     assert not view.chart_image.source_pixmap().isNull()
 

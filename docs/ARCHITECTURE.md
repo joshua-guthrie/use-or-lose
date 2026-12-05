@@ -175,7 +175,7 @@ is separate from physical absence.
 private snapshot and injected cutoff. Existing analytics fields are preserved.
 Changing Seasonality controls makes no subprocess call: one result supplies
 the chart, table, sorted-row transaction drilldowns and chart window.
-The overtime/net analyses retain their existing data and disable Leave Type.
+The overtime/net analyses retain their existing data and disable Leave Category.
 Heatmap, Summary and lifecycle calculations do not use this new selection path.
 The installed Analytics smoke mode exercises both controls through the real
 sibling CLI and checks that the selected datastore hashes remain unchanged.

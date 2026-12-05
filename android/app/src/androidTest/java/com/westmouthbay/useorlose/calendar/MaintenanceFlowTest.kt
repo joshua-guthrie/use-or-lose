@@ -234,4 +234,25 @@ class MaintenanceVisualCaptureTest : CalendarUiTestBase() {
         }
         capture("maintenance-force-balance")
     }
+
+    @Test
+    fun maintenanceFormsShowLeaveCategory() {
+        setAppContent()
+        waitForBalanceCard()
+        // Force Balance, Change accrual and Correct starting balance each
+        // show the frozen Leave Category field label.
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.onNodeWithTag("settings_maintenance").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_force_balance").performScrollTo().performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodes(hasTestTag("maintenance_category")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText("Leave Category").onFirst().assertIsDisplayed()
+        composeRule.onNodeWithTag("maintenance_back").performClick()
+        composeRule.onNodeWithTag("settings_accrual_change").performScrollTo().performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodes(hasTestTag("maintenance_category")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText("Leave Category").onFirst().assertIsDisplayed()
+    }
 }

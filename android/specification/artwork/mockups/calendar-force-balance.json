@@ -23,7 +23,7 @@
         "toolbar": ["back"],
         "items": [
           {"type": "row", "text": "Effective date", "value": "Feb 1, 2026", "dropdown": true, "note": 2},
-          {"type": "row", "text": "Leave type", "value": "Annual leave", "dropdown": true, "note": 3},
+          {"type": "row", "text": "Leave Category", "value": "Annual leave", "dropdown": true, "note": 3},
           {"type": "row", "text": "Current balance", "value": "20 h"},
           {"type": "row", "text": "Target balance", "value": "5 h", "note": 4},
           {"type": "row", "text": "Reason", "value": "Payroll correction"},
@@ -35,12 +35,12 @@
   },
   {
     "file": "calendar-force-balance-review.png",
-    "title": "Force Balance · Choose a leave type and review",
+    "title": "Force Balance · Choose a leave category and review",
     "subtitle": "The review shows how the selected balance changes on the effective date.",
     "screens": [
       {
         "id": "FORCE-BALANCE-TYPES",
-        "title": "Choose leave type",
+        "title": "Choose a leave category",
         "subtitle": "Effective date · Feb 1, 2026",
         "items": [
           {"type": "row", "text": "Annual leave", "value": "Selected", "note": 1},

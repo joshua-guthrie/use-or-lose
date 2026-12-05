@@ -197,7 +197,7 @@
     <string name="expirations_last_eligible">Last eligible date %1$s</string>
     <string name="expirations_new_date">New expiration date</string>
     <string name="expirations_save">Extend expiration</string>
-    <string name="expirations_extension_disabled">Extensions are disabled for this leave type.</string>
+    <string name="expirations_extension_disabled">Extensions are disabled for this leave category.</string>
     <string name="settings_expirations">Expiring leave</string>
     <string name="parental_title">Paid parental leave</string>
     <string name="parental_unavailable">No parental information for this year.</string>
@@ -284,7 +284,7 @@
     <string name="report_month_span">%1$s \u2192 %2$s</string>
     <string name="report_month_period_totals">%1$s earned \u00b7 %2$s used \u00b7 %3$s at close</string>
     <string name="report_month_today">Today\u2019s balances</string>
-    <string name="category">Category</string>
+    <string name="category">Leave Category</string>
     <string name="month_label">Month</string>
     <string name="settings_data_heading">Data</string>
     <string name="settings_share_backup">Share backup</string>
@@ -356,7 +356,7 @@
     <string name="maintenance_starting_save">Correct starting balance</string>
     <string name="maintenance_date">Date</string>
     <string name="maintenance_effective_date">Effective date</string>
-    <string name="maintenance_category">Category</string>
+    <string name="maintenance_category">Leave Category</string>
     <string name="maintenance_hours">Hours</string>
     <string name="maintenance_reason">Reason</string>
     <string name="settings_title">Settings</string>
@@ -373,8 +373,8 @@
     <string name="day_edit_uncovered">This date is outside every stored leave year. Create the containing year first, then the draft continues here.</string>
     <string name="setup_action">Set up leave year</string>
     <string name="month_uncovered_body">No leave year covers %1$d, so holidays and accruals are unavailable. Create the %1$d leave year to view this month.</string>
-    <string name="day_edit_group_label">Edit group</string>
-    <string name="day_edit_group_choose">Choose a group</string>
+    <string name="day_edit_group_label">Leave Category and Direction</string>
+    <string name="day_edit_group_choose">Choose a leave category and direction</string>
     <string name="day_edit_group_value">%1$s \u00b7 %2$s</string>
     <string name="day_edit_hours_label">Hours \u00b7 %1$s h increments</string>
     <string name="day_add_hours_label">Hours</string>
@@ -391,7 +391,9 @@
     <string name="day_edit_view_entries">View the %1$d current entries</string>
     <string name="day_edit_untouched">An unchanged %1$s entry stays at %2$s h.</string>
     <string name="day_edit_inactive_untouched">An inactive %1$s entry stays at %2$s h.</string>
-    <string name="day_add_group_label">Leave type</string>
+    <string name="day_add_group_label">Leave Category</string>
+    <string name="day_add_category_choose">Choose a leave category</string>
+    <string name="day_add_direction_choose">Choose a direction</string>
     <string name="day_add_direction_label">Direction</string>
     <string name="day_edit_mixed">These entries cannot be combined because their status, source or comments differ. Correct them one at a time.</string>
     <string name="day_mixed_status">Status: %1$s</string>

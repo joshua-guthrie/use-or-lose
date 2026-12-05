@@ -353,7 +353,7 @@ private fun AddTypeDirectionRows(viewModel: DayEditViewModel, state: DayEditUiSt
             ) {
                 Text(
                     text = state.selectedCategory?.let { BalancePresentation.fullLabel(context, it) }
-                        ?: stringResource(R.string.day_edit_group_choose),
+                        ?: stringResource(R.string.day_add_category_choose),
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -382,7 +382,7 @@ private fun AddTypeDirectionRows(viewModel: DayEditViewModel, state: DayEditUiSt
             ) {
                 Text(
                     text = state.selectedDirection?.let { BalancePresentation.directionLabel(context, it) }
-                        ?: stringResource(R.string.day_edit_group_choose),
+                        ?: stringResource(R.string.day_add_direction_choose),
                     modifier = Modifier.weight(1f),
                 )
             }

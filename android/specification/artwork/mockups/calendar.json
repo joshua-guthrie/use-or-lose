@@ -394,7 +394,7 @@
   {
     "file": "calendar-edit.png",
     "title": "Edit a day or add one entry",
-    "subtitle": "Choose one group to edit or add an individual entry.",
+    "subtitle": "Choose a leave category and direction to edit, or add an individual entry.",
     "screens": [
       {
         "id": "DAY-EDIT",
@@ -404,7 +404,7 @@
         "items": [
           {
             "type": "row",
-            "text": "Edit group",
+            "text": "Leave Category and Direction",
             "value": "Annual leave · Use",
             "dropdown": true,
             "note": 1
@@ -474,7 +474,7 @@
         "items": [
           {
             "type": "row",
-            "text": "Leave type",
+            "text": "Leave Category",
             "value": "Annual leave"
           },
           {

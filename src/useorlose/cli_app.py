@@ -42,9 +42,9 @@ Primary commands:
     expirations Show expiring comp, travel comp, restored annual, PPL and optional award leave lots
     expiration-extend
                 Extend one eligible earned lot with a recorded reason
-    reconcile   Add or update one reconciled transaction by date/category/direction
+    reconcile   Add or update one reconciled transaction by date, leave category, and direction
     list        List transactions for a leave year
-    years       List backend-recognized leave years and visible categories
+    years       List backend-recognized leave years and visible leave categories
     starting-balance
                 Set starting balances
     balance     Show balances calculated from the ledger
@@ -53,14 +53,14 @@ Primary commands:
     pay-periods Show earned, used, overtime totals, and balances for every pay period
     month       Show calendar-day leave entries and pay periods for a month
     compare-leave-balances
-                Compare the balance for one category across every leave year
+                Compare the balance for one leave category across every leave year
     export-data Export config, leave years, and holiday cache to a JSON archive
     import-data Import a JSON archive created by export-data or a single leave-year backup
     import-wms-http
                 Import a FRC-E WMS HTTP Leave Report from HTML
     correct     Update a transaction in place
     void        Delete a transaction (legacy command name)
-    rollover    Preview or create an adjacent year with category-aware carryover
+    rollover    Preview or create an adjacent year with carryover by leave category
     carryover-reconcile
                 Preview or explicitly refresh generated carryovers across successor years
     snapshot    Read-only accounting snapshot for charts and integrations
@@ -97,10 +97,10 @@ Command details and examples:
 
     useorlose add --year YEAR --date YYYY-MM-DD|today --category CATEGORY [--earned HOURS | --used HOURS | --worked HOURS | --adjusted HOURS] [--description TEXT] [--status STATUS] [--source SOURCE] [--authoritative] [--json] [--show-transaction-ids]
         Exactly one of `--earned`, `--used`, `--worked`, or `--adjusted` must be provided.
-        --authoritative removes transactions with the same date, category, and direction before adding the new transaction.
+        --authoritative removes transactions with the same date, leave category, and direction before adding the new transaction.
         --json emits the created transaction ID and any replaced transaction IDs.
         Transaction IDs are hidden by default in human-readable output. Use --show-transaction-ids when needed.
-        Valid categories: annual, sick, overtime, comp, credit, travel_comp, admin, lwop, military, court, religious_comp, time_off_award, excused, holiday, flex, other, restored_annual, ppl, fmla
+        Valid leave categories: annual, sick, overtime, comp, credit, travel_comp, admin, lwop, military, court, religious_comp, time_off_award, excused, holiday, flex, other, restored_annual, ppl, fmla
         Paid Parental Leave (ppl): dated earned entitlement and used hours; no automatic awards.
         Family and Medical Leave Act (fmla): used only; PPL use consumes FMLA automatically, once.
         PPL earned date starts its fixed 12-calendar-month window. Standard full-time example: --earned 480.
@@ -115,8 +115,8 @@ Command details and examples:
         useorlose add --year 2026 --date 2026-10-15 --category fmla --used 8
 
     useorlose set-day --date YYYY-MM-DD|today --authoritative --json [--annual HOURS] [--sick HOURS] [--credit HOURS] [--comp HOURS] [--travel-comp HOURS] [--overtime HOURS] [--data-dir PATH]
-        Authoritatively replace active transactions for the supplied categories on a date.
-        Positive values are earned or worked; negative values are used; zero clears active values for that category.
+        Authoritatively replace active transactions for the supplied leave categories on a date.
+        Positive values are earned or worked; negative values are used; zero clears active values for that leave category.
         --ppl supports positive earned/negative used; zero clears PPL use while retaining the earned entitlement.
         --fmla accepts negative usage only. --acknowledge-fmla-overlap confirms additional same-day non-PPL FMLA.
 
@@ -127,7 +127,7 @@ Command details and examples:
         useorlose accrual-change --year 2026 --as-of 2026-07-12 --category annual --hours 6 --reason "15-year service accrual"
 
     useorlose force-balance --date YYYY-MM-DD|today --category CATEGORY --hours HOURS --comment TEXT [--json] [--data-dir PATH]
-        Adds an auditable increase or decrease so the selected category has exactly HOURS on that date.
+        Adds an auditable increase or decrease so the selected leave category has exactly HOURS on that date.
         The adjustment remains in effect for all later balance calculations.
 
     useorlose check-for-updates [--json]
@@ -139,10 +139,10 @@ Command details and examples:
         and the hours per pay period needed to use it. Uses are linked FIFO to the earliest expiration.
 
     useorlose expiration-extend --id TRANSACTION_ID --new-date YYYY-MM-DD --reason TEXT [--json] [--data-dir PATH]
-        Extend an eligible lot when the category's configurable rule permits extensions.
+        Extend an eligible lot when the leave category's configurable rule permits extensions.
 
     useorlose reconcile --date YYYY-MM-DD|today --category CATEGORY --direction DIRECTION --hours HOURS --reason TEXT [--status STATUS] [--source SOURCE] [--id TRANSACTION_ID] [--json] [--data-dir PATH]
-        Infer the leave year from the date, then set the active transaction for that date/category/direction to the requested hours.
+        Infer the leave year from the date, then set the active transaction for that date, leave category, and direction to the requested hours.
         Adds a transaction when no match exists. Updates exactly one match in place without retaining prior values.
         If multiple active matches exist, rerun with --id to choose the transaction.
 
@@ -153,7 +153,7 @@ Command details and examples:
         List valid and invalid leave-year files through the backend data boundary.
 
     useorlose starting-balance set --year YEAR --category CATEGORY --hours HOURS --reason TEXT [--data-dir PATH]
-        Set a leave year's starting balance for one category, retaining only the final value.
+        Set a leave year's starting balance for one leave category, retaining only the final value.
         If the matching carryover_from_previous_year value still equals the old starting balance, it is updated too.
 
     useorlose balance [--year YEAR] [--as-of YYYY-MM-DD|today|leave-year-end] [--project] [--project-to YYYY-MM-DD|today|leave-year-end] [--use-or-lose] [--json] [--data-dir PATH]
@@ -189,7 +189,7 @@ Command details and examples:
 
     useorlose import-wms-http --input path/to/FRC-E-WMS-leave-report.html [--data-dir PATH]
         Import a FRC-E WMS HTTP Leave Report from HTML and replace matching transactions in the target leave year.
-        The importer preserves existing automatic accruals and leaves other transaction categories untouched.
+        The importer preserves existing automatic accruals and leaves other leave categories untouched.
 
     useorlose correct --id TRANSACTION_ID --hours HOURS --reason "TEXT" [--json] [--show-transaction-ids] [--data-dir PATH]
         Update the selected transaction in place, preserving its ID and retaining only final values.
@@ -202,7 +202,7 @@ Command details and examples:
         useorlose void --id 20260310-002 --reason "Entered in error"
 
     useorlose rollover --from-year YEAR --to-year YEAR [--preview] [--json] [--data-dir PATH]
-        Same category-aware create-only service as init --from-year; preview never writes.
+        Uses the same create-only service as init --from-year, with carryover by leave category; preview never writes.
     Example:
         useorlose rollover --from-year 2026 --to-year 2027 --preview
 

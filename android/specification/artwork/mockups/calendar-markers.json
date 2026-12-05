@@ -37,7 +37,7 @@
           {"type": "heading", "text": "Leave activity"},
           {"type": "row", "text": "Annual leave", "value": "6 h earned"},
           {"type": "row", "text": "Sick leave", "value": "4 h earned"},
-          {"type": "action", "text": "Add leave type", "emphasis": false}
+          {"type": "action", "text": "Add Leave Category", "emphasis": false}
         ]
       }
     ]

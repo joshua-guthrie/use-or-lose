@@ -80,7 +80,7 @@ HEATMAP_COLUMNS = [
     ("through_today", "Through Today"),
     ("future_scheduled", "Future Scheduled"),
     ("full_day_total", "Full-Day Total"),
-    ("categories", "Categories"),
+    ("categories", "Leave Categories"),
 ]
 NET_COLUMNS = [
     ("month", "Month"),
@@ -155,7 +155,7 @@ WARNING_COLUMNS = [
 ]
 TRANSACTION_COLUMNS = [
     ("date", "Date"),
-    ("category", "Category"),
+    ("category", "Leave Category"),
     ("direction", "Direction"),
     ("hours", "Hours"),
     ("status", "Status"),
@@ -454,9 +454,9 @@ class AnalyticsWindow(QMainWindow):
         self.seasonality_selector.currentTextChanged.connect(self._render_seasonality)
         row.addWidget(self.seasonality_selector)
         self.seasonality_selector.setToolTip(
-            "The first three analyses choose the time grouping; Leave Type chooses usage or new credits."
+            "The first three analyses choose the time grouping; Leave Category chooses usage or new credits."
         )
-        row.addWidget(QLabel("Leave Type"))
+        row.addWidget(QLabel("Leave Category"))
         self.leave_type_selector = QComboBox()
         self.leave_type_selector.setToolTip(
             "Filter Seasonality only. Earned means genuine new credit, excluding carryover and balance adjustments."
@@ -883,7 +883,7 @@ class AnalyticsWindow(QMainWindow):
         if self.pages.currentWidget() is self.comparer:
             self.open_chart_button.setEnabled(True)
             self.notice_label.setText(
-                "Cumulative Usage: effective used hours for the selected leave types across the whole leave year. Leave records are never modified."
+                "Cumulative Usage: effective used hours for the selected leave categories across the whole leave year. Leave records are never modified."
             )
             self.comparer.set_source(self.backend, self.data_dir, self.year)
             self.comparer.activate()
@@ -1219,7 +1219,7 @@ def _smoke_analytics(app, window, backend, data_dir, year, font_size):
     help_dialog = AnalyticsHelpDialog("what-if", window)
     assert help_dialog.available
     assert "Scenario rows" in help_dialog.browser.toPlainText()
-    assert "Replacement Leave Type" in help_dialog.browser.toPlainText()
+    assert "Replacement Leave Category" in help_dialog.browser.toPlainText()
     help_dialog.close()
     window.pages.setCurrentIndex(1)
     assert len(window.seasonality_page.findChildren(QComboBox)) == 2

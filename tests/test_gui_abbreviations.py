@@ -21,7 +21,7 @@ def test_abbreviations_dialog_uses_complete_noneditable_table():
     assert table.rowCount() == len(CATEGORY_LABELS)
     assert table.columnCount() == 2
     assert table.horizontalHeaderItem(0).text() == "Abbreviation"
-    assert table.horizontalHeaderItem(1).text() == "Leave Type"
+    assert table.horizontalHeaderItem(1).text() == "Leave Category"
     assert table.horizontalHeaderItem(0).textAlignment() & Qt.AlignLeft
     assert table.horizontalHeaderItem(1).textAlignment() & Qt.AlignLeft
     assert table.horizontalHeader().sectionResizeMode(0) == QHeaderView.ResizeToContents

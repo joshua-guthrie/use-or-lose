@@ -10,7 +10,7 @@ TRANSACTION_COLUMNS = [
     ("source_year", "Source year"),
     ("id", "Original transaction ID"),
     ("date", "Date"),
-    ("category", "Category"),
+    ("category", "Leave Category"),
     ("hours", "Used hours"),
     ("status", "Status"),
     ("description", "Description"),

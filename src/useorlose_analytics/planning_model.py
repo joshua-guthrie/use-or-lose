@@ -35,7 +35,7 @@ LABELS = {
 }
 DAILY_COLUMNS = [
     ("date", "Date"),
-    ("category", "Category"),
+    ("category", "Leave Category"),
     ("baseline", "Baseline closing (h)"),
     ("scenario", "Scenario closing (h)"),
     ("delta", "Delta (h)"),
@@ -44,7 +44,7 @@ EVENT_COLUMNS = [
     ("date", "Date"),
     ("branch", "Projection"),
     ("timing", "Event kind"),
-    ("category", "Category"),
+    ("category", "Leave Category"),
     ("direction", "Direction"),
     ("hours", "Hours"),
     ("signed_hours", "Balance effect (h)"),
@@ -62,14 +62,14 @@ CAPACITY_COLUMNS = [
     ("baseline_scheduled", "Baseline scheduled (h)"),
     ("scenario_scheduled", "Scenario scheduled (h)"),
     ("remaining_capacity", "Remaining capacity (h)"),
-    ("tentative_by_category", "Tentative hours by category"),
+    ("tentative_by_category", "Tentative hours by Leave Category"),
     ("total_proposed_absence", "Total proposed absence (h)"),
     ("excess_hours", "Capacity excess (h)"),
 ]
 LOT_COLUMNS = [
     ("branch", "Projection"),
     ("transaction_id", "Lot ID"),
-    ("category", "Category"),
+    ("category", "Leave Category"),
     ("earned_date", "Earned date"),
     ("last_eligible_usage_date", "Last eligible use date"),
     ("remaining_hours", "Remaining available (h)"),
@@ -79,7 +79,7 @@ WARNING_COLUMNS = [
     ("code", "Code"),
     ("branch", "Projection"),
     ("date", "Date"),
-    ("category", "Category"),
+    ("category", "Leave Category"),
     ("row_id", "Scenario row"),
     ("transaction_id", "Transaction ID"),
     ("message", "Message"),
@@ -139,7 +139,7 @@ def planner_summary(result) -> tuple[list[dict[str, Any]], list[tuple[str, str]]
             }
         )
     columns = [
-        ("category", "Leave Type"),
+        ("category", "Leave Category"),
         ("horizon_balance", f"Balance on {result.horizon}"),
         ("starting_balance", "Starting Balance"),
         ("minimum_balance", "Min Balance"),

@@ -54,7 +54,7 @@ class ComparisonWidget(QWidget):
         layout = QVBoxLayout(self)
         form = QHBoxLayout()
         self.category_button = QToolButton()
-        self.category_button.setText("Categories: Annual Leave")
+        self.category_button.setText("Leave Categories: Annual Leave")
         self.category_button.setPopupMode(QToolButton.InstantPopup)
         menu, self.category_actions = QMenu(self), {}
         for category in ABSENCE_CATEGORIES:
@@ -66,16 +66,16 @@ class ComparisonWidget(QWidget):
             self.category_actions[category] = action
         self.category_button.setMenu(menu)
         self.category_button.setToolTip(
-            "Choose one category or an explicit sum. Sick and purpose-restricted leave are included only when selected."
+            "Choose one leave category or an explicit sum. Sick and purpose-restricted leave are included only when selected."
         )
-        label = QLabel("Absence categories")
+        label = QLabel("Leave Categories")
         label.setBuddy(self.category_button)
         form.addWidget(label)
         form.addWidget(self.category_button)
         form.addStretch(1)
         layout.addLayout(form)
         explanation = QLabel(
-            "Cumulative Usage sums effective used hours for the selected leave types across the whole leave year. "
+            "Cumulative Usage sums effective used hours for the selected leave categories across the whole leave year. "
             "Accruals, openings, corrections, expirations and forfeitures are not used hours. "
             "Future dated entries are included; planned or requested dates do not confirm leave was taken."
         )
@@ -93,7 +93,7 @@ class ComparisonWidget(QWidget):
         )
         actions.addStretch(1)
         layout.addLayout(actions)
-        self.status_label = QLabel("Select a leave year and calculate the cumulative usage for a leave type.")
+        self.status_label = QLabel("Select a leave year and calculate the cumulative usage for a leave category.")
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
         self.progress = QProgressBar()
@@ -117,7 +117,7 @@ class ComparisonWidget(QWidget):
     def _categories_changed(self):
         selected = [action.text() for action in self.category_actions.values() if action.isChecked()]
         self.category_button.setText(
-            "Categories: " + (selected[0] if len(selected) == 1 else f"{len(selected)} selected")
+            "Leave Categories: " + (selected[0] if len(selected) == 1 else f"{len(selected)} selected")
         )
         self.category_button.setToolTip("Explicit sum: " + ", ".join(selected))
         self._changed()

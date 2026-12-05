@@ -338,7 +338,7 @@ class DayEditDialog(QDialog):
         comments = _day_comments_by_category(day)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Choose Use or Earn for each leave type, then enter positive hours."))
+        layout.addWidget(QLabel("Choose Use or Earn for each leave category, then enter positive hours."))
         parental_help = QLabel(
             "PPL earned date is treated as the start of the 12-month use window. Enter the actual qualifying date. PPL use consumes FMLA automatically. Manual FMLA is additional non-PPL tracking only; it adds no absence hours. A new Earn suggestion of 480 h is an editable standard full-time example."
         )
@@ -354,7 +354,7 @@ class DayEditDialog(QDialog):
         for category, (_, label) in CATEGORY_LABELS.items():
             if category not in self.inputs:
                 self.add_category.addItem(label, category)
-        add_button = QPushButton("Add Leave Type")
+        add_button = QPushButton("Add Leave Category")
         add_button.clicked.connect(self._add_selected_category)
         add_row = QHBoxLayout()
         add_row.addWidget(self.add_category)
@@ -455,13 +455,13 @@ class SaveDayPreviewDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(
             QLabel(
-                "This will replace the current values for each listed leave type. "
+                "This will replace the current values for each listed leave category. "
                 "Review the current and new values before saving."
             )
         )
         layout.addWidget(QLabel(f"Date: {day['date']}"))
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Leave Type", "Existing", "New"])
+        self.table.setHorizontalHeaderLabels(["Leave Category", "Existing", "New"])
         self.table.verticalHeader().setVisible(False)
         _set_table_header_alignments(self.table, [TABLE_TEXT_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
@@ -525,7 +525,7 @@ class AbbreviationsDialog(QDialog):
         self.resize(520, 520)
         layout = QVBoxLayout(self)
         self.table = QTableWidget(len(CATEGORY_LABELS), 2)
-        self.table.setHorizontalHeaderLabels(["Abbreviation", "Leave Type"])
+        self.table.setHorizontalHeaderLabels(["Abbreviation", "Leave Category"])
         self.table.verticalHeader().setVisible(False)
         _set_table_header_alignments(self.table, [TABLE_TEXT_ALIGNMENT, TABLE_TEXT_ALIGNMENT])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
@@ -1100,7 +1100,7 @@ class ForceBalanceDialog(QDialog):
         self.comment_input = QLineEdit()
         self.comment_input.setPlaceholderText("Why this balance is being corrected")
         form.addRow("Effective date", self.date_input)
-        form.addRow("Leave category", self.category_input)
+        form.addRow("Leave Category", self.category_input)
         form.addRow("Forced balance", self.hours_input)
         form.addRow("Comment", self.comment_input)
         layout.addLayout(form)
@@ -1166,7 +1166,16 @@ class ExpirationStatusDialog(QDialog):
         )
         self.table = QTableWidget(len(lots), 8)
         self.table.setHorizontalHeaderLabels(
-            ["Leave Type", "Earned", "Original Hours", "Remaining", "Last Eligible", "PP Left", "Use / PP", "Lot ID"]
+            [
+                "Leave Category",
+                "Earned",
+                "Original Hours",
+                "Remaining",
+                "Last Eligible",
+                "PP Left",
+                "Use / PP",
+                "Lot ID",
+            ]
         )
         self.table.verticalHeader().setVisible(False)
         alignments = (
@@ -1280,7 +1289,9 @@ class LeaveTransactionsDialog(QDialog):
         layout.addWidget(QLabel(f"Transactions from {start.isoformat()} to {end.isoformat()}"))
 
         self.table = QTableWidget(len(transactions), 8)
-        self.table.setHorizontalHeaderLabels(["Date", "Type", "Direction", "Hours", "Status", "Source", "Description"])
+        self.table.setHorizontalHeaderLabels(
+            ["Date", "Leave Category", "Direction", "Hours", "Status", "Source", "Description"]
+        )
         self.table.verticalHeader().setVisible(False)
         _set_table_header_alignments(
             self.table,
@@ -1554,7 +1565,7 @@ class MainWindow(QMainWindow):
         self.as_of_today_label = self.balance_button
         root_layout.addWidget(self.balance_button)
         self.balance_table = QTableWidget(0, 3)
-        self.balance_table.setHorizontalHeaderLabels(["Category", "Balance", "Use or Lose"])
+        self.balance_table.setHorizontalHeaderLabels(["Leave Category", "Balance", "Use or Lose"])
         _set_table_header_alignments(
             self.balance_table, [TABLE_TEXT_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT]
         )
@@ -1903,7 +1914,7 @@ class MainWindow(QMainWindow):
 
             rows = _pay_period_rows(period)
             table = QTableWidget(len(rows), 4)
-            table.setHorizontalHeaderLabels(["Type", "Earned", "Used", "Balance"])
+            table.setHorizontalHeaderLabels(["Leave Category", "Earned", "Used", "Balance"])
             table.verticalHeader().setVisible(False)
             _set_table_header_alignments(
                 table,

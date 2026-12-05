@@ -57,7 +57,7 @@
         "toolbar": ["back", "share"],
         "items": [
           {"type": "row", "text": "Analysis", "value": "Leave used by month", "note": 1},
-          {"type": "row", "text": "Leave type", "value": "All leave used"},
+          {"type": "row", "text": "Leave Category", "value": "All leave used"},
           {"type": "chart", "expandable": true, "text": "Used hours by month", "values": [17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "start_label": "Jan", "end_label": "Dec"},
           {"type": "row", "text": "January", "value": "10 h recorded · 7 h future", "note": 2},
           {"type": "action", "text": "View entries", "emphasis": false}
@@ -127,7 +127,7 @@
         "subtitle": "2026 leave year · Annual leave",
         "toolbar": ["back", "share"],
         "items": [
-          {"type": "row", "text": "Absence categories", "value": "Annual", "note": 3},
+          {"type": "row", "text": "Leave Categories", "value": "Annual", "note": 3},
           {"type": "chart", "expandable": true, "text": "Cumulative annual leave used", "style": "line", "step": true, "values": [0, 8, 10, 14, 17, 17], "positions": [0, 0.006, 0.014, 0.03, 0.039, 1], "start_label": "Jan 11", "end_label": "Jan 9"},
           {"type": "row", "text": "End of leave year", "value": "17 h"},
           {"type": "action", "text": "View data table", "emphasis": false}
@@ -139,7 +139,7 @@
         "subtitle": "2026 leave year · Period-ending balances",
         "toolbar": ["back", "share"],
         "items": [
-          {"type": "row", "text": "Leave type", "value": "Annual", "note": 4},
+          {"type": "row", "text": "Leave Category", "value": "Annual", "note": 4},
           {"type": "chart", "expandable": true, "text": "Annual balance in hours", "style": "line", "values": [92, 95, 101, 107], "start_label": "Jan 24", "end_label": "Mar 7"},
           {"type": "row", "text": "Period 1 · Jan 24", "value": "92 h"},
           {"type": "row", "text": "Period 2 · Feb 7", "value": "95 h"},
@@ -152,7 +152,7 @@
         "subtitle": "Annual leave balance on the selected date",
         "toolbar": ["back", "share"],
         "items": [
-          {"type": "row", "text": "Leave type", "value": "Annual"},
+          {"type": "row", "text": "Leave Category", "value": "Annual"},
           {"type": "row", "text": "Compare as of", "value": "Feb 29", "note": 5},
           {"type": "chart", "expandable": true, "text": "Annual balance in hours", "values": [19, 28], "start_label": "2024", "end_label": "2025"},
           {"type": "row", "text": "Feb 29, 2024", "value": "19 h"},

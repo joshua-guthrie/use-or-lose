@@ -15,11 +15,11 @@ From Calendar, tap **Reports** in the bottom bar and choose a view from the repo
 
 ## Activity breakdowns and supporting entries
 
-![Seasonality with analysis and leave type, selector, contributing transactions, and one lifecycle report](../../artwork/mockups/reports-breakdowns.png)
+![Seasonality with analysis and leave category, selector, contributing transactions, and one lifecycle report](../../artwork/mockups/reports-breakdowns.png)
 
 | Callout | Interaction and states | Requirements |
 | --- | --- | --- |
-| 1–3 | Analysis and Leave type drive the chart, exact table, and shared result. Filter sheets list supported category and activity choices. Disabled Leave type remains visible for overtime and net accumulation. Plot one total per group for the selected measure. | `REP-SEA-01`, `REP-SHARE-01` |
+| 1–3 | **Analysis** and **Leave Category** drive the chart, exact table, and shared result. Filter sheets list supported leave category and activity choices. The disabled **Leave Category** control remains visible for overtime and net accumulation. Plot one total per group for the selected measure. | `REP-SEA-01`, `REP-SHARE-01` |
 | 4 | Open **View entries** with date, source and hours matching the selected report row or cell. Use the same layout for every effective entry. Back retains the original report filters and scroll position. | `REP-SEA-01`, `REP-HEAT-01`, `REP-LIFE-01`, `REP-CUM-01` |
 | 5–6 | Use this selector layout for the seven lifecycle views. Keep tables handy for the summary, lots, allocation and expiration performance. Empty or incomplete queries keep the view label and either explain the empty set or show unavailable values. | `REP-LIFE-01` |
 
@@ -30,7 +30,7 @@ From Calendar, tap **Reports** in the bottom bar and choose a view from the repo
 | Callout | Interaction and states | Requirements |
 | --- | --- | --- |
 | 1–2 | Heatmap offers a full leave-year view and a focused month view. Tap the chart to expand it, then select a cell to read its exact date and value. Keep the exact rows accessible from the report. | `REP-HEAT-01` |
-| 3 | List or select multiple absence categories. View exact cumulative daily entries. Preserve the whole-year extent and show the time context. | `REP-CUM-01` |
+| 3 | List or select multiple leave categories that count toward physical absence. View exact cumulative daily entries. Preserve the whole-year extent and show the time context. | `REP-CUM-01` |
 | 4 | Choose from the six balance series. A period point label includes its end date and balance. The exact table is navigable independently of the chart. | `REP-CHART-01` |
 | 5–6 | Keep the selected month and day visible and list the date actually mapped into each comparison year. Provide the seven supported category choices. | `REP-YOY-01` |
 

@@ -400,7 +400,7 @@
      {
       "type": "card",
       "text": "Choose the matching entry",
-      "body": "More than one entry has this date, leave type and direction.",
+      "body": "More than one entry has this date, leave category and direction.",
       "note": 1
      },
      {
@@ -853,7 +853,7 @@
     "items": [
      {
       "type": "row",
-      "text": "Leave type",
+      "text": "Leave Category",
       "value": "Annual"
      },
      {

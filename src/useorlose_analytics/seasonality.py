@@ -361,7 +361,7 @@ def seasonality_series(
         "metadata": [
             ("Leave Year", year),
             ("Time Grouping", grouping),
-            ("Category", selection.category),
+            ("Leave Category", selection.category),
             ("Activity", activity),
             ("Cutoff", cutoff.isoformat()),
             ("Units", "hours"),

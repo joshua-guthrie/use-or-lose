@@ -47,7 +47,9 @@ def expirations(
     if not isinstance(json_output, bool):
         json_output = False
     if category and category not in EXPIRING_CATEGORIES:
-        console.print(f"[red]ERROR:[/red] Expiration tracking is supported only for {', '.join(EXPIRING_CATEGORIES)}.")
+        console.print(
+            f"[red]ERROR:[/red] Expiration tracking is supported only for these leave categories: {', '.join(EXPIRING_CATEGORIES)}."
+        )
         raise typer.Exit(code=2)
     if within_pay_periods is not None and within_pay_periods < 0:
         console.print("[red]ERROR:[/red] --within-pay-periods must be zero or positive.")
@@ -146,7 +148,7 @@ def expiration_extend(
     category = str(found.get("category", ""))
     rule = expiration_rules(config).get(category, {})
     if found.get("direction") not in {"earned", "restored"} or not rule.get("expires"):
-        console.print(f"[red]ERROR:[/red] {id} is not an earned lot in an expiring category.")
+        console.print(f"[red]ERROR:[/red] {id} is not an earned lot in an expiring leave category.")
         raise typer.Exit(code=2)
     if not rule.get("allow_extension"):
         console.print(f"[red]ERROR:[/red] Extensions are disabled for {category}.")

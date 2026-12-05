@@ -22,7 +22,7 @@ Open Use or Lose on **Calendar**. The bottom bar reads **Calendar · Reports · 
 | --- | --- |
 | **Calendar → Menu → Today** | Go to the current month and day and set the balance card to today. |
 | **Calendar → Menu → Transactions** | Open the transaction list. Start with the browsed month as the inclusive date range and let the user change or sort it. Choose a row for its details and available corrections. |
-| **Calendar → Menu → Force Balance** | Open the effective date picker, then select the leave type and enter the hours. The adjustment has its own review and confirmation. |
+| **Calendar → Menu → Force Balance** | Open the effective date picker, then select the leave category and enter the hours. The adjustment has its own review and confirmation. |
 
 Tapping outside or pressing Back while the dropdown is open dismisses it and restores focus to Menu. Back from Transactions or a cancelled Force Balance returns to the prior displayed month and balance date. **View transactions** inside a pay-period detail opens the same list with that period's dates. [History screens](01-03-navigation-and-screens.md#history-and-corrections) · [Force Balance screens](01-06-force-balance.md)
 
@@ -35,7 +35,7 @@ Tap **Reports** from the Calendar bottom bar. **Leave year** selects a stored le
 | Tap after **Calendar → Reports** | What opens and where to go next |
 | --- | --- |
 | **Summary** | Overview of absence, overtime, comp, and credit. Open the relevant warning when a value depends on incomplete data. |
-| **Seasonality** | Usage or activity grouped by month, weekday, or pay period. Choose **Analysis** and **Leave type**, then tap the chart to expand or open exact values and contributing entries. |
+| **Seasonality** | Usage or activity grouped by month, weekday, or pay period. Choose **Analysis** and **Leave Category**, then tap the chart to expand or open exact values and contributing entries. |
 | **Calendar heatmap** | The whole leave year. Choose the metric, switch to a focused **Month**, or expand the chart to inspect dates and open their entries. |
 | **Overtime, comp and credit** | A **View** selector for **Summary**, **Comp lots**, **Allocation details**, **Expiration performance**, **Monthly overtime, comp and credit**, **Monthly comp**, and **Monthly credit**. Select a row for its source or lot detail where available. |
 | **Cumulative usage** | Running hours used. Choose absence categories and open the daily values or tap the chart to expand. |

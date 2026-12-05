@@ -629,7 +629,7 @@ def _render_side_panel_svg(data: ReportData) -> list[str]:
             _render_table_svg(
                 1234,
                 y + 8,
-                ["Type", "Earned", "Used", "Balance"],
+                ["Category", "Earned", "Used", "Balance"],
                 rows,
                 [184, 72, 72, 86],
                 row_h=19,
@@ -839,7 +839,7 @@ def render_png(data: ReportData, output: Path, width: int) -> None:
     for period in month_json.get("pay_periods", [])[:4]:
         text(1234, y, f"PP {period.get('number')}   {period.get('start')} - {period.get('end')}", font_obj=bold)
         y += 24
-        text(1240, y, "Type", font_obj=bold)
+        text(1240, y, "Category", font_obj=bold)
         text(1512, y, "Earned", font_obj=bold, anchor="ra")
         text(1588, y, "Used", font_obj=bold, anchor="ra")
         text(1678, y, "Balance", font_obj=bold, anchor="ra")

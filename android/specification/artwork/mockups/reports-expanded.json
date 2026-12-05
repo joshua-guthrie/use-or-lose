@@ -13,7 +13,7 @@
         "toolbar": ["share"],
         "items": [
           {"type": "row", "text": "Analysis", "value": "Leave used by month", "dropdown": true},
-          {"type": "row", "text": "Leave type", "value": "Annual leave", "dropdown": true},
+          {"type": "row", "text": "Leave Category", "value": "Annual leave", "dropdown": true},
           {"type": "chart", "text": "Annual leave used (h)", "height": 177, "ticks": [0, 4, 8, 12, 16], "values": [10, 8, 0, 16, 6, 12, 0, 0, 0, 0, 0, 0, 0], "labels": ["Jan", "", "Mar", "", "May", "", "Jul", "", "Sep", "", "Nov", "", "Jan"], "expandable": true, "note": 1},
           {"type": "row", "text": "January – June", "value": "52 h"},
           {"type": "action", "text": "View exact values", "emphasis": false, "note": 2}
@@ -45,7 +45,7 @@
   {
     "file": "reports-heatmap-fullscreen.png",
     "title": "Heatmap expanded in landscape",
-    "subtitle": "The chart opens at the same month and leave type as the report.",
+    "subtitle": "The chart opens at the same month and leave category as the report.",
     "phone_width": 726,
     "phone_height": 366,
     "screens": [

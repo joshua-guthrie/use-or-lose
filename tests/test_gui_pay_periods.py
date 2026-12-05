@@ -50,7 +50,7 @@ def test_gui_renders_separate_table_for_each_visible_pay_period(monkeypatch):
     ]
     table = window.pay_period_tables[0]
     assert [table.horizontalHeaderItem(column).text() for column in range(4)] == [
-        "Type",
+        "Leave Category",
         "Earned",
         "Used",
         "Balance",

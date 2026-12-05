@@ -537,7 +537,7 @@ def compare_leave_balances(
 
     if category not in COMPARISON_CATEGORY_LABELS:
         console.print(
-            f"[red]ERROR:[/red] Invalid category: {category}. Valid categories: {', '.join(COMPARISON_CATEGORY_LABELS)}"
+            f"[red]ERROR:[/red] Invalid leave category: {category}. Valid leave categories: {', '.join(COMPARISON_CATEGORY_LABELS)}"
         )
         raise typer.Exit(code=2)
 

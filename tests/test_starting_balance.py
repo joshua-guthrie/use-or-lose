@@ -71,7 +71,7 @@ def test_starting_balance_set_preserves_manual_carryover_override(tmp_path: Path
     assert "starting_balance_history" not in updated
 
 
-def test_starting_balance_set_rejects_invalid_category(tmp_path: Path):
+def test_starting_balance_set_rejects_invalid_category(tmp_path: Path, capsys):
     data_dir = tmp_path / "data"
     _init_data_dir(data_dir)
 
@@ -85,3 +85,4 @@ def test_starting_balance_set_rejects_invalid_category(tmp_path: Path):
         )
 
     assert excinfo.value.exit_code == 2
+    assert "Invalid leave category: bogus." in capsys.readouterr().out

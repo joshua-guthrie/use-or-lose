@@ -23,7 +23,7 @@ from ..storage import write_json
 def accrual_change(
     year: int | None = typer.Option(None, help="Leave year. Defaults to the leave year containing --as-of."),
     as_of: str = typer.Option(..., help="Effective date YYYY-MM-DD or today."),
-    category: str = typer.Option(..., help="Automatic accrual category: annual or sick."),
+    category: str = typer.Option(..., help="Leave category for automatic accrual: annual or sick."),
     hours: float = typer.Option(..., help="New hours earned per pay period from --as-of forward."),
     reason: str = typer.Option("", help="Reason for the accrual-rate change."),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),

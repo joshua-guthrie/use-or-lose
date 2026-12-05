@@ -202,7 +202,9 @@ def _edit_day(body: dict) -> tuple[dict, dict]:
     ]
     editable = [tx for tx in group if _editable(tx)]
     if not editable:
-        raise EditRequestError("NO_EDITABLE_GROUP", "category", "This group has no editable entries.")
+        raise EditRequestError(
+            "NO_EDITABLE_GROUP", "category", "There are no editable entries for this leave category and direction."
+        )
     protected = [tx for tx in group if tx not in editable]
 
     # Consolidation is only safe when the editable rows agree on stored

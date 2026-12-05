@@ -134,17 +134,17 @@ class PlannerWidget(QWidget):
         )
         self.horizon_edit.setToolTip("Last inclusive projection date within this initialized leave year.")
         self.category_combo.setToolTip(
-            "Choose the category shown in charts and tables and used for new tentative entries. Categories keep separate balances."
+            "Choose the leave category shown in charts and tables and used for new tentative entries. Leave categories keep separate balances."
         )
         self.reserve_edit.setToolTip(
-            "Optional warning threshold for this category. A lower projected balance is reported; this does not block draft entries."
+            "Optional warning threshold for this leave category. A lower projected balance is reported; this does not block draft entries."
         )
         for index, (label, widget) in enumerate(
             (
                 ("Scenario", self.name_edit),
                 ("Starting Date", self.cutoff_edit),
                 ("Horizon", self.horizon_edit),
-                ("Category", self.category_combo),
+                ("Leave Category", self.category_combo),
                 ("Reserve", self.reserve_edit),
             )
         ):
@@ -196,10 +196,10 @@ class PlannerWidget(QWidget):
             [
                 "Source",
                 "Date",
-                "Leave Type",
+                "Leave Category",
                 "Hours",
                 "Operation",
-                "Replacement Leave Type",
+                "Replacement Leave Category",
                 "Note",
             ]
         )
@@ -466,7 +466,7 @@ class PlannerWidget(QWidget):
                     replacement = self.scenario_table.cellWidget(row, 5).currentData()
                     if not replacement:
                         raise PlanningValidationError(
-                            [{"row_id": row_id, "field": "category", "message": "Choose a replacement leave type."}]
+                            [{"row_id": row_id, "field": "category", "message": "Choose a replacement leave category."}]
                         )
                     if replacement == original.get("category"):
                         raise PlanningValidationError(
@@ -474,7 +474,7 @@ class PlannerWidget(QWidget):
                                 {
                                     "row_id": row_id,
                                     "field": "category",
-                                    "message": "Replacement leave type must differ from the scheduled leave type.",
+                                    "message": "Replacement leave category must differ from the scheduled leave category.",
                                 }
                             ]
                         )
@@ -498,7 +498,7 @@ class PlannerWidget(QWidget):
             category = self.scenario_table.cellWidget(row, 2).currentData()
             if not category:
                 raise PlanningValidationError(
-                    [{"row_id": meta["row_id"], "field": "category", "message": "Choose a leave type."}]
+                    [{"row_id": meta["row_id"], "field": "category", "message": "Choose a leave category."}]
                 )
             operations.append(
                 {

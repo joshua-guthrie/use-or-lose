@@ -50,9 +50,9 @@ Use three destinations on the bottom bar. **Calendar** opens first. **Calendar �
 
 | Callout | Interaction and states | Requirements |
 | --- | --- | --- |
-| 1–2 | Choose one group of editable entries by leave type and direction. Prefill its total and comment and show the configured increment. **View current entries** expands the selected IDs. If a total cannot preserve the original metadata, open the individual correction path. Use native numeric entry and keep form controls visible above the keyboard. | `CAL-DAY-01`, `PARENT-01` |
+| 1–2 | Use **Leave Category and Direction** to select the editable entries for the total. Prefill its total and comment and show the configured increment. **View current entries** expands the selected IDs. If a total cannot preserve the original metadata, open the individual correction path. Use native numeric entry and keep form controls visible above the keyboard. | `CAL-DAY-01`, `PARENT-01` |
 | 3–4 | Review the selected group's current and proposed hours, its comment, and the exact IDs to be replaced. Back keeps the draft. Show a stale review, invalid amount or save failure inline and keep the draft editable. | `CAL-DAY-01` |
-| 5–6 | **Add entry** uses the selected date and accepts leave type, direction, hours and comment. The same form works on past and future dates. Overlapping PPL and FMLA usage has a [dedicated confirmation](../03-reports-data/03-03-data-and-settings-screens.md#ppl-windows-and-fmla-tracking). | `CAL-DAY-02`, `PARENT-02` |
+| 5–6 | **Add entry** uses the selected date and accepts leave category, direction, hours and comment. The same form works on past and future dates. Overlapping PPL and FMLA usage has a [dedicated confirmation](../03-reports-data/03-03-data-and-settings-screens.md#ppl-windows-and-fmla-tracking). | `CAL-DAY-02`, `PARENT-02` |
 
 ## History and corrections
 

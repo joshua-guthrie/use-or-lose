@@ -310,7 +310,7 @@ class UseOrLoseBackend:
         ):
             raise BackendError("useorlose returned an unexpected leave-year payload.")
         if not isinstance(categories, list) or not all(isinstance(category, str) for category in categories):
-            raise BackendError("useorlose returned unexpected visible-category metadata.")
+            raise BackendError("useorlose returned unexpected metadata for visible leave categories.")
         if not isinstance(warnings, list) or not all(isinstance(warning, str) for warning in warnings):
             raise BackendError("useorlose returned unexpected leave-year warnings.")
         return payload

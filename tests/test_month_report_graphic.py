@@ -179,7 +179,7 @@ def test_render_svg_applies_issue_28_cosmetic_layout():
     assert ">Projected<" not in svg
     assert ">Use/Lose<" not in svg
     assert ">End of Year Use or Loose<" in svg
-    assert ">Type<" in svg
+    assert ">Category<" in svg
     assert ">Earned<" in svg
     assert ">Used<" in svg
     assert ">Balance<" in svg
@@ -330,3 +330,21 @@ def test_write_output_creates_svg_and_png(tmp_path):
 
     assert svg_output.read_text(encoding="utf-8").startswith("<svg")
     assert png_output.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_png_pay_period_uses_short_category_heading(monkeypatch, tmp_path):
+    """The PNG pay-period header renders the short Category heading; the banned
+    standalone Type and Leave Category headings never appear in the graphic."""
+    calls = []
+
+    monkeypatch.setattr(
+        ImageDraw.ImageDraw,
+        "text",
+        lambda self, xy, content, *args, **kwargs: calls.append((tuple(xy), str(content))),
+    )
+    output = tmp_path / "month.png"
+    render_png(_report_data(), output, 800)
+    assert output.exists()
+    header_texts = [content for _xy, content in calls if content == "Category"]
+    assert header_texts, "PNG pay-period header should render the short Category heading"
+    assert all(content not in ("Type", "Leave Category") for _xy, content in calls)

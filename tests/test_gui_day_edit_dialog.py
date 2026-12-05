@@ -37,6 +37,10 @@ def test_existing_values_use_explicit_direction_and_positive_hours():
 def test_new_leave_type_defaults_to_use_and_never_accepts_negative_hours():
     _application()
     dialog = DayEditDialog({"date": "2026-07-08", "entries": []})
+    # The day editor announces its add control with the Leave Category copy.
+    from PySide6.QtWidgets import QPushButton
+
+    assert any("Add Leave Category" == button.text() for button in dialog.findChildren(QPushButton))
     annual_index = dialog.add_category.findData("annual")
     dialog.add_category.setCurrentIndex(annual_index)
 

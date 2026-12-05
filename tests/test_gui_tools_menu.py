@@ -610,6 +610,12 @@ def test_force_balance_dialog_calls_backend_and_refreshes(monkeypatch):
         def values(self):
             return {"date": "2026-07-22", "category": "annual", "hours": 40.0, "comment": "Payroll balance"}
 
+    # The real dialog carries the frozen Leave Category field label.
+    from useorlose_gui.main_window import ForceBalanceDialog as RealForceBalanceDialog
+
+    real = RealForceBalanceDialog()
+    labels = [label.text() for label in real.findChildren(__import__("PySide6.QtWidgets", fromlist=["QLabel"]).QLabel)]
+    assert "Leave Category" in labels
     monkeypatch.setattr(MainWindow, "refresh", lambda self: None)
     monkeypatch.setattr(MainWindow, "_backend", lambda self: FakeBackend())
     monkeypatch.setattr("useorlose_gui.main_window.ForceBalanceDialog", FakeDialog)

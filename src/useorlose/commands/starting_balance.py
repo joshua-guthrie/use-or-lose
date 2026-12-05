@@ -28,7 +28,7 @@ def starting_balance_set(
         )
     if category not in TRANSACTION_CATEGORIES:
         console.print(
-            f"[red]ERROR:[/red] Invalid category: {category}. Valid categories: {', '.join(TRANSACTION_CATEGORIES)}."
+            f"[red]ERROR:[/red] Invalid leave category: {category}. Valid leave categories: {', '.join(TRANSACTION_CATEGORIES)}."
         )
         raise typer.Exit(code=2)
     if hours < 0:
