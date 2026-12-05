@@ -5,7 +5,15 @@ same changes and the desktop writer accepts the bridge's config bytes.
 import json
 from datetime import date
 
+import pytest
+
 from android_bridge_support import ROOT, bridge_call, put_files
+from useorlose.accounting_settings import accounting_settings_view, plan_accounting_settings
+from useorlose.storage import dump_store_json
+from useorlose_gui.backend import BackendOptions, UseOrLoseBackend
+from useorlose_gui.main_window import MainWindow
+
+CONFIG = "config.json"
 
 
 def _backend_cli():
@@ -20,15 +28,6 @@ def _backend_cli():
     candidate = ROOT / ".venv/bin/use-or-lose"
     return candidate if candidate.is_file() else None
 
-
-import pytest
-
-from useorlose.accounting_settings import accounting_settings_view, plan_accounting_settings
-from useorlose.storage import dump_store_json
-from useorlose_gui.backend import BackendOptions, UseOrLoseBackend
-from useorlose_gui.main_window import MainWindow
-
-CONFIG = "config.json"
 
 FIXTURE = ROOT / "android/qa/fixtures/calendar-2026"
 TODAY = "2026-10-01"

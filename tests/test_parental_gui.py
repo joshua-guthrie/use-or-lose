@@ -1,12 +1,22 @@
 """Calendar labels, usage-only FMLA input and same-day grant/use editing."""
 
-import pytest
-
 import json
 
+import pytest
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from android_bridge_support import ROOT, cli, put_files
+from useorlose_gui.backend import BackendOptions, UseOrLoseBackend
+from useorlose_gui.main_window import (
+    CATEGORY_LABELS,
+    DayEditDialog,
+    ExpirationStatusDialog,
+    ForceBalanceDialog,
+    MainWindow,
+    _day_values_by_category,
+)
+
+FIXTURE = ROOT / "android/qa/fixtures/calendar-2026"
 
 
 def _backend_cli():
@@ -20,19 +30,6 @@ def _backend_cli():
         return Path(found)
     candidate = ROOT / ".venv/bin/use-or-lose"
     return candidate if candidate.is_file() else None
-
-
-from useorlose_gui.backend import BackendOptions, UseOrLoseBackend
-from useorlose_gui.main_window import (
-    CATEGORY_LABELS,
-    DayEditDialog,
-    ExpirationStatusDialog,
-    ForceBalanceDialog,
-    MainWindow,
-    _day_values_by_category,
-)
-
-FIXTURE = ROOT / "android/qa/fixtures/calendar-2026"
 
 
 def _fixture_files():
