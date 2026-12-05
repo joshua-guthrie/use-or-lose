@@ -123,8 +123,6 @@ class RestoreViewModelTest {
         override suspend fun accrualChange(
             year: Int, category: String, effectiveDate: LocalDate, hours: Double, reason: String, store: StoreFiles,
         ): MaintenanceResult = error("unused")
-        override suspend fun setRules(store: StoreFiles, configJson: String, rules: Map<String, Map<String, Any>>): MaintenanceResult =
-            error("unused")
         override suspend fun expirationExtend(
             year: Int, transactionId: String, newDate: LocalDate, reason: String, store: StoreFiles, configJson: String?,
         ): MaintenanceResult = error("unused")

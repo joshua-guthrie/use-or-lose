@@ -213,12 +213,6 @@ interface MaintenanceRead {
         store: StoreFiles,
     ): MaintenanceResult
 
-    suspend fun setRules(
-        store: StoreFiles,
-        configJson: String,
-        rules: Map<String, Map<String, Any>>,
-    ): MaintenanceResult
-
     suspend fun expirationExtend(
         year: Int,
         transactionId: String,
@@ -237,12 +231,39 @@ interface MaintenanceRead {
     ): MaintenanceResult
 }
 
-class MaintenanceBridge : MaintenanceRead {
+/**
+ * The accounting-settings surface the preferences editor consumes (6B). The
+ * shared validator decides; the UI only renders the returned fields and
+ * review. [store] is the verified store files from one snapshot.
+ */
+interface AccountingSettingsRead {
+    suspend fun settingsView(store: StoreFiles): MaintenanceResult
+
+    suspend fun previewSettings(store: StoreFiles, changes: JSONObject, today: LocalDate): MaintenanceResult
+}
+
+class MaintenanceBridge(
+    /** Test-only JSON transport; production uses the Chaquopy call. */
+    private val wireCall: ((String) -> String)? = null,
+) : MaintenanceRead, AccountingSettingsRead {
+
+    override suspend fun settingsView(store: StoreFiles): MaintenanceResult =
+        invoke(JSONObject().put("operation", "settings_view").put("files", store.toJson()))
+
+    override suspend fun previewSettings(store: StoreFiles, changes: JSONObject, today: LocalDate): MaintenanceResult =
+        invoke(
+            JSONObject()
+                .put("operation", "settings_preview")
+                .put("files", store.toJson())
+                .put("changes", changes)
+                .put("today", today.toString()),
+        )
 
     private fun callEnvelope(request: JSONObject): JSONObject {
         val payload = request.put("schema_version", 1).toString()
         val raw = try {
-            Python.getInstance().getModule("useorlose_maintenance").callAttr("maintain", payload).toString()
+            wireCall?.invoke(payload)
+                ?: Python.getInstance().getModule("useorlose_maintenance").callAttr("maintain", payload).toString()
         } catch (error: Throwable) {
             throw CoreError.Unexpected("Maintenance call failed: ${error.message}", error)
         }
@@ -554,26 +575,6 @@ class MaintenanceBridge : MaintenanceRead {
             .put("effective_date", effectiveDate.toString())
             .put("hours", hours)
             .put("reason", reason)
-            .put("files", store.toJson()),
-    )
-
-    override suspend fun setRules(
-        store: StoreFiles,
-        configJson: String,
-        rules: Map<String, Map<String, Any>>,
-    ): MaintenanceResult = invoke(
-        JSONObject()
-            .put("operation", "set_rules")
-            .put("config", configJson)
-            .put("rules", JSONObject().apply {
-                for ((category, patch) in rules) {
-                    put(category, JSONObject().apply {
-                        for ((key, value) in patch) {
-                            put(key, value)
-                        }
-                    })
-                }
-            })
             .put("files", store.toJson()),
     )
 

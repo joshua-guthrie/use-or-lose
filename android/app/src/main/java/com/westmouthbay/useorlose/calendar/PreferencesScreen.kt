@@ -17,16 +17,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,11 +35,52 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val CAP_PATHS = listOf(
+    "rules.annual.carryover_limit_hours",
+    "rules.sick.carryover_limit_hours",
+    "rules.credit.max_carryover_hours",
+)
+
+private val EXPIRY_PATHS = listOf(
+    "rules.comp.expires",
+    "rules.travel_comp.expires",
+    "rules.restored_annual.expires",
+    "rules.time_off_award.expires",
+)
+
+private val EXTENSION_PATHS = listOf(
+    "rules.comp.allow_extension",
+    "rules.travel_comp.allow_extension",
+    "rules.restored_annual.allow_extension",
+    "rules.time_off_award.allow_extension",
+)
+
+private val CLOCK_PATHS = listOf(
+    "defaults.workday_start",
+    "defaults.workday_end",
+    "defaults.lunch_start",
+    "defaults.lunch_end",
+)
+
+private val ACCRUAL_PATHS = listOf(
+    "defaults.annual_leave_accrual_hours",
+    "defaults.sick_leave_accrual_hours",
+)
+
+private val WORKDAYS_PATH = "defaults.normal_workdays"
+private val INCREMENT_PATH = "defaults.time_increment_hours"
+private val HISTORY_START_PATH = "rules.fmla.history_complete_from"
+private val WORKDAY_TOKENS = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 /**
- * The accounting-preferences editor (I12, T-PREF-RULE-01): the annual
- * carryover cap and the sick/credit caps, validated through the shared
- * config and published once.
+ * The accounting-preferences editor (6B, T-PREF-RULE-01): renders the shared
+ * settings view with effective values and origins, collects explicit intents,
+ * and previews through the shared planner before one config-only publish.
+ * Display and reminder preferences use their own store and never enter the
+ * accounting review.
  */
 @Composable
 fun PreferencesScreen(
@@ -90,12 +132,22 @@ fun PreferencesScreen(
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.padding(vertical = 12.dp),
             )
-            RuleField(viewModel, state.annualCap, "preferences_annual_cap") { viewModel.onAnnualCapChanged(it) }
-            RuleField(viewModel, state.sickCap, "preferences_sick_cap") { viewModel.onSickCapChanged(it) }
-            RuleField(viewModel, state.creditCap, "preferences_credit_cap") { viewModel.onCreditCapChanged(it) }
+            if (state.step == PreferencesStep.FORM) {
+                FormStep(viewModel, state)
+            } else {
+                ReviewStep(viewModel, state)
+            }
             state.error?.let { error ->
                 Text(
                     text = error.message.orEmpty().ifBlank { context.getString(R.string.unavailable) },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
+            if (state.stale) {
+                Text(
+                    text = stringResource(R.string.setup_stale),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -141,18 +193,246 @@ fun PreferencesScreen(
                     displayPrefs?.save(displaySettings)
                     displayPrefs?.saveReminderThresholds(thresholds)
                     onDisplaySettingsChanged(displaySettings)
-                    viewModel.save()
+                    viewModel.onPreview()
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 8.dp)
-                    .testTag("preferences_save"),
+                    .testTag("preferences_review"),
             ) {
-                Text(stringResource(R.string.preferences_save))
+                Text(stringResource(R.string.preferences_review_changes))
             }
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+@Composable
+private fun FormStep(viewModel: PreferencesViewModel, state: PreferencesUiState) {
+    SectionHeading(R.string.preferences_caps_heading)
+    CAP_PATHS.forEach { path ->
+        val field = state.fields[path] ?: return@forEach
+        val effective = viewModel.effective(field)
+        val intent = state.draft[path]
+        val text = if (intent?.optString("op") == "set" && intent.has("text")) intent.getString("text") else ""
+        val showNoCap = path == "rules.sick.carryover_limit_hours"
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { viewModel.onSetText(path, it) },
+                label = { Text(stringResource(labelFor(path))) },
+                singleLine = true,
+                modifier = Modifier.weight(1f).padding(vertical = 4.dp).testTag("preferences_field_${path.replace('.', '_')}"),
+            )
+        }
+        OriginAndActions(viewModel, state, path, effective)
+    }
+
+    SectionHeading(R.string.preferences_expiry_heading)
+    EXPIRY_PATHS.forEach { path ->
+        val field = state.fields[path] ?: return@forEach
+        FlagRow(viewModel, state, path, field)
+    }
+
+    SectionHeading(R.string.preferences_extensions_heading)
+    EXTENSION_PATHS.forEach { path ->
+        val field = state.fields[path] ?: return@forEach
+        FlagRow(viewModel, state, path, field)
+    }
+
+    SectionHeading(R.string.preferences_tour_heading)
+    val workdays = state.fields[WORKDAYS_PATH]
+    if (workdays != null) {
+        Text(
+            text = stringResource(R.string.preferences_workdays),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        val current = workdayList(state, WORKDAYS_PATH)
+        Row(modifier = Modifier.fillMaxWidth()) {
+            WORKDAY_TOKENS.forEach { token ->
+                TextButton(
+                    onClick = {
+                        val next = if (token in current) current - token else current + token
+                        viewModel.onSetWorkdays(WORKDAYS_PATH, WORKDAY_TOKENS.filter { it in next })
+                    },
+                    modifier = Modifier.testTag("preferences_workday_$token"),
+                ) {
+                    Text(
+                        text = token.take(3),
+                        color = if (token in current) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        OriginAndActions(viewModel, state, WORKDAYS_PATH, viewModel.effective(workdays))
+    }
+    CLOCK_PATHS.forEach { path ->
+        val field = state.fields[path] ?: return@forEach
+        TextFieldRow(viewModel, state, path, field)
+    }
+
+    SectionHeading(R.string.preferences_defaults_heading)
+    listOf(INCREMENT_PATH).plus(ACCRUAL_PATHS).forEach { path ->
+        val field = state.fields[path] ?: return@forEach
+        TextFieldRow(viewModel, state, path, field)
+    }
+
+    SectionHeading(R.string.preferences_history_heading)
+    val historyStart = state.fields[HISTORY_START_PATH]
+    if (historyStart != null) {
+        TextFieldRow(viewModel, state, HISTORY_START_PATH, historyStart)
+        OriginAndActions(viewModel, state, HISTORY_START_PATH, viewModel.effective(historyStart))
+    }
+}
+
+@Composable
+private fun TextFieldRow(viewModel: PreferencesViewModel, state: PreferencesUiState, path: String, field: SettingsFieldRow) {
+    val intent = state.draft[path]
+    val text = if (intent?.optString("op") == "set" && intent.has("text")) intent.getString("text") else ""
+    OutlinedTextField(
+        value = text,
+        onValueChange = { viewModel.onSetText(path, it) },
+        label = { Text(stringResource(labelFor(path))) },
+        singleLine = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .testTag("preferences_field_${path.replace('.', '_')}"),
+    )
+    OriginAndActions(viewModel, state, path, field)
+}
+
+@Composable
+private fun FlagRow(viewModel: PreferencesViewModel, state: PreferencesUiState, path: String, field: SettingsFieldRow) {
+    val intent = state.draft[path]
+    val draftValue = if (intent?.optString("op") == "set" && intent.has("value")) intent.optBoolean("value") else null
+    val current = (draftValue ?: (field.value as? Boolean) ?: false)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+    ) {
+        Text(
+            text = stringResource(labelFor(path)),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = current,
+            onCheckedChange = { viewModel.onSetFlag(path, it) },
+            modifier = Modifier.testTag("preferences_field_${path.replace('.', '_')}"),
+        )
+    }
+    OriginAndActions(viewModel, state, path, field)
+}
+
+@Composable
+private fun OriginAndActions(viewModel: PreferencesViewModel, state: PreferencesUiState, path: String, effective: SettingsFieldRow) {
+    val context = LocalContext.current
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+        Text(
+            text = context.getString(
+                if (effective.origin == "override") R.string.preferences_origin_override else R.string.preferences_origin_default,
+                formatValue(effective.value),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        if (path !in setOf(WORKDAYS_PATH)) {
+            TextButton(
+                onClick = { viewModel.onUseDefault(path) },
+                modifier = Modifier.testTag("preferences_use_default_${path.replace('.', '_')}"),
+            ) {
+                Text(stringResource(R.string.preferences_use_default))
+            }
+        }
+        if (path == "rules.sick.carryover_limit_hours") {
+            TextButton(
+                onClick = { viewModel.onNoCap(path) },
+                modifier = Modifier.testTag("preferences_no_cap"),
+            ) {
+                Text(stringResource(R.string.preferences_no_cap))
+            }
+        }
+        if (path in state.draft) {
+            TextButton(onClick = { viewModel.onClearDraft(path) }) {
+                Text(stringResource(R.string.preferences_keep_saved))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewStep(viewModel: PreferencesViewModel, state: PreferencesUiState) {
+    val context = LocalContext.current
+    Text(
+        text = stringResource(R.string.preferences_review_title),
+        style = MaterialTheme.typography.headlineMedium,
+        modifier = Modifier.padding(top = 12.dp),
+    )
+    if (state.review.isEmpty()) {
+        Text(
+            text = stringResource(R.string.preferences_review_none),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+    }
+    state.review.forEach { row ->
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(
+                    text = stringResource(labelFor(row.field)),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = context.getString(
+                        R.string.preferences_review_row,
+                        context.getString(
+                            if (row.beforeOrigin == "override") R.string.preferences_origin_override else R.string.preferences_origin_default,
+                            formatValue(row.before),
+                        ),
+                        context.getString(
+                            if (row.afterOrigin == "override") R.string.preferences_origin_override else R.string.preferences_origin_default,
+                            formatValue(row.after),
+                        ),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    Button(
+        onClick = viewModel::onConfirm,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .testTag("preferences_save"),
+    ) {
+        Text(stringResource(R.string.preferences_save))
+    }
+    TextButton(
+        onClick = viewModel::onBackToDraft,
+        modifier = Modifier.fillMaxWidth().testTag("preferences_back_draft"),
+    ) {
+        Text(stringResource(R.string.day_back_draft))
+    }
+}
+
+@Composable
+private fun SectionHeading(label: Int) {
+    Text(
+        text = stringResource(label),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+    )
 }
 
 @Composable
@@ -173,7 +453,7 @@ private fun DisplaySwitch(
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
         )
-        androidx.compose.material3.Switch(
+        Switch(
             checked = checked,
             onCheckedChange = onChange,
             modifier = Modifier.testTag(tag),
@@ -181,21 +461,42 @@ private fun DisplaySwitch(
     }
 }
 
-@Composable
-private fun RuleField(
-    viewModel: PreferencesViewModel,
-    value: String,
-    tag: String,
-    onChange: (String) -> Unit,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(stringResource(R.string.preferences_carryover_limit)) },
-        singleLine = true,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .testTag(tag),
-    )
+private fun workdayList(state: PreferencesUiState, path: String): List<String> {
+    val intent = state.draft[path]
+    if (intent?.optString("op") == "set" && intent.has("value")) {
+        val array = intent.optJSONArray("value") ?: return emptyList()
+        return (0 until array.length()).map { array.getString(it) }
+    }
+    val stored = state.fields[path]?.value as? JSONArray ?: return emptyList()
+    return (0 until stored.length()).map { stored.getString(it) }
+}
+
+private fun labelFor(path: String): Int = when (path) {
+    "rules.annual.carryover_limit_hours" -> R.string.preferences_annual_cap
+    "rules.sick.carryover_limit_hours" -> R.string.preferences_sick_cap
+    "rules.credit.max_carryover_hours" -> R.string.preferences_credit_cap
+    "rules.comp.expires" -> R.string.preferences_comp_expires
+    "rules.travel_comp.expires" -> R.string.preferences_travel_expires
+    "rules.restored_annual.expires" -> R.string.preferences_restored_expires
+    "rules.time_off_award.expires" -> R.string.preferences_award_expires
+    "rules.comp.allow_extension" -> R.string.preferences_comp_extend
+    "rules.travel_comp.allow_extension" -> R.string.preferences_travel_extend
+    "rules.restored_annual.allow_extension" -> R.string.preferences_restored_extend
+    "rules.time_off_award.allow_extension" -> R.string.preferences_award_extend
+    "defaults.workday_start" -> R.string.preferences_workday_start
+    "defaults.workday_end" -> R.string.preferences_workday_end
+    "defaults.lunch_start" -> R.string.preferences_lunch_start
+    "defaults.lunch_end" -> R.string.preferences_lunch_end
+    "defaults.time_increment_hours" -> R.string.preferences_increment
+    "defaults.annual_leave_accrual_hours" -> R.string.preferences_annual_accrual
+    "defaults.sick_leave_accrual_hours" -> R.string.preferences_sick_accrual
+    "rules.fmla.history_complete_from" -> R.string.preferences_history_start
+    else -> R.string.category
+}
+
+private fun formatValue(value: Any?): String = when (value) {
+    null, JSONObject.NULL -> "—"
+    is Boolean -> if (value) "On" else "Off"
+    is JSONArray -> (0 until value.length()).joinToString(", ") { value.getString(it).take(3) }
+    else -> value.toString()
 }

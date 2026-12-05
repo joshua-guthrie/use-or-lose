@@ -1,0 +1,308 @@
+package com.westmouthbay.useorlose.calendar
+
+import com.westmouthbay.useorlose.core.AccountingSettingsRead
+import com.westmouthbay.useorlose.core.CoreError
+import com.westmouthbay.useorlose.core.MaintenanceResult
+import com.westmouthbay.useorlose.core.StoreFiles
+import com.westmouthbay.useorlose.core.TimeSource
+import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.PublishResult
+import com.westmouthbay.useorlose.storage.StoreCandidate
+import com.westmouthbay.useorlose.storage.StoreCoordinator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.time.LocalDate
+
+/**
+ * The 6B preferences state machine: view loading, explicit intents, preview
+ * through the shared planner contract, one config-only publish, and the
+ * stale/cancel guarantees, against a disposable I04 store.
+ */
+class PreferencesViewModelTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val today = LocalDate.parse("2026-10-01")
+
+    private fun baseConfig(): JSONObject = JSONObject(
+        """
+        {"schema_version":1,
+         "rules":{"annual":{"carryover_limit_hours":300},"sick":{},"credit":{},
+                  "comp":{"expires":true,"allow_extension":true},
+                  "travel_comp":{"expires":true,"allow_extension":true},
+                  "restored_annual":{"expires":true,"allow_extension":true},
+                  "time_off_award":{"expires":false,"allow_extension":true},
+                  "fmla":{}},
+         "defaults":{"normal_workdays":["mon","tue","wed","thu","fri"],
+                     "workday_start":"07:00","workday_end":"15:30",
+                     "lunch_start":"11:30","lunch_end":"12:00",
+                     "time_increment_hours":0.25,
+                     "annual_leave_accrual_hours":6.0,"sick_leave_accrual_hours":4.0}}
+        """
+    )
+
+    private fun viewJson(config: JSONObject): JSONObject {
+        val rules = config.getJSONObject("rules")
+        val defaults = config.getJSONObject("defaults")
+        fun entry(value: Any?, origin: String) = JSONObject().put("value", value).put("origin", origin)
+        val annual = rules.getJSONObject("annual")
+        val fields = JSONObject()
+        fields.put(
+            "rules.annual.carryover_limit_hours",
+            if (annual.has("carryover_limit_hours")) entry(annual.getDouble("carryover_limit_hours"), "override")
+            else entry(240.0, "default"),
+        )
+        fields.put(
+            "rules.sick.carryover_limit_hours",
+            if (rules.getJSONObject("sick").has("carryover_limit_hours"))
+                entry(rules.getJSONObject("sick").get("carryover_limit_hours"), "override") else entry(JSONObject.NULL, "default"),
+        )
+        fields.put("rules.credit.max_carryover_hours", entry(24, "default"))
+        fields.put("rules.comp.expires", entry(rules.getJSONObject("comp").optBoolean("expires", true), "default"))
+        fields.put("rules.travel_comp.expires", entry(true, "default"))
+        fields.put("rules.restored_annual.expires", entry(true, "default"))
+        fields.put("rules.time_off_award.expires", entry(false, "default"))
+        fields.put("rules.comp.allow_extension", entry(true, "default"))
+        fields.put("rules.travel_comp.allow_extension", entry(true, "default"))
+        fields.put("rules.restored_annual.allow_extension", entry(true, "default"))
+        fields.put("rules.time_off_award.allow_extension", entry(true, "default"))
+        fields.put("defaults.normal_workdays", entry(defaults.getJSONArray("normal_workdays"), "default"))
+        fields.put("defaults.workday_start", entry(defaults.getString("workday_start"), "default"))
+        fields.put("defaults.workday_end", entry(defaults.getString("workday_end"), "default"))
+        fields.put("defaults.lunch_start", entry(defaults.getString("lunch_start"), "default"))
+        fields.put("defaults.lunch_end", entry(defaults.getString("lunch_end"), "default"))
+        fields.put("defaults.time_increment_hours", entry(defaults.getDouble("time_increment_hours"), "default"))
+        fields.put("defaults.annual_leave_accrual_hours", entry(defaults.getDouble("annual_leave_accrual_hours"), "default"))
+        fields.put("defaults.sick_leave_accrual_hours", entry(defaults.getDouble("sick_leave_accrual_hours"), "default"))
+        fields.put(
+            "rules.fmla.history_complete_from",
+            if (rules.getJSONObject("fmla").has("history_complete_from"))
+                entry(rules.getJSONObject("fmla").getString("history_complete_from"), "override")
+            else entry(JSONObject.NULL, "default"),
+        )
+        return JSONObject().put("kind", "settings_view").put("fields", fields).put("read_only", JSONObject())
+    }
+
+    private inner class FakeSettings : AccountingSettingsRead {
+        var config: JSONObject = baseConfig()
+        var latestChanges: JSONObject? = null
+        var failOnPreview: CoreError? = null
+
+        override suspend fun settingsView(store: StoreFiles): MaintenanceResult =
+            MaintenanceResult(emptyMap(), viewJson(config))
+
+        override suspend fun previewSettings(
+            store: StoreFiles,
+            changes: JSONObject,
+            today: LocalDate,
+        ): MaintenanceResult {
+            failOnPreview?.let { throw it }
+            latestChanges = changes
+            val updated = JSONObject(config.toString())
+            val review = JSONArray()
+            for (path in changes.keys()) {
+                val op = changes.getJSONObject(path).getString("op")
+                val before = JSONObject().put("value", 300).put("origin", "override")
+                val after = JSONObject()
+                when (path) {
+                    "rules.annual.carryover_limit_hours" -> when (op) {
+                        "set" -> {
+                            updated.getJSONObject("rules").getJSONObject("annual")
+                                .put("carryover_limit_hours", changes.getJSONObject(path).getDouble("value"))
+                            after.put("value", changes.getJSONObject(path).getDouble("value")).put("origin", "override")
+                        }
+                        "use_default" -> {
+                            updated.getJSONObject("rules").getJSONObject("annual").remove("carryover_limit_hours")
+                            after.put("value", 240).put("origin", "default")
+                        }
+                        "no_cap" -> {
+                            updated.getJSONObject("rules").getJSONObject("annual").put("carryover_limit_hours", JSONObject.NULL)
+                            after.put("value", JSONObject.NULL).put("origin", "override")
+                        }
+                    }
+                    "defaults.workday_end" -> {
+                        updated.getJSONObject("defaults").put("workday_end", changes.getJSONObject(path).getString("value"))
+                        after.put("value", changes.getJSONObject(path).getString("value")).put("origin", "override")
+                    }
+                    "rules.fmla.history_complete_from" -> {
+                        updated.getJSONObject("rules").getJSONObject("fmla")
+                            .put("history_complete_from", changes.getJSONObject(path).getString("value"))
+                        after.put("value", changes.getJSONObject(path).getString("value")).put("origin", "override")
+                    }
+                }
+                review.put(JSONObject().put("field", path).put("op", op).put("before", before).put("after", after))
+            }
+            config = updated
+            val files = if (updated.toString() == store.files["config.json"]) emptyMap()
+            else mapOf("config.json" to updated.toString())
+            val preview = viewJson(updated).put("kind", "settings_preview").put("review", review)
+            return MaintenanceResult(files, preview)
+        }
+    }
+
+    private fun seededStore(root: File): StoreCoordinator {
+        val coordinator = StoreCoordinator(root)
+        val fixture = listOf(File("qa/fixtures/calendar-2026"), File("../qa/fixtures/calendar-2026"))
+            .firstOrNull { it.isDirectory } ?: error("Calendar fixture not found")
+        val existing = StoreCandidate()
+        existing.put("config.json", baseConfig().toString())
+        existing.put("leave_years/2026.json", File(fixture, "leave_years/2026.json").readText(Charsets.UTF_8))
+        assertTrue(runBlocking { coordinator.publish(existing, null, "base") } is PublishResult.Published)
+        return coordinator
+    }
+
+    private fun viewModel(coordinator: StoreCoordinator, settings: FakeSettings): PreferencesViewModel =
+        PreferencesViewModel(
+            maintenance = settings,
+            store = coordinator,
+            timeSource = TimeSource.fixed("2026-10-01"),
+            providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+        )
+
+    @Test
+    fun clearShowsDefaultInReviewAndAfterSave() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val settings = FakeSettings()
+        val vm = viewModel(coordinator, settings)
+        vm.begin()
+        vm.awaitIdle()
+
+        val loaded = vm.state.value.fields.getValue("rules.annual.carryover_limit_hours")
+        assertEquals(300.0, loaded.value)
+        assertEquals("override", loaded.origin)
+
+        vm.onUseDefault("rules.annual.carryover_limit_hours")
+        vm.onPreview()
+        vm.awaitIdle()
+
+        val review = vm.state.value
+        assertEquals(PreferencesStep.REVIEW, review.step)
+        assertEquals(1, review.review.size)
+        assertEquals("use_default", review.review[0].op)
+        assertEquals("default", review.review[0].afterOrigin)
+
+        vm.onConfirm()
+        vm.awaitIdle()
+
+        assertTrue(vm.state.value.published)
+        val saved = JSONObject((coordinator.open() as OpenResult.Ready).snapshot.files.getValue("config.json"))
+        assertFalse(saved.getJSONObject("rules").getJSONObject("annual").has("carryover_limit_hours"))
+        // The form reloads with the effective default and its origin.
+        val reloaded = vm.state.value.fields.getValue("rules.annual.carryover_limit_hours")
+        assertEquals(240.0, reloaded.value)
+        assertEquals("default", reloaded.origin)
+    }
+
+    @Test
+    fun untouchedNoOpAndBlankDoNotPublish() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val before = (coordinator.open() as OpenResult.Ready).snapshot.files.getValue("config.json")
+        val settings = FakeSettings()
+        val vm = viewModel(coordinator, settings)
+        vm.begin()
+        vm.awaitIdle()
+
+        // Empty draft is refused with the shared action error.
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals("SETTINGS_INVALID_ACTION", vm.state.value.error?.code)
+        assertEquals(PreferencesStep.FORM, vm.state.value.step)
+
+        // Blank edited input is invalid, not a reset or a no-op.
+        vm.onSetText("rules.annual.carryover_limit_hours", "   ")
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals("SETTINGS_INVALID_HOURS", vm.state.value.error?.code)
+        assertEquals(PreferencesStep.FORM, vm.state.value.step)
+        assertFalse(vm.state.value.published)
+        assertEquals(
+            before,
+            (coordinator.open() as OpenResult.Ready).snapshot.files.getValue("config.json"),
+        )
+    }
+
+    @Test
+    fun tourAndHistoryRequireConfirmation() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val settings = FakeSettings()
+        val vm = viewModel(coordinator, settings)
+        vm.begin()
+        vm.awaitIdle()
+
+        vm.onSetText("defaults.workday_end", "15:00")
+        vm.onSetText("rules.fmla.history_complete_from", "2026-06-01")
+        vm.onPreview()
+        vm.awaitIdle()
+
+        assertEquals(PreferencesStep.REVIEW, vm.state.value.step)
+        assertEquals(2, vm.state.value.review.size)
+
+        // Back keeps the draft and publishes nothing.
+        vm.onBackToDraft()
+        assertEquals(PreferencesStep.FORM, vm.state.value.step)
+        assertEquals(2, vm.state.value.draft.size)
+        assertNull(vm.state.value.previewedConfig)
+
+        vm.onPreview()
+        vm.awaitIdle()
+        vm.onConfirm()
+        vm.awaitIdle()
+
+        assertTrue(vm.state.value.published)
+        val saved = JSONObject((coordinator.open() as OpenResult.Ready).snapshot.files.getValue("config.json"))
+        assertEquals("15:00", saved.getJSONObject("defaults").getString("workday_end"))
+        assertEquals("2026-06-01", saved.getJSONObject("rules").getJSONObject("fmla").getString("history_complete_from"))
+    }
+
+    @Test
+    fun backAndStaleKeepDraftAndDoNotPublish() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val settings = FakeSettings()
+        val vm = viewModel(coordinator, settings)
+        vm.begin()
+        vm.awaitIdle()
+
+        vm.onSetText("rules.annual.carryover_limit_hours", "360")
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals(PreferencesStep.REVIEW, vm.state.value.step)
+
+        // The store generation changes between preview and confirm.
+        val base = (coordinator.open() as OpenResult.Ready).snapshot
+        val changedLedger = JSONObject(base.files.getValue("leave_years/2026.json")).put("marker", true)
+        val candidate = StoreCandidate(base.files).put(
+            "leave_years/2026.json",
+            changedLedger.toString(),
+        )
+        assertTrue(coordinator.publish(candidate, base.generationId, "other-write") is PublishResult.Published)
+
+        vm.onConfirm()
+        vm.awaitIdle()
+
+        assertTrue(vm.state.value.stale)
+        assertFalse(vm.state.value.published)
+        assertEquals(PreferencesStep.FORM, vm.state.value.step)
+        // The draft survives the stale outcome for a fresh review.
+        assertTrue(vm.state.value.draft.containsKey("rules.annual.carryover_limit_hours"))
+        val saved = JSONObject((coordinator.open() as OpenResult.Ready).snapshot.files.getValue("config.json"))
+        assertTrue(saved.getJSONObject("rules").getJSONObject("annual").has("carryover_limit_hours"))
+        assertEquals(300, saved.getJSONObject("rules").getJSONObject("annual").getInt("carryover_limit_hours"))
+    }
+}
