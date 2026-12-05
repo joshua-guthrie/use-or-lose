@@ -1,5 +1,18 @@
 # Use or Lose Android planning passdown
 
+## Row 6 · 6A/6B bounded admission (December 5, 2026)
+
+Sol froze the shared parental write and accounting settings contracts in the
+[row 6 brief](android/implementation/briefs/row-06-parental-and-preferences.md#frozen-baseline-and-inputs).
+[Checkpoint 41](android/specification/passdowns/41-row-06-6a-6b-admission-2026-12-05.md)
+records the caller/fixture pins and gates. **6A-W and 6B-W are admitted for
+wiring and tests only.** Test and UI work against fakes may start; real
+integration waits for Sol to land and smoke-test the corresponding R3 shared
+check and Python wire producer. Keep 6C actual handset/Windows bytes and
+installed file exchange separate and Sol-owned. No open design decision for
+the admitted slices; no production changes, tests run, or candidate approval
+in this checkpoint. `git diff --check` is the documentation gate.
+
 ## Owner-requested operator manual wiki edits (December 5, 2026)
 
 The owner asked for two changes to the operator manual wiki. Both are applied,
@@ -131,17 +144,14 @@ The owner answered every remediation question and authorized source pushes
 (no release). Sol usage was exhausted for the night, so the planner-heavy
 work below was parked until the window resets. Resume in this order:
 
-1. Check `sol_budget`, then spawn the planner for the **row-6 6A/6B
-   admission**: pin the shared save contracts (parental overlap/duplicate
-   checks, accounting-settings validator), the exact call sites in all
-   apps (desktop CLI/GUI + Android bridges), fixtures, and the desktop and
-   Android unit checks. Coder implementation is NOT yet admitted.
+1. **Row 6 admission complete** (checkpoint 41 above). Sol implements the
+   R3 seams; coder 6A-W/6B-W wiring and tests follow the frozen brief.
 2. Spawn the planner for the **terminology brief admission**
    (`android/implementation/briefs/terminology-leave-category.md`): the
    exact Leave Category string map across Android strings, desktop GUI,
    CLI text and docs is already scoped; admission unblocks the coder.
-3. Coder then implements, in order: row 6 (shared-core safeguards + all
-   app call sites + unit tests), the Leave Category terminology change,
+3. Coder then implements, in order: admitted row 6 wiring and tests (after
+   the corresponding Sol seams), the Leave Category terminology change,
    then rows 7, 8 (owner reviews the report prototype screens before
    sign-off) and 9 as each admission lands.
 4. No-Sol device work available any time: the two environment-blocked
@@ -191,7 +201,7 @@ Docs only; no release approval.
 The owner approved **Option 1** for all four rows. Execute in this order;
 product approval is not coder admission or a candidate sign-off:
 
-1. **[Row 6](android/implementation/briefs/row-06-parental-and-preferences.md#owner-decisions-december-5-2026) — admission first.** Desktop behavior is the baseline: one shared save-time implementation used by desktop CLI, desktop GUI and Android bridge. Add desktop and Android unit tests. **Use default** deletes the cap override and shows the resulting default; **No cap** is separate where allowed; blank never resets. Sol next pins 6A/6B contracts, callers, fixtures and checks; both are R3, and coder bridge/UI admission is pending. 6C remains SC2/SC4 device byte and installed interchange proof, not a writer change. [Earlier source trace](android/specification/passdowns/38-row-06-shared-save-safeguards-2026-12-05.md).
+1. **[Row 6](android/implementation/briefs/row-06-parental-and-preferences.md#coder-admission) — bounded admission recorded.** Desktop behavior is the baseline: one shared save-time implementation used by desktop CLI, desktop GUI and Android bridge. Add desktop and Android unit tests. **Use default** deletes the cap override and shows the resulting default; **No cap** is separate where allowed; blank never resets. Sol owns both R3 seams and 6C SC2/SC4 device byte and installed interchange proof; coder owns admitted wiring and tests only. [Earlier source trace](android/specification/passdowns/38-row-06-shared-save-safeguards-2026-12-05.md).
 2. **[Leave Category terminology](android/implementation/briefs/terminology-leave-category.md) — separate R0 copy task after row 6 and explicit admission.** Use **Leave Category** in user-facing labels and **leave category** in prose. No leave group, choose/edit group, or Leave Type copy. The brief names the combined edit-day wording and the legacy fixed-width Month graphic's **Category** exception. Apply to Android, desktop UI, CLI human text and current Help/docs/boards; keep internal names, flags and data formats. Sol owns Help/docs copy. Require Android string assertions, desktop/CLI tests and screenshot evidence.
 3. **[Row 7](android/implementation/briefs/row-07-expirations-and-settings-data.md#owner-decisions-december-5-2026) — data safety, then display.** Approve each repair individually after showing exactly what changes; Check data announces the damaged leave year and offers recovery; extension needs a confirmation screen. Payroll is ordinary **Correct entry** on the exact row, with reason and review; no separate verification action or old entry shown. `T-DATA-PAYROLL-01` now follows that route, with the same ID and normal correction record, not proof of payroll verification. No notification/iCal/reminder delivery; keep Calendar notation and report thresholds. Offline holidays don't refresh and give no warning; keep a valid cache. Align earlier specs and mockups to the new scope before admitting 7A/7B/7C.
 4. **[Row 8](android/implementation/briefs/row-08-reports-charts-and-share.md#owner-decisions-december-5-2026) — slices.** Shared stdlib core yields byte-identical report PNGs on Windows, Linux and Android; display reuse encouraged, not required. Add extensive regression unit tests. Sol prototypes first; the owner must see screens and reference graphics before sign-off. Old `ChartScreen` stays unreachable, then is deleted at cutover.
