@@ -12,6 +12,12 @@ Use or Lose is an offline, open-source leave ledger for U.S. federal employees. 
 
 ---
 
+## About this project
+
+This started as a personal project: I wanted an AI to manage my leave for me, so I wrote a command-line application to do the leave math — because AIs aren't that good at math — and let the AI interact with the CLI to keep up with my leave. A few friends found it useful, so I kept developing it. At its heart it's a personal project that I'm sharing in the hope it may be useful to others — and because I've enjoyed developing it.
+
+---
+
 ## What you get
 
 | Surface | What it is |
