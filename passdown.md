@@ -26,7 +26,14 @@ Gates at this checkpoint: desktop `make check` **1330 passed / 5 skipped**;
 Android `prepareBridgePython testDebugUnitTest assembleDebug lintDebug
 compileDebugAndroidTestKotlin` green. Copy audit: zero unresolved
 user-facing hits (remaining matches are kept source comments/docstrings,
-generated metadata and historical records).
+generated metadata and historical records). CI on the night's pushes is
+fully green ([run 47504342060](https://github.com/joshua-guthrie/use-or-lose/actions/runs/47504342060)):
+ubuntu 3m27s, quality 30s, windows 6m50s. One CI incident was fixed on the
+way: the two real-backend GUI tests resolved the CLI via the repo venv path
+that CI runners lack, and the missing-backend modal blocked the jobs; the
+tests now resolve `use-or-lose` from the runner PATH (installed by the CI
+`pip install -e .`) with the venv as a local fallback and skip when neither
+exists.
 
 **Still open:** the device run of the four terminology cases and the
 6A/6B connected cases (DayEditFlowTest, MaintenanceFlowTest,
