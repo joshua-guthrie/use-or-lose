@@ -39,6 +39,18 @@ byte-parity verification, without a migration rehearsal.
 transport, installer and final docs. Planning only; no runtime change or release
 approval.
 
+## FedLeave legacy-data removal landed (December 5, 2026)
+
+The owner decided legacy FedLeave data handling is not a requirement. The
+planner landed the storage/transport/installer seams and docs; the coder
+landed the Qt wiring and the test slice. Candidate `ac8ad74` (desktop
+1270/3, Android green, installer scripts byte-identical, zero retired-symbol
+hits): the app no longer detects, warns about, or relocates former-name
+folders or adoption artifacts; selected-store safety (namespace gate,
+`.useorlose.lock`, write identity binding) stays. SC1-GATE-09 is retired,
+not passed. Remaining: native Windows evidence, the connected device run,
+installed SC4, and the independent candidate review.
+
 ## Overnight implementation checkpoint (December 5, 2026)
 
 Row 6 is implemented end to end and pushed:
