@@ -354,6 +354,7 @@ private fun SetupFieldRow(
                 singleLine = true,
                 isError = error != null,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
                     imeAction = androidx.compose.ui.text.input.ImeAction.Done,
                 ),
                 modifier = Modifier

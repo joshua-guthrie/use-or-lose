@@ -382,6 +382,9 @@ private fun FormFields(
         onValueChange = viewModel::onHoursChanged,
         label = { Text(stringResource(hoursLabel)) },
         singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
