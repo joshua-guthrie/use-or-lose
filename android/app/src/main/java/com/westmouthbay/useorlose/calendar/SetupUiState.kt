@@ -19,6 +19,18 @@ enum class SetupKind {
     CARRYOVER,
 }
 
+/** Where the auto-detected schedule defaults came from. */
+enum class SetupOpmSource {
+    /** No auto-detection: a successor proposal or user-edited fields. */
+    NONE,
+
+    /** The locally computed standard OPM pay period calendar (fetch failed). */
+    STANDARD,
+
+    /** The live OPM.gov leave-year fact sheet. */
+    FETCHED,
+}
+
 /** Values proposed by the caller (Calendar metadata or defaults). */
 data class SetupProposal(
     val year: Int,
@@ -26,6 +38,12 @@ data class SetupProposal(
     val payPeriods: Int,
     val annualAccrual: String,
     val sickAccrual: String,
+    /**
+     * True when the schedule fields were auto-detected from the standard
+     * OPM pay period calendar. The form notes the provenance only while
+     * this holds; editing either schedule field clears it.
+     */
+    val opmDefaults: Boolean = false,
 )
 
 data class SetupUiState(
@@ -57,6 +75,20 @@ data class SetupUiState(
     val todayIso: String? = null,
     val loading: Boolean = false,
     val error: CoreError? = null,
+    /**
+     * Field-level validation errors keyed by field id: "start", "annual" and
+     * "sick" for the schedule and accrual fields, and "hours:<category>" for
+     * a balance entry that does not parse. Rendered under the offending
+     * field so the user can fix exactly what is wrong.
+     */
+    val fieldErrors: Map<String, String> = emptyMap(),
+    /**
+     * Where the auto-detected schedule defaults came from: the live OPM.gov
+     * fact sheet, the locally computed standard calendar, or nothing (a
+     * successor proposal or user-edited fields). Editing either schedule
+     * field clears it to [SetupOpmSource.NONE].
+     */
+    val opmSource: SetupOpmSource = SetupOpmSource.NONE,
     val published: Boolean = false,
     val stale: Boolean = false,
     /** The originating context: an uncovered balance date, or null for welcome. */

@@ -109,6 +109,9 @@ interface CreationRead {
     suspend fun previewManual(request: ManualCreateRequest): CreationResult
     suspend fun previewToday(request: TodayCreateRequest): CreationResult
     suspend fun previewCarryover(request: CarryoverCreateRequest): CarryoverCreationResult
+
+    /** The OPM-published leave-year beginning date, or null (fails silently). */
+    suspend fun opmLeaveYearStart(year: Int): LocalDate? = null
 }
 
 class CreationBridge() : CreationRead {
@@ -215,6 +218,29 @@ class CreationBridge() : CreationRead {
                 ),
             )
         }
+
+    /**
+     * The OPM-published leave-year beginning date via the shared core's
+     * fact-sheet lookup. Any failure — network, page changes, bridge errors —
+     * is silent and returns null so the setup flow keeps its local defaults.
+     */
+    override suspend fun opmLeaveYearStart(year: Int): LocalDate? = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("schema_version", 1)
+            .put("year", year)
+            .toString()
+        val raw = try {
+            Python.getInstance().getModule("useorlose_creation")
+                .callAttr("opm_leave_year_start", payload).toString()
+        } catch (_: Throwable) {
+            return@withContext null
+        }
+        val envelope = runCatching { JSONObject(raw) }.getOrNull() ?: return@withContext null
+        if (!envelope.optBoolean("ok")) return@withContext null
+        envelope.optJSONObject("result")?.optString("leave_year_start", "")
+            ?.takeIf { it.isNotEmpty() && it != "null" }
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    }
 
     /** Send one envelope to the bridge module and return the ok-verified response. */
     private suspend fun invoke(request: JSONObject): JSONObject = withContext(Dispatchers.IO) {

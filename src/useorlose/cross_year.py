@@ -865,7 +865,10 @@ def reconciliation_plan_from(
             if not repair_openings:
                 raise AccountingError(
                     "MANUAL_BOUNDARY",
-                    "Only linked carryover years can be reconciled; manual ancestry remains independent",
+                    "This leave year was set up with its own starting balances, not a "
+                    "carryover from the previous year, so it can't be reconciled with "
+                    "it. Its starting balances stay independent and can be corrected "
+                    "individually.",
                 )
             updated = deepcopy(raw)
         else:

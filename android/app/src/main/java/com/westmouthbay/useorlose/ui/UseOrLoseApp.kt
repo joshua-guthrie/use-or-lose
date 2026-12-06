@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -279,16 +280,22 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     // month, scroll context and focus on the tapped date; Menu > Today and
     // the next day tap replace it.
 
+    // First-run setup owns the whole screen: with no leave year on record,
+    // the Calendar, Reports and Settings destinations have nothing to show,
+    // so the tab bar stays hidden until a year exists.
+    val showBottomBar = !calendarState.setupRequired
     Scaffold(
         snackbarHost = { SnackbarHost(restoreSnackbar) },
         bottomBar = {
-            UseOrLoseBottomBar(currentRoute) { route ->
-                when (navController.currentDestination?.route) {
-                    AppRoutes.RESTORE_REVIEW -> restoreViewModel.cancel()
-                    AppRoutes.HISTORY -> historyViewModel.onBackToList()
-                    AppRoutes.SETTINGS -> if (route != AppRoutes.SETTINGS) shareBackupViewModel.cancel()
+            if (showBottomBar) {
+                UseOrLoseBottomBar(currentRoute) { route ->
+                    when (navController.currentDestination?.route) {
+                        AppRoutes.RESTORE_REVIEW -> restoreViewModel.cancel()
+                        AppRoutes.HISTORY -> historyViewModel.onBackToList()
+                        AppRoutes.SETTINGS -> if (route != AppRoutes.SETTINGS) shareBackupViewModel.cancel()
+                    }
+                    navController.navigateToTab(route)
                 }
-                navController.navigateToTab(route)
             }
         },
     ) { innerPadding ->
@@ -865,6 +872,7 @@ private fun UseOrLoseBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .height(56.dp),
         ) {
             // The day, editor, setup and picker routes belong to the

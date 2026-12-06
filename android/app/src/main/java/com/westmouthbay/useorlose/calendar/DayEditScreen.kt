@@ -265,6 +265,9 @@ private fun EditDayForm(
             )
         },
         singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
@@ -419,6 +422,9 @@ private fun AddEntryForm(
         label = { Text(context.getString(R.string.day_add_hours_label)) },
         suffix = { Text(context.getString(R.string.hours_suffix)) },
         singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)

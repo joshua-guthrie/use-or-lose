@@ -48,6 +48,8 @@ private val SETUP_RANGE_FORMAT: DateTimeFormatter =
     DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.getDefault())
 private val SETUP_NOTE_FORMAT: DateTimeFormatter =
     DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
+private val SETUP_FIELD_DATE_FORMAT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
 
 /**
  * The leave-year setup flow: method choice, the start-of-year or Today
@@ -161,19 +163,14 @@ private fun MethodStep(viewModel: SetupViewModel, state: SetupUiState, onExit: (
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.padding(bottom = 8.dp),
     )
-    SetupFieldRow(
-        label = stringResource(R.string.setup_first_period),
-        value = state.leaveYearStart,
-        onChange = viewModel::onStartChanged,
-        tag = "setup_start_date",
-    )
-    PayPeriodRow(state.payPeriods, viewModel::onPayPeriodsChanged)
+    ScheduleRows(viewModel, state)
     SetupFieldRow(
         label = stringResource(R.string.setup_annual_accrual),
         value = state.annualAccrual,
         onChange = viewModel::onAnnualAccrualChanged,
         tag = "setup_accrual",
         suffix = stringResource(R.string.setup_hours_per_period, "").trim(),
+        error = state.fieldErrors["annual"],
     )
     SetupFieldRow(
         label = stringResource(R.string.setup_sick_accrual),
@@ -181,6 +178,7 @@ private fun MethodStep(viewModel: SetupViewModel, state: SetupUiState, onExit: (
         onChange = viewModel::onSickAccrualChanged,
         tag = "setup_sick",
         suffix = stringResource(R.string.setup_hours_per_period, "").trim(),
+        error = state.fieldErrors["sick"],
     )
     Spacer(Modifier.height(12.dp))
     if (state.carryoverSourceYear != null) {
@@ -227,6 +225,83 @@ private fun MethodStep(viewModel: SetupViewModel, state: SetupUiState, onExit: (
 }
 
 @Composable
+private fun ScheduleRows(viewModel: SetupViewModel, state: SetupUiState) {
+    SetupDateRow(
+        label = stringResource(R.string.setup_first_period),
+        value = state.leaveYearStart,
+        initialMonth = state.todayIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+        onChange = viewModel::onStartChanged,
+        tag = "setup_start_date",
+        error = state.fieldErrors["start"],
+    )
+    PayPeriodRow(state.payPeriods, viewModel::onPayPeriodsChanged)
+    // The provenance note appears only while the fields hold auto-detected
+    // defaults; it disappears once the user edits the schedule.
+    when (state.opmSource) {
+        SetupOpmSource.FETCHED -> stringResource(R.string.setup_opm_fetched_note)
+        SetupOpmSource.STANDARD -> stringResource(R.string.setup_opm_defaults_note)
+        SetupOpmSource.NONE -> null
+    }?.let { note ->
+        Text(
+            text = note,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(vertical = 4.dp)
+                .testTag("setup_opm_note"),
+        )
+    }
+}
+
+@Composable
+private fun SetupDateRow(
+    label: String,
+    value: String,
+    initialMonth: LocalDate?,
+    onChange: (String) -> Unit,
+    tag: String,
+    error: String?,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            DatePickerField(
+                value = value,
+                initialMonth = initialMonth,
+                label = null,
+                tag = tag,
+                onDateSelected = onChange,
+                isError = error != null,
+                displayText = { raw ->
+                    runCatching { LocalDate.parse(raw) }.getOrNull()
+                        ?.format(SETUP_FIELD_DATE_FORMAT) ?: raw
+                },
+                modifier = Modifier.width(160.dp),
+            )
+        }
+        error?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun PayPeriodRow(selectedCount: Int, onSelect: (Int) -> Unit) {
     Row(
         modifier = Modifier
@@ -257,35 +332,50 @@ private fun SetupFieldRow(
     onChange: (String) -> Unit,
     tag: String,
     suffix: String? = null,
+    error: String? = null,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        OutlinedTextField(
-            value = value,
-            onValueChange = onChange,
-            singleLine = true,
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
-            ),
-            modifier = Modifier
-                .width(140.dp)
-                .testTag(tag),
-        )
-        if (suffix != null) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = suffix,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp),
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                isError = error != null,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                ),
+                modifier = Modifier
+                    .width(140.dp)
+                    .testTag(tag),
+            )
+            if (suffix != null) {
+                Text(
+                    text = suffix,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+        }
+        error?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
             )
         }
     }
@@ -303,19 +393,14 @@ private fun StartFormStep(viewModel: SetupViewModel, state: SetupUiState) {
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.padding(bottom = 8.dp),
     )
-    SetupFieldRow(
-        label = stringResource(R.string.setup_first_period),
-        value = state.leaveYearStart,
-        onChange = viewModel::onStartChanged,
-        tag = "setup_start_date",
-    )
-    PayPeriodRow(state.payPeriods, viewModel::onPayPeriodsChanged)
+    ScheduleRows(viewModel, state)
     SetupFieldRow(
         label = stringResource(R.string.setup_annual_accrual),
         value = state.annualAccrual,
         onChange = viewModel::onAnnualAccrualChanged,
         tag = "setup_accrual",
         suffix = stringResource(R.string.setup_hours_per_period, "").trim(),
+        error = state.fieldErrors["annual"],
     )
     SetupFieldRow(
         label = stringResource(R.string.setup_annual_opening),
@@ -323,6 +408,7 @@ private fun StartFormStep(viewModel: SetupViewModel, state: SetupUiState) {
         onChange = { viewModel.onOpeningChanged("annual", it) },
         tag = "setup_opening_annual",
         suffix = "h",
+        error = state.fieldErrors["hours:annual"],
     )
     SetupFieldRow(
         label = stringResource(R.string.setup_sick_opening),
@@ -330,6 +416,7 @@ private fun StartFormStep(viewModel: SetupViewModel, state: SetupUiState) {
         onChange = { viewModel.onOpeningChanged("sick", it) },
         tag = "setup_opening_sick",
         suffix = "h",
+        error = state.fieldErrors["hours:sick"],
     )
     SecondaryAction(
         text = stringResource(R.string.setup_other_starting),
@@ -343,6 +430,7 @@ private fun StartFormStep(viewModel: SetupViewModel, state: SetupUiState) {
                 value = state.openings[category] ?: "",
                 onChange = { viewModel.onOpeningChanged(category, it) },
                 tag = "setup_opening_$category",
+                error = state.fieldErrors["hours:$category"],
             )
         }
     }
@@ -403,6 +491,7 @@ private fun TodayFormStep(viewModel: SetupViewModel, state: SetupUiState) {
         onChange = { viewModel.onTargetChanged("annual", it) },
         tag = "setup_today_annual",
         suffix = "h",
+        error = state.fieldErrors["hours:annual"],
     )
     SetupFieldRow(
         label = BalancePresentation.fullLabel(LocalContext.current, "sick"),
@@ -410,6 +499,7 @@ private fun TodayFormStep(viewModel: SetupViewModel, state: SetupUiState) {
         onChange = { viewModel.onTargetChanged("sick", it) },
         tag = "setup_today_sick",
         suffix = "h",
+        error = state.fieldErrors["hours:sick"],
     )
     SetupFieldRow(
         label = BalancePresentation.fullLabel(LocalContext.current, "credit"),
@@ -417,6 +507,7 @@ private fun TodayFormStep(viewModel: SetupViewModel, state: SetupUiState) {
         onChange = { viewModel.onTargetChanged("credit", it) },
         tag = "setup_today_credit",
         suffix = "h",
+        error = state.fieldErrors["hours:credit"],
     )
     SecondaryAction(
         text = stringResource(R.string.setup_other_balances),
@@ -430,6 +521,7 @@ private fun TodayFormStep(viewModel: SetupViewModel, state: SetupUiState) {
                 value = state.todayTargets[category] ?: "",
                 onChange = { viewModel.onTargetChanged(category, it) },
                 tag = "setup_today_$category",
+                error = state.fieldErrors["hours:$category"],
             )
         }
     }

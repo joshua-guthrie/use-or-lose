@@ -42,6 +42,8 @@ class SetupViewModel(
     private val timeSource: TimeSource,
     private val timezone: String = ZoneId.systemDefault().id,
     private val providedScope: CoroutineScope? = null,
+    private val opmLookup: com.westmouthbay.useorlose.core.OpmLeaveYearLookup =
+        com.westmouthbay.useorlose.core.OpmLeaveYearLookupNoOp,
 ) : ViewModel() {
 
     private val scope: CoroutineScope by lazy { providedScope ?: viewModelScope }
@@ -72,6 +74,7 @@ class SetupViewModel(
     /** Enter the flow from the welcome screen (resumeDate null) or an uncovered date. */
     fun begin(proposal: SetupProposal, resumeDate: String?) {
         setupRequestId++
+        val requestId = setupRequestId
         // A fresh entry resets everything, including a prior published year:
         // consecutive missing years are created one flow at a time.
         val sourceYear = proposal.year - 1
@@ -83,6 +86,7 @@ class SetupViewModel(
                 payPeriods = proposal.payPeriods,
                 annualAccrual = proposal.annualAccrual,
                 sickAccrual = proposal.sickAccrual,
+                opmSource = if (proposal.opmDefaults) SetupOpmSource.STANDARD else SetupOpmSource.NONE,
                 resumeDate = resumeDate,
                 todayIso = timeSource.today().toString(),
             )
@@ -97,13 +101,34 @@ class SetupViewModel(
                 else it
             }
         }
+        // A fresh-store schedule starts from the standard OPM calendar; try
+        // to replace it with the live OPM.gov fact sheet. Any failure is
+        // silent and leaves the local defaults in place.
+        if (proposal.opmDefaults) {
+            launchRead {
+                val fetched = runCatching { opmLookup.leaveYearStartFor(proposal.year) }.getOrNull()
+                if (fetched == null) return@launchRead
+                if (requestId != setupRequestId) return@launchRead
+                val current = _state.value
+                if (current.year != proposal.year.toString()) return@launchRead
+                // Never overwrite a schedule the user has already edited.
+                if (current.opmSource == SetupOpmSource.NONE) return@launchRead
+                _state.update {
+                    it.copy(
+                        leaveYearStart = fetched.toString(),
+                        payPeriods = com.westmouthbay.useorlose.core.OpmSchedule.payPeriodCountFor(fetched, proposal.year),
+                        opmSource = SetupOpmSource.FETCHED,
+                    )
+                }
+            }
+        }
     }
 
     fun onYearChanged(value: String) = changeManualDraft { it.copy(year = value) }
 
-    fun onStartChanged(value: String) = changeManualDraft { it.copy(leaveYearStart = value) }
+    fun onStartChanged(value: String) = changeManualDraft { it.copy(leaveYearStart = value, opmSource = SetupOpmSource.NONE) }
 
-    fun onPayPeriodsChanged(value: Int) = changeManualDraft { it.copy(payPeriods = value) }
+    fun onPayPeriodsChanged(value: Int) = changeManualDraft { it.copy(payPeriods = value, opmSource = SetupOpmSource.NONE) }
 
     fun onAnnualAccrualChanged(value: String) = changeManualDraft { it.copy(annualAccrual = value) }
 
@@ -159,7 +184,7 @@ class SetupViewModel(
 
     private fun changeManualDraft(change: (SetupUiState) -> SetupUiState) {
         setupRequestId++
-        _state.update { change(it).copy(loading = false, previewedFiles = null, previewedBase = null) }
+        _state.update { change(it).copy(loading = false, previewedFiles = null, previewedBase = null, fieldErrors = emptyMap()) }
     }
 
     /** Today is offered only when the proposed schedule contains it. */
@@ -309,15 +334,27 @@ class SetupViewModel(
         val start = runCatching { LocalDate.parse(state.leaveYearStart) }.getOrNull()
         val annual = state.annualAccrual.toDoubleOrNull()
         val sick = state.sickAccrual.toDoubleOrNull()
-        if (year == null || start == null || annual == null || sick == null) {
-            stopReview(CoreError.Read("INVALID_REQUEST", "request", "Check the schedule fields."))
+        if (year == null) {
+            stopReview(CoreError.Read("INVALID_REQUEST", "year", "Enter a valid leave year."))
             return
         }
-        val hours = parseHours(if (kind == SetupKind.TODAY) state.todayTargets else state.openings)
-        if (hours == null) {
-            stopReview(CoreError.Read("INVALID_REQUEST", "hours", "Enter valid nonnegative hours."))
+        val parsedHours = hoursWithInvalid(
+            if (kind == SetupKind.TODAY) state.todayTargets else state.openings,
+        )
+        if (start == null || annual == null || sick == null || parsedHours.invalid.isNotEmpty()) {
+            val fieldErrors = buildMap {
+                if (start == null) put("start", "Choose the first pay period start date.")
+                if (annual == null) put("annual", "Enter valid hours per period.")
+                if (sick == null) put("sick", "Enter valid hours per period.")
+                parsedHours.invalid.forEach { put("hours:$it", "Enter valid nonnegative hours.") }
+            }
+            stopReview(
+                CoreError.Read("INVALID_REQUEST", "request", "Fix the highlighted fields to continue."),
+                fieldErrors,
+            )
             return
         }
+        val hours = parsedHours.hours
 
         val today = timeSource.today()
         val requestId = ++setupRequestId
@@ -380,6 +417,7 @@ class SetupViewModel(
                             todayIso = today.toString(),
                             loading = false,
                             error = null,
+                            fieldErrors = emptyMap(),
                         )
                     }
                 },
@@ -440,8 +478,16 @@ class SetupViewModel(
         onPreview()
     }
 
-    private fun stopReview(error: CoreError) {
-        _state.update { it.copy(loading = false, previewedFiles = null, previewedBase = null, error = error) }
+    private fun stopReview(error: CoreError, fieldErrors: Map<String, String> = emptyMap()) {
+        _state.update {
+            it.copy(
+                loading = false,
+                previewedFiles = null,
+                previewedBase = null,
+                error = error,
+                fieldErrors = fieldErrors,
+            )
+        }
     }
 
     private fun unavailableStore() =
@@ -450,9 +496,12 @@ class SetupViewModel(
     private fun destinationExists(year: Int) =
         CoreError.Read("DESTINATION_EXISTS", "year", "The $year leave year already exists.")
 
-    /** Returns null when any non-blank entry is not a finite number. */
-    private fun parseHours(values: Map<String, String>): Map<String, Double>? {
+    /** Parsed hours with the keys that failed to parse, for field highlighting. */
+    private data class HoursParse(val hours: Map<String, Double>, val invalid: Set<String>)
+
+    private fun hoursWithInvalid(values: Map<String, String>): HoursParse {
         val result = mutableMapOf<String, Double>()
+        val invalid = mutableSetOf<String>()
         for ((category, text) in values) {
             val trimmed = text.trim()
             if (trimmed.isEmpty()) {
@@ -460,11 +509,12 @@ class SetupViewModel(
             }
             val hours = trimmed.toDoubleOrNull()
             if (hours == null || !hours.isFinite()) {
-                return null
+                invalid += category
+            } else {
+                result[category] = hours
             }
-            result[category] = hours
         }
-        return result
+        return HoursParse(result, invalid)
     }
 
     private fun Throwable.toCoreError(): CoreError = when (this) {
@@ -480,10 +530,12 @@ class SetupViewModel(
     companion object {
         fun factory(dependencies: AppDependencies): ViewModelProvider.Factory = viewModelFactory {
             initializer {
+                val creation = CreationBridge()
                 SetupViewModel(
-                    creation = CreationBridge(),
+                    creation = creation,
                     store = dependencies.store,
                     timeSource = dependencies.timeSource,
+                    opmLookup = { creation.opmLeaveYearStart(it) },
                 )
             }
         }

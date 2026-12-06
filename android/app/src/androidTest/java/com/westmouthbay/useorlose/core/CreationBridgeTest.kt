@@ -43,6 +43,18 @@ class CreationBridgeTest {
     }
 
     @Test
+    fun opmLookupReturnsAPublishedDateOrFailsSilently() = runBlocking {
+        val bridge = CreationBridge()
+        // Offline emulators and changed page structure must yield null, not
+        // a crash; online runs return the published January beginning date.
+        val start = bridge.opmLeaveYearStart(2026)
+        if (start != null) {
+            assertEquals(2026, start.year)
+            assertEquals(1, start.monthValue)
+        }
+    }
+
+    @Test
     fun manualCreationMatchesTheDesktopReference() = runBlocking {
         val bridge = CreationBridge()
         val result = bridge.previewManual(

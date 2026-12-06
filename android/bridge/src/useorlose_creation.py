@@ -23,6 +23,7 @@ from useorlose.ledger import (
     ensure_automatic_accruals,
     upsert_accrual_rate_change,
 )
+from useorlose.opm_leave_year import fetch_leave_year_start
 from useorlose.storage import dump_store_json
 
 SCHEMA_VERSION = 1
@@ -281,6 +282,32 @@ _OPERATIONS = {
     "today_create": _today_create,
     "carryover_create": _carryover_create,
 }
+
+
+def opm_leave_year_start(payload: str) -> str:
+    """Look up the OPM-published leave-year beginning date; fails silently.
+
+    A lookup failure is a normal null result, not a bridge error, so the
+    phone keeps its locally computed standard-calendar defaults.
+    """
+    try:
+        body = json.loads(payload)
+    except (TypeError, ValueError):
+        return _error("INVALID_REQUEST", "request", "request must be a UTF-8 JSON string.")
+    if not isinstance(body, dict):
+        return _error("INVALID_REQUEST", "request", "request must decode to a JSON object.")
+    year = body.get("year")
+    if isinstance(year, bool) or not isinstance(year, (int, float)) or int(year) < 2000:
+        return _error("INVALID_REQUEST", "year", "year must be a calendar year.")
+    start = fetch_leave_year_start(int(year))
+    return json.dumps(
+        {
+            "schema_version": SCHEMA_VERSION,
+            "ok": True,
+            "result": {"leave_year_start": start.isoformat() if start else None},
+        },
+        sort_keys=True,
+    )
 
 
 def create(payload: str) -> str:

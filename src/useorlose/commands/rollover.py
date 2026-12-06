@@ -166,7 +166,7 @@ def carryover_status(
         elif row["state"] == "broken":
             console.print(f"{row['year']}: broken ({row.get('reason')})")
         elif row["state"] == "not_linked":
-            console.print(f"{row['year']}: not linked (manual ancestry)")
+            console.print(f"{row['year']}: not linked (set up with its own starting balances)")
 
 
 @app.command("carryover-reconcile")

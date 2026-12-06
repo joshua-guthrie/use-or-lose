@@ -24,6 +24,8 @@ val prepareBridgePython by tasks.registering(Sync::class) {
         include("rule_defaults.py")
         include("config_models.py")
         include("validation.py")
+        include("network.py")
+        include("opm_leave_year.py")
         include("pure_models.py")
         include("transaction_model.py")
         include("editing.py")

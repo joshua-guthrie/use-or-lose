@@ -105,6 +105,34 @@ class CalendarViewModelTest {
         )
 
     @Test
+    fun freshStoreProposalPrefillsTheOpmStandardSchedule() = runBlocking {
+        val root = tmp.newFolder("fresh")
+        val vm = viewModel(StoreCoordinator(root), standardBridge())
+        vm.onLaunch()
+        vm.awaitIdle()
+
+        val proposal = vm.setupProposalFor(jan16)
+        assertEquals(2026, proposal.year)
+        assertEquals("2026-01-11", proposal.leaveYearStart)
+        assertEquals(26, proposal.payPeriods)
+        assertTrue(proposal.opmDefaults)
+    }
+
+    @Test
+    fun successorProposalResumesTheStoredScheduleWithoutOpmDefaults() = runBlocking {
+        val (_, store) = publishedStore()
+        val vm = viewModel(store, standardBridge())
+        vm.onLaunch()
+        vm.awaitIdle()
+
+        val proposal = vm.setupProposalFor(jan4_2027)
+        assertEquals(2027, proposal.year)
+        assertEquals("2027-01-10", proposal.leaveYearStart)
+        assertEquals(26, proposal.payPeriods)
+        assertFalse(proposal.opmDefaults)
+    }
+
+    @Test
     fun recoverableStartupSkipsWelcomeAndOpensTheChosenGeneration() = runBlocking {
         val (root, store) = publishedStore()
         File(root, "active.json").writeText("{")

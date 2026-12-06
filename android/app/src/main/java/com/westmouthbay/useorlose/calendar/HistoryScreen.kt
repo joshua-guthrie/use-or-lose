@@ -475,6 +475,9 @@ private fun HistoryCorrectStep(
         label = { Text(stringResource(R.string.history_corrected)) },
         suffix = { Text(context.getString(R.string.hours_suffix)) },
         singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)

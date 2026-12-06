@@ -646,6 +646,125 @@ class SetupViewModelTest {
     }
 
     @Test
+    fun invalidScheduleAndHoursAreHighlightedPerField() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val bridge = FakeCreation()
+        val vm = viewModel(coordinator, bridge)
+        vm.begin(proposal(), resumeDate = null)
+        vm.onChooseStartOfYear()
+        vm.onStartChanged("")
+        vm.onAnnualAccrualChanged("six")
+        vm.onSickAccrualChanged("")
+        vm.onOpeningChanged("annual", "abc")
+        vm.onOpeningChanged("credit", "-1x")
+        vm.onPreview()
+        vm.awaitIdle()
+
+        assertNull(vm.state.value.preview)
+        assertTrue(bridge.requests.isEmpty())
+        val fields = vm.state.value.fieldErrors
+        assertEquals("Choose the first pay period start date.", fields["start"])
+        assertEquals("Enter valid hours per period.", fields["annual"])
+        assertEquals("Enter valid hours per period.", fields["sick"])
+        assertEquals("Enter valid nonnegative hours.", fields["hours:annual"])
+        assertEquals("Enter valid nonnegative hours.", fields["hours:credit"])
+        // Editing a field clears its highlight and the banner.
+        vm.onStartChanged("2027-01-10")
+        assertNull(vm.state.value.fieldErrors["start"])
+        // A later successful preview clears everything.
+        vm.onOpeningChanged("annual", "100")
+        vm.onOpeningChanged("credit", "")
+        vm.onAnnualAccrualChanged("1.25")
+        vm.onSickAccrualChanged("4")
+        vm.onPreview()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.fieldErrors.isEmpty())
+        assertNull(vm.state.value.error)
+        assertEquals(SetupStep.REVIEW, vm.state.value.step)
+    }
+
+    @Test
+    fun editingTheScheduleClearsTheOpmNote() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val vm = viewModel(coordinator, FakeCreation())
+        vm.begin(proposal().copy(opmDefaults = true), resumeDate = null)
+        assertEquals(SetupOpmSource.STANDARD, vm.state.value.opmSource)
+
+        vm.onStartChanged("2027-01-12")
+        assertEquals(SetupOpmSource.NONE, vm.state.value.opmSource)
+
+        vm.begin(proposal().copy(opmDefaults = true), resumeDate = null)
+        assertEquals(SetupOpmSource.STANDARD, vm.state.value.opmSource)
+        vm.onPayPeriodsChanged(27)
+        assertEquals(SetupOpmSource.NONE, vm.state.value.opmSource)
+    }
+
+    @Test
+    fun opmFetchPrefillsTheScheduleAndSwitchesTheNote() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val vm = SetupViewModel(
+            creation = FakeCreation(),
+            store = coordinator,
+            timeSource = TimeSource.fixed("2026-01-16"),
+            providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+            opmLookup = { LocalDate.of(2026, 1, 11) },
+        )
+        vm.begin(
+            proposal().copy(year = 2026, leaveYearStart = "2026-01-11", payPeriods = 26, opmDefaults = true),
+            resumeDate = null,
+        )
+        vm.awaitIdle()
+
+        assertEquals("2026-01-11", vm.state.value.leaveYearStart)
+        assertEquals(26, vm.state.value.payPeriods)
+        assertEquals(SetupOpmSource.FETCHED, vm.state.value.opmSource)
+    }
+
+    @Test
+    fun opmFetchFailureKeepsTheLocalStandardDefaults() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val vm = SetupViewModel(
+            creation = FakeCreation(),
+            store = coordinator,
+            timeSource = TimeSource.fixed("2026-01-16"),
+            providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+            opmLookup = { null },
+        )
+        vm.begin(proposal().copy(opmDefaults = true), resumeDate = null)
+        vm.awaitIdle()
+
+        // The proposal's locally computed standard calendar stands.
+        assertEquals("2027-01-10", vm.state.value.leaveYearStart)
+        assertEquals(SetupOpmSource.STANDARD, vm.state.value.opmSource)
+    }
+
+    @Test
+    fun anEditMadeWhileTheFetchIsInFlightDiscardsTheResult() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val gate = CompletableDeferred<LocalDate?>()
+        val vm = SetupViewModel(
+            creation = FakeCreation(),
+            store = coordinator,
+            timeSource = TimeSource.fixed("2026-01-16"),
+            providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+            opmLookup = { gate.await() },
+        )
+        vm.begin(proposal().copy(opmDefaults = true), resumeDate = null)
+        // The lookup is suspended; the user edits the schedule first.
+        vm.onStartChanged("2027-01-12")
+        gate.complete(LocalDate.of(2026, 1, 11))
+        vm.awaitIdle()
+
+        assertEquals("2027-01-12", vm.state.value.leaveYearStart)
+        assertEquals(SetupOpmSource.NONE, vm.state.value.opmSource)
+    }
+
+    @Test
     fun todayMidnightRolloverRePreviewsAsToday() = runBlocking {
         val root = tmp.newFolder("store")
         val coordinator = StoreCoordinator(root)

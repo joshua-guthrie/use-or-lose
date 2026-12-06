@@ -51,6 +51,99 @@ planner-owned contributor wiki page + root README link.
 Caution: local `master` carries two unpushed commits and dirty WIP (calendar
 screens, rollover, cross_year, a test) predating this change — intentionally
 left untouched; new work branches from `origin/master`.
+## Issue sweep round 2: #6 and #4 fixed, #3/#5 recommended (December 6, 2026)
+
+- **#6 poor error message.** The Carryover review screen showed the raw
+  core text "MANUAL_BOUNDARY: Only linked carryover years can be
+  reconciled; manual ancestry remains independent". Owner directive: one
+  plain-language wording everywhere. `cross_year.py` now raises "This leave
+  year was set up with its own starting balances, not a carryover from the
+  previous year, so it can't be reconciled with it. Its starting balances
+  stay independent and can be corrected individually." — the same string
+  flows to CLI, MCP, desktop GUI and Android (bridge sync). `rollover`
+  status prints "not linked (set up with its own starting balances)".
+  REC-019 pins the wording. No Android-side mapping needed (single source).
+- **#4 numeric keyboards.** Decimal keyboard on every numeric-only field:
+  setup accruals/openings/targets, day add/edit hours, history corrected
+  hours, maintenance hours, Preferences caps/increment/accrual rows. Clock
+  times, dates, categories, comments and reasons stay alphanumeric; no
+  negative sign (no field permits negatives). Verification via the touched
+  connected suites (keyboard types are not directly assertable in Compose).
+- **#3 wiki Help and #5 Analytics: recommendations only, no code** (owner
+  wants to discuss first). #3: wiki already has Operator-Manual-Android and
+  Operator-Manual-Desktop pages, so all three Help surfaces can link them
+  (Android ACTION_VIEW button in HelpScreen; desktop Help menu entry);
+  open decisions: replace vs augment bundled desktop Help, and copy
+  (planner-owned). #5: the desktop-style Analytics family (Seasonality,
+  heatmaps, lifecycle, cumulative, balance charts) is the approved Row 8
+  work — not missing menu items; today's phone Reports has summary, monthly
+  usage, heatmap count, Month report and Year-over-year. See the row-8
+  brief's "How to reach analytics today".
+
+## Device issue sweep: GitHub #1 and #2 resolved (December 6, 2026)
+
+The owner's device-testing issues are fixed in the working tree (commit
+pending next message). Scope and evidence:
+
+- **#2 Bottom Button Placement (hard rule).** The tab bar applied no
+  navigation-bar insets, so the Calendar/Reports/Settings labels sat under
+  the OS navigation controls. `UseOrLoseBottomBar` now pads its row with
+  `navigationBarsPadding()`, and the Scaffold content padding grows with
+  the bar, so no screen content sits behind it either. Enforcement: the new
+  `BottomControlsStayAboveSystemNavTest` walks Calendar, Day, Reports,
+  Month report, Settings and every maintenance route (Force Balance,
+  Expirations, Parental, Preferences, Data check, Repair, Help) and asserts
+  the tabs and every visible clickable control stay entirely above the
+  system navigation area; `FirstRunHidesTheTabBarTest` asserts the tab bar
+  is hidden entirely on first run. Owner directive: no interactive control
+  on any screen may be obscured by OS controls — this test is the gate.
+- **#1 Initial Leave Year Setup Issues.**
+  - First pay period starts is now a native date picker (reused
+    `DatePickerField`), displayed as `MMM d, yyyy`; no more typed dates.
+  - **OPM defaults now come from OPM.gov (owner directive, Dec 6).** The
+    app no longer relies on the offline-only assumption: it gained the
+    INTERNET permission (used solely for this lookup) and fetches OPM's
+    "Leave Year Beginning and Ending Dates" fact sheet through the **shared
+    core** — new `src/useorlose/opm_leave_year.py` reuses the existing
+    `validation.sanitize_url` + `network.read_bounded` machinery the CLI's
+    holiday ICS download uses, exposed to the phone as a new
+    `opm_leave_year_start` function on the creation bridge (the module and
+    `network.py` are added to the `prepareBridgePython` sync list). Any
+    failure — no network, timeout, page changes, a year not yet listed —
+    fails silently and the locally computed standard calendar
+    (`core/OpmSchedule`) stays. The note reads "Default start date and pay
+    periods were retrieved from OPM.gov." only when the fetch actually
+    succeeded; "…follow the OPM standard pay period calendar." when only
+    the local computation applied; it disappears on any schedule edit and
+    never shows for successor proposals. No new CLI subcommand was added;
+    the shared function is available to the CLI for a future command.
+  - The vague "Check the schedule fields." error is replaced with
+    per-field messages ("Choose the first pay period start date.", "Enter
+    valid hours per period.", "Enter valid nonnegative hours.") rendered
+    under the offending field with the Material error state; the banner
+    reads "Fix the highlighted fields to continue."
+  - Calendar/Reports/Settings tabs are hidden while the system has no leave
+    year (the owner's "Calendar Reports Settings" question); they return
+    after the first year exists.
+- **Gates.** Desktop `make check` green with the venv first on PATH
+  (**1,311 passed / 3 skipped**, up from 1,291 with the new shared-core
+  tests; note: `/usr/local/bin/use-or-lose` is an installed release binary
+  without the newer CLI options, so the PATH-preferring GUI tests need
+  `.venv/bin` first, as CI provides). Android `assembleDebug testDebugUnitTest
+  lintDebug` green (135 JVM tests incl. `OpmLeaveYearLookup` scenarios,
+  setup field-error/OPM-note tests, fresh/successor proposal tests).
+  Connected run on `fedleave_test` (cold boot, owner's phone excluded via
+  `ANDROID_SERIAL`): 12/12 green (setup flows, FirstRunHides, both hard-rule
+  sweep tests, and the creation-bridge suite incl. the new
+  `opm_leave_year_start` op). The shared-core parser is covered against the
+  real OPM page structure (footnote row, first-cell-only date matching);
+  Python tests mirror the `test_network_response_limits` bounded-download
+  pattern. Emulator notes: `composeRule.waitUntil` reports timeouts through
+  the rule on the UI thread, bypassing test-thread try/catch — the sweep
+  uses a manual poll; the sweep is split into two tests to fit the
+  RAM-limited AVD; the walkthrough's "Monthly usage" assert now waits
+  first. GitHub issues get detailed closeout comments next; no push yet
+  (owner authorization required).
 
 ## DeepSeek-only directive (December 5, 2026)
 

@@ -43,7 +43,6 @@ class SetupVisualCaptureTest : CalendarUiTestBase() {
         setAppContent()
         waitForWelcome()
         composeRule.onNodeWithTag("welcome_setup").performClick()
-        composeRule.onNodeWithTag("setup_start_date").performTextInput("2026-01-11")
         capture("setup-method")
     }
 
@@ -53,7 +52,6 @@ class SetupVisualCaptureTest : CalendarUiTestBase() {
         setAppContent()
         waitForWelcome()
         composeRule.onNodeWithTag("welcome_setup").performClick()
-        composeRule.onNodeWithTag("setup_start_date").performTextInput("2026-01-11")
         composeRule.onNodeWithTag("setup_start_choice").performClick()
         composeRule.onNodeWithTag("setup_opening_annual").performTextClearance()
         composeRule.onNodeWithTag("setup_opening_annual").performTextInput("100")
@@ -80,7 +78,6 @@ class SetupVisualCaptureTest : CalendarUiTestBase() {
         setAppContent()
         waitForWelcome()
         composeRule.onNodeWithTag("welcome_setup").performClick()
-        composeRule.onNodeWithTag("setup_start_date").performTextInput("2026-01-11")
         composeRule.onNodeWithTag("setup_today_choice").performClick()
         composeRule.onNodeWithTag("setup_today_annual").performTextClearance()
         composeRule.onNodeWithTag("setup_today_annual").performTextInput("80")

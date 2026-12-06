@@ -223,6 +223,9 @@ private fun FormStep(viewModel: PreferencesViewModel, state: PreferencesUiState)
                 onValueChange = { viewModel.onSetText(path, it) },
                 label = { Text(stringResource(labelFor(path))) },
                 singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                ),
                 modifier = Modifier.weight(1f).padding(vertical = 4.dp).testTag("preferences_field_${path.replace('.', '_')}"),
             )
         }
@@ -286,7 +289,7 @@ private fun FormStep(viewModel: PreferencesViewModel, state: PreferencesUiState)
     SectionHeading(R.string.preferences_defaults_heading)
     listOf(INCREMENT_PATH).plus(ACCRUAL_PATHS).forEach { path ->
         val field = state.fields[path] ?: return@forEach
-        TextFieldRow(viewModel, state, path, field)
+        TextFieldRow(viewModel, state, path, field, keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
     }
 
     SectionHeading(R.string.preferences_history_heading)
@@ -306,7 +309,13 @@ private fun FormStep(viewModel: PreferencesViewModel, state: PreferencesUiState)
 }
 
 @Composable
-private fun TextFieldRow(viewModel: PreferencesViewModel, state: PreferencesUiState, path: String, field: SettingsFieldRow) {
+private fun TextFieldRow(
+    viewModel: PreferencesViewModel,
+    state: PreferencesUiState,
+    path: String,
+    field: SettingsFieldRow,
+    keyboardType: androidx.compose.ui.text.input.KeyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
+) {
     val intent = state.draft[path]
     val text = if (intent?.optString("op") == "set" && intent.has("text")) intent.getString("text") else ""
     OutlinedTextField(
@@ -314,6 +323,7 @@ private fun TextFieldRow(viewModel: PreferencesViewModel, state: PreferencesUiSt
         onValueChange = { viewModel.onSetText(path, it) },
         label = { Text(stringResource(labelFor(path))) },
         singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = keyboardType),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)

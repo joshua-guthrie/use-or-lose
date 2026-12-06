@@ -33,25 +33,32 @@ import java.time.ZoneOffset
  * the picker opens at [initialMonth] when the value is empty. All picker
  * millis are UTC midnight and are converted back in UTC so the selected
  * date never shifts a day across device time zones.
+ *
+ * The field shows [displayText] of the value (the raw ISO text by default);
+ * the picker callback always receives the ISO form. An [isError] field
+ * renders the Material error state without re-enabling typing.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun DatePickerField(
     value: String,
     initialMonth: LocalDate?,
-    label: String,
+    label: String?,
     tag: String,
     onDateSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
+    isError: Boolean = false,
+    displayText: (String) -> String = { it },
 ) {
     var open by remember { mutableStateOf(false) }
     Box(modifier = modifier.fillMaxWidth()) {
         OutlinedTextField(
-            value = value,
+            value = displayText(value),
             onValueChange = {},
             readOnly = true,
-            label = { Text(label) },
+            label = label?.let { { Text(it) } },
             singleLine = true,
+            isError = isError,
             trailingIcon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
             modifier = Modifier
                 .fillMaxWidth()

@@ -203,8 +203,11 @@ def test_REC_018_missing_linked_source_is_explicit_error(tmp_path):
 def test_REC_019_020_manual_boundary_never_converted(tmp_path):
     source, _ = store(tmp_path, year=2027, start="2027-01-10", balances={"annual": 10})
     store(tmp_path, year=2026, balances={"annual": 999})
-    with pytest.raises(ValueError, match="MANUAL_BOUNDARY"):
+    with pytest.raises(ValueError, match="MANUAL_BOUNDARY") as exc:
         reconciliation_plan(tmp_path, 2027)
+    # The user-facing wording is plain language on every surface (CLI, GUI,
+    # Android bridge) because they all render this shared message.
+    assert "its own starting balances" in str(exc.value)
     target, preview = creation_plan(tmp_path, 2027, 2028)
     assert preview["opening_balances"]["annual"] == 10
     assert target["initialization"]["source_leave_year"] == 2027
