@@ -1,0 +1,64 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - 'android/**'
+      - 'src/useorlose/**'
+      - '.github/workflows/android-ci.yml'
+  pull_request:
+    branches: [ master ]
+    paths:
+      - 'android/**'
+      - 'src/useorlose/**'
+      - '.github/workflows/android-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    # This exact name is the branch-protection status check the owner registers.
+    name: android (build, test, lint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Gradle JVM; the app targets Java 17 bytecode)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Python 3.13 (Chaquopy's host Python must match the app Python)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      # Nothing is installed into the venv. The only Python consumer in the
+      # Android build is the row-6 JVM bridge parity test, which runs
+      # `python -I` (isolated mode, site-packages ignored) against the
+      # generated pure-stdlib prepareBridgePython tree.
+      - name: Create host venv
+        run: python -m venv .venv
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build, unit test, and lint
+        working-directory: android
+        run: |
+          export PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH"
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+
+      - name: Upload reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-reports
+          path: android/app/build/reports
+          if-no-files-found: ignore
