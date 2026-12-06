@@ -1214,3 +1214,16 @@ flowcharts, graphics, asset record), Windows/Linux light-mode capture passes,
 new-reader trials, and publication checks 1–9. Capture rule for that phase:
 open a window only to capture, confirm every image immediately after taking it,
 and close the window when done.
+
+## Contributor templates (December 6, 2026)
+
+Issue #8 landed `.github/ISSUE_TEMPLATE/bug_report.md`,
+`.github/ISSUE_TEMPLATE/feature_request.md`, and
+`.github/pull_request_template.md` per the planner-approved brief
+`android/implementation/briefs/contributor-templates.md` (markdown form
+templates, labels `bug`/`enhancement`, minimal factual wording). Desktop
+`ci.yml` runs on the templates PR (unfiltered, expected); Android CI does not
+— `android-ci.yml` uses positive path filters that exclude these files (that
+behavior is contingent on PR #9, issue #7, landing). The planner-owned
+contributor wiki page and root README link follow this change so their wording
+matches the templates.
