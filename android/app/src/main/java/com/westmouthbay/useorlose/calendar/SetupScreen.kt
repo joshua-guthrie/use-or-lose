@@ -235,12 +235,20 @@ private fun ScheduleRows(viewModel: SetupViewModel, state: SetupUiState) {
         error = state.fieldErrors["start"],
     )
     PayPeriodRow(state.payPeriods, viewModel::onPayPeriodsChanged)
-    if (state.opmDefaults) {
+    // The provenance note appears only while the fields hold auto-detected
+    // defaults; it disappears once the user edits the schedule.
+    when (state.opmSource) {
+        SetupOpmSource.FETCHED -> stringResource(R.string.setup_opm_fetched_note)
+        SetupOpmSource.STANDARD -> stringResource(R.string.setup_opm_defaults_note)
+        SetupOpmSource.NONE -> null
+    }?.let { note ->
         Text(
-            text = stringResource(R.string.setup_opm_defaults_note),
+            text = note,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 4.dp),
+            modifier = Modifier
+                .padding(vertical = 4.dp)
+                .testTag("setup_opm_note"),
         )
     }
 }

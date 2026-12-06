@@ -42,6 +42,8 @@ class SetupViewModel(
     private val timeSource: TimeSource,
     private val timezone: String = ZoneId.systemDefault().id,
     private val providedScope: CoroutineScope? = null,
+    private val opmLookup: com.westmouthbay.useorlose.core.OpmLeaveYearLookup =
+        com.westmouthbay.useorlose.core.OpmLeaveYearLookupNoOp,
 ) : ViewModel() {
 
     private val scope: CoroutineScope by lazy { providedScope ?: viewModelScope }
@@ -72,6 +74,7 @@ class SetupViewModel(
     /** Enter the flow from the welcome screen (resumeDate null) or an uncovered date. */
     fun begin(proposal: SetupProposal, resumeDate: String?) {
         setupRequestId++
+        val requestId = setupRequestId
         // A fresh entry resets everything, including a prior published year:
         // consecutive missing years are created one flow at a time.
         val sourceYear = proposal.year - 1
@@ -83,7 +86,7 @@ class SetupViewModel(
                 payPeriods = proposal.payPeriods,
                 annualAccrual = proposal.annualAccrual,
                 sickAccrual = proposal.sickAccrual,
-                opmDefaults = proposal.opmDefaults,
+                opmSource = if (proposal.opmDefaults) SetupOpmSource.STANDARD else SetupOpmSource.NONE,
                 resumeDate = resumeDate,
                 todayIso = timeSource.today().toString(),
             )
@@ -98,13 +101,34 @@ class SetupViewModel(
                 else it
             }
         }
+        // A fresh-store schedule starts from the standard OPM calendar; try
+        // to replace it with the live OPM.gov fact sheet. Any failure is
+        // silent and leaves the local defaults in place.
+        if (proposal.opmDefaults) {
+            launchRead {
+                val fetched = runCatching { opmLookup.leaveYearStartFor(proposal.year) }.getOrNull()
+                if (fetched == null) return@launchRead
+                if (requestId != setupRequestId) return@launchRead
+                val current = _state.value
+                if (current.year != proposal.year.toString()) return@launchRead
+                // Never overwrite a schedule the user has already edited.
+                if (current.opmSource == SetupOpmSource.NONE) return@launchRead
+                _state.update {
+                    it.copy(
+                        leaveYearStart = fetched.toString(),
+                        payPeriods = com.westmouthbay.useorlose.core.OpmSchedule.payPeriodCountFor(fetched, proposal.year),
+                        opmSource = SetupOpmSource.FETCHED,
+                    )
+                }
+            }
+        }
     }
 
     fun onYearChanged(value: String) = changeManualDraft { it.copy(year = value) }
 
-    fun onStartChanged(value: String) = changeManualDraft { it.copy(leaveYearStart = value, opmDefaults = false) }
+    fun onStartChanged(value: String) = changeManualDraft { it.copy(leaveYearStart = value, opmSource = SetupOpmSource.NONE) }
 
-    fun onPayPeriodsChanged(value: Int) = changeManualDraft { it.copy(payPeriods = value, opmDefaults = false) }
+    fun onPayPeriodsChanged(value: Int) = changeManualDraft { it.copy(payPeriods = value, opmSource = SetupOpmSource.NONE) }
 
     fun onAnnualAccrualChanged(value: String) = changeManualDraft { it.copy(annualAccrual = value) }
 
@@ -506,10 +530,12 @@ class SetupViewModel(
     companion object {
         fun factory(dependencies: AppDependencies): ViewModelProvider.Factory = viewModelFactory {
             initializer {
+                val creation = CreationBridge()
                 SetupViewModel(
-                    creation = CreationBridge(),
+                    creation = creation,
                     store = dependencies.store,
                     timeSource = dependencies.timeSource,
+                    opmLookup = { creation.opmLeaveYearStart(it) },
                 )
             }
         }

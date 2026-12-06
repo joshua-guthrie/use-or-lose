@@ -57,9 +57,9 @@ class SetupFlowTest : CalendarUiTestBase() {
         // notes its provenance; no typing is required.
         composeRule.onNodeWithTag("setup_start_date").assertIsDisplayed()
         composeRule.onNodeWithText("Jan 11, 2026").assertIsDisplayed()
-        composeRule.onNodeWithText(
-            "Default start date and pay periods follow the OPM standard pay period calendar.",
-        ).assertIsDisplayed()
+        // The provenance note appears while the auto-detected defaults hold;
+        // its wording depends on whether the live OPM fetch succeeded.
+        composeRule.onNodeWithTag("setup_opm_note").assertIsDisplayed()
         composeRule.onNodeWithTag("setup_start_choice").performClick()
         composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
         fillField("setup_opening_annual", "100")

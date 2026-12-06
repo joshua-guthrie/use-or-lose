@@ -48,15 +48,23 @@ pending next message). Scope and evidence:
 - **#1 Initial Leave Year Setup Issues.**
   - First pay period starts is now a native date picker (reused
     `DatePickerField`), displayed as `MMM d, yyyy`; no more typed dates.
-  - The Android app is offline by design (no INTERNET permission), so
-    nothing is fetched from OPM. Instead the fresh-store proposal prefills
-    the standard OPM pay period calendar computed locally (new
-    `core/OpmSchedule`, anchored at OPM leave year 2026 PP1 2026-01-11;
-    verified against 2023/2026/2027/2028/2033 and the fixture stores). The
-    note "Default start date and pay periods follow the OPM standard pay
-    period calendar." appears only while the fields still hold those
-    auto-detected defaults (owner directive); it disappears on any schedule
-    edit and never shows for successor proposals.
+  - **OPM defaults now come from OPM.gov (owner directive, Dec 6).** The
+    app no longer relies on the offline-only assumption: it gained the
+    INTERNET permission (used solely for this lookup) and fetches OPM's
+    "Leave Year Beginning and Ending Dates" fact sheet through the **shared
+    core** — new `src/useorlose/opm_leave_year.py` reuses the existing
+    `validation.sanitize_url` + `network.read_bounded` machinery the CLI's
+    holiday ICS download uses, exposed to the phone as a new
+    `opm_leave_year_start` function on the creation bridge (the module and
+    `network.py` are added to the `prepareBridgePython` sync list). Any
+    failure — no network, timeout, page changes, a year not yet listed —
+    fails silently and the locally computed standard calendar
+    (`core/OpmSchedule`) stays. The note reads "Default start date and pay
+    periods were retrieved from OPM.gov." only when the fetch actually
+    succeeded; "…follow the OPM standard pay period calendar." when only
+    the local computation applied; it disappears on any schedule edit and
+    never shows for successor proposals. No new CLI subcommand was added;
+    the shared function is available to the CLI for a future command.
   - The vague "Check the schedule fields." error is replaced with
     per-field messages ("Choose the first pay period start date.", "Enter
     valid hours per period.", "Enter valid nonnegative hours.") rendered
@@ -65,17 +73,25 @@ pending next message). Scope and evidence:
   - Calendar/Reports/Settings tabs are hidden while the system has no leave
     year (the owner's "Calendar Reports Settings" question); they return
     after the first year exists.
-- **Gates.** Android `assembleDebug testDebugUnitTest lintDebug` green
-  (132 JVM tests incl. new `OpmScheduleTest`, setup field-error/OPM-note
-  tests, fresh/successor proposal tests). Connected run on `fedleave_test`
-  (cold boot, owner's phone excluded via `ANDROID_SERIAL`): 8/8 green
-  (both sweep tests, FirstRunHides, SetupFlowTest ×4, NavMenuWalkthrough).
-  Emulator notes: `composeRule.waitUntil` reports timeouts through the rule
-  on the UI thread, bypassing test-thread try/catch — the sweep uses a
-  manual poll; the sweep is split into two tests to fit the RAM-limited
-  AVD; the walkthrough's "Monthly usage" assert now waits first. Desktop
-  core untouched; no `make check` needed. GitHub issues get detailed
-  closeout comments next; no push yet (owner authorization required).
+- **Gates.** Desktop `make check` green with the venv first on PATH
+  (**1,311 passed / 3 skipped**, up from 1,291 with the new shared-core
+  tests; note: `/usr/local/bin/use-or-lose` is an installed release binary
+  without the newer CLI options, so the PATH-preferring GUI tests need
+  `.venv/bin` first, as CI provides). Android `assembleDebug testDebugUnitTest
+  lintDebug` green (135 JVM tests incl. `OpmLeaveYearLookup` scenarios,
+  setup field-error/OPM-note tests, fresh/successor proposal tests).
+  Connected run on `fedleave_test` (cold boot, owner's phone excluded via
+  `ANDROID_SERIAL`): 12/12 green (setup flows, FirstRunHides, both hard-rule
+  sweep tests, and the creation-bridge suite incl. the new
+  `opm_leave_year_start` op). The shared-core parser is covered against the
+  real OPM page structure (footnote row, first-cell-only date matching);
+  Python tests mirror the `test_network_response_limits` bounded-download
+  pattern. Emulator notes: `composeRule.waitUntil` reports timeouts through
+  the rule on the UI thread, bypassing test-thread try/catch — the sweep
+  uses a manual poll; the sweep is split into two tests to fit the
+  RAM-limited AVD; the walkthrough's "Monthly usage" assert now waits
+  first. GitHub issues get detailed closeout comments next; no push yet
+  (owner authorization required).
 
 ## DeepSeek-only directive (December 5, 2026)
 

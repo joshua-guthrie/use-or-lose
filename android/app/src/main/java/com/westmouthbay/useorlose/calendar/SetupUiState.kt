@@ -19,6 +19,18 @@ enum class SetupKind {
     CARRYOVER,
 }
 
+/** Where the auto-detected schedule defaults came from. */
+enum class SetupOpmSource {
+    /** No auto-detection: a successor proposal or user-edited fields. */
+    NONE,
+
+    /** The locally computed standard OPM pay period calendar (fetch failed). */
+    STANDARD,
+
+    /** The live OPM.gov leave-year fact sheet. */
+    FETCHED,
+}
+
 /** Values proposed by the caller (Calendar metadata or defaults). */
 data class SetupProposal(
     val year: Int,
@@ -71,10 +83,12 @@ data class SetupUiState(
      */
     val fieldErrors: Map<String, String> = emptyMap(),
     /**
-     * True while the schedule fields still hold the auto-detected OPM
-     * defaults; cleared when the user edits either of them.
+     * Where the auto-detected schedule defaults came from: the live OPM.gov
+     * fact sheet, the locally computed standard calendar, or nothing (a
+     * successor proposal or user-edited fields). Editing either schedule
+     * field clears it to [SetupOpmSource.NONE].
      */
-    val opmDefaults: Boolean = false,
+    val opmSource: SetupOpmSource = SetupOpmSource.NONE,
     val published: Boolean = false,
     val stale: Boolean = false,
     /** The originating context: an uncovered balance date, or null for welcome. */
