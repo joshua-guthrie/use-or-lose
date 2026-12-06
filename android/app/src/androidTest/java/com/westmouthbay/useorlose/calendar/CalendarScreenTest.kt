@@ -103,7 +103,7 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Wednesday, Jan 21, 2026").assertIsDisplayed()
         composeRule.onNodeWithText("No entries").assertIsDisplayed()
         // A day with no saved leave has nothing to edit: the edit control is
-        // hidden and only Add entry is offered (issues #11/#12).
+        // hidden and only Add Leave is offered (issues #11/#12).
         assertTrue(composeRule.onAllNodesWithTag("day_edit_entry").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithTag("day_add_entry").assertIsDisplayed()
     }
