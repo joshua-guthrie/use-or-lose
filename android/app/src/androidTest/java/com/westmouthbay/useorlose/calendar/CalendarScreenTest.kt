@@ -21,6 +21,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.westmouthbay.useorlose.ui.UseOrLoseApp
 import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -86,6 +87,8 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Leave activity").assertIsDisplayed()
         composeRule.onNodeWithText("Annual leave").assertIsDisplayed()
         composeRule.onNodeWithText("2 h used").assertIsDisplayed()
+        // A day with saved leave offers the renamed edit control.
+        composeRule.onNodeWithText("Edit Leave").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
         composeRule.onNodeWithText("As of today \u00b7 Jan 16, 2026").assertIsDisplayed()
         composeRule.onNodeWithText("90 h").assertIsDisplayed()
@@ -99,6 +102,10 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Edit day").assertIsDisplayed()
         composeRule.onNodeWithText("Wednesday, Jan 21, 2026").assertIsDisplayed()
         composeRule.onNodeWithText("No entries").assertIsDisplayed()
+        // A day with no saved leave has nothing to edit: the edit control is
+        // hidden and only Add entry is offered (issues #11/#12).
+        assertTrue(composeRule.onAllNodesWithTag("day_edit_entry").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("day_add_entry").assertIsDisplayed()
     }
 
     @Test
@@ -170,8 +177,14 @@ class CalendarScreenTest : CalendarUiTestBase() {
         setAppContent()
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_reports").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Monthly usage").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Leave-year maintenance").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_calendar").performClick()
         composeRule.onNodeWithText("As of today \u00b7 Jan 16, 2026").assertIsDisplayed()

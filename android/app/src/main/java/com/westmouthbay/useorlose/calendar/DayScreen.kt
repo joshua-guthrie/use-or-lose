@@ -153,14 +153,18 @@ fun DayScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            androidx.compose.material3.Button(
-                onClick = onEditDay,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-                    .testTag("day_edit_entry"),
-            ) {
-                Text(stringResource(R.string.day_edit_entry_label))
+            // A day with no saved leave has nothing to edit, so only Add
+            // entry is offered (owner feedback, issues #11/#12).
+            if (entries.isNotEmpty()) {
+                androidx.compose.material3.Button(
+                    onClick = onEditDay,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .testTag("day_edit_entry"),
+                ) {
+                    Text(stringResource(R.string.day_edit_entry_label))
+                }
             }
             androidx.compose.material3.Button(
                 onClick = onAddEntry,
