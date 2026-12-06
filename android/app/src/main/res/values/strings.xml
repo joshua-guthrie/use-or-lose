@@ -56,6 +56,7 @@
     <string name="setup_new_year">New leave year \u00b7 %1$s</string>
     <string name="setup_first_period">First pay period starts</string>
     <string name="setup_pay_periods">Pay periods</string>
+    <string name="setup_opm_defaults_note">Default start date and pay periods follow the OPM standard pay period calendar.</string>
     <string name="setup_annual_accrual">Annual accrual</string>
     <string name="setup_sick_accrual">Sick accrual</string>
     <string name="setup_hours_per_period">%1$s h / period</string>

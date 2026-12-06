@@ -28,6 +28,9 @@ class NavMenuWalkthroughTest : CalendarUiTestBase() {
         }
         // Reports: the year selector and the monthly series.
         composeRule.onNodeWithTag("tab_reports").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Monthly usage").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("reports_year").fetchSemanticsNodes().isNotEmpty()

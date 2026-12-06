@@ -26,6 +26,12 @@ data class SetupProposal(
     val payPeriods: Int,
     val annualAccrual: String,
     val sickAccrual: String,
+    /**
+     * True when the schedule fields were auto-detected from the standard
+     * OPM pay period calendar. The form notes the provenance only while
+     * this holds; editing either schedule field clears it.
+     */
+    val opmDefaults: Boolean = false,
 )
 
 data class SetupUiState(
@@ -57,6 +63,18 @@ data class SetupUiState(
     val todayIso: String? = null,
     val loading: Boolean = false,
     val error: CoreError? = null,
+    /**
+     * Field-level validation errors keyed by field id: "start", "annual" and
+     * "sick" for the schedule and accrual fields, and "hours:<category>" for
+     * a balance entry that does not parse. Rendered under the offending
+     * field so the user can fix exactly what is wrong.
+     */
+    val fieldErrors: Map<String, String> = emptyMap(),
+    /**
+     * True while the schedule fields still hold the auto-detected OPM
+     * defaults; cleared when the user edits either of them.
+     */
+    val opmDefaults: Boolean = false,
     val published: Boolean = false,
     val stale: Boolean = false,
     /** The originating context: an uncovered balance date, or null for welcome. */

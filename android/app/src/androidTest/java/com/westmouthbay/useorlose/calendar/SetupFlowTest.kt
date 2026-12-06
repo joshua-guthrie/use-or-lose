@@ -53,8 +53,13 @@ class SetupFlowTest : CalendarUiTestBase() {
         waitForWelcome()
         composeRule.onNodeWithTag("welcome_setup").performClick()
         composeRule.onNodeWithText("Set up leave year").assertIsDisplayed()
-        // The welcome proposal defaults to today's year with no predecessor.
-        composeRule.onNodeWithTag("setup_start_date").performTextInput("2026-01-11")
+        // The fresh-store proposal prefills the OPM standard schedule and
+        // notes its provenance; no typing is required.
+        composeRule.onNodeWithTag("setup_start_date").assertIsDisplayed()
+        composeRule.onNodeWithText("Jan 11, 2026").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Default start date and pay periods follow the OPM standard pay period calendar.",
+        ).assertIsDisplayed()
         composeRule.onNodeWithTag("setup_start_choice").performClick()
         composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
         fillField("setup_opening_annual", "100")
@@ -63,10 +68,14 @@ class SetupFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
+        dismissAnrDialogs()
         composeRule.onNodeWithTag("setup_create").performClick()
-        // The Calendar opens on the new year with the entered openings.
+        // The Calendar opens on the new year with the entered openings; the
+        // same hour texts appear on the review screen, so wait for the card
+        // and its loaded values together.
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("100 h").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("100 h").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("20 h").assertIsDisplayed()
     }
@@ -101,7 +110,8 @@ class SetupFlowTest : CalendarUiTestBase() {
         setAppContent()
         waitForWelcome()
         composeRule.onNodeWithTag("welcome_setup").performClick()
-        composeRule.onNodeWithTag("setup_start_date").performTextInput("2026-01-11")
+        // The OPM standard schedule is prefilled on a fresh store.
+        composeRule.onNodeWithText("Jan 11, 2026").assertIsDisplayed()
         composeRule.onNodeWithTag("setup_today_choice").performClick()
         composeRule.onNodeWithText("Balances as of Today").assertIsDisplayed()
         fillField("setup_today_annual", "80")
@@ -111,10 +121,14 @@ class SetupFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
+        dismissAnrDialogs()
         composeRule.onNodeWithTag("setup_create").performClick()
-        // The Calendar card shows today's targets.
+        // The Calendar balance card renders today's targets; the same hour
+        // text also appears on the review screen, so wait for the card and
+        // its loaded value together.
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("80 h").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("80 h").fetchSemanticsNodes().isNotEmpty()
         }
         // The next accrual posts: February 21 shows 86/28.
         composeRule.onNodeWithTag("calendar_balance_card").performClick()

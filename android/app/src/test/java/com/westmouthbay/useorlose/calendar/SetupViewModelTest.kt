@@ -646,6 +646,62 @@ class SetupViewModelTest {
     }
 
     @Test
+    fun invalidScheduleAndHoursAreHighlightedPerField() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val bridge = FakeCreation()
+        val vm = viewModel(coordinator, bridge)
+        vm.begin(proposal(), resumeDate = null)
+        vm.onChooseStartOfYear()
+        vm.onStartChanged("")
+        vm.onAnnualAccrualChanged("six")
+        vm.onSickAccrualChanged("")
+        vm.onOpeningChanged("annual", "abc")
+        vm.onOpeningChanged("credit", "-1x")
+        vm.onPreview()
+        vm.awaitIdle()
+
+        assertNull(vm.state.value.preview)
+        assertTrue(bridge.requests.isEmpty())
+        val fields = vm.state.value.fieldErrors
+        assertEquals("Choose the first pay period start date.", fields["start"])
+        assertEquals("Enter valid hours per period.", fields["annual"])
+        assertEquals("Enter valid hours per period.", fields["sick"])
+        assertEquals("Enter valid nonnegative hours.", fields["hours:annual"])
+        assertEquals("Enter valid nonnegative hours.", fields["hours:credit"])
+        // Editing a field clears its highlight and the banner.
+        vm.onStartChanged("2027-01-10")
+        assertNull(vm.state.value.fieldErrors["start"])
+        // A later successful preview clears everything.
+        vm.onOpeningChanged("annual", "100")
+        vm.onOpeningChanged("credit", "")
+        vm.onAnnualAccrualChanged("1.25")
+        vm.onSickAccrualChanged("4")
+        vm.onPreview()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.fieldErrors.isEmpty())
+        assertNull(vm.state.value.error)
+        assertEquals(SetupStep.REVIEW, vm.state.value.step)
+    }
+
+    @Test
+    fun editingTheScheduleClearsTheOpmDefaultsNote() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val vm = viewModel(coordinator, FakeCreation())
+        vm.begin(proposal().copy(opmDefaults = true), resumeDate = null)
+        assertTrue(vm.state.value.opmDefaults)
+
+        vm.onStartChanged("2027-01-12")
+        assertFalse(vm.state.value.opmDefaults)
+
+        vm.begin(proposal().copy(opmDefaults = true), resumeDate = null)
+        assertTrue(vm.state.value.opmDefaults)
+        vm.onPayPeriodsChanged(27)
+        assertFalse(vm.state.value.opmDefaults)
+    }
+
+    @Test
     fun todayMidnightRolloverRePreviewsAsToday() = runBlocking {
         val root = tmp.newFolder("store")
         val coordinator = StoreCoordinator(root)

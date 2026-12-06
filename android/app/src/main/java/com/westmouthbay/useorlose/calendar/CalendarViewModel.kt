@@ -16,6 +16,7 @@ import com.westmouthbay.useorlose.core.DatedBalanceRequest
 import com.westmouthbay.useorlose.core.DateRequest
 import com.westmouthbay.useorlose.core.MonthViewRequest
 import com.westmouthbay.useorlose.core.TimeSource
+import com.westmouthbay.useorlose.core.OpmSchedule
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.PublishResult
 import com.westmouthbay.useorlose.storage.StoreCandidate
@@ -226,7 +227,7 @@ class CalendarViewModel(
     /**
      * The setup proposal for an uncovered [date]: the adjacent successor of
      * the latest stored year, or the calendar year of the date plus the
-     * config defaults on a fresh store.
+     * standard OPM pay-period schedule defaults on a fresh store.
      */
     fun setupProposalFor(date: LocalDate): SetupProposal {
         val metadata = years.values.sortedByDescending { it.end }.firstOrNull()
@@ -243,12 +244,18 @@ class CalendarViewModel(
             }
         }
         val successor = metadata?.end?.plusDays(1)
+        // A fresh store starts from the standard OPM leave-year grid; an
+        // existing store resumes exactly one day after its latest year and
+        // is not an OPM default.
+        val year = successor?.year ?: date.year
+        val start = successor ?: OpmSchedule.leaveYearStartFor(year)
         return SetupProposal(
-            year = successor?.year ?: date.year,
-            leaveYearStart = successor?.toString() ?: "",
-            payPeriods = 26,
+            year = year,
+            leaveYearStart = start.toString(),
+            payPeriods = OpmSchedule.payPeriodCountFor(start, year),
             annualAccrual = BalancePresentation.formatHours(annual),
             sickAccrual = BalancePresentation.formatHours(sick),
+            opmDefaults = successor == null,
         )
     }
 

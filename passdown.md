@@ -28,6 +28,54 @@ planner-owned contributor wiki page + root README link.
 Caution: local `master` carries two unpushed commits and dirty WIP (calendar
 screens, rollover, cross_year, a test) predating this change — intentionally
 left untouched; new work branches from `origin/master`.
+## Device issue sweep: GitHub #1 and #2 resolved (December 6, 2026)
+
+The owner's device-testing issues are fixed in the working tree (commit
+pending next message). Scope and evidence:
+
+- **#2 Bottom Button Placement (hard rule).** The tab bar applied no
+  navigation-bar insets, so the Calendar/Reports/Settings labels sat under
+  the OS navigation controls. `UseOrLoseBottomBar` now pads its row with
+  `navigationBarsPadding()`, and the Scaffold content padding grows with
+  the bar, so no screen content sits behind it either. Enforcement: the new
+  `BottomControlsStayAboveSystemNavTest` walks Calendar, Day, Reports,
+  Month report, Settings and every maintenance route (Force Balance,
+  Expirations, Parental, Preferences, Data check, Repair, Help) and asserts
+  the tabs and every visible clickable control stay entirely above the
+  system navigation area; `FirstRunHidesTheTabBarTest` asserts the tab bar
+  is hidden entirely on first run. Owner directive: no interactive control
+  on any screen may be obscured by OS controls — this test is the gate.
+- **#1 Initial Leave Year Setup Issues.**
+  - First pay period starts is now a native date picker (reused
+    `DatePickerField`), displayed as `MMM d, yyyy`; no more typed dates.
+  - The Android app is offline by design (no INTERNET permission), so
+    nothing is fetched from OPM. Instead the fresh-store proposal prefills
+    the standard OPM pay period calendar computed locally (new
+    `core/OpmSchedule`, anchored at OPM leave year 2026 PP1 2026-01-11;
+    verified against 2023/2026/2027/2028/2033 and the fixture stores). The
+    note "Default start date and pay periods follow the OPM standard pay
+    period calendar." appears only while the fields still hold those
+    auto-detected defaults (owner directive); it disappears on any schedule
+    edit and never shows for successor proposals.
+  - The vague "Check the schedule fields." error is replaced with
+    per-field messages ("Choose the first pay period start date.", "Enter
+    valid hours per period.", "Enter valid nonnegative hours.") rendered
+    under the offending field with the Material error state; the banner
+    reads "Fix the highlighted fields to continue."
+  - Calendar/Reports/Settings tabs are hidden while the system has no leave
+    year (the owner's "Calendar Reports Settings" question); they return
+    after the first year exists.
+- **Gates.** Android `assembleDebug testDebugUnitTest lintDebug` green
+  (132 JVM tests incl. new `OpmScheduleTest`, setup field-error/OPM-note
+  tests, fresh/successor proposal tests). Connected run on `fedleave_test`
+  (cold boot, owner's phone excluded via `ANDROID_SERIAL`): 8/8 green
+  (both sweep tests, FirstRunHides, SetupFlowTest ×4, NavMenuWalkthrough).
+  Emulator notes: `composeRule.waitUntil` reports timeouts through the rule
+  on the UI thread, bypassing test-thread try/catch — the sweep uses a
+  manual poll; the sweep is split into two tests to fit the RAM-limited
+  AVD; the walkthrough's "Monthly usage" assert now waits first. Desktop
+  core untouched; no `make check` needed. GitHub issues get detailed
+  closeout comments next; no push yet (owner authorization required).
 
 ## DeepSeek-only directive (December 5, 2026)
 
