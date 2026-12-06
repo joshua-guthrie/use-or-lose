@@ -1,5 +1,28 @@
 # Use or Lose Android planning passdown
 
+## Bot identity and GitHub Flow live (December 6, 2026)
+
+The contributor model is now operational. `joshua-guthrie-bot` (machine
+account, "Joshua Guthrie's AI Worker") is a **Write** collaborator on the
+repository; its PAT sits in the system keyring and `push: true` is verified.
+The owner's account is fully logged out of this machine, so the AI cannot
+approve, merge, or administer as the owner — approval is the owner's click,
+in the browser.
+
+Merged today: PR #9 (Android CI workflow + `ci.yml` triggers narrowed to
+`master`; planner-approved brief `android-ci.md`, clean-room verified 125
+tests, QA `android/qa/reports/ci-android.md`, passdown
+`android/implementation/passdowns/android-ci.md`) and PR #10 (issue and PR
+templates, brief `contributor-templates.md`). Issue #13 records the working
+rules in `AGENTS.md` (bot identity, approve-to-merge flow, release
+ownership).
+
+Remaining: owner approves and merges PR #13 (the first bot-authored PR),
+sets branch protection on `master` (PR required, one approving review,
+the four status checks named above in AGENTS.md), then the planner-owned
+contributor wiki page + root README link, then the product work from
+issue #11 (duplicate of #12 — one should be closed).
+
 ## GitHub Flow adoption and Android CI (December 6, 2026)
 
 Owner adopted the issue → branch → PR → approve → merge workflow; `master`
