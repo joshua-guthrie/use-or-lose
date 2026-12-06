@@ -1,5 +1,34 @@
 # Use or Lose Android planning passdown
 
+## GitHub Flow adoption and Android CI (December 6, 2026)
+
+Owner adopted the issue → branch → PR → approve → merge workflow; `master`
+remains the single default branch (stale local `main` deleted; `ci.yml`
+triggers narrowed to `master`; `distribution.yml` stays untouched). `gh` CLI
+is authenticated as `joshua-guthrie` with `repo`/`workflow` scopes, so the
+AI pushes branches, comments on issues, and opens PRs — but never merges or
+pushes `master`; the owner approves and merges every PR.
+
+New `.github/workflows/android-ci.yml` (issue #7, brief
+`android/implementation/briefs/android-ci.md`, planner APPROVED): one job
+`android (build, test, lint)` on `ubuntu-latest` — Temurin JDK 21, Python 3.13,
+bare venv (the row-6 parity test runs `python -I` isolated; no packages
+needed), `gradle/actions/setup-gradle@v4` caching, then the gradle trio with
+the venv on PATH. Path-filtered to `android/**`, `src/useorlose/**`, and the
+workflow itself. Clean-room verification (worktree `/tmp/opencode/issue-7`
+from `adf04c7`): 125 tests / 0 failures, lint clean, BUILD SUCCESSFUL.
+QA: `android/qa/reports/ci-android.md`; passdown:
+`android/implementation/passdowns/android-ci.md`.
+
+Remaining: owner merges the PR and registers `android (build, test, lint)`
+plus the desktop CI checks in branch protection on `master`; planner
+independent review before merge; issue #8 (issue/PR templates) next; then the
+planner-owned contributor wiki page + root README link.
+
+Caution: local `master` carries two unpushed commits and dirty WIP (calendar
+screens, rollover, cross_year, a test) predating this change — intentionally
+left untouched; new work branches from `origin/master`.
+
 ## DeepSeek-only directive (December 5, 2026)
 
 Image work while Sol is inactive runs on the new `image-deepseek` agent
