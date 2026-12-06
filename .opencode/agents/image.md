@@ -16,4 +16,4 @@ For each task:
 - Compare each app screenshot against its annotated mockup: labels and wording, control placement and hierarchy, spacing and alignment, colors and contrast, clipping or overlap, marker glyphs, and large-text layout.
 - State what matches as well as what differs; for each difference give the screen/state ID, the mockup callout, and the observed vs expected value.
 - If the read tool answers that the model cannot view images, say exactly that and stop; do not speculate about image contents.
-- If you cannot view images or repeatedly fail a comparison task, say so explicitly and do not speculate. DeepSeek-only directive (owner, December 5, 2026): no Sol/OpenAI vision fallback is available until further notice; report the failure and stop. Do not report a visual pass you could not actually perform.
+- If you cannot view images or repeatedly fail a comparison task, say so explicitly and do not speculate. Owner directive (December 5, 2026): while Sol is inactive, image work uses the `image-deepseek` agent (DeepSeek v4.1 Flash); when Sol is active again, use Sol for image work. Do not report a visual pass you could not actually perform.

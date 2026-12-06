@@ -6,7 +6,9 @@
 notice.** Sol/OpenAI work is switched off; the `planner` agent now runs
 `deepseek/deepseek-v4-pro` and skips the window checks below. The guardrail
 text is dormant documentation until the owner restores Sol. Spawning the
-planner still routes to the planner agent (on DeepSeek).
+planner still routes to the planner agent (on DeepSeek). Image recognition
+uses the new `image-deepseek` agent (DeepSeek v4.1 Flash, read-only) while
+Sol is inactive; when Sol is active again, use Sol for image work.
 
 ## Agent routing and the Sol usage guardrail (dormant until further notice)
 

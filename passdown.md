@@ -2,6 +2,11 @@
 
 ## DeepSeek-only directive (December 5, 2026)
 
+Image work while Sol is inactive runs on the new `image-deepseek` agent
+(DeepSeek v4.1 Flash, read-only). When Sol is active again, image work
+returns to Sol. Both rules are owner directives, recorded in `AGENTS.md`
+and the agent files. Restart opencode to load the new agent.
+
 Owner directive, in force until further notice: only DeepSeek models. The
 `planner` agent now runs `deepseek/deepseek-v4-pro` (Sol 6.2 suspended; the
 OpenAI 5-hour window checks are dormant), and the image agent's Sol vision
