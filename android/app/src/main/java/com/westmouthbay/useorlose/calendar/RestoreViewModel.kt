@@ -58,6 +58,9 @@ data class RestoreUiState(
     val stale: Boolean = false,
     val error: CoreError? = null,
     val completion: RestoreCompletion? = null,
+    /** year -> "replace" | "merge_as_new_data" | "skip" (basis decisions). */
+    val basisResolutions: Map<Int, String> = emptyMap(),
+    val confirmingReplace: Boolean = false,
 )
 
 /**
@@ -142,9 +145,11 @@ class RestoreViewModel(
     private fun zoneFor(snapshot: StorageSnapshot?): String? =
         if (snapshot == null) ZoneId.systemDefault().id else null
 
-    private fun preview(mode: String, stale: Boolean) {
+    private fun preview(mode: String, stale: Boolean, resolutions: Map<Int, String> = emptyMap()) {
         val archive = selected ?: return
-        _state.update { it.copy(mode = mode, review = null, loading = true, stale = stale, error = null) }
+        _state.update {
+            it.copy(mode = mode, basisResolutions = resolutions, review = null, loading = true, stale = stale, error = null)
+        }
         launchWork { id ->
             val snapshot = openBase()
             val summary = maintenance.restorePreview(
@@ -153,16 +158,47 @@ class RestoreViewModel(
                 mode,
                 archive.identity,
                 zoneFor(snapshot),
+                resolutions,
             )
             if (id == requestId) showReview(snapshot, archive.identity, mode, summary, stale)
         }
+    }
+
+    /** Re-plans with the updated resolutions after a user choice. */
+    fun chooseBasis(year: Int, action: String) {
+        val summary = _state.value.review?.summary ?: return
+        if (!summary.needsDecision) return
+        val resolutions = _state.value.basisResolutions + (year to action)
+        preview(_state.value.mode, stale = false, resolutions = resolutions)
+    }
+
+    /** Public apply entry point from the Apply button. */
+    fun requestApply() {
+        val state = _state.value
+        val summary = state.review?.summary ?: return
+        if (state.loading || summary.blocked || summary.needsDecision || state.completion != null) return
+        if (state.basisResolutions.values.any { it == "replace" }) {
+            _state.update { it.copy(confirmingReplace = true) }
+        } else {
+            apply()
+        }
+    }
+
+    fun confirmReplace() {
+        if (!_state.value.confirmingReplace) return
+        _state.update { it.copy(confirmingReplace = false) }
+        apply()
+    }
+
+    fun dismissReplaceConfirm() {
+        _state.update { it.copy(confirmingReplace = false) }
     }
 
     fun apply() {
         val archive = selected ?: return
         val state = _state.value
         val review = state.review ?: return
-        if (state.loading || review.summary.blocked || state.completion != null) return
+        if (state.loading || review.summary.blocked || review.summary.needsDecision || state.completion != null) return
         _state.update { it.copy(loading = true, error = null) }
         launchWork { id ->
             val snapshot = openBase()
@@ -178,6 +214,7 @@ class RestoreViewModel(
                 review.mode,
                 archive.identity,
                 zone,
+                state.basisResolutions,
             )
             if (id != requestId) return@launchWork
             if (plan.blocked || plan.token != review.summary.token ||

@@ -228,6 +228,7 @@ def test_restore_bounds_and_untrusted_wire_identities(monkeypatch):
 
 @pytest.mark.parametrize("field", ["config", "schema", "path", "basis"])
 def test_invalid_candidate_refuses_staged_writes(field):
+    basis_field = field == "basis"
     ledger = _ledger()
     current = {}
     archive = {"schema_version": 1, "leave_years": {"2026": ledger}}
@@ -243,8 +244,21 @@ def test_invalid_candidate_refuses_staged_writes(field):
         "apply",
         **restore_request(current, json.dumps(archive), "merge", default_zone_id=None if current else "Asia/Tokyo"),
     )
-    assert result["preview"]["status"] == "blocked"
-    assert not result["files"] and not result["preview"]["write_hashes"] and not result["preview"]["defaults_staged"]
+    if basis_field:
+        # The basis mismatch is now a user decision (issue #20), not a block:
+        # the plan asks for a choice and stages nothing.
+        assert result["preview"]["status"] == "needs_decision"
+        assert result["preview"]["decisions"][0]["code"] == "INCOMPATIBLE_LEDGER_BASIS"
+        assert result["preview"]["decisions"][0]["leave_year"] == 2026
+        assert result["preview"]["decisions"][0]["options"] == ["replace", "merge_as_new_data", "skip"]
+        assert (
+            not result["files"] and not result["preview"]["write_hashes"] and not result["preview"]["defaults_staged"]
+        )
+    else:
+        assert result["preview"]["status"] == "blocked"
+        assert (
+            not result["files"] and not result["preview"]["write_hashes"] and not result["preview"]["defaults_staged"]
+        )
 
 
 def test_rest_05_every_review_input_is_bound_including_format_only(monkeypatch):
@@ -308,3 +322,83 @@ def test_unexpected_type_drift_cannot_fall_back_to_serialization(monkeypatch):
     result = _restore("apply", **restore_request({}, json.dumps(ledger), "merge", default_zone_id="Asia/Tokyo"))
     assert result["preview"]["conflicts"][0]["code"] == "ARCHIVE_REPRESENTATION_MISMATCH"
     assert result["files"] == result["preview"]["write_hashes"] == {} and not result["preview"]["defaults_staged"]
+
+
+# --- Issue #20: basis-decision flow -----------------------------------------
+
+
+def _basis_ledger(opening=23.25, rate=3.5):
+    ledger = _ledger()
+    ledger["starting_balances"]["annual"] = opening
+    ledger["annual_leave_accrual_hours"] = rate
+    return ledger
+
+
+def _basis_pair():
+    stored = _basis_ledger(23.25, 3.5)
+    backup = _basis_ledger(50.0, 3.5)
+    backup["transactions"].append(tx("record-2", "2026-01-20", "annual", "used", 4.0, status="approved"))
+    return stored, backup
+
+
+def test_issue20_preview_requests_a_decision_without_resolutions():
+    stored, backup = _basis_pair()
+    archive = _selected(json.dumps(backup))
+    request = restore_request(
+        {YEAR: json.dumps(stored), CONFIG: CONFIG_TEXT},
+        archive,
+        "merge",
+    )
+    result = _restore("preview", **request)
+    preview = result["preview"]
+    assert preview["status"] == "needs_decision"
+    assert result["files"] == {} and preview["write_hashes"] == {}
+    decision = preview["decisions"][0]
+    assert decision["code"] == "INCOMPATIBLE_LEDGER_BASIS"
+    assert decision["leave_year"] == 2026
+    assert decision["options"] == ["replace", "merge_as_new_data", "skip"]
+
+
+def test_issue20_apply_with_replace_resolution_returns_the_year():
+    stored, backup = _basis_pair()
+    archive = _selected(json.dumps(backup))
+    request = restore_request(
+        {YEAR: json.dumps(stored), CONFIG: CONFIG_TEXT},
+        archive,
+        "merge",
+    )
+    resolved = dict(request, basis_resolutions={"2026": "replace"})
+    applied = _restore("apply", **resolved)
+    assert applied["preview"]["status"] == "ready"
+    assert YEAR in applied["files"]
+    assert applied["preview"]["changes"][0]["action"] == "replace"
+
+
+def test_issue20_token_binds_the_resolutions():
+    stored, backup = _basis_pair()
+    archive = _selected(json.dumps(backup))
+    base = restore_request({YEAR: json.dumps(stored), CONFIG: CONFIG_TEXT}, archive, "merge")
+    without = _restore("preview", **base)["preview"]
+    with_skip = _restore("preview", **dict(base, basis_resolutions={"2026": "skip"}))["preview"]
+    with_replace = _restore("preview", **dict(base, basis_resolutions={"2026": "replace"}))["preview"]
+    assert without["token"] != with_skip["token"]
+    assert with_skip["token"] != with_replace["token"]
+    applied = _restore("apply", **dict(base, basis_resolutions={"2026": "skip"}))["preview"]
+    assert applied["token"] == with_skip["token"]
+
+
+@pytest.mark.parametrize(
+    "resolutions",
+    [
+        {"2026": "bogus"},
+        {"abc": "replace"},
+        ["2026"],
+    ],
+)
+def test_issue20_invalid_resolutions_are_rejected(resolutions):
+    stored, backup = _basis_pair()
+    archive = _selected(json.dumps(backup))
+    request = restore_request({YEAR: json.dumps(stored), CONFIG: CONFIG_TEXT}, archive, "merge")
+    response = bridge_call("maintenance", "restore_preview", **dict(request, basis_resolutions=resolutions))
+    assert not response["ok"]
+    assert response["error"]["code"] == "INVALID_REQUEST"

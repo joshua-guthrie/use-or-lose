@@ -113,6 +113,14 @@ data class RestoreConflict(
     val incomingHours: Double?,
 )
 
+/** One user-actionable basis mismatch (T-DATA-RESTORE-01 decision flow). */
+data class RestoreDecision(
+    val leaveYear: Int,
+    val fields: List<String>,
+    val options: List<String>,
+    val message: String,
+)
+
 /** One planned restore change. */
 data class RestoreChange(
     val file: String,
@@ -154,6 +162,7 @@ data class RestoreSummary(
     val changes: List<RestoreChange>,
     val warnings: List<String>,
     val conflicts: List<RestoreConflict>,
+    val decisions: List<RestoreDecision> = emptyList(),
     val files: Map<String, String>,
     val archiveIdentity: String,
     val currentIdentity: String,
@@ -166,6 +175,7 @@ data class RestoreSummary(
     val writeOrigins: Map<String, RestoreWriteOrigin>,
 ) {
     val blocked: Boolean get() = status == "blocked"
+    val needsDecision: Boolean get() = status == "needs_decision"
 }
 
 /** The maintenance surface (fakes in tests). */
@@ -178,6 +188,7 @@ interface MaintenanceRead {
         mode: String,
         archiveIdentity: String,
         defaultZoneId: String?,
+        basisResolutions: Map<Int, String> = emptyMap(),
     ): RestoreSummary
 
     suspend fun restoreApply(
@@ -186,6 +197,7 @@ interface MaintenanceRead {
         mode: String,
         archiveIdentity: String,
         defaultZoneId: String?,
+        basisResolutions: Map<Int, String> = emptyMap(),
     ): RestoreSummary
 
     suspend fun repairPreview(snapshot: StorageSnapshot): MaintenanceResult
@@ -323,6 +335,7 @@ class MaintenanceBridge(
         archiveIdentity: String,
         defaultZoneId: String?,
         apply: Boolean,
+        basisResolutions: Map<Int, String>,
     ): RestoreSummary = withContext(Dispatchers.IO) {
         val request = JSONObject()
             .put("operation", if (apply) "restore_apply" else "restore_preview")
@@ -332,6 +345,9 @@ class MaintenanceBridge(
             .put("current_identity", snapshot?.generationId ?: "empty")
             .put("archive_identity", archiveIdentity)
             .put("default_zone_id", defaultZoneId ?: JSONObject.NULL)
+            .put("basis_resolutions", JSONObject().apply {
+                for ((year, action) in basisResolutions) put(year.toString(), action)
+            })
         val result = invoke(request)
         parseSummary(result)
     }
@@ -379,6 +395,19 @@ class MaintenanceBridge(
             }
         }
         val blocked = preview.optString("status") == "blocked"
+        val needsDecision = preview.optString("status") == "needs_decision"
+        val decisions = mutableListOf<RestoreDecision>()
+        preview.optJSONArray("decisions")?.let { array ->
+            for (index in 0 until array.length()) {
+                val row = array.getJSONObject(index)
+                decisions += RestoreDecision(
+                    leaveYear = row.getInt("leave_year"),
+                    fields = row.stringList("fields"),
+                    options = row.stringList("options"),
+                    message = row.optString("message"),
+                )
+            }
+        }
         val provenanceWire = preview.optString("config_provenance", "").takeIf { it.isNotBlank() }
         val provenance = provenanceWire?.let { wire ->
             RestoreConfigProvenance.entries.firstOrNull { it.wire == wire }
@@ -405,10 +434,10 @@ class MaintenanceBridge(
                 zoneId = staged.getString("zone_id"),
             )
         }
-        if (blocked && (writeHashes.isNotEmpty() || writeOrigins.isNotEmpty() || defaultsStaged)) {
-            throw CoreError.Unexpected("Restore bridge returned a blocked plan with staged writes.")
+        if ((blocked || needsDecision) && (writeHashes.isNotEmpty() || writeOrigins.isNotEmpty() || defaultsStaged)) {
+            throw CoreError.Unexpected("Restore bridge returned an uncommittable plan with staged writes.")
         }
-        if (!blocked && writeHashes.keys != writeOrigins.keys) {
+        if (!blocked && !needsDecision && writeHashes.keys != writeOrigins.keys) {
             throw CoreError.Unexpected("Restore bridge returned mismatched write hash and origin sets.")
         }
         if (defaultsStaged &&
@@ -425,6 +454,7 @@ class MaintenanceBridge(
             changes = changes,
             warnings = warnings,
             conflicts = conflicts,
+            decisions = decisions,
             files = result.files,
             archiveIdentity = preview.getString("archive_identity"),
             currentIdentity = preview.getString("current_identity"),
@@ -458,7 +488,8 @@ class MaintenanceBridge(
         mode: String,
         archiveIdentity: String,
         defaultZoneId: String?,
-    ): RestoreSummary = restore(snapshot, archiveText, mode, archiveIdentity, defaultZoneId, apply = false)
+        basisResolutions: Map<Int, String>,
+    ): RestoreSummary = restore(snapshot, archiveText, mode, archiveIdentity, defaultZoneId, apply = false, basisResolutions)
 
     override suspend fun restoreApply(
         snapshot: StorageSnapshot?,
@@ -466,7 +497,8 @@ class MaintenanceBridge(
         mode: String,
         archiveIdentity: String,
         defaultZoneId: String?,
-    ): RestoreSummary = restore(snapshot, archiveText, mode, archiveIdentity, defaultZoneId, apply = true)
+        basisResolutions: Map<Int, String>,
+    ): RestoreSummary = restore(snapshot, archiveText, mode, archiveIdentity, defaultZoneId, apply = true, basisResolutions)
 
     override suspend fun carryoverStatus(year: Int?, store: StoreFiles, configJson: String?): CarryoverStatusResult =
         withContext(Dispatchers.IO) {

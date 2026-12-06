@@ -1,6 +1,7 @@
 package com.westmouthbay.useorlose.calendar
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -122,6 +123,8 @@ fun RestoreReviewScreen(
             }
             if (summary?.blocked == true) {
                 ConflictBlock(summary)
+            } else if (summary?.needsDecision == true) {
+                DecisionList(summary.decisions, onChoose = viewModel::chooseBasis)
             } else if (summary != null) {
                 if (summary.defaultsStaged && summary.stagedDefaults != null) {
                     StagedDefaultsBlock(summary)
@@ -149,9 +152,9 @@ fun RestoreReviewScreen(
                 ) {
                     Text(stringResource(R.string.cancel))
                 }
-                if (summary != null && !summary.blocked) {
+                if (summary != null && !summary.blocked && !summary.needsDecision) {
                     TextButton(
-                        onClick = viewModel::apply,
+                        onClick = viewModel::requestApply,
                         enabled = !state.loading && state.completion == null,
                         modifier = Modifier.testTag("restore_apply"),
                     ) {
@@ -162,6 +165,131 @@ fun RestoreReviewScreen(
             Spacer(Modifier.height(24.dp))
         }
     }
+    if (state.confirmingReplace) {
+        ReplaceConfirmDialog(
+            years = state.basisResolutions.filterValues { it == "replace" }.keys.sorted(),
+            onConfirm = viewModel::confirmReplace,
+            onDismiss = viewModel::dismissReplaceConfirm,
+        )
+    }
+}
+
+@Composable
+private fun DecisionList(
+    decisions: List<com.westmouthbay.useorlose.core.RestoreDecision>,
+    onChoose: (Int, String) -> Unit,
+) {
+    val context = LocalContext.current
+    decisions.forEach { decision ->
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+                .testTag("restore_decision"),
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = stringResource(R.string.restore_decision_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(R.string.restore_decision_body, decision.leaveYear),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+                if ("replace" in decision.options) {
+                    DecisionOption(
+                        title = stringResource(R.string.restore_decision_replace),
+                        body = stringResource(R.string.restore_decision_replace_body),
+                        tag = "restore_decision_replace",
+                        onClick = { onChoose(decision.leaveYear, "replace") },
+                    )
+                }
+                if ("merge_as_new_data" in decision.options) {
+                    DecisionOption(
+                        title = stringResource(R.string.restore_decision_merge),
+                        body = stringResource(R.string.restore_decision_merge_body),
+                        tag = "restore_decision_merge",
+                        onClick = { onChoose(decision.leaveYear, "merge_as_new_data") },
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.restore_decision_merge_unavailable),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                }
+                if ("skip" in decision.options) {
+                    DecisionOption(
+                        title = stringResource(R.string.restore_decision_skip),
+                        body = stringResource(R.string.restore_decision_skip_body),
+                        tag = "restore_decision_skip",
+                        onClick = { onChoose(decision.leaveYear, "skip") },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DecisionOption(title: String, body: String, tag: String, onClick: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clickable(onClick = onClick)
+            .testTag(tag),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReplaceConfirmDialog(
+    years: List<Int>,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.restore_replace_confirm_title, years.joinToString())) },
+        text = { Text(stringResource(R.string.restore_replace_confirm_body)) },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.testTag("restore_replace_confirm_replace"),
+            ) {
+                Text(stringResource(R.string.restore_replace_confirm_replace))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("restore_replace_confirm_cancel"),
+            ) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+        modifier = Modifier.testTag("restore_replace_confirm"),
+    )
 }
 
 @Composable
