@@ -1,5 +1,31 @@
 # Use or Lose Android planning passdown
 
+## Issue #3 · Wiki user manuals replace bundled Help (December 6, 2026)
+
+Owner directive: drop the offline bundled Help entirely and open the online
+wiki manuals in the default browser, so the docs can be edited without a
+source release. Entry URLs confirmed live: desktop (Windows + Linux) →
+`wiki/Operator-Manual-Desktop`, Android → `wiki/Operator-Manual-Android`
+(both HTTP 200 anonymously).
+
+- Desktop: `OFFICIAL_USER_MANUAL_URL` in `project_info.py`; the Calendar
+  GUI's "Help Contents" becomes "User Manual (online)" opening the URL in
+  the browser with a failure message that shows the URL; the Analytics GUI
+  and What-if Planner "Help..." actions do the same. Removed:
+  `help/useorlose-calendar-help.html`, `useorlose_analytics/help.html` and
+  `help_view.py`, and the pyproject data-file entry. The About dialog and
+  the Leave Abbreviations action are unchanged (not manual content).
+- Android: `HelpScreen` now offers "Open the user manual" (ACTION_VIEW to
+  the Android manual, tag `help_manual`); a launch failure shows the URL.
+  The offline help cards and the project-website button are removed; the
+  INTERNET permission is already held for the OPM lookup.
+- Tests: desktop menu/URL/failure-message tests, the DOC-015 rewrite, and
+  the Analytics/planner help tests now assert the wiki URL; Android
+  walkthrough and DataSettings tests assert the new Help screen. The
+  T-NAV-MENU-01 spec text that referenced the Help markers section needs a
+  planner pass to match (flagged in the PR).
+
+
 ## Bot identity and GitHub Flow live (December 6, 2026)
 
 The contributor model is now operational. `joshua-guthrie-bot` (machine

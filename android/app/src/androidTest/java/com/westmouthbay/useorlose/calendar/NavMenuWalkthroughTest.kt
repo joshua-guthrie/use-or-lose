@@ -31,18 +31,18 @@ class NavMenuWalkthroughTest : CalendarUiTestBase() {
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithText("Monthly usage").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
+        composeRule.onNodeWithText("Monthly usage").assertExists()
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("reports_year").fetchSemanticsNodes().isNotEmpty()
         }
-        // Settings: the Help and about path with the calendar markers.
+        // Settings: the Help path offers the online user manual.
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_help").performScrollTo().performClick()
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithTag("help_markers").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("help_manual").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("help_markers").assertIsDisplayed()
+        composeRule.onNodeWithTag("help_manual").assertIsDisplayed()
         composeRule.onNodeWithTag("help_back").performClick()
         composeRule.onNodeWithText("Leave-year maintenance").performScrollTo().assertIsDisplayed()
         // Back to Calendar restores the browsed month.

@@ -9,7 +9,6 @@ from PySide6.QtWidgets import QApplication, QDialog, QPushButton
 
 from test_planning_gui import planner as planner
 from test_planning_gui import row_with_source, wait_result
-from useorlose_analytics.help_view import AnalyticsHelpDialog
 from useorlose_analytics.planning_controls import ScenarioDateDialog
 from useorlose_analytics.planning_view import PlannerWidget
 from useorlose_analytics.planning_window import PlanningWindow
@@ -77,26 +76,10 @@ def test_no_future_dates_does_not_invent_a_date(qtbot, planner, monkeypatch):
     assert "No tentative date" in planner.status_label.text()
 
 
-def test_help_is_offline_contextual_and_all_planning_actions_have_tips(qtbot, monkeypatch):
+def test_help_opens_the_online_manual_and_all_planning_actions_have_tips(qtbot, monkeypatch):
     monkeypatch.setattr(PlannerWidget, "activate", lambda self: None)
-    words = (
-        "Add tentative use",
-        "Unchanged",
-        "Replace",
-        "Proposed",
-        "100 hours",
-        "92-hour baseline",
-    )
-    seen = []
-
-    def inspect(dialog):
-        assert dialog.available
-        text = dialog.browser.toPlainText()
-        assert all(word in text for word in words)
-        seen.append(window.help_section_name)
-        return QDialog.Rejected
-
-    monkeypatch.setattr(AnalyticsHelpDialog, "exec", inspect)
+    opened: list[str] = []
+    monkeypatch.setattr("useorlose_analytics.app.webbrowser.open", lambda url: opened.append(url) or True)
     window = PlanningWindow("what-if", Path("/backend"), "/store", 2026)
     qtbot.addWidget(window)
     assert all(button.toolTip() for button in window.widget.findChildren(QPushButton))
@@ -117,6 +100,6 @@ def test_help_is_offline_contextual_and_all_planning_actions_have_tips(qtbot, mo
         "Close",
     ]
     window.help_action.trigger()
-    assert seen == ["what-if"]
+    assert opened == ["https://github.com/joshua-guthrie/use-or-lose/wiki/Operator-Manual-Desktop"]
     assert window.help_action.shortcut().toString() == "F1"
     window.close()

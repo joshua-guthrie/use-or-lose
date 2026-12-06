@@ -53,7 +53,7 @@ from useorlose.default_store import Selection, select_store
 from useorlose.exporting import export_file, render_print_job
 from useorlose.importing import MERGE_CONFLICT_CODES
 from useorlose.payperiods import calculate_pay_date
-from useorlose.project_info import OFFICIAL_PROJECT_URL
+from useorlose.project_info import OFFICIAL_PROJECT_URL, OFFICIAL_USER_MANUAL_URL
 from useorlose_month_report_graphic.report import BASE_WIDTH as MONTH_REPORT_WIDTH
 from useorlose_month_report_graphic.report import ReportData as MonthReportData
 from useorlose_month_report_graphic.report import render_svg as render_month_report_svg
@@ -1660,7 +1660,7 @@ class MainWindow(QMainWindow):
         import_external_menu = tools_menu.addMenu("Import From External App")
         self._action(import_external_menu, "FRC-E WMS HTTP Leave Report", self.import_wms_http_leave_report)
         help_menu = self.menuBar().addMenu("Help")
-        self._action(help_menu, "Help Contents", self.show_help)
+        self._action(help_menu, "User Manual (online)", self.open_user_manual)
         self._action(help_menu, "Leave Abbreviations", self.show_abbreviations)
         self._action(help_menu, "Official Project Website", self.open_project_website)
         self._action(help_menu, "Check for Updates...", self.check_for_updates)
@@ -2721,8 +2721,18 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Save Month", str(exc))
 
-    def show_help(self) -> None:
-        self._show_html_file("useorlose-calendar-help.html", "Help Contents")
+    def open_user_manual(self) -> None:
+        """Open the online user manual in the default browser (issue #3).
+
+        The bundled offline help is removed; when the browser cannot be
+        launched, show the manual URL so the user can reach it manually.
+        """
+        if not webbrowser.open(OFFICIAL_USER_MANUAL_URL):
+            QMessageBox.warning(
+                self,
+                "User Manual",
+                "Your browser could not be opened. The user manual is available at:\n" + OFFICIAL_USER_MANUAL_URL,
+            )
 
     def open_project_website(self) -> None:
         webbrowser.open(OFFICIAL_PROJECT_URL)

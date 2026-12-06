@@ -136,7 +136,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     )
                     helpOpen -> HelpScreen(
                         onBack = { helpOpen = false },
-                        onOpenWebsite = { openProjectWebsite(activity) },
+                        onOpenManual = { openUserManual(activity) },
                     )
                     else -> StoreRecoveryScreen(
                         state = recovery,
@@ -723,7 +723,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
             composable(AppRoutes.HELP) {
                 HelpScreen(
                     onBack = { navController.popBackStack() },
-                    onOpenWebsite = { openProjectWebsite(activity) },
+                    onOpenManual = { openUserManual(activity) },
                 )
             }
             composable(AppRoutes.RESTORE_REVIEW) { entry ->
@@ -844,12 +844,17 @@ private fun readRestoreArchive(context: Context, uri: Uri): RestoreArchive {
     }
 }
 
-private fun openProjectWebsite(activity: ComponentActivity) {
+/**
+ * Opens the online user manual (GitHub wiki) in the default browser.
+ * Returns false when no activity can handle the intent so the Help screen
+ * can show the manual URL (issue #3).
+ */
+private fun openUserManual(activity: ComponentActivity): Boolean {
     val intent = android.content.Intent(
         android.content.Intent.ACTION_VIEW,
-        android.net.Uri.parse("https://www.westmouthbay.com/UseOrLose-application/"),
+        android.net.Uri.parse(ANDROID_USER_MANUAL_URL),
     )
-    runCatching { activity.startActivity(intent) }
+    return runCatching { activity.startActivity(intent) }.isSuccess
 }
 
 private fun NavHostController.navigateToTab(route: String) {

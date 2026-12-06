@@ -329,13 +329,10 @@
     <string name="data_check_ok">All leave years are valid.</string>
     <string name="data_check_year_issues">%1$d problem(s) in %2$d</string>
     <string name="data_check_run">Run check</string>
-    <string name="help_title">Help and about</string>
-    <string name="help_abbreviations_title">Abbreviations</string>
-    <string name="help_markers_title">Calendar markers</string>
-    <string name="help_markers_body">\u2022 holiday \u00b7 \u2022 payday \u00b7 \u2022 period end \u00b7 \u2022 accrual day</string>
-    <string name="help_about_title">About</string>
-    <string name="help_about_body">Use or Lose tracks federal leave. This is the Android app.</string>
-    <string name="help_website">Project website (opens externally)</string>
+    <string name="help_title">Help</string>
+    <string name="help_intro">The user manual lives in the online wiki, so it stays current without an app update.</string>
+    <string name="help_manual">Open the user manual</string>
+    <string name="help_manual_failed">The user manual could not be opened in a browser. You can view it at:\n%1$s</string>
     <string name="recovery_title">Recover leave data</string>
     <string name="recovery_explanation">Use or Lose couldn’t open your current leave data. A saved copy may be missing recent changes.</string>
     <string name="recovery_no_copy">No complete saved copy is available on this phone. Your files have been kept.</string>

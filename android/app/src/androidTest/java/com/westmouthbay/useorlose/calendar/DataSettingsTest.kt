@@ -49,19 +49,17 @@ class DataSettingsTest : CalendarUiTestBase() {
     }
 
     @Test
-    fun helpShowsTheMarkersAndAbout() {
+    fun helpOffersTheOnlineUserManual() {
         setAppContent()
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_help").performScrollTo().performClick()
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithTag("help_markers").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("help_manual").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("help_markers").assertIsDisplayed()
-        composeRule.onNodeWithText("Use or Lose tracks federal leave", substring = true)
-            .performScrollTo().assertExists()
-        composeRule.onNodeWithTag("help_website").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("help_manual").assertIsDisplayed()
+        composeRule.onNodeWithText("Open the user manual").assertIsDisplayed()
         composeRule.onNodeWithTag("help_back").performClick()
         composeRule.onNodeWithText("Leave-year maintenance").performScrollTo().assertIsDisplayed()
     }
@@ -76,11 +74,14 @@ class DataSettingsTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_preferences").performScrollTo().performClick()
-        // Toggle the holidays flag off and save.
+        // Toggle the holidays flag off, then review. The review action
+        // persists the display settings immediately (the accounting review
+        // itself shows no changes and has no save button for display-only
+        // edits since the CR-M02 review flow landed).
         composeRule.onNodeWithTag("preferences_show_holidays").performScrollTo().performClick()
-        composeRule.onNodeWithTag("preferences_save").performScrollTo().performClick()
+        composeRule.onNodeWithTag("preferences_review").performScrollTo().performClick()
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithTag("tab_settings").fetchSemanticsNodes().isNotEmpty()
+            prefsFile.exists() && prefsFile.readText(Charsets.UTF_8).contains("\"show_holidays\":false")
         }
         val text = prefsFile.readText(Charsets.UTF_8)
         assertTrue(text.contains("\"show_holidays\":false"))

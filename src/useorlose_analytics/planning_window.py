@@ -11,12 +11,12 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from .help_view import AnalyticsHelpDialog
 from .planning_view import PlannerWidget
 
 TOOL = "what-if"
@@ -46,7 +46,6 @@ class PlanningWindow(QMainWindow):
         self.font_size = font_size
         self._closing = False
 
-        self.help_section_name = TOOL
         self.setWindowTitle(f"Use or Lose {TITLE}")
         self.resize(1320, 860)
         font = self.font()
@@ -99,7 +98,7 @@ class PlanningWindow(QMainWindow):
             file_menu.addAction(action)
         self.help_action = QAction("Help...", self)
         self.help_action.setShortcut("F1")
-        self.help_action.setToolTip("Open detailed offline instructions for the What-if Planner.")
+        self.help_action.setToolTip("Open the online user manual in your browser.")
         self.help_action.triggered.connect(self.show_help)
         file_menu.addAction(self.help_action)
         file_menu.addSeparator()
@@ -108,9 +107,17 @@ class PlanningWindow(QMainWindow):
         file_menu.addAction(close_action)
 
     def show_help(self):
-        dialog = AnalyticsHelpDialog(self.help_section_name, self)
-        dialog.exec()
-        dialog.deleteLater()
+        """Open the online user manual in the default browser (issue #3)."""
+        import webbrowser
+
+        from useorlose.project_info import OFFICIAL_USER_MANUAL_URL
+
+        if not webbrowser.open(OFFICIAL_USER_MANUAL_URL):
+            QMessageBox.warning(
+                self,
+                "User Manual",
+                "Your browser could not be opened. The user manual is available at:\n" + OFFICIAL_USER_MANUAL_URL,
+            )
 
     @Slot(object)
     def _source_loaded(self, snapshot) -> None:

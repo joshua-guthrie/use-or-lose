@@ -57,7 +57,6 @@ def test_existing_analytics_routes_comparison_year_context_help_refresh_and_char
     )
     qtbot.addWidget(window)
     assert window.pages.currentWidget() is window.comparer
-    assert window.help_section() == "comparison"
     assert (window.comparer.backend, window.comparer.data_dir, window.comparer.year, window.comparer.pdf_folder) == (
         Path("/backend"),
         "/exact/store",

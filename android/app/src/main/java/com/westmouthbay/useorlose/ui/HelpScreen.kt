@@ -8,17 +8,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -28,16 +30,25 @@ import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 
 /**
- * Help and about (I18 T-HELP-01): the offline abbreviations list, the
- * four calendar marker glyphs with meanings, and the About block with the
- * external project website action.
+ * The Android user manual URL. The manual lives in the GitHub wiki so it can
+ * be edited without an app release (owner directive, issue #3).
+ */
+internal const val ANDROID_USER_MANUAL_URL =
+    "https://github.com/joshua-guthrie/use-or-lose/wiki/Operator-Manual-Android"
+
+/**
+ * Help now opens the online user manual in the default browser; the bundled
+ * offline help content is removed (owner directive, issue #3). When the
+ * browser cannot be launched, the screen shows the manual URL so the user
+ * can reach it manually.
  */
 @Composable
 fun HelpScreen(
     onBack: () -> Unit,
-    onOpenWebsite: () -> Unit,
+    onOpenManual: () -> Boolean,
 ) {
     val context = LocalContext.current
+    var failed by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -62,61 +73,30 @@ fun HelpScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
-            HelpCard(R.string.help_abbreviations_title, listOf(
-                context.getString(R.string.cat_annual_full) to "AL",
-                context.getString(R.string.cat_sick_full) to "SL",
-                context.getString(R.string.cat_comp_full) to "CT",
-                context.getString(R.string.cat_credit_full) to "CH",
-            ))
-            HelpCard(R.string.help_markers_title, listOf(
-                stringResource(R.string.help_markers_body) to "",
-            ), tag = "help_markers")
-            HelpCard(R.string.help_about_title, listOf(
-                stringResource(R.string.help_about_body) to "",
-            ), tag = "help_about")
-            TextButton(
-                onClick = onOpenWebsite,
-                modifier = Modifier.testTag("help_website"),
+            Text(
+                text = stringResource(R.string.help_intro),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+            Button(
+                onClick = { failed = !onOpenManual() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .testTag("help_manual"),
             ) {
-                Text(stringResource(R.string.help_website))
+                Text(stringResource(R.string.help_manual))
+            }
+            if (failed) {
+                Text(
+                    text = stringResource(R.string.help_manual_failed, ANDROID_USER_MANUAL_URL),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
             }
             Spacer(Modifier.height(24.dp))
-        }
-    }
-}
-
-@Composable
-private fun HelpCard(titleRes: Int, rows: List<Pair<String, String>>, tag: String? = null) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = stringResource(titleRes),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            rows.forEach { (label, value) ->
-                if (label.isNotBlank()) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(vertical = 2.dp),
-                    )
-                }
-                if (value.isNotBlank()) {
-                    Text(
-                        text = value,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 2.dp),
-                    )
-                }
-            }
         }
     }
 }

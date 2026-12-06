@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import time
+import webbrowser
 from datetime import date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -50,7 +51,6 @@ from .charts import (
     table_widget,
 )
 from .comparison_view import ComparisonWidget
-from .help_view import AnalyticsHelpDialog
 from .planning_window import PlanningWindow
 from .seasonality import seasonality_options, seasonality_series
 
@@ -412,7 +412,7 @@ class AnalyticsWindow(QMainWindow):
             file_menu.addAction(action)
         self.help_action = QAction("Help...", self)
         self.help_action.setShortcut("F1")
-        self.help_action.setToolTip("Open detailed offline instructions for the current Analytics tool.")
+        self.help_action.setToolTip("Open the online user manual in your browser.")
         self.help_action.triggered.connect(self.show_help)
         file_menu.addAction(self.help_action)
         file_menu.addSeparator()
@@ -420,15 +420,16 @@ class AnalyticsWindow(QMainWindow):
         close_action.triggered.connect(self.close)
         file_menu.addAction(close_action)
 
-    def help_section(self):
-        if self.pages.currentWidget() is self.comparer:
-            return "comparison"
-        return "overview"
-
     def show_help(self):
-        dialog = AnalyticsHelpDialog(self.help_section(), self)
-        dialog.exec()
-        dialog.deleteLater()
+        """Open the online user manual in the default browser (issue #3)."""
+        from useorlose.project_info import OFFICIAL_USER_MANUAL_URL
+
+        if not webbrowser.open(OFFICIAL_USER_MANUAL_URL):
+            QMessageBox.warning(
+                self,
+                "User Manual",
+                "Your browser could not be opened. The user manual is available at:\n" + OFFICIAL_USER_MANUAL_URL,
+            )
 
     def _build_summary_page(self) -> None:
         layout = QVBoxLayout(self.summary_page)
@@ -1215,11 +1216,6 @@ def _smoke_analytics(app, window, backend, data_dir, year, font_size):
     # Installed-bundle QA: use the real sibling CLI and render the existing
     # Seasonality page without writing any ledger or creating another app.
     window.set_data(load_analytics_data(backend, data_dir, year))
-    help_dialog = AnalyticsHelpDialog("what-if", window)
-    assert help_dialog.available
-    assert "Scenario rows" in help_dialog.browser.toPlainText()
-    assert "Replacement Leave Category" in help_dialog.browser.toPlainText()
-    help_dialog.close()
     window.pages.setCurrentIndex(1)
     assert len(window.seasonality_page.findChildren(QComboBox)) == 2
     assert window.leave_type_selector.currentData() == "all-used"
@@ -1250,7 +1246,6 @@ def _smoke_analytics(app, window, backend, data_dir, year, font_size):
     assert not window.comparer.chart_image.source_pixmap().isNull()
     assert window.comparer.result.parameters.categories == ("annual",)
     assert window.comparer.result.points
-    assert "Cumulative Usage" in help_dialog.browser.toPlainText()
     window.show()
     app.processEvents()
     window.close()
