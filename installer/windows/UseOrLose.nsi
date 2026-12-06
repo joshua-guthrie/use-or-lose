@@ -45,8 +45,8 @@ SetCompressor /SOLID lzma
 !define PRODUCT_PUBLISHER "Joshua Guthrie"
 !define PRODUCT_URL "https://www.westmouthbay.com/UseOrLose-application/"
 !define PRODUCT_REG_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Use or Lose"
-; Do not delegate upgrades to a v1 uninstaller: it deletes unrelated shortcuts.
-!define OWNERSHIP "UseOrLose-exact-payload-v2"
+; Only uninstallers with this marker verify the full shortcut identity.
+!define OWNERSHIP "UseOrLose-exact-payload-v3"
 !define MUI_ABORTWARNING
 !define MUI_ICON "..\..\assets\use-or-lose-icon.ico"
 !define MUI_UNICON "..\..\assets\use-or-lose-icon.ico"
@@ -151,8 +151,85 @@ Function CheckVacant
   Pop $0
 FunctionEnd
 
-; Install only to vacant slots. Even a matching pre-existing shortcut need
-; not be replaced or claimed. Stage privately, then copy as a new file.
+; OPEN_EXISTING, OPEN_REPARSE_POINT, and share reads only (no writes or renames).
+!macro OpenShortcut PATH_ARG ACCESS RESULT
+  System::Call 'kernel32::CreateFileW(w ${PATH_ARG}, i ${ACCESS}, i 1, p 0, i 3, i 0x00200000, p 0) p .${RESULT}'
+!macroend
+
+; Hash the entire .lnk data stream, not its resolved target or selected fields.
+; Even a shortcut rewritten by the shell is left alone if its bytes changed.
+; Input: open handle at offset zero. Output: 64 hex characters, or empty on
+; failure. Only bounded, regular, singly linked files are accepted.
+!macro ShortcutHashFunction PREFIX
+  Function ${PREFIX}HashShortcut
+    Exch $0
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    Push $5
+    Push $6
+    StrCpy $1 ""
+    System::Alloc 65536
+    Pop $4
+    ${If} $4 P= 0
+      Goto hash_done
+    ${EndIf}
+    System::Call 'kernel32::GetFileInformationByHandle(p r0, p r4) i .r2'
+    ${If} $2 = 0
+      Goto free_file_buffer
+    ${EndIf}
+    ; BY_HANDLE_FILE_INFORMATION: attributes, skip times and volume serial,
+    ; then size high DWORD, size low DWORD, and number of hard links.
+    System::Call '*$4(i .r2, &v28, i .r3, i .r5, i .r6)'
+    IntOp $2 $2 & 0x450 ; DIRECTORY | DEVICE | REPARSE_POINT
+    ${If} $2 <> 0
+    ${OrIf} $3 <> 0
+    ${OrIf} $5 <= 0
+    ${OrIf} $5 > 65536
+    ${OrIf} $6 <> 1
+      Goto free_file_buffer
+    ${EndIf}
+    System::Call 'kernel32::ReadFile(p r0, p r4, i r5, *i .r3, p 0) i .r2'
+    ${If} $2 = 0
+    ${OrIf} $3 <> $5
+      Goto free_file_buffer
+    ${EndIf}
+    System::Alloc 32
+    Pop $6
+    ${If} $6 P<> 0
+      System::Call 'crypt32::CryptHashCertificate2(w "SHA256", i 0, p 0, p r4, i r5, p r6, *i 32 .r3) i .r2'
+      ${If} $2 <> 0
+      ${AndIf} $3 = 32
+        ; CRYPT_STRING_HEXRAW | CRYPT_STRING_NOCRLF
+        System::Call 'crypt32::CryptBinaryToStringW(p r6, i 32, i 0x4000000c, w .r1, *i 65) i .r2'
+        StrLen $3 $1
+        ${If} $2 = 0
+        ${OrIf} $3 <> 64
+          StrCpy $1 ""
+        ${EndIf}
+      ${EndIf}
+      System::Free $6
+    ${EndIf}
+    free_file_buffer:
+      System::Free $4
+    hash_done:
+    StrCpy $0 $1
+    Pop $6
+    Pop $5
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+    Exch $0
+  FunctionEnd
+!macroend
+!insertmacro ShortcutHashFunction ""
+!insertmacro ShortcutHashFunction "un."
+
+; Install only to vacant slots. Even a byte-identical pre-existing shortcut
+; is not replaced or claimed. Hash the private staged link, never a file
+; found at the destination, and record it only after a successful copy.
 !macro InstallShortcut PATH EXE RECORD
   StrCpy $0 "${PATH}"
   System::Call 'kernel32::GetFileAttributesW(w r0) i .r1 ?e'
@@ -164,12 +241,24 @@ FunctionEnd
     CreateShortcut "$PLUGINSDIR\UseOrLose-shortcut.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}"
     ${IfNot} ${Errors}
       StrCpy $1 "$PLUGINSDIR\UseOrLose-shortcut.lnk"
-      ; FAIL_IF_EXISTS | COPY_SYMLINK also refuses a dangling destination link.
-      System::Call 'kernel32::CopyFileExW(w r1, w r0, p 0, p 0, p 0, i 0x801) i .r2'
-      ${If} $2 <> 0
-        WriteRegStr HKLM "${PRODUCT_REG_KEY}" "${RECORD}" "$0"
+      !insertmacro OpenShortcut r1 0x80000000 r2 ; GENERIC_READ
+      StrCpy $3 ""
+      ${If} $2 P<> -1
+        Push $2
+        Call HashShortcut
+        Pop $3
+        System::Call 'kernel32::CloseHandle(p r2)'
+      ${EndIf}
+      ${If} $3 != ""
+        ; FAIL_IF_EXISTS | COPY_SYMLINK also refuses a dangling destination link.
+        System::Call 'kernel32::CopyFileExW(w r1, w r0, p 0, p 0, p 0, i 0x801) i .r2'
+        ${If} $2 <> 0
+          WriteRegStr HKLM "${PRODUCT_REG_KEY}" "${RECORD}" "$3|$0"
+        ${Else}
+          DetailPrint "Could not create shortcut without replacing an existing item: $0"
+        ${EndIf}
       ${Else}
-        DetailPrint "Could not create shortcut without replacing an existing item: $0"
+        DetailPrint "Could not verify staged shortcut: $0"
       ${EndIf}
     ${Else}
       DetailPrint "Could not prepare shortcut: $0"
@@ -180,60 +269,31 @@ FunctionEnd
   ${EndIf}
 !macroend
 
-; Read a regular .lnk through IPersistFile and IShellLinkW, never Resolve it.
-; Failure, a directory/reparse point, or a non-filesystem target yields "".
-!define CLSID_ShellLink "{00021401-0000-0000-C000-000000000046}"
-!define IID_IShellLinkW "{000214F9-0000-0000-C000-000000000046}"
-!define IID_IPersistFile "{0000010B-0000-0000-C000-000000000046}"
-Function un.ReadShortcutTarget
-  Exch $0
-  Push $1
-  Push $2
-  Push $3
-  Push $4
-  StrCpy $1 ""
-  System::Call 'kernel32::GetFileAttributesW(w r0) i .r2'
-  IntOp $2 $2 & 0x410
-  ${If} $2 = 0
-    System::Call 'ole32::CoInitialize(p 0) i .r2'
-    ${If} $2 >= 0
-      System::Call 'ole32::CoCreateInstance(g "${CLSID_ShellLink}", p 0, i 1, g "${IID_IShellLinkW}", *p .r3) i .r2'
-      ${If} $2 = 0
-        ; IUnknown::QueryInterface (0), IPersistFile::Load (5, STGM_READ).
-        System::Call '$3->0(g "${IID_IPersistFile}", *p .r4) i .r2'
-        ${If} $2 = 0
-          System::Call '$4->5(w r0, i 0) i .r2'
-          ${If} $2 = 0
-            ; IShellLinkW::GetPath (3), SLGP_RAWPATH (0x4).
-            System::Call '$3->3(w .r1, i ${NSIS_MAX_STRLEN}, p 0, i 0x4) i .r2'
-            ${If} $2 <> 0
-              StrCpy $1 ""
-            ${EndIf}
-          ${EndIf}
-          System::Call '$4->2()'
-        ${EndIf}
-        System::Call '$3->2()'
-      ${EndIf}
-      System::Call 'ole32::CoUninitialize()'
-    ${EndIf}
-  ${EndIf}
-  StrCpy $0 $1
-  Pop $4
-  Pop $3
-  Pop $2
-  Pop $1
-  Exch $0
-FunctionEnd
-
-!macro RemoveShortcut DIRECTORY FILE EXE RECORD
-  ReadRegStr $0 HKLM "${PRODUCT_REG_KEY}" "${RECORD}"
-  ${If} $0 == "${DIRECTORY}\${FILE}"
+!macro RemoveShortcut DIRECTORY FILE RECORD
+  StrCpy $0 "${DIRECTORY}\${FILE}"
+  ClearErrors
+  ReadRegStr $1 HKLM "${PRODUCT_REG_KEY}" "${RECORD}"
+  StrCpy $2 $1 "" 64
+  ${IfNot} ${Errors}
+  ${AndIf} $2 S== "|$0"
     !insertmacro CheckDirectory "un." "${DIRECTORY}"
-    Push "${DIRECTORY}\${FILE}"
-    Call un.ReadShortcutTarget
-    Pop $0
-    ${If} $0 == "$INSTDIR\${EXE}"
-      Delete "${DIRECTORY}\${FILE}"
+    !insertmacro OpenShortcut r0 0x80010000 r2 ; GENERIC_READ | DELETE
+    ${If} $2 P<> -1
+      Push $2
+      Call un.HashShortcut
+      Pop $3
+      ${If} $3 != ""
+      ${AndIf} $1 S== "$3|$0"
+        ; FileDispositionInfo marks the verified handle for deletion on close.
+        ; DeleteFile is a one-byte BOOLEAN (the first byte of *i 1).
+        System::Call 'kernel32::SetFileInformationByHandle(p r2, i 4, *i 1, i 1) i .r4'
+        ${If} $4 = 0
+          DetailPrint "Could not remove owned shortcut: $0"
+        ${EndIf}
+      ${Else}
+        DetailPrint "Leaving changed or unverifiable shortcut: $0"
+      ${EndIf}
+      System::Call 'kernel32::CloseHandle(p r2)'
     ${EndIf}
   ${EndIf}
 !macroend
@@ -246,7 +306,9 @@ Section "Use or Lose application files" SEC_CORE
   Call CheckLocation
   ReadRegStr $0 HKLM "${PRODUCT_REG_KEY}" "Ownership"
   ReadRegStr $1 HKLM "${PRODUCT_REG_KEY}" "InstallLocation"
+  ; Neither older uninstaller can safely remove a same-target replacement.
   ${If} $0 == "UseOrLose-exact-payload-v1"
+  ${OrIf} $0 == "UseOrLose-exact-payload-v2"
     !insertmacro Refuse "Setup cannot safely upgrade this older Use or Lose installer. No files were changed."
   ${EndIf}
   ${If} $0 == "${OWNERSHIP}"
@@ -304,6 +366,16 @@ Section "Use or Lose application files" SEC_CORE
   ; The stable registry key is reused across releases, so Windows Installed
   ; Apps treats upgrades as the same product. QuietUninstallString enables
   ; management tools to perform the same unattended uninstall tested in CI.
+  ; Do not carry any orphaned shortcut claim into this install, even for an
+  ; unselected Desktop shortcut or a slot whose publication fails.
+  ClearErrors
+  WriteRegStr HKLM "${PRODUCT_REG_KEY}" "StartMenuCalendar" ""
+  WriteRegStr HKLM "${PRODUCT_REG_KEY}" "StartMenuAnalytics" ""
+  WriteRegStr HKLM "${PRODUCT_REG_KEY}" "StartMenuUninstall" ""
+  WriteRegStr HKLM "${PRODUCT_REG_KEY}" "DesktopCalendar" ""
+  ${If} ${Errors}
+    !insertmacro Refuse "Could not initialize Use or Lose shortcut ownership records."
+  ${EndIf}
   WriteRegStr HKLM "${PRODUCT_REG_KEY}" "DisplayName" "${PRODUCT_NAME}"
   WriteRegStr HKLM "${PRODUCT_REG_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${PRODUCT_REG_KEY}" "Publisher" "${PRODUCT_PUBLISHER}"
@@ -348,10 +420,10 @@ Section "Uninstall"
     !insertmacro Refuse "This directory is not registered as an owned Use or Lose installation."
   ${EndIf}
   SetOutPath "$PROGRAMFILES64"
-  !insertmacro RemoveShortcut "$DESKTOP" "Use or Lose Calendar.lnk" "UseOrLoseCalendar.exe" "DesktopCalendar"
-  !insertmacro RemoveShortcut "$SMPROGRAMS\Use or Lose" "Use or Lose Calendar.lnk" "UseOrLoseCalendar.exe" "StartMenuCalendar"
-  !insertmacro RemoveShortcut "$SMPROGRAMS\Use or Lose" "Use or Lose Analytics.lnk" "UseOrLoseAnalytics.exe" "StartMenuAnalytics"
-  !insertmacro RemoveShortcut "$SMPROGRAMS\Use or Lose" "Uninstall Use or Lose.lnk" "Uninstall.exe" "StartMenuUninstall"
+  !insertmacro RemoveShortcut "$DESKTOP" "Use or Lose Calendar.lnk" "DesktopCalendar"
+  !insertmacro RemoveShortcut "$SMPROGRAMS\Use or Lose" "Use or Lose Calendar.lnk" "StartMenuCalendar"
+  !insertmacro RemoveShortcut "$SMPROGRAMS\Use or Lose" "Use or Lose Analytics.lnk" "StartMenuAnalytics"
+  !insertmacro RemoveShortcut "$SMPROGRAMS\Use or Lose" "Uninstall Use or Lose.lnk" "StartMenuUninstall"
   RMDir "$SMPROGRAMS\Use or Lose"
   ClearErrors
   !insertmacro RemovePayloadFiles

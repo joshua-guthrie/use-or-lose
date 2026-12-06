@@ -2,6 +2,7 @@
 
 import json
 import re
+from unittest.mock import patch
 
 import pytest
 from PySide6.QtWidgets import QDialog, QMessageBox
@@ -150,10 +151,7 @@ class _RecordingPreviewDialog(QDialog):
         return QDialog.Accepted
 
 
-def _parental_window(monkeypatch, qtbot, tmp_path, *, ppl_hours="8"):
-    put_files(tmp_path, _fixture_files())
-    cli(tmp_path, "add", "--year", "2026", "--date", "2026-06-01", "--category", "ppl", "--earned", "480")
-    cli(tmp_path, "add", "--year", "2026", "--date", "2026-07-01", "--category", "ppl", "--used", ppl_hours)
+def _calendar_window(monkeypatch, qtbot, tmp_path):
     cli_executable = _backend_cli()
     if cli_executable is None:
         pytest.skip("use-or-lose backend executable unavailable on this runner")
@@ -176,6 +174,68 @@ def _parental_window(monkeypatch, qtbot, tmp_path, *, ppl_hours="8"):
         staticmethod(lambda *args, **kwargs: (warnings.append(args), QMessageBox.Ok)[1]),
     )
     return backend, window, questions, warnings
+
+
+def _parental_window(monkeypatch, qtbot, tmp_path, *, ppl_hours="8"):
+    put_files(tmp_path, _fixture_files())
+    cli(tmp_path, "add", "--year", "2026", "--date", "2026-06-01", "--category", "ppl", "--earned", "480")
+    cli(tmp_path, "add", "--year", "2026", "--date", "2026-07-01", "--category", "ppl", "--used", ppl_hours)
+    return _calendar_window(monkeypatch, qtbot, tmp_path)
+
+
+@pytest.mark.parametrize("clear_tiny", [True, False], ids=["set-back-to-zero", "leave-untouched"])
+def test_calendar_distinguishes_explicit_zero_from_untouched_tiny_use(qtbot, monkeypatch, tmp_path, clear_tiny):
+    _RecordingPreviewDialog.instances.clear()
+    put_files(tmp_path, _fixture_files())
+    day_date = "2026-07-08"
+    cli(tmp_path, "add", "--year", "2026", "--date", day_date, "--category", "annual", "--used", "0.004")
+    backend, window, questions, warnings = _calendar_window(monkeypatch, qtbot, tmp_path)
+    year_path = tmp_path / "leave_years/2026.json"
+
+    def annual_uses():
+        return [
+            row
+            for row in json.loads(year_path.read_bytes())["transactions"]
+            if row["date"] == day_date and row["category"] == "annual" and row["direction"] == "used"
+        ]
+
+    before = annual_uses()
+    assert [row["hours"] for row in before] == [0.004]
+    month = backend.run_json(["month", "--year", "2026", "--month", "7", "--json"], readonly=True)
+    day = next(day for day in month["days"] if day["date"] == day_date)
+
+    def edit(dialog):
+        assert dialog.inputs["annual"].value() == 0
+        if clear_tiny:
+            dialog.inputs["annual"].setValue(1)
+            dialog.inputs["annual"].setValue(0)
+        else:
+            if "sick" not in dialog.inputs:
+                dialog.add_category.setCurrentIndex(dialog.add_category.findData("sick"))
+                dialog._add_selected_category()
+            dialog.inputs["sick"].setValue(3)
+        return QDialog.Accepted
+
+    monkeypatch.setattr(DayEditDialog, "exec", edit)
+    monkeypatch.setattr("useorlose_gui.main_window.SaveDayPreviewDialog", _RecordingPreviewDialog)
+    with (
+        patch.object(backend, "preview_set_day", wraps=backend.preview_set_day) as preview_call,
+        patch.object(backend, "set_day", wraps=backend.set_day) as apply_call,
+    ):
+        window.edit_day(day)
+
+    assert not questions and not warnings, warnings
+    expected = {"annual": 0.0} if clear_tiny else {"sick": -3.0}
+    preview_call.assert_called_once_with(day_date, expected, comments=dict.fromkeys(expected, ""))
+    apply_call.assert_called_once()
+    assert apply_call.call_args.args == (day_date, expected)
+    (preview,) = _RecordingPreviewDialog.instances
+    assert preview.new_values == expected
+    assert annual_uses() == ([] if clear_tiny else before)
+    if not clear_tiny:
+        month = backend.run_json(["month", "--year", "2026", "--month", "7", "--json"], readonly=True)
+        saved = next(day for day in month["days"] if day["date"] == day_date)
+        assert _day_values_by_category(saved)["sick"] == -3.0
 
 
 def test_calendar_edits_only_changed_groups_after_increment_change(qtbot, monkeypatch, tmp_path):

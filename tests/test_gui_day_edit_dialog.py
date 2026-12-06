@@ -3,7 +3,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 
 from useorlose_gui.main_window import DayEditDialog, MainWindow, SaveDayPreviewDialog
 
@@ -38,8 +38,6 @@ def test_new_leave_type_defaults_to_use_and_never_accepts_negative_hours():
     _application()
     dialog = DayEditDialog({"date": "2026-07-08", "entries": []})
     # The day editor announces its add control with the Leave Category copy.
-    from PySide6.QtWidgets import QPushButton
-
     assert any("Add Leave Category" == button.text() for button in dialog.findChildren(QPushButton))
     annual_index = dialog.add_category.findData("annual")
     dialog.add_category.setCurrentIndex(annual_index)
@@ -96,6 +94,22 @@ def test_day_edit_delta_uses_displayed_baseline_and_includes_deletion_or_comment
     dialog.inputs["annual"].setValue(0)
     dialog.comment_inputs["sick"].clear()
     assert dialog.changes() == ({"annual": 0, "sick": -2}, {"annual": "Appointment", "sick": ""})
+
+
+def test_clear_saved_hours_removes_tiny_value_without_a_spinner_change():
+    _application()
+    day = {"date": "2026-07-08", "entries": [{"category": "annual", "hours": 0.004, "direction": "used"}]}
+    dialog = DayEditDialog(day)
+    assert dialog.inputs["annual"].value() == 0
+    assert dialog.changes() == ({}, {})
+
+    clear = next(button for button in dialog.findChildren(QPushButton) if button.text() == "Clear saved hours")
+    clear.click()
+    changed, _ = dialog.changes()
+    assert changed == {"annual": 0}
+    preview = SaveDayPreviewDialog(day, {"annual": -0.004}, changed)
+    assert preview.table.item(0, 1).text().strip() == "0.004 used"
+    assert preview.table.item(0, 2).text().strip() == "0"
 
 
 def test_save_day_preview_dialog_lists_existing_and_new_values_without_signs():

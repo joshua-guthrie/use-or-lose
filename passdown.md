@@ -1,5 +1,15 @@
 # Use or Lose Android planning passdown
 
+## DeepSeek-only directive (December 5, 2026)
+
+Owner directive, in force until further notice: only DeepSeek models. The
+`planner` agent now runs `deepseek/deepseek-v4-pro` (Sol 6.2 suspended; the
+OpenAI 5-hour window checks are dormant), and the image agent's Sol vision
+fallback is withdrawn. Restart opencode after this change for the new agent
+models to load. Everything below stays as recorded.
+
+
+
 ## Selected-store removal · Sol handoff (December 5, 2026)
 
 Sol implemented S/P and the live documentation on `66dd5b0` under the

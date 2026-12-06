@@ -390,4 +390,40 @@ class PreferencesViewModelTest {
         assertEquals("set", intent.getString("op"))
         assertEquals("400", intent.getString("text"))
     }
+    @Test
+    fun draftEditDuringSaveDoesNotClearTheBusyState() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val settings = FakeSettings()
+        val vm = PreferencesViewModel(
+            maintenance = settings,
+            store = coordinator,
+            timeSource = TimeSource.fixed("2026-10-01"),
+            providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+            saveGate = gate,
+        )
+        vm.begin()
+        vm.awaitIdle()
+        vm.onSetText("rules.annual.carryover_limit_hours", "360")
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals(PreferencesStep.REVIEW, vm.state.value.step)
+
+        vm.onConfirm()
+        // The save is parked on the gate; the busy state belongs to the save.
+        assertTrue(vm.state.value.loading)
+        vm.onBackToDraft()
+        vm.onSetText("rules.annual.carryover_limit_hours", "400")
+        // Edits and Back during the save are ignored: no second review can
+        // start and the reviewed draft stays intact (CR-S1).
+        assertTrue(vm.state.value.loading)
+        val intent = vm.state.value.draft.getValue("rules.annual.carryover_limit_hours")
+        assertEquals("360", intent.getString("text"))
+        assertEquals(PreferencesStep.REVIEW, vm.state.value.step)
+
+        gate.complete(Unit)
+        vm.awaitIdle()
+        assertTrue(vm.state.value.published)
+    }
 }

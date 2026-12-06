@@ -2,6 +2,14 @@
 
 ## Agent routing and the Sol usage guardrail
 
+**Standing directive (owner, December 5, 2026): DeepSeek-only until further
+notice.** Sol/OpenAI work is switched off; the `planner` agent now runs
+`deepseek/deepseek-v4-pro` and skips the window checks below. The guardrail
+text is dormant documentation until the owner restores Sol. Spawning the
+planner still routes to the planner agent (on DeepSeek).
+
+## Agent routing and the Sol usage guardrail (dormant until further notice)
+
 Three project agents handle work by task type (`.opencode/agents/`):
 
 - `coder` (default primary, DeepSeek V4 Pro at max) implements briefs and milestones. It spawns the other two instead of doing their work: `planner` for design, architecture, milestone planning, brief approval, storage/accounting/R3 questions and independent review; `image` for visual and mockup comparisons.

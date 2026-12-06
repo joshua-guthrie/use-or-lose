@@ -9,7 +9,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -99,6 +98,9 @@ def probe_instrument(monkeypatch, within: Path):
 
     def scandir(path="."):
         raw_path = os.fspath(path)
+        for sentinel in SENTINELS:
+            if sentinel in match(raw_path):
+                seen.append(("scandir", raw_path, sentinel))
         if Path(raw_path).is_absolute():
             try:
                 Path(raw_path).relative_to(within)
@@ -190,6 +192,16 @@ class TestNoDetection:
         scans = [entry for entry in seen if entry[0] in ("listdir-parent", "scandir-parent")]
         assert not scans, f"parent directory was enumerated during selection: {scans}"
 
+    def test_instrumentation_records_a_direct_former_name_scan(self, monkeypatch, tmp_path):
+        parent = default_parent(monkeypatch, tmp_path)
+        parent.mkdir(parents=True)
+        (parent / "fedleave").mkdir()
+        seen = probe_instrument(monkeypatch, within=parent)
+        os.scandir(parent / "fedleave").close()
+        os.listdir(parent / "fedleave")
+        assert ("scandir", str(parent / "fedleave"), "fedleave") in seen
+        assert ("listdir", str(parent / "fedleave"), "fedleave") in seen
+
     def test_select_store_returns_the_current_leaf_only(self, monkeypatch, tmp_path):
         default_parent(monkeypatch, tmp_path)
         selected = select_store()
@@ -247,11 +259,24 @@ class TestLeafLockAndRecovery:
         assert before == after
         assert not (parent / "use-or-lose.lock").exists()
 
+    @pytest.mark.skipif(
+        os.name == "nt", reason="Linux namespace-gate semantics; native Windows evidence is a separate gate"
+    )
     def test_contending_writer_waits_at_the_current_leaf_gate(self, monkeypatch, tmp_path):
+        """CR-R6: the deterministic oracle — a held current-leaf gate makes the
+        contender exit 75 after the configured timeout, and the same command
+        completes immediately once the gate is free."""
         parent = default_parent(monkeypatch, tmp_path)
         leaf = parent / "use-or-lose"
         leaf.mkdir(parents=True)
         release = tmp_path / "release"
+        env = {
+            **os.environ,
+            "XDG_DATA_HOME": str(parent),
+            "HOME": str(tmp_path / "home"),
+            "USE_OR_LOSE_MCP_DATA_DIR": "",
+            "FEDLEAVE_LOCK_TIMEOUT": "1",
+        }
         holder = subprocess.Popen(
             [
                 sys.executable,
@@ -263,7 +288,7 @@ class TestLeafLockAndRecovery:
                     "release = Path(sys.argv[2])\n"
                     "with store_namespace(Path(sys.argv[1]), exclusive=True):\n"
                     "    print('ready', flush=True)\n"
-                    "    deadline = time.monotonic() + 15\n"
+                    "    deadline = time.monotonic() + 30\n"
                     "    while not release.exists() and time.monotonic() < deadline:\n"
                     "        time.sleep(0.02)\n"
                 ),
@@ -274,42 +299,16 @@ class TestLeafLockAndRecovery:
             text=True,
         )
         assert holder.stdout.readline().strip() == "ready"
-        contender = subprocess.Popen(
-            [
-                sys.executable,
-                "-c",
-                (
-                    "import sys\n"
-                    "from typer.testing import CliRunner\n"
-                    "from useorlose.cli import app\n"
-                    "print('entering', flush=True)\n"
-                    "result = CliRunner().invoke(app, ['years', '--json'])\n"
-                    "sys.stdout.write(result.output)\n"
-                    "sys.exit(result.exit_code)\n"
-                ),
-            ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            env={
-                **__import__("os").environ,
-                "XDG_DATA_HOME": str(parent),
-                "HOME": str(tmp_path / "home"),
-                "USE_OR_LOSE_MCP_DATA_DIR": "",
-            },
-        )
-        # The contender signals immediately before entering the gate; it must
-        # then deterministically wait while the holder owns it.
-        assert contender.stdout.readline().strip() == "entering"
-        time.sleep(1.0)
-        assert contender.poll() is None, "contender did not wait for the namespace gate"
-        release.touch()
-        out, err = contender.communicate(timeout=30)
-        assert contender.returncode == 0, (out, err)
-        holder.wait(timeout=30)
+        try:
+            result = cli("years", "--json", env=env)
+            assert result.exit_code == 75, result.output
+        finally:
+            release.touch()
+            holder.wait(timeout=30)
+        # Control: with the gate free the identical command succeeds.
+        control = cli("years", "--json", env=env)
+        assert control.exit_code == 0, control.output
 
-
-class TestRouting:
     def test_explicit_wins_over_mcp_and_default(self, monkeypatch, tmp_path):
         parent = default_parent(monkeypatch, tmp_path)
         seed_store(parent / "mcp", year=2027)

@@ -210,6 +210,8 @@ def _format_value_summary(value: Any) -> str:
     except (TypeError, ValueError):
         return "0"
     text = f"{abs(number):.2f}".rstrip("0").rstrip(".")
+    if text == "0":
+        text = f"{abs(number):g}"
     direction = "earned" if number > 0 else "used"
     return f"{text} {direction}"
 
@@ -334,6 +336,7 @@ class DayEditDialog(QDialog):
         self.inputs: dict[str, QDoubleSpinBox] = {}
         self.directions: dict[str, QComboBox] = {}
         self.comment_inputs: dict[str, QLineEdit] = {}
+        self._edited_rounded_zeros: set[str] = set()
         values = _day_values_by_category(day)
         comments = _day_comments_by_category(day)
 
@@ -415,6 +418,19 @@ class DayEditDialog(QDialog):
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.addWidget(direction)
         top_row.addWidget(spinner, 1)
+        if value != 0.0 and spinner.value() == 0.0:
+            # Only a real hours edit (or Clear) makes zero a removal here.
+            spinner.valueChanged.connect(lambda _hours: self._edited_rounded_zeros.add(category))
+
+            def clear_saved_hours() -> None:
+                self._edited_rounded_zeros.add(category)
+                spinner.setValue(0)
+
+            clear_button = QPushButton("Clear saved hours")
+            clear_button.setAutoDefault(False)
+            clear_button.setToolTip(f"Remove the saved {abs(value):g} hours, which display as zero.")
+            clear_button.clicked.connect(clear_saved_hours)
+            top_row.addWidget(clear_button)
         row_layout.addLayout(top_row)
         row_layout.addWidget(comment_input)
         return row
@@ -443,6 +459,7 @@ class DayEditDialog(QDialog):
             category: value
             for category, value in self.values().items()
             if value != self._initial_values.get(category, 0.0)
+            or (value == 0.0 and category in self._edited_rounded_zeros)
             or (value != 0.0 and comments[category] != self._initial_comments.get(category, ""))
         }
         return changed, {category: comments[category] for category in changed}

@@ -173,24 +173,106 @@ def test_nsis_owned_directory_uses_numeric_attribute_comparison():
     assert '!insertmacro CheckDirectories "un."' in script
 
 
-def test_nsis_shortcut_slots_use_matched_registry_records_and_targets():
-    script = (ROOT / "installer/windows/UseOrLose.nsi").read_text()
-    install = re.findall(r'!insertmacro InstallShortcut "([^"]+)" "([^"]+)" "([^"]+)"', script)
-    remove = re.findall(r'!insertmacro RemoveShortcut "([^"]+)" "([^"]+)" "([^"]+)" "([^"]+)"', script)
-    assert set(install) == {(f"{parent}\\{name}", exe, record) for parent, name, exe, record in remove}
+@pytest.fixture
+def nsis_script():
+    return (ROOT / "installer/windows/UseOrLose.nsi").read_text()
+
+
+def _nsis_macro(script, name):
+    body = script.split(f"!macro {name} ", 1)[1].split("!macroend", 1)[0]
+    return "\n".join(line.split(";", 1)[0].strip() for line in body.splitlines() if line.split(";", 1)[0].strip())
+
+
+def test_nsis_shortcut_slots_use_matched_registry_records(nsis_script):
+    install = re.findall(r'!insertmacro InstallShortcut "([^"]+)" "([^"]+)" "([^"]+)"', nsis_script)
+    remove = re.findall(r'!insertmacro RemoveShortcut "([^"]+)" "([^"]+)" "([^"]+)"', nsis_script)
+    assert {(path, record) for path, _, record in install} == {
+        (f"{parent}\\{name}", record) for parent, name, record in remove
+    }
     assert len(install) == len(remove) == 4
-    # Setup only publishes to a vacant slot and records only a successful copy.
-    assert 'CreateShortcut "$PLUGINSDIR\\UseOrLose-shortcut.lnk" "$INSTDIR\\${EXE}"' in script
-    assert re.search(
-        r"CopyFileExW\(w r1, w r0, p 0, p 0, p 0, i 0x801\).*?\$\{If\} \$2 <> 0\s+WriteRegStr", script, re.S
+    for path, exe, record in install:
+        reset = f'WriteRegStr HKLM "${{PRODUCT_REG_KEY}}" "{record}" ""'
+        publish = f'!insertmacro InstallShortcut "{path}" "{exe}" "{record}"'
+        assert nsis_script.index(reset) < nsis_script.index(publish)
+
+
+def test_nsis_same_target_shortcut_with_different_arguments_requires_full_file_hash(nsis_script):
+    # No shortcut resolution: even an argument-only change alters the input to SHA-256.
+    hash_function = _nsis_macro(nsis_script, "ShortcutHashFunction")
+    assert "System::Call '*$4(i .r2, &v28, i .r3, i .r5, i .r6)'" in hash_function
+    assert (
+        "System::Call 'kernel32::ReadFile(p r0, p r4, i r5, *i .r3, p 0) i .r2'\n"
+        "${If} $2 = 0\n${OrIf} $3 <> $5\nGoto free_file_buffer" in hash_function
     )
-    # No literal-path deletion; the shared guard checks both the record and the target.
-    assert re.findall(r'^\s*Delete "([^"]+\.lnk)"', script, re.M) == [r"$PLUGINSDIR\UseOrLose-shortcut.lnk"]
-    assert re.search(
-        r'ReadRegStr .*?\$\{If\} \$0 == "\$\{DIRECTORY\}\\\$\{FILE\}".*?Call un.ReadShortcutTarget', script, re.S
+    assert 'CryptHashCertificate2(w "SHA256", i 0, p 0, p r4, i r5, p r6, *i 32 .r3)' in hash_function
+    remove = _nsis_macro(nsis_script, "RemoveShortcut")
+    assert (
+        'Call un.HashShortcut\nPop $3\n${If} $3 != ""\n${AndIf} $1 S== "$3|$0"\n'
+        "System::Call 'kernel32::SetFileInformationByHandle(" in remove
     )
-    assert re.search(r'\$\{If\} \$0 == "\$INSTDIR\\\$\{EXE\}"\s+Delete "\$\{DIRECTORY\}\\\$\{FILE\}"', script)
-    assert script.index('$0 == "UseOrLose-exact-payload-v1"') < script.index("ExecWait")
+    assert nsis_script.count("SetFileInformationByHandle(") == 1
+    assert re.findall(r'^\s*Delete "([^"]+\.lnk)"', nsis_script, re.M) == [r"$PLUGINSDIR\UseOrLose-shortcut.lnk"]
+
+
+def test_nsis_untouched_owned_shortcut_records_staged_hash_and_removes_verified_handle(nsis_script):
+    install = _nsis_macro(nsis_script, "InstallShortcut")
+    assert r'CreateShortcut "$PLUGINSDIR\UseOrLose-shortcut.lnk" "$INSTDIR\${EXE}"' in install
+    assert (
+        'StrCpy $1 "$PLUGINSDIR\\UseOrLose-shortcut.lnk"\n!insertmacro OpenShortcut r1 0x80000000 r2\n'
+        'StrCpy $3 ""\n${If} $2 P<> -1\nPush $2\nCall HashShortcut\nPop $3' in install
+    )
+    assert (
+        '${If} $3 != ""\n'
+        "System::Call 'kernel32::CopyFileExW(w r1, w r0, p 0, p 0, p 0, i 0x801) i .r2'\n"
+        '${If} $2 <> 0\nWriteRegStr HKLM "${PRODUCT_REG_KEY}" "${RECORD}" "$3|$0"' in install
+    )
+    remove = _nsis_macro(nsis_script, "RemoveShortcut")
+    assert re.search(
+        r"!insertmacro OpenShortcut r0 0x80010000 r2.*?Push \$2\s+Call un\.HashShortcut.*?"
+        r"SetFileInformationByHandle\(p r2, i 4, \*i 1, i 1\).*?CloseHandle\(p r2\)",
+        remove,
+        re.S,
+    )
+
+
+def test_nsis_unowned_shortcut_collision_is_not_claimed_or_removed(nsis_script):
+    install = _nsis_macro(nsis_script, "InstallShortcut")
+    assert (
+        "System::Call 'kernel32::GetFileAttributesW(w r0) i .r1 ?e'\nPop $2\n"
+        "${If} $1 = -1\n${AndIf} $2 = 2\nInitPluginsDir\nClearErrors\nCreateShortcut" in install
+    )
+    assert "CopyFileExW(w r1, w r0, p 0, p 0, p 0, i 0x801)" in install  # also refuses a late collision
+    remove = _nsis_macro(nsis_script, "RemoveShortcut")
+    assert (
+        'ReadRegStr $1 HKLM "${PRODUCT_REG_KEY}" "${RECORD}"\nStrCpy $2 $1 "" 64\n'
+        '${IfNot} ${Errors}\n${AndIf} $2 S== "|$0"\n'
+        '!insertmacro CheckDirectory "un." "${DIRECTORY}"\n!insertmacro OpenShortcut' in remove
+    )
+
+
+def test_nsis_shortcut_hash_refuses_ambiguous_files(nsis_script):
+    open_shortcut = _nsis_macro(nsis_script, "OpenShortcut")
+    # Do not follow a symlink or permit writes/renames while checking the file.
+    assert "CreateFileW(w ${PATH_ARG}, i ${ACCESS}, i 1, p 0, i 3, i 0x00200000, p 0)" in open_shortcut
+    hash_function = _nsis_macro(nsis_script, "ShortcutHashFunction")
+    assert (
+        "IntOp $2 $2 & 0x450\n${If} $2 <> 0\n${OrIf} $3 <> 0\n${OrIf} $5 <= 0\n"
+        "${OrIf} $5 > 65536\n${OrIf} $6 <> 1\nGoto free_file_buffer" in hash_function
+    )
+    assert (
+        "CryptBinaryToStringW(p r6, i 32, i 0x4000000c, w .r1, *i 65) i .r2'\n"
+        'StrLen $3 $1\n${If} $2 = 0\n${OrIf} $3 <> 64\nStrCpy $1 ""' in hash_function
+    )
+
+
+def test_nsis_upgrade_refuses_uninstallers_without_full_shortcut_identity(nsis_script):
+    assert '!define OWNERSHIP "UseOrLose-exact-payload-v3"' in nsis_script
+    assert re.search(
+        r'\$\{If\} \$0 == "UseOrLose-exact-payload-v1"\s+\$\{OrIf\} \$0 == "UseOrLose-exact-payload-v2"'
+        r'\s+!insertmacro Refuse .*?\$\{EndIf\}\s+\$\{If\} \$0 == "\$\{OWNERSHIP\}".*?ExecWait',
+        nsis_script,
+        re.S,
+    )
 
 
 @pytest.mark.parametrize("name", ["Uninstall.exe", "$INSTDIR.txt"])

@@ -438,6 +438,7 @@ private fun ReviewStep(viewModel: PreferencesViewModel, state: PreferencesUiStat
         Text(stringResource(R.string.preferences_save))
     }
     TextButton(
+        enabled = !state.loading,
         onClick = viewModel::onBackToDraft,
         modifier = Modifier.fillMaxWidth().testTag("preferences_back_draft"),
     ) {

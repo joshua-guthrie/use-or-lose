@@ -90,9 +90,14 @@ class PreferencesViewModel(
     private val store: StoreCoordinator,
     private val timeSource: TimeSource,
     private val providedScope: CoroutineScope? = null,
+    /** Test-only: awaited at the start of a confirm before any store work. */
+    private val saveGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null,
 ) : ViewModel() {
 
     private val scope: CoroutineScope by lazy { providedScope ?: viewModelScope }
+
+    /** True while a confirmed save owns the busy state (CR-S1). */
+    private var saving = false
 
     private val _state = MutableStateFlow(PreferencesUiState())
     val state: StateFlow<PreferencesUiState> = _state.asStateFlow()
@@ -139,6 +144,7 @@ class PreferencesViewModel(
     /** Reload the saved values with their effective origins; keeps [PreferencesUiState.published]. */
     private fun refreshFields() {
         val current = ++requestId
+        _state.update { it.copy(loading = true) }
         launchRead {
             val snapshot = readySnapshot()
             if (current != requestId) return@launchRead
@@ -177,7 +183,7 @@ class PreferencesViewModel(
     /** A draft edit invalidates any in-flight preview so a delayed response
      * can never replace a newer draft (CR-R3). */
     private fun invalidateInFlightPreview() {
-        if (_state.value.loading) {
+        if (_state.value.loading && !saving) {
             requestId++
             _state.update {
                 it.copy(
@@ -194,6 +200,7 @@ class PreferencesViewModel(
 
     /** A text intent: the value is only submitted when it parses for the field. */
     fun onSetText(path: String, text: String) {
+        if (saving) return
         if (path !in _state.value.fields) return
         invalidateInFlightPreview()
         _state.update {
@@ -202,6 +209,7 @@ class PreferencesViewModel(
     }
 
     fun onSetFlag(path: String, enabled: Boolean) {
+        if (saving) return
         invalidateInFlightPreview()
         if (path !in _state.value.fields) return
         _state.update {
@@ -210,6 +218,7 @@ class PreferencesViewModel(
     }
 
     fun onSetWorkdays(path: String, workdays: List<String>) {
+        if (saving) return
         invalidateInFlightPreview()
         if (path !in _state.value.fields) return
         val array = JSONArray()
@@ -220,6 +229,7 @@ class PreferencesViewModel(
     }
 
     fun onUseDefault(path: String) {
+        if (saving) return
         invalidateInFlightPreview()
         if (path !in _state.value.fields) return
         _state.update {
@@ -228,6 +238,7 @@ class PreferencesViewModel(
     }
 
     fun onNoCap(path: String) {
+        if (saving) return
         invalidateInFlightPreview()
         if (path !in _state.value.fields) return
         _state.update {
@@ -237,6 +248,7 @@ class PreferencesViewModel(
 
     /** Revert a touched field back to untouched. */
     fun onClearDraft(path: String) {
+        if (saving) return
         invalidateInFlightPreview()
         _state.update { it.copy(draft = it.draft - path, error = null, stale = false) }
     }
@@ -366,8 +378,19 @@ class PreferencesViewModel(
         val files = state.previewedConfig ?: return
         val base = state.previewedBase ?: return
         if (state.published || state.loading) return
+        saving = true
         _state.update { it.copy(loading = true, error = null) }
         launchRead {
+            try {
+                saveGate?.await()
+                confirmLocked(state, files, base)
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    private suspend fun confirmLocked(state: PreferencesUiState, files: Map<String, String>, base: String) {
             val snapshot = readySnapshot()
             if (snapshot == null) {
                 _state.update {
@@ -376,7 +399,7 @@ class PreferencesViewModel(
                         error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
                     )
                 }
-                return@launchRead
+                return
             }
             if (files.isEmpty()) {
                 // A true no-op: nothing to publish; reload the saved view.
@@ -392,7 +415,7 @@ class PreferencesViewModel(
                     )
                 }
                 refreshFields()
-                return@launchRead
+                return
             }
             val candidate = StoreCandidate()
             snapshot.files.forEach { (name, text) -> candidate.put(name, text) }
@@ -455,10 +478,10 @@ class PreferencesViewModel(
                     )
                 }
             }
-        }
     }
 
     fun onBackToDraft() {
+        if (saving) return
         _state.update {
             it.copy(
                 step = PreferencesStep.FORM,
