@@ -25,7 +25,9 @@ Clean-room local run in the worktree with a bare venv (`python3 -m venv .venv`, 
 | `:app:assembleDebug` on a clean tree | Build succeeds | SUCCESS; `app-debug.apk` 48,466,564 bytes | Pass | Task log, 2026-12-06 |
 | `:app:testDebugUnitTest` | All JVM tests pass; the row-6 bridge parity tests run `python -I` against the generated tree | 125 tests, 0 failures, 0 skipped | Pass | `test-results/testDebugUnitTest/*.xml` sums |
 | `:app:lintDebug` | Lint succeeds, no errors | SUCCESS; report at `app/build/reports/lint-results-debug.html` | Pass | Task log |
-| Workflow YAML well-formed | GitHub parses the workflow | Pending GitHub run on the PR (path filters include the workflow file, so the PR itself triggers it) | Pass on CI | PR checks |
+| Workflow YAML well-formed | GitHub parses the workflow | PR #9: `android (build, test, lint)` green — BUILD SUCCESSFUL in 3m 36s, 64 tasks, with Gradle caching | Pass | PR checks |
+| Desktop CI on the `ci.yml` trigger change | Desktop jobs stay green | `tests (ubuntu-latest)`, `tests (windows-latest)`, `formatting, linting, typing, and package build` all green on PR #9 | Pass | PR checks |
+| `workflow_dispatch` manual path | Re-run succeeds from the UI/CLI | Deferred: the workflow must exist on `master` before it can be dispatched; run once after merge | Deferred | Post-merge step |
 
 Total: 64 tasks executed, BUILD SUCCESSFUL in 19m 8s (uncached first run in a fresh tree).
 
@@ -56,8 +58,10 @@ Not applicable — no UI change.
 | Build and functional behavior | Pass | Clean-room trio green; 125/125 tests |
 | GUI conformance and accessibility | Not applicable | No UI change |
 | Data and platform behavior | Not applicable | No app, store, or accounting change |
-| Code review and retest | Blocked on planner review | Independent review required before owner merge |
+| Code review and retest | Pass | Planner independent review APPROVE, posted on PR #9 (issuecomment-7452648056) |
 | Completion and release evidence | Not applicable | No source pushed to `master` yet; PR pending owner merge |
 
 Next action: owner approves and merges PR for issue #7, then registers the
-`android (build, test, lint)` check (plus the desktop CI checks) in branch protection.
+`android (build, test, lint)` check (plus the desktop CI checks) in branch
+protection, and runs one `workflow_dispatch` of Android CI to confirm the manual
+path.
