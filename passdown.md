@@ -28,6 +28,35 @@ planner-owned contributor wiki page + root README link.
 Caution: local `master` carries two unpushed commits and dirty WIP (calendar
 screens, rollover, cross_year, a test) predating this change — intentionally
 left untouched; new work branches from `origin/master`.
+## Issue sweep round 2: #6 and #4 fixed, #3/#5 recommended (December 6, 2026)
+
+- **#6 poor error message.** The Carryover review screen showed the raw
+  core text "MANUAL_BOUNDARY: Only linked carryover years can be
+  reconciled; manual ancestry remains independent". Owner directive: one
+  plain-language wording everywhere. `cross_year.py` now raises "This leave
+  year was set up with its own starting balances, not a carryover from the
+  previous year, so it can't be reconciled with it. Its starting balances
+  stay independent and can be corrected individually." — the same string
+  flows to CLI, MCP, desktop GUI and Android (bridge sync). `rollover`
+  status prints "not linked (set up with its own starting balances)".
+  REC-019 pins the wording. No Android-side mapping needed (single source).
+- **#4 numeric keyboards.** Decimal keyboard on every numeric-only field:
+  setup accruals/openings/targets, day add/edit hours, history corrected
+  hours, maintenance hours, Preferences caps/increment/accrual rows. Clock
+  times, dates, categories, comments and reasons stay alphanumeric; no
+  negative sign (no field permits negatives). Verification via the touched
+  connected suites (keyboard types are not directly assertable in Compose).
+- **#3 wiki Help and #5 Analytics: recommendations only, no code** (owner
+  wants to discuss first). #3: wiki already has Operator-Manual-Android and
+  Operator-Manual-Desktop pages, so all three Help surfaces can link them
+  (Android ACTION_VIEW button in HelpScreen; desktop Help menu entry);
+  open decisions: replace vs augment bundled desktop Help, and copy
+  (planner-owned). #5: the desktop-style Analytics family (Seasonality,
+  heatmaps, lifecycle, cumulative, balance charts) is the approved Row 8
+  work — not missing menu items; today's phone Reports has summary, monthly
+  usage, heatmap count, Month report and Year-over-year. See the row-8
+  brief's "How to reach analytics today".
+
 ## Device issue sweep: GitHub #1 and #2 resolved (December 6, 2026)
 
 The owner's device-testing issues are fixed in the working tree (commit
