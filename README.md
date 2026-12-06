@@ -57,3 +57,4 @@ Then launch the calendar with `UseOrLoseCalendar`, the analytics with `UseOrLose
 - **[Wiki — Operator Manuals](https://github.com/joshua-guthrie/use-or-lose/wiki)** — four operator manuals: CLI (with the complete man-page-level command reference), Windows and Linux desktop applications, Android (in development), and MCP for AI assistants.
 - **[Wiki — Software Administrator Manual](https://github.com/joshua-guthrie/use-or-lose/wiki)** — installation and upgrade details, file locations, project organization, the architecture, the JSON file definitions, and MCP administration.
 - **[Android development](android/README.md)** — the phone app's status, architecture and roadmap.
+- **[Wiki — How to contribute](https://github.com/joshua-guthrie/use-or-lose/wiki/Contributing)** — the approve-to-merge contributor workflow: issue, branch, pull request, CI checks, and owner approval and merge.
