@@ -1,5 +1,27 @@
 # Repository working rules
 
+## GitHub identity and the approve-to-merge workflow (December 6, 2026)
+
+- All AI GitHub work happens as the machine account **`joshua-guthrie-bot`**
+  (Write collaborator on this repository; PAT stored in the system keyring).
+  The bot has no admin rights and cannot change repository settings.
+- The owner **`joshua-guthrie`** is the sole approver and merger. GitHub
+  forbids approving your own PR, so a bot-authored PR always requires the
+  owner's approving review; the owner then merges (squash).
+- Workflow: issue → `issue/NNN-slug` branch → PR authored by the bot → CI
+  status checks green → owner approval → owner merge. The bot never pushes to
+  `master` directly and never merges.
+- The bot's issue and PR comments are the AI's channel; the owner replies in
+  the issue, on the PR, or in chat.
+- Releases are owner-only by rule: the Distribution workflow is dispatched
+  only by the owner (browser), never by the bot, even though the bot token
+  technically carries the `workflow` scope.
+- Branch protection on `master` (owner-managed): require a pull request,
+  require one approving review, require the status checks
+  `android (build, test, lint)`, `tests (ubuntu-latest)`,
+  `tests (windows-latest)`, and
+  `formatting, linting, typing, and package build`.
+
 ## Agent routing and the Sol usage guardrail
 
 **Standing directive (owner, December 5, 2026): DeepSeek-only until further
