@@ -1,0 +1,37 @@
+{
+  "description": "Dense-month fixture: one entry per January 2026 weekday with long comments.",
+  "desktop_reference": {
+    "published_release": {
+      "source_commit": "97d10bc97f7e69647e57b56e39ed52fc8cd1f893",
+      "version": "1.1.1"
+    },
+    "source_archive_sha256": "cd1a163b73bc363167d9eec502305ac1701ec002ce2f1041ad7f0b92fa12ad44",
+    "source_import": "src/useorlose/__init__.py",
+    "source_revision": "f0574605c94e1c3d42a932b3d3c2fcd093bbe148"
+  },
+  "fixture_id": "dense-month",
+  "frozen_local_date": "2026-01-16",
+  "generated_by": "android/qa/fixtures/build_calendar_fixture.py",
+  "generator_environment": {
+    "holidays": "0.98",
+    "python": "3.13.7"
+  },
+  "generator_sha256": "3168d29c66ff834289ebab4506d51ace6789ce735bd7e5048445ffc269424334",
+  "generator_source_revision": "f0574605c94e1c3d42a932b3d3c2fcd093bbe148",
+  "schema_version": 1,
+  "store": {
+    "files": {
+      "config.json": "af661f09d1e11368202bd278d6538fe9f609959db63649f02c4d32fb92302aaf",
+      "holiday_cache/federal_holidays_2026.json": "f252e13278065cf60000966accddc8d567e138448924862030545eb9458f5341",
+      "leave_years/2026.json": "1a7e5a969e910045e7d33a9962dddc35d8e9adbf449bd40ce65be43b54812308"
+    },
+    "notes": [
+      "Manual transaction and holiday-cache timestamps are normalized to the frozen local date.",
+      "Automatic accrual rows keep their date-derived audit timestamps.",
+      "Local lock files and backup directories are excluded."
+    ],
+    "path": "android/qa/fixtures/dense-month-fixture/dense-month",
+    "tree_digest": "3ace148e2c472087616f773c5152ff519dac8ed9f71914548a2ed0958f7bbcc8"
+  },
+  "timezone": "America/New_York"
+}

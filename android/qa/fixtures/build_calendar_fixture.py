@@ -35,6 +35,8 @@ MARKER_FIXTURE_ID = "calendar-markers"
 MARKER_FIXTURE_DIR = QA / "fixtures" / "marker-fixture" / MARKER_FIXTURE_ID
 ANALYTICS_HISTORY_ID = "analytics-history"
 ANALYTICS_HISTORY_DIR = QA / "fixtures" / "analytics-history-fixture" / ANALYTICS_HISTORY_ID
+DENSE_MONTH_ID = "dense-month"
+DENSE_MONTH_DIR = QA / "fixtures" / "dense-month-fixture" / DENSE_MONTH_ID
 
 
 def analytics_history_dir(months: int) -> Path:
@@ -361,6 +363,61 @@ def build_analytics_history_store(oracle: Oracle, data_dir: Path, months: int) -
                 "approved",
                 data_dir=data_dir,
             )
+
+
+def build_dense_month_store(oracle: Oracle, data_dir: Path) -> None:
+    """The dense-month fixture: January 2026 with one entry per weekday
+    (alternating annual/sick use, 0.25 h increments) plus two long
+    comments, to stress overflow in the month graphic."""
+    run_cli(
+        oracle,
+        "init",
+        "--year",
+        "2026",
+        "--leave-year-start",
+        "2026-01-11",
+        "--pay-periods",
+        "26",
+        "--annual-accrual",
+        "6",
+        "--annual-start",
+        "100",
+        "--sick-start",
+        "20",
+        data_dir=data_dir,
+    )
+    from datetime import date, timedelta
+
+    day = date(2026, 1, 1)
+    index = 0
+    long_comment = (
+        "Team standup, project review, and a long narrative comment that "
+        "must wrap inside the report panel without clipping or overprinting."
+    )
+    while day <= date(2026, 1, 31):
+        if day.weekday() < 5:  # weekdays only
+            category = "annual" if index % 2 == 0 else "sick"
+            hours = ("0.25", "0.50", "0.75", "1.00")[index % 4]
+            comment = long_comment if index in (5, 19) else f"entry-{index}"
+            run_cli(
+                oracle,
+                "add",
+                "--year",
+                "2026",
+                "--date",
+                day.isoformat(),
+                "--category",
+                category,
+                "--used",
+                hours,
+                "--status",
+                "approved",
+                "--description",
+                comment,
+                data_dir=data_dir,
+            )
+            index += 1
+        day += timedelta(days=1)
 
 
 def build_yoy_store(oracle: Oracle, data_dir: Path) -> None:
@@ -782,6 +839,11 @@ def main() -> None:
             build_yoy_store,
             YOY_DIR,
             "T-REP-YOY-01 year-over-year fixture: 2024 opening 20 h, 2025 opening 30 h.",
+        ),
+        "dense-month": (
+            build_dense_month_store,
+            DENSE_MONTH_DIR,
+            "Dense-month fixture: one entry per January 2026 weekday with long comments.",
         ),
         "carryover": (
             build_carryover_store,
