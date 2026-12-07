@@ -1,0 +1,264 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<rect width="1920" height="1080" fill="#ffffff"/>
+<text x="28.0" y="40.0" font-family="Arial, Helvetica, sans-serif" font-size="32" font-weight="700" fill="#1f2937" text-anchor="start">Use or Lose Month Report - January 2026</text>
+<text x="1892.0" y="40.0" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="400" fill="#64748b" text-anchor="end">Generated: January 16, 2026 00:00</text>
+<line x1="28" y1="58" x2="1892" y2="58" stroke="#e5e7eb" stroke-width="2"/>
+<text x="28.0" y="78.0" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#1f2937" text-anchor="start">Calendar</text>
+<rect x="28.0" y="88.0" width="1180.0" height="650.0" fill="#ffffff" stroke="#94a3b8" stroke-width="2" rx="6"/>
+<rect x="28.0" y="88.0" width="168.6" height="34.0" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="112.3" y="111.0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="middle">Sun</text>
+<rect x="196.6" y="88.0" width="168.6" height="34.0" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="280.9" y="111.0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="middle">Mon</text>
+<rect x="365.1" y="88.0" width="168.6" height="34.0" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="449.4" y="111.0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="middle">Tue</text>
+<rect x="533.7" y="88.0" width="168.6" height="34.0" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="618.0" y="111.0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="middle">Wed</text>
+<rect x="702.3" y="88.0" width="168.6" height="34.0" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="786.6" y="111.0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="middle">Thu</text>
+<rect x="870.9" y="88.0" width="168.6" height="34.0" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="955.1" y="111.0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="middle">Fri</text>
+<rect x="1039.4" y="88.0" width="168.6" height="34.0" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1123.7" y="111.0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="middle">Sat</text>
+<rect x="28.0" y="122.0" width="168.6" height="102.7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="186.6" y="144.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#94a3b8" text-anchor="end">28</text>
+<rect x="196.6" y="122.0" width="168.6" height="102.7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="355.1" y="144.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#94a3b8" text-anchor="end">29</text>
+<rect x="365.1" y="122.0" width="168.6" height="102.7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="523.7" y="144.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#94a3b8" text-anchor="end">30</text>
+<rect x="533.7" y="122.0" width="168.6" height="102.7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="692.3" y="144.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#94a3b8" text-anchor="end">31</text>
+<rect x="702.3" y="122.0" width="168.6" height="102.7" fill="#fff7ed" stroke="#f97316" stroke-width="3"/>
+<text x="860.9" y="144.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">1</text>
+<text x="712.3" y="164.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#9a3412" text-anchor="start">New Year&#x27;s Day</text>
+<rect x="870.9" y="122.0" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1029.4" y="144.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">2</text>
+<rect x="1039.4" y="122.0" width="168.6" height="102.7" fill="#fafafa" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1198.0" y="144.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">3</text>
+<rect x="28.0" y="224.7" width="168.6" height="102.7" fill="#fafafa" stroke="#cbd5e1" stroke-width="1"/>
+<text x="186.6" y="246.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">4</text>
+<rect x="196.6" y="224.7" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="355.1" y="246.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">5</text>
+<rect x="365.1" y="224.7" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="523.7" y="246.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">6</text>
+<rect x="533.7" y="224.7" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="692.3" y="246.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">7</text>
+<rect x="702.3" y="224.7" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="860.9" y="246.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">8</text>
+<rect x="870.9" y="224.7" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1029.4" y="246.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">9</text>
+<rect x="1039.4" y="224.7" width="168.6" height="102.7" fill="#fafafa" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1198.0" y="246.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">10</text>
+<rect x="28.0" y="327.3" width="168.6" height="102.7" fill="#fafafa" stroke="#cbd5e1" stroke-width="1"/>
+<text x="186.6" y="349.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">11</text>
+<rect x="196.6" y="327.3" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="355.1" y="349.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">12</text>
+<rect x="365.1" y="327.3" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="523.7" y="349.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">13</text>
+<text x="379.1" y="369.3" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="start">A</text>
+<text x="519.7" y="369.3" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">-8</text>
+<rect x="533.7" y="327.3" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="692.3" y="349.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">14</text>
+<rect x="702.3" y="327.3" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="860.9" y="349.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">15</text>
+<rect x="870.9" y="327.3" width="168.6" height="102.7" fill="#fefce8" stroke="#ca8a04" stroke-width="3"/>
+<text x="1029.4" y="349.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">16</text>
+<text x="884.9" y="369.3" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="start">A</text>
+<text x="1025.4" y="369.3" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">-2</text>
+<rect x="1039.4" y="327.3" width="168.6" height="102.7" fill="#fafafa" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1198.0" y="349.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">17</text>
+<rect x="28.0" y="430.0" width="168.6" height="102.7" fill="#fafafa" stroke="#cbd5e1" stroke-width="1"/>
+<text x="186.6" y="452.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">18</text>
+<rect x="196.6" y="430.0" width="168.6" height="102.7" fill="#fff7ed" stroke="#f97316" stroke-width="3"/>
+<text x="355.1" y="452.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">19</text>
+<text x="206.6" y="472.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#9a3412" text-anchor="start">Martin Luther</text>
+<text x="206.6" y="488.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#9a3412" text-anchor="start">King Jr. Day</text>
+<rect x="365.1" y="430.0" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="523.7" y="452.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">20</text>
+<rect x="533.7" y="430.0" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="692.3" y="452.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">21</text>
+<rect x="702.3" y="430.0" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="860.9" y="452.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">22</text>
+<text x="716.3" y="472.0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="start">A</text>
+<text x="856.9" y="472.0" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">-4</text>
+<rect x="870.9" y="430.0" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1029.4" y="452.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">23</text>
+<rect x="1039.4" y="430.0" width="168.6" height="102.7" fill="#fafafa" stroke="#16a34a" stroke-width="3"/>
+<text x="1198.0" y="452.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">24</text>
+<path d="M 1182.0 526.7 L 1202.0 526.7 L 1202.0 506.7 Z" fill="#16a34a"/>
+<text x="1053.4" y="472.0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="start">A</text>
+<text x="1194.0" y="472.0" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">+6</text>
+<text x="1053.4" y="491.0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="start">S</text>
+<text x="1194.0" y="491.0" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">+4</text>
+<rect x="28.0" y="532.7" width="168.6" height="102.7" fill="#fafafa" stroke="#cbd5e1" stroke-width="1"/>
+<text x="186.6" y="554.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">25</text>
+<text x="42.0" y="574.7" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="start">A</text>
+<text x="182.6" y="574.7" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">-3</text>
+<rect x="196.6" y="532.7" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="355.1" y="554.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">26</text>
+<rect x="365.1" y="532.7" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="523.7" y="554.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">27</text>
+<rect x="533.7" y="532.7" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="692.3" y="554.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">28</text>
+<rect x="702.3" y="532.7" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="860.9" y="554.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">29</text>
+<rect x="870.9" y="532.7" width="168.6" height="102.7" fill="#eff6ff" stroke="#2563eb" stroke-width="3"/>
+<text x="1029.4" y="554.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">30</text>
+<rect x="1039.4" y="532.7" width="168.6" height="102.7" fill="#fafafa" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1198.0" y="554.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">31</text>
+<rect x="28.0" y="635.3" width="168.6" height="102.7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="186.6" y="657.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#94a3b8" text-anchor="end">1</text>
+<rect x="196.6" y="635.3" width="168.6" height="102.7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="355.1" y="657.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#94a3b8" text-anchor="end">2</text>
+<rect x="365.1" y="635.3" width="168.6" height="102.7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="523.7" y="657.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#94a3b8" text-anchor="end">3</text>
+<rect x="533.7" y="635.3" width="168.6" height="102.7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="692.3" y="657.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#94a3b8" text-anchor="end">4</text>
+<rect x="702.3" y="635.3" width="168.6" height="102.7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="860.9" y="657.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#94a3b8" text-anchor="end">5</text>
+<rect x="870.9" y="635.3" width="168.6" height="102.7" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1029.4" y="657.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#94a3b8" text-anchor="end">6</text>
+<rect x="1039.4" y="635.3" width="168.6" height="102.7" fill="#f8fafc" stroke="#16a34a" stroke-width="3"/>
+<text x="1198.0" y="657.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#94a3b8" text-anchor="end">7</text>
+<path d="M 1182.0 732.0 L 1202.0 732.0 L 1202.0 712.0 Z" fill="#16a34a"/>
+<text x="1224.0" y="78.0" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#1f2937" text-anchor="start">Pay Period</text>
+<rect x="1224" y="88" width="668" height="650" fill="#ffffff" stroke="#94a3b8" stroke-width="2" rx="6"/>
+<text x="1234.0" y="122.0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#1f2937" text-anchor="start">PP 1   2026-01-11 - 2026-01-24</text>
+<rect x="1234.0" y="130.0" width="414.0" height="24" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1240.0" y="147.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#1f2937" text-anchor="start">Category</text>
+<line x1="1234.0" y1="130.0" x2="1234.0" y2="192.0" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1454.0" y="147.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">Earned</text>
+<line x1="1418.0" y1="130.0" x2="1418.0" y2="192.0" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1526.0" y="147.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">Used</text>
+<line x1="1490.0" y1="130.0" x2="1490.0" y2="192.0" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1605.0" y="147.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">Balance</text>
+<line x1="1562.0" y1="130.0" x2="1562.0" y2="192.0" stroke="#cbd5e1" stroke-width="1"/>
+<line x1="1648.0" y1="130.0" x2="1648.0" y2="192.0" stroke="#cbd5e1" stroke-width="1"/>
+<rect x="1234.0" y="154.0" width="414.0" height="19.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1240.0" y="169.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Annual</text>
+<text x="1484.0" y="169.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">6</text>
+<text x="1556.0" y="169.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">14</text>
+<text x="1642.0" y="169.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">92</text>
+<rect x="1234.0" y="173.0" width="414.0" height="19.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1240.0" y="188.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Sick</text>
+<text x="1484.0" y="188.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">4</text>
+<text x="1556.0" y="188.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end"></text>
+<text x="1642.0" y="188.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">24</text>
+<text x="1234.0" y="218.0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#1f2937" text-anchor="start">PP 2   2026-01-25 - 2026-02-07</text>
+<rect x="1234.0" y="226.0" width="414.0" height="24" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1240.0" y="243.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#1f2937" text-anchor="start">Category</text>
+<line x1="1234.0" y1="226.0" x2="1234.0" y2="288.0" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1454.0" y="243.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">Earned</text>
+<line x1="1418.0" y1="226.0" x2="1418.0" y2="288.0" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1526.0" y="243.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">Used</text>
+<line x1="1490.0" y1="226.0" x2="1490.0" y2="288.0" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1605.0" y="243.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">Balance</text>
+<line x1="1562.0" y1="226.0" x2="1562.0" y2="288.0" stroke="#cbd5e1" stroke-width="1"/>
+<line x1="1648.0" y1="226.0" x2="1648.0" y2="288.0" stroke="#cbd5e1" stroke-width="1"/>
+<rect x="1234.0" y="250.0" width="414.0" height="19.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1240.0" y="265.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Annual</text>
+<text x="1484.0" y="265.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">6</text>
+<text x="1556.0" y="265.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">3</text>
+<text x="1642.0" y="265.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">95</text>
+<rect x="1234.0" y="269.0" width="414.0" height="19.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1240.0" y="284.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Sick</text>
+<text x="1484.0" y="284.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">4</text>
+<text x="1556.0" y="284.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end"></text>
+<text x="1642.0" y="284.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">28</text>
+<text x="28.0" y="780.0" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#1f2937" text-anchor="start">As of Today</text>
+<rect x="28" y="790" width="1180" height="250" fill="#ffffff" stroke="#94a3b8" stroke-width="2" rx="6"/>
+<rect x="42.0" y="808.0" width="520.0" height="24" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="48.0" y="825.0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2937" text-anchor="start">Category</text>
+<line x1="42.0" y1="808.0" x2="42.0" y2="874.0" stroke="#cbd5e1" stroke-width="1"/>
+<text x="317.0" y="825.0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">Balance</text>
+<line x1="262.0" y1="808.0" x2="262.0" y2="874.0" stroke="#cbd5e1" stroke-width="1"/>
+<text x="467.0" y="825.0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">End of Year Use or Loose</text>
+<line x1="372.0" y1="808.0" x2="372.0" y2="874.0" stroke="#cbd5e1" stroke-width="1"/>
+<line x1="562.0" y1="808.0" x2="562.0" y2="874.0" stroke="#cbd5e1" stroke-width="1"/>
+<rect x="42.0" y="832.0" width="520.0" height="21.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="48.0" y="847.0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#1f2937" text-anchor="start">Annual</text>
+<text x="366.0" y="847.0" font-family="Consolas, 'Courier New', monospace" font-size="12" font-weight="400" fill="#1f2937" text-anchor="end">90</text>
+<text x="556.0" y="847.0" font-family="Consolas, 'Courier New', monospace" font-size="12" font-weight="400" fill="#1f2937" text-anchor="end">6</text>
+<rect x="42.0" y="853.0" width="520.0" height="21.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="48.0" y="868.0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#1f2937" text-anchor="start">Sick</text>
+<text x="366.0" y="868.0" font-family="Consolas, 'Courier New', monospace" font-size="12" font-weight="400" fill="#1f2937" text-anchor="end">20</text>
+<text x="556.0" y="868.0" font-family="Consolas, 'Courier New', monospace" font-size="12" font-weight="400" fill="#1f2937" text-anchor="end"></text>
+<text x="1224.0" y="780.0" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#1f2937" text-anchor="start">Abbreviations</text>
+<rect x="1224" y="790" width="668" height="250" fill="#ffffff" stroke="#94a3b8" stroke-width="2" rx="6"/>
+<rect x="1238.0" y="796.0" width="310.0" height="24" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1244.0" y="813.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#1f2937" text-anchor="start">Abbr</text>
+<line x1="1238.0" y1="796.0" x2="1238.0" y2="1000.0" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1419.0" y="813.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">Category</text>
+<line x1="1290.0" y1="796.0" x2="1290.0" y2="1000.0" stroke="#cbd5e1" stroke-width="1"/>
+<line x1="1548.0" y1="796.0" x2="1548.0" y2="1000.0" stroke="#cbd5e1" stroke-width="1"/>
+<rect x="1238.0" y="820.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1244.0" y="835.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">A</text>
+<text x="1542.0" y="835.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Annual</text>
+<rect x="1238.0" y="838.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1244.0" y="853.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">S</text>
+<text x="1542.0" y="853.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Sick</text>
+<rect x="1238.0" y="856.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1244.0" y="871.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Cr</text>
+<text x="1542.0" y="871.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Credit</text>
+<rect x="1238.0" y="874.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1244.0" y="889.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Comp</text>
+<text x="1542.0" y="889.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Comp Time</text>
+<rect x="1238.0" y="892.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1244.0" y="907.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">TC</text>
+<text x="1542.0" y="907.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Travel Comp</text>
+<rect x="1238.0" y="910.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1244.0" y="925.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">RA</text>
+<text x="1542.0" y="925.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Restored Annual</text>
+<rect x="1238.0" y="928.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1244.0" y="943.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">TOA</text>
+<text x="1542.0" y="943.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Time-Off Award</text>
+<rect x="1238.0" y="946.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1244.0" y="961.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">PPL</text>
+<text x="1542.0" y="961.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Paid Parental Leave (PPL)</text>
+<rect x="1238.0" y="964.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1244.0" y="979.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">FMLA</text>
+<text x="1542.0" y="979.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Family and Medical Leave Act (FMLA)</text>
+<rect x="1238.0" y="982.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1244.0" y="997.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">RC</text>
+<text x="1542.0" y="997.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Religious Comp</text>
+<rect x="1562.0" y="796.0" width="310.0" height="24" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1568.0" y="813.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#1f2937" text-anchor="start">Abbr</text>
+<line x1="1562.0" y1="796.0" x2="1562.0" y2="982.0" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1743.0" y="813.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#1f2937" text-anchor="middle">Category</text>
+<line x1="1614.0" y1="796.0" x2="1614.0" y2="982.0" stroke="#cbd5e1" stroke-width="1"/>
+<line x1="1872.0" y1="796.0" x2="1872.0" y2="982.0" stroke="#cbd5e1" stroke-width="1"/>
+<rect x="1562.0" y="820.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1568.0" y="835.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">OT</text>
+<text x="1866.0" y="835.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Overtime</text>
+<rect x="1562.0" y="838.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1568.0" y="853.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Admin</text>
+<text x="1866.0" y="853.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Admin</text>
+<rect x="1562.0" y="856.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1568.0" y="871.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">LWOP</text>
+<text x="1866.0" y="871.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">LWOP</text>
+<rect x="1562.0" y="874.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1568.0" y="889.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Mil</text>
+<text x="1866.0" y="889.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Military</text>
+<rect x="1562.0" y="892.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1568.0" y="907.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Court</text>
+<text x="1866.0" y="907.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Court</text>
+<rect x="1562.0" y="910.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1568.0" y="925.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Exc</text>
+<text x="1866.0" y="925.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Excused</text>
+<rect x="1562.0" y="928.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1568.0" y="943.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">H</text>
+<text x="1866.0" y="943.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Holiday</text>
+<rect x="1562.0" y="946.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1568.0" y="961.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Flex</text>
+<text x="1866.0" y="961.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Flex</text>
+<rect x="1562.0" y="964.0" width="310.0" height="18.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+<text x="1568.0" y="979.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Other</text>
+<text x="1866.0" y="979.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">Other</text>
+<rect x="1240.0" y="1004.0" width="16" height="16" fill="#fff7ed" stroke="#f97316" stroke-width="2"/>
+<text x="1264.0" y="1018.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Holiday</text>
+<rect x="1394.0" y="1004.0" width="16" height="16" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+<text x="1418.0" y="1018.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Pay Day</text>
+<rect x="1548.0" y="1004.0" width="16" height="16" fill="#ffffff" stroke="#16a34a" stroke-width="2"/>
+<text x="1572.0" y="1018.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Pay Period End</text>
+<rect x="1702.0" y="1004.0" width="16" height="16" fill="#fefce8" stroke="#ca8a04" stroke-width="2"/>
+<text x="1726.0" y="1018.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Today</text>
+</svg>
