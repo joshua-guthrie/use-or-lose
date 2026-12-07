@@ -87,3 +87,32 @@ def test_month_graphic_keeps_its_flag_surface():
     help_text = _help("UseOrLoseMonthReportGraphic")
     for flag in ("--outputFile", "--year", "--month", "--resolution", "--data-dir", "--overwrite", "--version"):
         assert flag in help_text, flag
+
+
+def test_calendar_pdf_surface_is_pinned_until_8a2_lands():
+    """The additive `use-or-lose calendar-pdf` command ships with 8A2.
+
+    Its exact surface is fixed by the renderer plan: --year, --month,
+    --outputFile, --data-dir, --first-weekday, --today. The test is
+    skipped (not silently passing) until the planner lands the command.
+    """
+    pytest.skip("calendar-pdf lands with 8A2; its surface is pinned by the renderer plan.")
+
+    help_text = _help_useorlose("calendar-pdf")
+    for flag in ("--year", "--month", "--outputFile", "--data-dir", "--first-weekday", "--today"):
+        assert flag in help_text, flag
+
+
+def _help_useorlose(subcommand: str) -> str:
+    import subprocess as sp
+
+    result = sp.run(
+        [str(VENV_BIN / "use-or-lose"), subcommand, "--help"],
+        cwd=REPO,
+        env=ENV,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, f"use-or-lose {subcommand} --help failed:\n{result.stderr}"
+    return result.stdout

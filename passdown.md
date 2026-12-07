@@ -1,5 +1,26 @@
 # Use or Lose Android planning passdown
 
+## Row 8 renderer: planner plan landed, coder harness slice begun (December 7, 2026)
+
+The planner delivered the shared-renderer implementation plan
+(/tmp/opencode/renderer-plan.md, to be committed as a brief): 8A1 typed
+report data (report_data.py, one snapshot + one effectiveness predicate,
+family oracles ruled), 8A2 pure-stdlib renderer (src/useorlose/render/,
+stored-DEFLATE PNG writer, DejaVu glyph atlas via tools/render_atlas.py,
+US Letter calendar-pdf with --year/--month/--outputFile/--data-dir/
+--first-weekday/--today), byte parity = identical bytes for typed result +
+profile + renderer/asset versions, definition-equivalence against the
+characterization goldens. Coder admission on issue/16-shared-renderer:
+fixtures, CLI-surface tests, harness skeletons; R3 seams (oracle,
+renderer, atlas, packaging, storage policy) are planner-owned.
+
+First coder slice landed: test_gui_print_formatting pins US Letter (A4
+dropped); tests/renderer_equivalence.py diff harness (self-tested);
+tools/capture_report_results.py stub (activates when report_data lands);
+android/bridge/tests/row08_host_bridge.py byte-parity driver skeleton;
+the calendar-pdf CLI-surface test is pinned and skipped until 8A2 lands.
+
+
 ## CI now runs on every push to issue branches (#27, December 7, 2026)
 
 After PR #24 opened red (the branch push carried no CI signal and the
