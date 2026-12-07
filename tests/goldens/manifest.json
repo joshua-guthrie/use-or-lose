@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "generator": "tools/capture_report_baselines.py",
-  "generator_sha256": "c94f12c941e19aef3cb8a30a02e3fdf45ed44382768ce5afcf8b03c111350bbe",
-  "generator_source_revision": "37dd6dc7b3b8491db66466058d2c1dc867839472",
+  "generator_sha256": "268ff79ee8e13a0af68eebf1acdb41d013a5b662307d35bdf789aba609df48b8",
+  "generator_source_revision": "25d3a3be9b91c602310da560e36977c47dbe0217",
   "generator_environment": {
     "python": "3.13.7",
     "platform": "linux",
@@ -274,87 +274,103 @@
     },
     {
       "id": "analytics-seasonality",
-      "role": "pending",
-      "family": "analytics-seasonality",
-      "generator": "pending",
-      "generator_version": "pending",
+      "role": "characterization-reference",
+      "family": "analytics",
+      "generator": "useorlose_analytics.charts.render_horizontal_bar_chart",
+      "generator_version": "qt:charts.py@pre-migration",
       "profile": "analytics-1610",
       "request": {
+        "grouping": "month",
+        "selection": "all-used",
         "local_date": "2026-01-16"
       },
-      "path": null,
-      "sha256": null,
-      "size": 0
+      "path": "analytics/seasonality-all-used-2026.png",
+      "sha256": "efbd929410a098816e3e05ff4d278038d3998d869274942cd7c3378573d24a6b",
+      "size": 35359
     },
     {
       "id": "analytics-heatmap-year",
-      "role": "pending",
-      "family": "analytics-heatmap-year",
-      "generator": "pending",
-      "generator_version": "pending",
+      "role": "characterization-reference",
+      "family": "analytics",
+      "generator": "useorlose_analytics.charts.render_heatmap",
+      "generator_version": "qt:charts.py@pre-migration",
       "profile": "analytics-1610",
       "request": {
+        "selection": "all-used",
+        "view": "year",
         "local_date": "2026-01-16"
       },
-      "path": null,
-      "sha256": null,
-      "size": 0
+      "path": "analytics/heatmap-year-2026.png",
+      "sha256": "6e7c9b2f4de254377a68c360c43272e50b6328911be34a0b4f2fae2a8ffd0c2e",
+      "size": 21326
     },
     {
       "id": "analytics-heatmap-month",
-      "role": "pending",
-      "family": "analytics-heatmap-month",
-      "generator": "pending",
-      "generator_version": "pending",
+      "role": "characterization-reference",
+      "family": "analytics",
+      "generator": "useorlose_analytics.charts.render_monthly_heatmap",
+      "generator_version": "qt:charts.py@pre-migration",
       "profile": "analytics-1610",
       "request": {
+        "selection": "all-used",
+        "view": "month",
         "local_date": "2026-01-16"
       },
-      "path": null,
-      "sha256": null,
-      "size": 0
+      "path": "analytics/heatmap-month-2026.png",
+      "sha256": "0c4c7a24096ee8987a46aeafdef7ab80d4a727877581c254f7a19b26e09cb868",
+      "size": 98324
     },
     {
       "id": "analytics-lifecycle",
-      "role": "pending",
-      "family": "analytics-lifecycle",
-      "generator": "pending",
-      "generator_version": "pending",
+      "role": "characterization-reference",
+      "family": "analytics",
+      "generator": "useorlose_analytics.charts.render_horizontal_bar_chart",
+      "generator_version": "qt:charts.py@pre-migration",
       "profile": "analytics-1610",
       "request": {
+        "view": "summary",
         "local_date": "2026-01-16"
       },
-      "path": null,
-      "sha256": null,
-      "size": 0
+      "path": "analytics/lifecycle-summary-2026.png",
+      "sha256": "5210c7c5f2170e703049db34a84d58b73070e288b844de72c1d315923c19d474",
+      "size": 44066
     },
     {
       "id": "analytics-cumulative",
-      "role": "pending",
-      "family": "analytics-cumulative",
-      "generator": "pending",
-      "generator_version": "pending",
+      "role": "characterization-reference",
+      "family": "analytics",
+      "generator": "useorlose_analytics.charts.render_cumulative_usage",
+      "generator_version": "qt:charts.py@pre-migration",
       "profile": "analytics-1610",
       "request": {
+        "categories": [
+          "annual"
+        ],
         "local_date": "2026-01-16"
       },
-      "path": null,
-      "sha256": null,
-      "size": 0
+      "path": "analytics/cumulative-annual-2026.png",
+      "sha256": "9465c091522d49ad633ef688c27f3271dee35f4cf3478deb7433c66794b4677b",
+      "size": 35304
     },
     {
       "id": "calendar-pdf",
-      "role": "pending",
-      "family": "calendar-pdf",
-      "generator": "pending",
-      "generator_version": "pending",
+      "role": "characterization-reference",
+      "family": "calendar",
+      "generator": "useorlose_gui.main_window._print_document",
+      "generator_version": "qt:QPrinter+QSvgRenderer@pre-migration",
       "profile": "calendar-usletter",
       "request": {
+        "year": 2026,
+        "month": 1,
         "local_date": "2026-01-16"
       },
-      "path": null,
-      "sha256": null,
-      "size": 0
+      "dimensions": [
+        612,
+        792
+      ],
+      "path": "calendar/calendar-2026-01.pdf",
+      "sha256": "b596fff20cd96b7805f0846f73500c47814929d0f6f3f08d71ae82029bfe15bb",
+      "size": 23926
     }
   ]
 }

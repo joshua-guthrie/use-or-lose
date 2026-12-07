@@ -20,9 +20,14 @@ layer — tick rounding (including the 240→250 and 100.5→100 quirks),
 date mapping, format_hours without suffix, canonical balance points,
 ChartDimensions scaling, pixel transforms, cumulative-usage daily series
 and planned-row warnings — captured from the current implementation
-before any renderer change. Next: the planner's
-`tools/capture_report_baselines.py` golden captures and the remaining
-baseline families.
+before any renderer change. The capture matrix is complete: 21 manifest entries, zero pending —
+the six balance charts, seven yearly comparisons, the month PNG+SVG
+(frozen clock), the five Qt analytics views (Seasonality, both
+heatmaps, lifecycle summary, Cumulative) and the Calendar SVG->PDF at
+US Letter landscape, each with SHA-256/size/dimensions/profile/generator
+records. `tests/test_report_cli_surface.py` (14 cases) pins the
+companion command names and flags. Full desktop check: 1,378 passed /
+3 skipped.
 
 
 ## Issue #3 · Wiki user manuals replace bundled Help (December 6, 2026)

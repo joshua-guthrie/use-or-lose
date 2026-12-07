@@ -10,7 +10,6 @@ from decimal import Decimal
 
 import pytest
 
-from sick_leave_chart.chart import round_up_to_hundred, sick_leave_balance_points, x_positions, y_to_px
 from useorlose.usage_comparison import cumulative_usage
 
 
@@ -116,11 +115,13 @@ def test_cumulative_usage_rejects_bad_category_sets():
     ],
 )
 def test_round_up_to_hundred(value, expected):
+    from sick_leave_chart.chart import round_up_to_hundred
+
     assert round_up_to_hundred(value) == expected
 
 
 def test_sick_helpers_share_the_common_geometry():
-    from sick_leave_chart.chart import ChartDimensions
+    from sick_leave_chart.chart import ChartDimensions, x_positions, y_to_px
 
     dims = ChartDimensions()
     assert x_positions(1, dims) == [(dims.plot_left + dims.plot_right) / 2]
@@ -133,6 +134,7 @@ def test_sick_helpers_share_the_common_geometry():
 
 def test_sick_leave_balance_points_reads_the_shared_snapshot(tmp_path):
     # Uses the CLI snapshot path, so exercise it against a real store dir.
+    from sick_leave_chart.chart import sick_leave_balance_points
     from useorlose.cross_year import manual_ledger
     from useorlose.storage import atomic_write_json
 

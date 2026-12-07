@@ -15,7 +15,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import platform
 import subprocess
 import sys
 from datetime import date
@@ -219,32 +218,191 @@ def capture_month_family(manifest: dict) -> None:
         )
 
 
-def capture_pending_families(manifest: dict) -> None:
-    """Families 4-8 (Qt analytics views and the Calendar SVG->PDF) are the
-    next slice; the manifest records them as pending rather than silently
-    omitting them."""
-    for family in (
-        "analytics-seasonality",
-        "analytics-heatmap-year",
-        "analytics-heatmap-month",
-        "analytics-lifecycle",
-        "analytics-cumulative",
-        "calendar-pdf",
+def _frozen_analytics():
+    """Frozen analytics payload: the in-process CLI with Today = 2026-01-16."""
+    import importlib
+
+    from typer.testing import CliRunner
+
+    balances = importlib.import_module("useorlose.commands.balances")
+
+    class FrozenDate:
+        @classmethod
+        def today(cls):
+            return date(2026, 1, 16)
+
+    balances._date = FrozenDate
+    from useorlose.cli import app
+
+    result = CliRunner().invoke(app, ["list", "--year", "2026", "--json", "--data-dir", str(FIXTURE)])
+    if result.exit_code != 0:
+        raise SystemExit(f"CLI list failed: {result.output}")
+    payload = json.loads(result.output)
+    from useorlose_analytics.analytics import analyze_leave_year
+
+    return payload, analyze_leave_year(payload, today=date(2026, 1, 16))
+
+
+def _save_pixmap(pixmap, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not pixmap.save(str(path), "PNG"):
+        raise SystemExit(f"pixmap save failed: {path}")
+
+
+def capture_analytics_families(manifest: dict) -> None:
+    """Families 4-7: the Qt analytics views, rendered offscreen from the
+    frozen fixture data. These are characterization references of today's
+    QPainter renderer."""
+    from PySide6.QtWidgets import QApplication
+
+    from useorlose.usage_comparison import cumulative_usage
+    from useorlose_analytics import charts as analytics_charts
+    from useorlose_analytics.seasonality import seasonality_series
+
+    QApplication.instance() or QApplication([])
+    payload, data = _frozen_analytics()
+    out_dir = GOLDENS / "analytics"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # Seasonality: month grouping, all leave used.
+    series = seasonality_series(
+        data["seasonality_context"]["snapshot"],
+        grouping="month",
+        category=None,
+        activity="used",
+        cutoff=date(2026, 1, 16),
+    )
+    seasonality_png = out_dir / "seasonality-all-used-2026.png"
+    _save_pixmap(
+        analytics_charts.render_horizontal_bar_chart(
+            series["title"], series["rows"], series["label_key"], series["series"]
+        ),
+        seasonality_png,
+    )
+    record(
+        manifest,
+        {
+            "id": "analytics-seasonality",
+            "role": "characterization-reference",
+            "family": "analytics",
+            "generator": "useorlose_analytics.charts.render_horizontal_bar_chart",
+            "generator_version": "qt:charts.py@pre-migration",
+            "profile": "analytics-1610",
+            "request": {"grouping": "month", "selection": "all-used", "local_date": FROZEN_LOCAL_DATE},
+        },
+        seasonality_png,
+    )
+
+    # Heatmaps: year and monthly views of all leave used.
+    heat_rows = data["heatmap_series"]["all-used"]
+    for view, renderer in (
+        ("year", analytics_charts.render_heatmap),
+        ("month", analytics_charts.render_monthly_heatmap),
     ):
-        manifest["entries"].append(
+        heatmap_png = out_dir / f"heatmap-{view}-2026.png"
+        _save_pixmap(renderer("All Leave Used Heatmap — 2026", heat_rows), heatmap_png)
+        record(
+            manifest,
             {
-                "id": family,
-                "role": "pending",
-                "family": family,
-                "generator": "pending",
-                "generator_version": "pending",
-                "profile": "analytics-1610" if family.startswith("analytics") else "calendar-usletter",
-                "request": {"local_date": FROZEN_LOCAL_DATE},
-                "path": None,
-                "sha256": None,
-                "size": 0,
-            }
+                "id": f"analytics-heatmap-{view}",
+                "role": "characterization-reference",
+                "family": "analytics",
+                "generator": f"useorlose_analytics.charts.{renderer.__name__}",
+                "generator_version": "qt:charts.py@pre-migration",
+                "profile": "analytics-1610",
+                "request": {"selection": "all-used", "view": view, "local_date": FROZEN_LOCAL_DATE},
+            },
+            heatmap_png,
         )
+
+    # Lifecycle summary rendered as grouped horizontal bars.
+    lifecycle_png = out_dir / "lifecycle-summary-2026.png"
+    _save_pixmap(
+        analytics_charts.render_horizontal_bar_chart(
+            "Overtime, comp and credit",
+            data["lifecycle"]["summary"],
+            "metric",
+            [
+                ("through_today", "Through Today"),
+                ("future_scheduled", "Future Scheduled"),
+                ("full_leave_year", "Leave Year"),
+            ],
+        ),
+        lifecycle_png,
+    )
+    record(
+        manifest,
+        {
+            "id": "analytics-lifecycle",
+            "role": "characterization-reference",
+            "family": "analytics",
+            "generator": "useorlose_analytics.charts.render_horizontal_bar_chart",
+            "generator_version": "qt:charts.py@pre-migration",
+            "profile": "analytics-1610",
+            "request": {"view": "summary", "local_date": FROZEN_LOCAL_DATE},
+        },
+        lifecycle_png,
+    )
+
+    # Cumulative usage: annual alone, from the frozen ledger payload.
+    cumulative_png = out_dir / "cumulative-annual-2026.png"
+    _save_pixmap(analytics_charts.render_cumulative_usage(cumulative_usage(payload, ("annual",))), cumulative_png)
+    record(
+        manifest,
+        {
+            "id": "analytics-cumulative",
+            "role": "characterization-reference",
+            "family": "analytics",
+            "generator": "useorlose_analytics.charts.render_cumulative_usage",
+            "generator_version": "qt:charts.py@pre-migration",
+            "profile": "analytics-1610",
+            "request": {"categories": ["annual"], "local_date": FROZEN_LOCAL_DATE},
+        },
+        cumulative_png,
+    )
+
+
+def capture_calendar_pdf(manifest: dict) -> None:
+    """Family 8: the Calendar SVG->PDF path, rendered offscreen at US
+    Letter landscape from the pinned month golden."""
+    from PySide6.QtCore import QMarginsF
+    from PySide6.QtGui import QPageLayout, QPageSize
+    from PySide6.QtPrintSupport import QPrinter
+    from PySide6.QtWidgets import QApplication
+
+    from useorlose_gui.main_window import MainWindow
+
+    QApplication.instance() or QApplication([])
+    golden_month = REPO / "android" / "qa" / "golden" / "calendar-2026" / "month-2026-01.json"
+    out_dir = GOLDENS / "calendar"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    output = out_dir / "calendar-2026-01.pdf"
+
+    window = MainWindow()
+    window.month_json = json.loads(golden_month.read_text(encoding="utf-8"))
+    window.today = date(2026, 1, 16)
+    printer = QPrinter(QPrinter.HighResolution)
+    printer.setOutputFormat(QPrinter.PdfFormat)
+    printer.setOutputFileName(str(output))
+    layout = QPageLayout(
+        QPageSize(QPageSize.Letter), QPageLayout.Landscape, QMarginsF(0, 0, 0, 0), QPageLayout.Millimeter
+    )
+    printer.setPageLayout(layout)
+    window._print_document(printer)
+    record(
+        manifest,
+        {
+            "id": "calendar-pdf",
+            "role": "characterization-reference",
+            "family": "calendar",
+            "generator": "useorlose_gui.main_window._print_document",
+            "generator_version": "qt:QPrinter+QSvgRenderer@pre-migration",
+            "profile": "calendar-usletter",
+            "request": {"year": 2026, "month": 1, "local_date": FROZEN_LOCAL_DATE},
+            "dimensions": [612, 792],
+        },
+        output,
+    )
 
 
 def main() -> int:
@@ -261,7 +419,8 @@ def main() -> int:
     manifest["generator_sha256"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     capture_balance_family(manifest)
     capture_month_family(manifest)
-    capture_pending_families(manifest)
+    capture_analytics_families(manifest)
+    capture_calendar_pdf(manifest)
     (GOLDENS / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {len(manifest['entries'])} entries to tests/goldens/manifest.json")
     return 0
