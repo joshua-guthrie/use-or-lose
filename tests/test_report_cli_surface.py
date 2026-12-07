@@ -107,7 +107,7 @@ def _help_useorlose(subcommand: str) -> str:
     import subprocess as sp
 
     result = sp.run(
-        [str(VENV_BIN / "use-or-lose"), subcommand, "--help"],
+        [str(SCRIPTS_DIR / "use-or-lose"), subcommand, "--help"],
         cwd=REPO,
         env=ENV,
         capture_output=True,
