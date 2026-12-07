@@ -55,7 +55,7 @@
 <rect x="365.1" y="327.3" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
 <text x="523.7" y="349.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">13</text>
 <text x="379.1" y="369.3" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="start">A</text>
-<text x="519.7" y="369.3" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">-8</text>
+<text x="519.7" y="369.3" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">-8.00</text>
 <rect x="533.7" y="327.3" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
 <text x="692.3" y="349.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">14</text>
 <rect x="702.3" y="327.3" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
@@ -63,7 +63,7 @@
 <rect x="870.9" y="327.3" width="168.6" height="102.7" fill="#fefce8" stroke="#ca8a04" stroke-width="3"/>
 <text x="1029.4" y="349.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">16</text>
 <text x="884.9" y="369.3" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="start">A</text>
-<text x="1025.4" y="369.3" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">-2</text>
+<text x="1025.4" y="369.3" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">-2.00</text>
 <rect x="1039.4" y="327.3" width="168.6" height="102.7" fill="#fafafa" stroke="#cbd5e1" stroke-width="1"/>
 <text x="1198.0" y="349.3" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">17</text>
 <rect x="28.0" y="430.0" width="168.6" height="102.7" fill="#fafafa" stroke="#cbd5e1" stroke-width="1"/>
@@ -79,20 +79,20 @@
 <rect x="702.3" y="430.0" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
 <text x="860.9" y="452.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">22</text>
 <text x="716.3" y="472.0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="start">A</text>
-<text x="856.9" y="472.0" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">-4</text>
+<text x="856.9" y="472.0" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">-4.00</text>
 <rect x="870.9" y="430.0" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
 <text x="1029.4" y="452.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">23</text>
 <rect x="1039.4" y="430.0" width="168.6" height="102.7" fill="#fafafa" stroke="#16a34a" stroke-width="3"/>
 <text x="1198.0" y="452.0" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">24</text>
 <path d="M 1182.0 526.7 L 1202.0 526.7 L 1202.0 506.7 Z" fill="#16a34a"/>
 <text x="1053.4" y="472.0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="start">A</text>
-<text x="1194.0" y="472.0" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">+6</text>
+<text x="1194.0" y="472.0" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">+6.00</text>
 <text x="1053.4" y="491.0" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="start">S</text>
-<text x="1194.0" y="491.0" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">+4</text>
+<text x="1194.0" y="491.0" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">+4.00</text>
 <rect x="28.0" y="532.7" width="168.6" height="102.7" fill="#fafafa" stroke="#cbd5e1" stroke-width="1"/>
 <text x="186.6" y="554.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">25</text>
 <text x="42.0" y="574.7" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#1f2937" text-anchor="start">A</text>
-<text x="182.6" y="574.7" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">-3</text>
+<text x="182.6" y="574.7" font-family="Consolas, 'Courier New', monospace" font-size="15" font-weight="700" fill="#1f2937" text-anchor="end">-3.00</text>
 <rect x="196.6" y="532.7" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
 <text x="355.1" y="554.7" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#1f2937" text-anchor="end">26</text>
 <rect x="365.1" y="532.7" width="168.6" height="102.7" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
@@ -135,14 +135,14 @@
 <line x1="1648.0" y1="130.0" x2="1648.0" y2="192.0" stroke="#cbd5e1" stroke-width="1"/>
 <rect x="1234.0" y="154.0" width="414.0" height="19.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
 <text x="1240.0" y="169.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Annual</text>
-<text x="1484.0" y="169.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">6</text>
-<text x="1556.0" y="169.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">14</text>
-<text x="1642.0" y="169.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">92</text>
+<text x="1484.0" y="169.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">6.00</text>
+<text x="1556.0" y="169.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">14.00</text>
+<text x="1642.0" y="169.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">92.00</text>
 <rect x="1234.0" y="173.0" width="414.0" height="19.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
 <text x="1240.0" y="188.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Sick</text>
-<text x="1484.0" y="188.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">4</text>
+<text x="1484.0" y="188.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">4.00</text>
 <text x="1556.0" y="188.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end"></text>
-<text x="1642.0" y="188.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">24</text>
+<text x="1642.0" y="188.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">24.00</text>
 <text x="1234.0" y="218.0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#1f2937" text-anchor="start">PP 2   2026-01-25 - 2026-02-07</text>
 <rect x="1234.0" y="226.0" width="414.0" height="24" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
 <text x="1240.0" y="243.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#1f2937" text-anchor="start">Category</text>
@@ -156,14 +156,14 @@
 <line x1="1648.0" y1="226.0" x2="1648.0" y2="288.0" stroke="#cbd5e1" stroke-width="1"/>
 <rect x="1234.0" y="250.0" width="414.0" height="19.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
 <text x="1240.0" y="265.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Annual</text>
-<text x="1484.0" y="265.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">6</text>
-<text x="1556.0" y="265.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">3</text>
-<text x="1642.0" y="265.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">95</text>
+<text x="1484.0" y="265.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">6.00</text>
+<text x="1556.0" y="265.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">3.00</text>
+<text x="1642.0" y="265.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">95.00</text>
 <rect x="1234.0" y="269.0" width="414.0" height="19.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
 <text x="1240.0" y="284.0" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="400" fill="#1f2937" text-anchor="start">Sick</text>
-<text x="1484.0" y="284.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">4</text>
+<text x="1484.0" y="284.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">4.00</text>
 <text x="1556.0" y="284.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end"></text>
-<text x="1642.0" y="284.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">28</text>
+<text x="1642.0" y="284.0" font-family="Consolas, 'Courier New', monospace" font-size="11" font-weight="400" fill="#1f2937" text-anchor="end">28.00</text>
 <text x="28.0" y="780.0" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#1f2937" text-anchor="start">As of Today</text>
 <rect x="28" y="790" width="1180" height="250" fill="#ffffff" stroke="#94a3b8" stroke-width="2" rx="6"/>
 <rect x="42.0" y="808.0" width="520.0" height="24" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
@@ -176,11 +176,11 @@
 <line x1="562.0" y1="808.0" x2="562.0" y2="874.0" stroke="#cbd5e1" stroke-width="1"/>
 <rect x="42.0" y="832.0" width="520.0" height="21.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
 <text x="48.0" y="847.0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#1f2937" text-anchor="start">Annual</text>
-<text x="366.0" y="847.0" font-family="Consolas, 'Courier New', monospace" font-size="12" font-weight="400" fill="#1f2937" text-anchor="end">90</text>
-<text x="556.0" y="847.0" font-family="Consolas, 'Courier New', monospace" font-size="12" font-weight="400" fill="#1f2937" text-anchor="end">6</text>
+<text x="366.0" y="847.0" font-family="Consolas, 'Courier New', monospace" font-size="12" font-weight="400" fill="#1f2937" text-anchor="end">90.00</text>
+<text x="556.0" y="847.0" font-family="Consolas, 'Courier New', monospace" font-size="12" font-weight="400" fill="#1f2937" text-anchor="end">6.00</text>
 <rect x="42.0" y="853.0" width="520.0" height="21.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
 <text x="48.0" y="868.0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="400" fill="#1f2937" text-anchor="start">Sick</text>
-<text x="366.0" y="868.0" font-family="Consolas, 'Courier New', monospace" font-size="12" font-weight="400" fill="#1f2937" text-anchor="end">20</text>
+<text x="366.0" y="868.0" font-family="Consolas, 'Courier New', monospace" font-size="12" font-weight="400" fill="#1f2937" text-anchor="end">20.00</text>
 <text x="556.0" y="868.0" font-family="Consolas, 'Courier New', monospace" font-size="12" font-weight="400" fill="#1f2937" text-anchor="end"></text>
 <text x="1224.0" y="780.0" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#1f2937" text-anchor="start">Abbreviations</text>
 <rect x="1224" y="790" width="668" height="250" fill="#ffffff" stroke="#94a3b8" stroke-width="2" rx="6"/>

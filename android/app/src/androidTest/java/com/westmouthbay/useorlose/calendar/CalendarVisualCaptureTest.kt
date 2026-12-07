@@ -28,7 +28,7 @@ class CalendarVisualCaptureTest : CalendarUiTestBase() {
     fun captureCalendarMainLight() {
         setAppContent()
         waitForBalanceCard()
-        composeRule.onNodeWithText("A \u22128").assertExists()
+        composeRule.onNodeWithText("A \u22128.00").assertExists()
         capture("calendar-main")
     }
 

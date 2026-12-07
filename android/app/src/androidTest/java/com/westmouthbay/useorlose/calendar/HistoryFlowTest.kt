@@ -29,7 +29,7 @@ class HistoryFlowTest : CalendarUiTestBase() {
 
     override fun assetPrefix(): String = CalendarDeveloperConfig.HISTORY_FIXTURE_PREFIX
 
-    override fun fixtureBalanceText(): String = "100 h"
+    override fun fixtureBalanceText(): String = "100.00 h"
 
     private fun openHistory() {
         composeRule.onNodeWithTag("calendar_menu_button").performClick()
@@ -65,7 +65,7 @@ class HistoryFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("Transaction details").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("2 h used", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("2.00 h used", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Record ID").assertDoesNotExist()
 
         // An empty range is explicit.
@@ -128,13 +128,13 @@ class HistoryFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("history_save_correction").performScrollTo().performClick()
         // After the publish the app returns to the Calendar; reopen history.
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("100 h").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("100.00 h").fetchSemanticsNodes().isNotEmpty()
         }
         openHistory()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodes(hasTestTag("history_row_2027-01-09_annual_used")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("3 h used", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("3.00 h used", substring = true).performScrollTo().assertIsDisplayed()
 
         // Delete the same row, then confirm it is gone. The reviewed
         // balance preview must load before the confirmation is enabled.
@@ -149,7 +149,7 @@ class HistoryFlowTest : CalendarUiTestBase() {
         }
         composeRule.onNodeWithTag("history_delete").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("100 h").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("100.00 h").fetchSemanticsNodes().isNotEmpty()
         }
         openHistory()
         composeRule.waitUntil(timeoutMillis = 30_000) {
@@ -194,7 +194,7 @@ class HistoryVisualCaptureTest : CalendarUiTestBase() {
 
     override fun assetPrefix(): String = CalendarDeveloperConfig.HISTORY_FIXTURE_PREFIX
 
-    override fun fixtureBalanceText(): String = "100 h"
+    override fun fixtureBalanceText(): String = "100.00 h"
 
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test

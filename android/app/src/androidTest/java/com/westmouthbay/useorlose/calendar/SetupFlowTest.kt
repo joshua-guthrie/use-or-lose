@@ -75,9 +75,9 @@ class SetupFlowTest : CalendarUiTestBase() {
         // and its loaded values together.
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty() &&
-                composeRule.onAllNodesWithText("100 h").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("100.00 h").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("20 h").assertIsDisplayed()
+        composeRule.onNodeWithText("20.00 h").assertIsDisplayed()
     }
 
     @Test
@@ -128,7 +128,7 @@ class SetupFlowTest : CalendarUiTestBase() {
         // its loaded value together.
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty() &&
-                composeRule.onAllNodesWithText("80 h").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("80.00 h").fetchSemanticsNodes().isNotEmpty()
         }
         // The next accrual posts: February 21 shows 86/28.
         composeRule.onNodeWithTag("calendar_balance_card").performClick()
@@ -137,9 +137,9 @@ class SetupFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("balance_picker_day_2026-02-21").performScrollTo().performClick()
         composeRule.onNodeWithText("Show February 21").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("86 h").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("86.00 h").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("28 h").assertIsDisplayed()
+        composeRule.onNodeWithText("28.00 h").assertIsDisplayed()
     }
 }
 

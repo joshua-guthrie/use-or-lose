@@ -32,7 +32,7 @@ class HistoryOriginFlowTest : CalendarUiTestBase() {
 
     override fun assetPrefix(): String = CalendarDeveloperConfig.HISTORY_FIXTURE_PREFIX
 
-    override fun fixtureBalanceText(): String = "100 h"
+    override fun fixtureBalanceText(): String = "100.00 h"
 
     private fun openHistory() {
         composeRule.onNodeWithTag("calendar_menu_button").performClick()

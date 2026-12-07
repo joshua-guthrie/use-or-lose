@@ -112,9 +112,9 @@ class BalancePresentationTest {
 
     @Test
     fun hourAndLineFormattingMatchesTheMockups() {
-        assertEquals("90", BalancePresentation.formatHours(90.0))
+        assertEquals("90.00", BalancePresentation.formatHours(90.0))
         assertEquals("2.25", BalancePresentation.formatHours(2.25))
-        assertEquals("A \u22128", BalancePresentation.formatDisplayLine("A -8.0"))
-        assertEquals("S +4.5", BalancePresentation.formatDisplayLine("S +4.5"))
+        assertEquals("A \u22128.00", BalancePresentation.formatDisplayLine("A -8.00"))
+        assertEquals("S +4.50", BalancePresentation.formatDisplayLine("S +4.50"))
     }
 }

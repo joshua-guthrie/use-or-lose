@@ -442,7 +442,7 @@ class HistoryViewModelTest {
         assertEquals(2026, state.selected?.year)
         assertEquals("20260116-001", state.selected?.id)
         assertEquals(2.0, state.selected?.hours ?: -1.0, 0.0)
-        assertEquals("2", state.correctedHours)
+        assertEquals("2.00", state.correctedHours)
         assertEquals("2026-01-16", state.correctedDate)
         assertEquals("used", state.correctedDirection)
         assertTrue(state.directEntry)

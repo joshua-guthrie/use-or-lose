@@ -38,9 +38,9 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("calendar_screen").assertIsDisplayed()
         composeRule.onNodeWithText("As of today \u00b7 Jan 16, 2026").assertIsDisplayed()
         composeRule.onNodeWithText("Annual").assertIsDisplayed()
-        composeRule.onNodeWithText("90 h").assertIsDisplayed()
+        composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
         composeRule.onNodeWithText("Sick").assertIsDisplayed()
-        composeRule.onNodeWithText("20 h").assertIsDisplayed()
+        composeRule.onNodeWithText("20.00 h").assertIsDisplayed()
     }
 
     @Test
@@ -54,12 +54,12 @@ class CalendarScreenTest : CalendarUiTestBase() {
     fun gridShowsMarkersAndActivityLines() {
         setAppContent()
         waitForBalanceCard()
-        composeRule.onNodeWithText("A \u22128").assertIsDisplayed()
-        composeRule.onNodeWithText("A \u22122").assertIsDisplayed()
-        composeRule.onNodeWithText("A \u22124").assertIsDisplayed()
-        composeRule.onNodeWithText("A +6").assertIsDisplayed()
-        composeRule.onNodeWithText("S +4").assertIsDisplayed()
-        composeRule.onNodeWithText("A \u22123").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22128.00").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22122.00").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22124.00").assertIsDisplayed()
+        composeRule.onNodeWithText("A +6.00").assertIsDisplayed()
+        composeRule.onNodeWithText("S +4.00").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22123.00").assertIsDisplayed()
         composeRule
             .onNodeWithContentDescription("Thursday, January 1, 2026. Holiday, New Year's Day")
             .assertIsDisplayed()
@@ -67,13 +67,13 @@ class CalendarScreenTest : CalendarUiTestBase() {
             .onNodeWithContentDescription("Monday, January 19, 2026. Holiday, Martin Luther King Jr. Day")
             .assertIsDisplayed()
         composeRule
-            .onNodeWithContentDescription("Saturday, January 24, 2026. Pay-period end, Period 1. 6 hours annual leave earned. 4 hours sick leave earned")
+            .onNodeWithContentDescription("Saturday, January 24, 2026. Pay-period end, Period 1. 6.00 hours annual leave earned. 4.00 hours sick leave earned")
             .assertIsDisplayed()
         composeRule
             .onNodeWithContentDescription("Friday, January 30, 2026. Payday")
             .assertIsDisplayed()
         composeRule
-            .onNodeWithContentDescription("Friday, January 16, 2026. 2 hours annual leave used")
+            .onNodeWithContentDescription("Friday, January 16, 2026. 2.00 hours annual leave used")
             .assertIsDisplayed()
     }
 
@@ -86,12 +86,12 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Friday, Jan 16, 2026").assertIsDisplayed()
         composeRule.onNodeWithText("Leave activity").assertIsDisplayed()
         composeRule.onNodeWithText("Annual leave").assertIsDisplayed()
-        composeRule.onNodeWithText("2 h used").assertIsDisplayed()
+        composeRule.onNodeWithText("2.00 h used").assertIsDisplayed()
         // A day with saved leave offers the renamed edit control.
         composeRule.onNodeWithText("Edit Leave").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
         composeRule.onNodeWithText("As of today \u00b7 Jan 16, 2026").assertIsDisplayed()
-        composeRule.onNodeWithText("90 h").assertIsDisplayed()
+        composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
     }
 
     @Test
@@ -116,7 +116,7 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Choose month").assertIsDisplayed()
         composeRule.onNodeWithText("February").performClick()
         composeRule.onNodeWithText("February 2026").assertIsDisplayed()
-        composeRule.onNodeWithText("90 h").assertIsDisplayed()
+        composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
     }
 
     @Test
@@ -151,7 +151,7 @@ class CalendarScreenTest : CalendarUiTestBase() {
             composeRule.onAllNodesWithText("Today").fetchSemanticsNodes().isEmpty()
         }
         composeRule.onNodeWithText("February 2026").assertIsDisplayed()
-        composeRule.onNodeWithText("90 h").assertIsDisplayed()
+        composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
 
         // Dismiss with system Back as well, then use Today.
         composeRule.onNodeWithTag("calendar_menu_button").performClick()
@@ -169,7 +169,7 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("January 2026").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("90 h").assertIsDisplayed()
+        composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
     }
 
     @Test
@@ -235,7 +235,7 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Edit day").assertIsDisplayed()
         composeRule.onNodeWithText("Thursday, Jan 22, 2026").assertIsDisplayed()
         composeRule.onNodeWithText("Annual leave").assertIsDisplayed()
-        composeRule.onNodeWithText("4 h used").assertIsDisplayed()
+        composeRule.onNodeWithText("4.00 h used").assertIsDisplayed()
     }
 
     @Test

@@ -250,16 +250,16 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         // Eight of ten preview values on the card plus the hint.
         composeRule.onNodeWithText("View all 10 balances \u00b7 2 more").assertIsDisplayed()
         composeRule.onNodeWithText("Comp").assertIsDisplayed()
-        composeRule.onNodeWithText("8 h").assertIsDisplayed()
+        composeRule.onNodeWithText("8.00 h").assertIsDisplayed()
         composeRule.onNodeWithText("Relig. comp").assertIsDisplayed()
-        composeRule.onNodeWithText("2 h").assertIsDisplayed()
+        composeRule.onNodeWithText("2.00 h").assertIsDisplayed()
 
         composeRule.onNodeWithTag("calendar_balance_card").performClick()
         composeRule.onNodeWithText("10 balances").assertIsDisplayed()
         composeRule.onNodeWithText("Paid parental leave").assertIsDisplayed()
-        composeRule.onNodeWithText("60 h").assertIsDisplayed()
+        composeRule.onNodeWithText("60.00 h").assertIsDisplayed()
         composeRule.onNodeWithText("FMLA remaining").assertIsDisplayed()
-        composeRule.onNodeWithText("120 h").assertIsDisplayed()
+        composeRule.onNodeWithText("120.00 h").assertIsDisplayed()
     }
 
     @Test
@@ -284,7 +284,7 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("Annual leave").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("90 h").assertIsDisplayed()
+        composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
     }
 
     @Test
@@ -295,8 +295,8 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("+1").assertIsDisplayed()
         composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
         composeRule.onNodeWithText("Edit day").assertIsDisplayed()
-        composeRule.onNodeWithText("6 h earned").assertIsDisplayed()
-        composeRule.onNodeWithText("4 h earned").assertIsDisplayed()
-        composeRule.onNodeWithText("1 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("6.00 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("4.00 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("1.00 h earned").assertIsDisplayed()
     }
 }

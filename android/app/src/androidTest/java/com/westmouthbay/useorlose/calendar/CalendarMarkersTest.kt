@@ -45,7 +45,7 @@ class CalendarMarkersTest : CalendarUiTestBase() {
         composeRule
             .onNodeWithContentDescription(
                 "Saturday, January 24, 2026. Payday. Pay-period end, Period 1. " +
-                    "6 hours annual leave earned. 4 hours sick leave earned",
+                    "6.00 hours annual leave earned. 4.00 hours sick leave earned",
             )
             .assertIsDisplayed()
     }
@@ -59,7 +59,7 @@ class CalendarMarkersTest : CalendarUiTestBase() {
             .onNodeWithContentDescription(
                 "Saturday, January 9, 2027. Holiday, Overlap Test Day. Payday. " +
                     "Pay-period end, Period 26. Leave-year end, Leave year 2026. " +
-                    "6 hours annual leave earned. 4 hours sick leave earned",
+                    "6.00 hours annual leave earned. 4.00 hours sick leave earned",
             )
             .assertIsDisplayed()
     }
@@ -80,12 +80,12 @@ class CalendarMarkersTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Leave-year end").assertIsDisplayed()
         composeRule.onNodeWithText("Leave year 2026").assertIsDisplayed()
         composeRule.onNodeWithText("Annual leave").assertIsDisplayed()
-        composeRule.onNodeWithText("6 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("6.00 h earned").assertIsDisplayed()
         composeRule.onNodeWithText("Sick leave").assertIsDisplayed()
-        composeRule.onNodeWithText("4 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("4.00 h earned").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
         composeRule.onNodeWithText("January 2027").assertIsDisplayed()
-        composeRule.onNodeWithText("90 h").assertIsDisplayed()
+        composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
     }
 }
 
@@ -107,7 +107,7 @@ class CalendarMarkerFlagsTest : CalendarUiTestBase() {
             .onNodeWithContentDescription("Thursday, January 1, 2026")
             .assertIsDisplayed()
         composeRule
-            .onNodeWithContentDescription("Saturday, January 24, 2026. Pay-period end, Period 1. 6 hours annual leave earned. 4 hours sick leave earned")
+            .onNodeWithContentDescription("Saturday, January 24, 2026. Pay-period end, Period 1. 6.00 hours annual leave earned. 4.00 hours sick leave earned")
             .assertIsDisplayed()
     }
 }
@@ -128,7 +128,7 @@ class CalendarPickerFlagsTest : CalendarUiTestBase() {
         // The main Calendar hides the period-end marker on Jan 24.
         composeRule
             .onNodeWithContentDescription(
-                "Saturday, January 24, 2026. 6 hours annual leave earned. 4 hours sick leave earned",
+                "Saturday, January 24, 2026. 6.00 hours annual leave earned. 4.00 hours sick leave earned",
             )
             .assertIsDisplayed()
         // The balance picker still announces it.
