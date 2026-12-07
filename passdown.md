@@ -1,5 +1,16 @@
 # Use or Lose Android planning passdown
 
+## CI now runs on every push to issue branches (#27, December 7, 2026)
+
+After PR #24 opened red (the branch push carried no CI signal and the
+local check could not see the CI-only environment assumption), the owner
+chose to extend push-triggered CI: `ci.yml` and `android-ci.yml` now run
+on `push: branches: [master, 'issue/**']` in addition to pull requests
+(android-ci keeps its `paths` filters). New rule recorded in `AGENTS.md`:
+the bot waits for the push checks to go green before opening the PR and
+never opens a PR with a red required check; red push builds are fixed on
+the branch before the PR exists. Merge still requires master's required
+checks plus the owner's approving review.
 ## PR #24 CI failure fix: CLI-surface tests resolve entry points from the interpreter (December 7, 2026)
 
 `tests/test_report_cli_surface.py` hard-coded `REPO/.venv/bin` for the

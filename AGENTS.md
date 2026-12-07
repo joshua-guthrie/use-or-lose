@@ -11,6 +11,12 @@
 - Workflow: issue → `issue/NNN-slug` branch → PR authored by the bot → CI
   status checks green → owner approval → owner merge. The bot never pushes to
   `master` directly and never merges.
+- CI runs on every push to `master` and `issue/**` branches (the `ci.yml`
+  and `android-ci.yml` push triggers), not only on pull requests. The bot
+  must wait for the push checks to go green before opening the PR, and must
+  not open a PR while any required check is red. A red push build is fixed
+  on the branch before the PR exists. (Owner decision, December 7, 2026,
+  after PR #24 opened red because branch pushes carried no CI signal.)
 - The bot's issue and PR comments are the AI's channel; the owner replies in
   the issue, on the PR, or in chat.
 - Releases are owner-only by rule: the Distribution workflow is dispatched
