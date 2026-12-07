@@ -1,5 +1,30 @@
 # Use or Lose Android planning passdown
 
+## Row 8 kickoff: approved spec folded, regression baselines begun (December 7, 2026)
+
+The owner approved the one-renderer specification on #16 ("yes, and the
+same thing for the image creation"), cross-approving Row 8 (#5): one
+pure-stdlib renderer under `src/useorlose/` emits the chart PNGs and the
+**US Letter** Calendar PDF; the PDF is CLI-generated (`calendar-pdf`, TBD
+surface); desktop Save/Print uses the generated file (Qt QPrinter path
+retired); Android shares the same bytes; wiki corrected at cutover. The
+planner's patch plan folded all of this into the row-8 brief, the
+acceptance cases (T-CAL-SHARE-01, T-REP-MONTH-01, T-REP-SHARE-01) and the
+menu/PDF chapters, plus a four-net regression strategy (golden captures,
+definition equivalence, CLI-surface contract, Android byte parity).
+
+First net landed on `issue/5-analytics-reports-charts-share`:
+`tests/test_charting_baseline.py` (27 cases) and
+`tests/test_usage_and_sick_baseline.py` (10 cases) pin today's value
+layer — tick rounding (including the 240→250 and 100.5→100 quirks),
+date mapping, format_hours without suffix, canonical balance points,
+ChartDimensions scaling, pixel transforms, cumulative-usage daily series
+and planned-row warnings — captured from the current implementation
+before any renderer change. Next: the planner's
+`tools/capture_report_baselines.py` golden captures and the remaining
+baseline families.
+
+
 ## Issue #3 · Wiki user manuals replace bundled Help (December 6, 2026)
 
 Owner directive: drop the offline bundled Help entirely and open the online
