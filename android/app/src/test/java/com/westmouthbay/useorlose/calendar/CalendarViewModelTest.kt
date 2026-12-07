@@ -332,6 +332,7 @@ class CalendarViewModelTest {
             override suspend fun restorePreview(
                 snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
                 defaultZoneId: String?,
+            basisResolutions: Map<Int, String>,
             ): RestoreSummary {
                 assertNull(snapshot)
                 assertEquals("archive-bytes", archiveIdentity)
@@ -341,6 +342,7 @@ class CalendarViewModelTest {
             override suspend fun restoreApply(
                 snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
                 defaultZoneId: String?,
+            basisResolutions: Map<Int, String>,
             ): RestoreSummary = restorePlan(snapshot, mode, archiveIdentity, files)
         }
         val vm = RestoreViewModel(maintenance, store, CoroutineScope(Dispatchers.Unconfined + SupervisorJob()))
@@ -382,12 +384,14 @@ class CalendarViewModelTest {
             override suspend fun restorePreview(
                 snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
                 defaultZoneId: String?,
+            basisResolutions: Map<Int, String>,
             ): RestoreSummary = restorePlan(snapshot, mode, archiveIdentity, mapOf("config.json" to plannedConfig))
                 .copy(files = emptyMap())
 
             override suspend fun restoreApply(
                 snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
                 defaultZoneId: String?,
+            basisResolutions: Map<Int, String>,
             ): RestoreSummary {
                 if (holdApply) {
                     holdApply = false
@@ -443,11 +447,13 @@ class CalendarViewModelTest {
             override suspend fun restorePreview(
                 snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
                 defaultZoneId: String?,
+            basisResolutions: Map<Int, String>,
             ): RestoreSummary = restorePlan(snapshot, mode, archiveIdentity, writes).copy(files = emptyMap())
 
             override suspend fun restoreApply(
                 snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String,
                 defaultZoneId: String?,
+            basisResolutions: Map<Int, String>,
             ): RestoreSummary = restorePlan(snapshot, mode, archiveIdentity, writes)
         }
         for (afterPointer in listOf(false, true)) {
@@ -540,6 +546,7 @@ class CalendarViewModelTest {
             mode: String,
             archiveIdentity: String,
             defaultZoneId: String?,
+            basisResolutions: Map<Int, String>,
         ): com.westmouthbay.useorlose.core.RestoreSummary = com.westmouthbay.useorlose.core.RestoreSummary(
             status = "ready", mode = mode, token = "t", writesFingerprint = "w", affectedYears = emptyList(),
             changes = emptyList(), warnings = emptyList(), conflicts = emptyList(), files = emptyMap(),
@@ -554,6 +561,7 @@ class CalendarViewModelTest {
             mode: String,
             archiveIdentity: String,
             defaultZoneId: String?,
+            basisResolutions: Map<Int, String>,
         ): com.westmouthbay.useorlose.core.RestoreSummary = com.westmouthbay.useorlose.core.RestoreSummary(
             status = "ready", mode = mode, token = "t", writesFingerprint = "w", affectedYears = emptyList(),
             changes = emptyList(), warnings = emptyList(), conflicts = emptyList(), files = emptyMap(),

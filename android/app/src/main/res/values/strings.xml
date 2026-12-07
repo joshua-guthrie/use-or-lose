@@ -486,4 +486,17 @@
     <string name="tab_reports">Reports</string>
     <string name="tab_settings">Settings</string>
     <string name="placeholder_coming_soon">Coming in a later build</string>
+    <string name="restore_decision_title">This year can\'t be merged as-is</string>
+    <string name="restore_decision_body">The backup\'s leave year %1$d uses a different basis than what is stored. Choose what to do with it.</string>
+    <string name="restore_decision_replace">Replace with this backup</string>
+    <string name="restore_decision_replace_body">Overwrite the stored year with the backup\'s version.</string>
+    <string name="restore_decision_merge">Merge backup\'s records</string>
+    <string name="restore_decision_merge_body">Keep the stored balances and rates; add the backup\'s new records.</string>
+    <string name="restore_decision_merge_unavailable">Records can\'t be merged because this backup uses different dates or pay periods.</string>
+    <string name="restore_decision_skip">Skip this year</string>
+    <string name="restore_decision_skip_body">Leave the stored year unchanged.</string>
+    <string name="restore_change_skipped">Skipped</string>
+    <string name="restore_replace_confirm_title">Replace leave year %1$s?</string>
+    <string name="restore_replace_confirm_body">This overwrites the stored year with the backup\'s version. Its balances and records will be replaced and can\'t be undone.</string>
+    <string name="restore_replace_confirm_replace">Replace</string>
 </resources>

@@ -47,10 +47,12 @@ class ShareLeaveYearViewModelTest {
 
         override suspend fun restorePreview(
             snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String, defaultZoneId: String?,
+            basisResolutions: Map<Int, String>,
         ): com.westmouthbay.useorlose.core.RestoreSummary = error("unused")
 
         override suspend fun restoreApply(
             snapshot: StorageSnapshot?, archiveText: String, mode: String, archiveIdentity: String, defaultZoneId: String?,
+            basisResolutions: Map<Int, String>,
         ): com.westmouthbay.useorlose.core.RestoreSummary = error("unused")
 
         override suspend fun repairPreview(snapshot: StorageSnapshot): MaintenanceResult = error("unused")
