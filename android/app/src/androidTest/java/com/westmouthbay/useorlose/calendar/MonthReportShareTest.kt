@@ -2,6 +2,7 @@ package com.westmouthbay.useorlose.calendar
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,6 +25,9 @@ class MonthReportShareTest : CalendarUiTestBase() {
     private fun openMonthReport() {
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_reports").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Monthly usage").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
         composeRule.onNodeWithTag("reports_month_report").performClick()
         composeRule.waitUntil(15_000) {
@@ -40,11 +44,11 @@ class MonthReportShareTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Jan 11 \u2192 Jan 24").assertIsDisplayed()
         composeRule.onNodeWithText("Payday Jan 30").assertIsDisplayed()
         // Annual 6 earned, 14 used, 92 at close.
-        composeRule.onNodeWithText("6 earned \u00b7 14 used \u00b7 92 at close", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("6.00 earned \u00b7 14.00 used \u00b7 92.00 at close", substring = true).assertIsDisplayed()
         // Today's balances 90 h annual, 20 h sick (scroll to the card).
         composeRule.onNodeWithTag("month_report_today").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("90 h").assertIsDisplayed()
-        composeRule.onNodeWithText("20 h").assertIsDisplayed()
+        composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
+        composeRule.onNodeWithText("20.00 h").assertIsDisplayed()
     }
 
     @Test

@@ -97,7 +97,7 @@ def test_month_command_emits_calendar_json(tmp_path: Path, capsys):
             "description": "Appointment",
         },
     ]
-    assert july_first["display_lines"] == ["Cr +3.0", "A -2.0"]
+    assert july_first["display_lines"] == ["Cr +3.00", "A -2.00"]
 
     assert len(result["days"]) == 35
     assert any(day["date"] == "2026-06-28" and not day["in_display_month"] for day in result["days"])

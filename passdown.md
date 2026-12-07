@@ -1,5 +1,23 @@
 # Use or Lose Android planning passdown
 
+## Issue #26 · Two decimal places everywhere; round-up that rounds up (December 7, 2026)
+
+Owner directives: every user-facing hour shows two decimal places
+("100.00", "2.50", "0.75"); the chart round-up helpers actually round up
+(fractional values no longer floor: 100.5 → 110); at least two decimals
+supported behind the scenes (no integer truncation; the time increment
+remains a configurable float, 0.25 is only the default). Changed:
+charting round_up helpers (ceiling-to-multiple), charting.format_hours,
+the balance/comparison y-axis labels, read_api display lines
+("A -2.00"), the month graphic _fmt, and Android
+BalancePresentation.formatHours/formatDisplayLine. The fixture month
+golden and the 21 capture artifacts were regenerated; 64+ Android test
+literals, content descriptions and grid lines updated. Gates: desktop
+1,378/3; Android 141 JVM + lint; connected sweeps green except the
+documented environment-blocked popup test. Branch stacks on
+`issue/5-analytics-reports-charts-share` (PR #24 must merge first).
+
+
 ## Row 8 kickoff: approved spec folded, regression baselines begun (December 7, 2026)
 
 The owner approved the one-renderer specification on #16 ("yes, and the

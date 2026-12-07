@@ -25,7 +25,7 @@ class ExpirationsTerminologyTest : CalendarUiTestBase() {
 
     override fun fixtureAssets(): List<String> = CalendarDeveloperConfig.calendarFixtureAssets
 
-    override fun fixtureBalanceText(): String = "90 h"
+    override fun fixtureBalanceText(): String = "90.00 h"
 
     private fun overlayPplGrant() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

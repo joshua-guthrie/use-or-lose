@@ -388,7 +388,7 @@ def render_balance_chart(
     for y_value in y_labels:
         y = round(y_to_px(Decimal(y_value), dims))
         draw.line((dims.plot_left, y, dims.plot_right, y), fill=GRID_MAJOR, width=2)
-        label = str(y_value)
+        label = f"{y_value:.2f}"
         box = draw.textbbox((0, 0), label, font=tick_font)
         draw.text(
             (dims.plot_left - 22 - (box[2] - box[0]), y - (box[3] - box[1]) / 2 - 2),
@@ -502,7 +502,7 @@ def render_comparison_chart(
     for y_value in y_labels:
         y = round(y_to_px(Decimal(y_value), dims))
         draw.line((dims.plot_left, y, dims.plot_right, y), fill=GRID_MAJOR, width=2)
-        label = str(y_value)
+        label = f"{y_value:.2f}"
         box = draw.textbbox((0, 0), label, font=tick_font)
         draw.text(
             (dims.plot_left - 22 - (box[2] - box[0]), y - (box[3] - box[1]) / 2 - 2),

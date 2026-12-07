@@ -152,7 +152,7 @@ def test_render_svg_omits_private_transaction_fields_and_zero_values():
 
     assert "Use or Lose Month Report - July 2026" in svg
     assert ">A<" in svg
-    assert ">-2<" in svg
+    assert ">-2.00<" in svg
     assert "Private appointment" not in svg
     assert "20260701-001" not in svg
     assert "manual" not in svg
@@ -245,8 +245,8 @@ def test_render_svg_shows_year_end_use_or_lose_when_annual_exceeds_carryover():
 
     assert ">End of Year Use or Loose<" in svg
     assert ">Annual<" in svg
-    assert ">300<" in svg
-    assert ">60<" in svg
+    assert ">300.00<" in svg
+    assert ">60.00<" in svg
 
 
 def test_render_svg_shows_decimal_use_or_lose_from_issue_30_backup():
