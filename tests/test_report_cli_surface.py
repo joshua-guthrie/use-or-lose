@@ -7,14 +7,23 @@ re-spell any of them. These tests drive each installed entry point's
 """
 
 import os
+import shutil
 import subprocess
+import sysconfig
 from pathlib import Path
 
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
-VENV_BIN = REPO / ".venv" / "bin"
-ENV = {"PATH": f"{VENV_BIN}:{os.environ['PATH']}", "QT_QPA_PLATFORM": "offscreen"}
+# Console scripts are installed next to the interpreter that installed the
+# package: a developer venv's bin/, or the runner Python's bin/Scripts on CI
+# (the CI workflow does `pip install -e ".[dev]"` without creating a repo
+# .venv). Resolve from sysconfig instead of hard-coding a local venv path.
+SCRIPTS_DIR = Path(sysconfig.get_path("scripts"))
+ENV = {
+    "PATH": os.pathsep.join((str(SCRIPTS_DIR), os.environ.get("PATH", ""))),
+    "QT_QPA_PLATFORM": "offscreen",
+}
 
 BALANCE_COMMANDS = [
     "AnnualLeaveChartForTheYear",
@@ -36,9 +45,20 @@ COMPARISON_COMMANDS = [
 ]
 
 
+def _command_path(command: str) -> Path:
+    found = shutil.which(command, path=str(SCRIPTS_DIR))
+    if found is None:
+        raise AssertionError(
+            f"console script {command!r} not found in {SCRIPTS_DIR}. "
+            "Install the package (`pip install -e '.[dev]'`) with the same "
+            "interpreter that runs pytest."
+        )
+    return Path(found)
+
+
 def _help(command: str) -> str:
     result = subprocess.run(
-        [str(VENV_BIN / command), "--help"],
+        [str(_command_path(command)), "--help"],
         cwd=REPO,
         env=ENV,
         capture_output=True,

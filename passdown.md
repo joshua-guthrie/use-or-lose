@@ -17,6 +17,22 @@ literals, content descriptions and grid lines updated. Gates: desktop
 documented environment-blocked popup test. Branch stacks on
 `issue/5-analytics-reports-charts-share` (PR #24 must merge first).
 
+## PR #24 CI failure fix: CLI-surface tests resolve entry points from the interpreter (December 7, 2026)
+
+`tests/test_report_cli_surface.py` hard-coded `REPO/.venv/bin` for the
+companion console scripts. That path only exists in a developer venv; the
+CI workflow installs `-e ".[dev]"` into the runner Python, so all 14
+CLI-surface cases failed on both `tests (ubuntu-latest)` and
+`tests (windows-latest)` (FileNotFoundError on Windows, missing script on
+Linux) while the local `make check` stayed green — the local check cannot
+see CI-only environment assumptions. The tests now resolve the scripts
+directory with `sysconfig.get_path("scripts")` and look each command up
+with `shutil.which` (PATHEXT-aware for the Windows `.exe` launchers),
+failing with a clear install message when a script is missing. Verified in
+a fresh venv outside the repo that mirrors the CI install layout:
+full `make check` — 1,378 passed / 3 skipped. Reminder: any test that
+spawns an installed entry point must resolve it from the running
+interpreter, never from a repo-relative `.venv`.
 
 ## Row 8 kickoff: approved spec folded, regression baselines begun (December 7, 2026)
 
