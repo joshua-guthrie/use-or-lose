@@ -1,5 +1,17 @@
 # Use or Lose Android planning passdown
 
+## CI now runs on every push to issue branches (#27, December 7, 2026)
+
+After PR #24 opened red (the branch push carried no CI signal and the
+local check could not see the CI-only environment assumption), the owner
+chose to extend push-triggered CI: `ci.yml` and `android-ci.yml` now run
+on `push: branches: [master, 'issue/**']` in addition to pull requests
+(android-ci keeps its `paths` filters). New rule recorded in `AGENTS.md`:
+the bot waits for the push checks to go green before opening the PR and
+never opens a PR with a red required check; red push builds are fixed on
+the branch before the PR exists. Merge still requires master's required
+checks plus the owner's approving review.
+
 ## Issue #3 · Wiki user manuals replace bundled Help (December 6, 2026)
 
 Owner directive: drop the offline bundled Help entirely and open the online
