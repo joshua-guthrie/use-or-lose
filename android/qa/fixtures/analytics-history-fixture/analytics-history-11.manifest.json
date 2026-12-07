@@ -1,0 +1,37 @@
+{
+  "description": "T-REP-HISTORY-01 analytics history, 11 months (94 h total).",
+  "desktop_reference": {
+    "published_release": {
+      "source_commit": "97d10bc97f7e69647e57b56e39ed52fc8cd1f893",
+      "version": "1.1.1"
+    },
+    "source_archive_sha256": "b2d5938abf66dded6e8709088c8ff33a07c4c46d85f06631ffe62575604394a6",
+    "source_import": "src/useorlose/__init__.py",
+    "source_revision": "f9a0814d759835b45ffef1e670de2f4b2beeadd5"
+  },
+  "fixture_id": "analytics-history-11",
+  "frozen_local_date": "2026-01-16",
+  "generated_by": "android/qa/fixtures/build_calendar_fixture.py",
+  "generator_environment": {
+    "holidays": "0.98",
+    "python": "3.13.7"
+  },
+  "generator_sha256": "a8b349b4c3437cf307cd699d95168d7bfa6c16d4a91e5aff8b9d4dfeb762fd88",
+  "generator_source_revision": "f9a0814d759835b45ffef1e670de2f4b2beeadd5",
+  "schema_version": 1,
+  "store": {
+    "files": {
+      "config.json": "af661f09d1e11368202bd278d6538fe9f609959db63649f02c4d32fb92302aaf",
+      "holiday_cache/federal_holidays_2026.json": "f252e13278065cf60000966accddc8d567e138448924862030545eb9458f5341",
+      "leave_years/2026.json": "b242980a36b5c46fa37d1fef82d44588120067046fbfafa37a9024c71c5035a6"
+    },
+    "notes": [
+      "Manual transaction and holiday-cache timestamps are normalized to the frozen local date.",
+      "Automatic accrual rows keep their date-derived audit timestamps.",
+      "Local lock files and backup directories are excluded."
+    ],
+    "path": "android/qa/fixtures/analytics-history-fixture/analytics-history-11",
+    "tree_digest": "cf4c48f63ef63a2688690e033a0facb572caa5dc0e0a52556c0a59bb61492ab0"
+  },
+  "timezone": "America/New_York"
+}

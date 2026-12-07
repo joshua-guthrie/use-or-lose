@@ -33,6 +33,14 @@ CARRYOVER_FIXTURE_ID = "carryover-2026"
 CARRYOVER_FIXTURE_DIR = QA / "fixtures" / "carryover-fixture" / CARRYOVER_FIXTURE_ID
 MARKER_FIXTURE_ID = "calendar-markers"
 MARKER_FIXTURE_DIR = QA / "fixtures" / "marker-fixture" / MARKER_FIXTURE_ID
+ANALYTICS_HISTORY_ID = "analytics-history"
+ANALYTICS_HISTORY_DIR = QA / "fixtures" / "analytics-history-fixture" / ANALYTICS_HISTORY_ID
+
+
+def analytics_history_dir(months: int) -> Path:
+    return QA / "fixtures" / "analytics-history-fixture" / f"analytics-history-{months}"
+YOY_ID = "yoy-comparison"
+YOY_DIR = QA / "fixtures" / "yoy-fixture" / YOY_ID
 FROZEN_DATE = "2026-01-16"
 TIMEZONE = "America/New_York"
 NORMALIZED_TIMESTAMP = "2026-01-16T00:00:00"
@@ -288,6 +296,122 @@ def build_history_store(oracle: Oracle, data_dir: Path) -> None:
         "approved",
         data_dir=data_dir,
     )
+
+
+# Monthly annual-used hours for T-REP-HISTORY-01 (Jan..Nov); three fixture
+# variants take the first 1, 6, or 11 months (totals 10, 52, 94 h).
+ANALYTICS_HISTORY_MONTHS = [10, 8, 0, 16, 6, 12, 4, 10, 8, 14, 6]
+
+
+def build_analytics_history_store(oracle: Oracle, data_dir: Path, months: int) -> None:
+    """The T-REP-HISTORY-01 fixture: approved annual use in the first
+    ``months`` months of 2026 (8 h on the 13th, remainder on the 20th),
+    on the standard 26-period schedule. Zero months get no rows."""
+    run_cli(
+        oracle,
+        "init",
+        "--year",
+        "2026",
+        "--leave-year-start",
+        "2026-01-11",
+        "--pay-periods",
+        "26",
+        "--annual-accrual",
+        "6",
+        "--annual-start",
+        "100",
+        "--sick-start",
+        "20",
+        data_dir=data_dir,
+    )
+    for index in range(months):
+        hours = ANALYTICS_HISTORY_MONTHS[index]
+        if hours == 0:
+            continue
+        month = index + 1
+        first, remainder = min(hours, 8), max(hours - 8, 0)
+        run_cli(
+            oracle,
+            "add",
+            "--year",
+            "2026",
+            "--date",
+            f"2026-{month:02d}-13",
+            "--category",
+            "annual",
+            "--used",
+            str(first),
+            "--status",
+            "approved",
+            data_dir=data_dir,
+        )
+        if remainder:
+            run_cli(
+                oracle,
+                "add",
+                "--year",
+                "2026",
+                "--date",
+                f"2026-{month:02d}-20",
+                "--category",
+                "annual",
+                "--used",
+                str(remainder),
+                "--status",
+                "approved",
+                data_dir=data_dir,
+            )
+
+
+def build_yoy_store(oracle: Oracle, data_dir: Path) -> None:
+    """The T-REP-YOY-01 fixture: 2024 annual opening 20 h and 2025 opening
+    30 h, zero accrual, 1 h use on 2024-02-29 and 2 h on 2025-02-28."""
+    run_cli(
+        oracle,
+        "init",
+        "--year",
+        "2024",
+        "--leave-year-start",
+        "2024-01-14",
+        "--pay-periods",
+        "26",
+        "--annual-accrual",
+        "0",
+        "--annual-start",
+        "20",
+        data_dir=data_dir,
+    )
+    run_cli(
+        oracle,
+        "init",
+        "--year",
+        "2025",
+        "--leave-year-start",
+        "2025-01-12",
+        "--pay-periods",
+        "26",
+        "--annual-accrual",
+        "0",
+        "--annual-start",
+        "30",
+        data_dir=data_dir,
+    )
+    for year, day, hours in (("2024", "2024-02-29", "1"), ("2025", "2025-02-28", "2")):
+        run_cli(
+            oracle,
+            "add",
+            "--year",
+            year,
+            "--date",
+            day,
+            "--category",
+            "annual",
+            "--used",
+            hours,
+            "--status",
+            "approved",
+            data_dir=data_dir,
+        )
 
 
 def normalize_store(data_dir: Path, names: tuple[str, ...]) -> None:
@@ -639,6 +763,26 @@ def main() -> None:
             FIXTURE_DIR,
             "Pinned synthetic Calendar balance fixture for Android bridge, core and store milestones.",
         ),
+        "analytics-history-1": (
+            lambda oracle, d: build_analytics_history_store(oracle, d, 1),
+            analytics_history_dir(1),
+            "T-REP-HISTORY-01 analytics history, 1 month (10 h total).",
+        ),
+        "analytics-history-6": (
+            lambda oracle, d: build_analytics_history_store(oracle, d, 6),
+            analytics_history_dir(6),
+            "T-REP-HISTORY-01 analytics history, 6 months (52 h total).",
+        ),
+        "analytics-history-11": (
+            lambda oracle, d: build_analytics_history_store(oracle, d, 11),
+            analytics_history_dir(11),
+            "T-REP-HISTORY-01 analytics history, 11 months (94 h total).",
+        ),
+        "yoy": (
+            build_yoy_store,
+            YOY_DIR,
+            "T-REP-YOY-01 year-over-year fixture: 2024 opening 20 h, 2025 opening 30 h.",
+        ),
         "carryover": (
             build_carryover_store,
             CARRYOVER_FIXTURE_DIR,
@@ -676,7 +820,19 @@ def main() -> None:
             build, fixture_dir, description = fixtures[target]
             store = work / target
             build(oracle, store)
-            names = (*STORED_FILES, "leave_years/2027.json") if target == "history" else STORED_FILES
+            names = (
+                (*STORED_FILES, "leave_years/2027.json")
+                if target == "history"
+                else (
+                    (
+                        "config.json",
+                        "leave_years/2024.json",
+                        "leave_years/2025.json",
+                    )
+                    if target == "yoy"
+                    else STORED_FILES
+                )
+            )
             normalize_store(store, names)
             copy_store(store, output / fixture_dir, names)
             cases = write_goldens(oracle, store, output / GOLDEN_DIR) if target == "calendar" else None
