@@ -30,7 +30,7 @@ class MaintenanceFlowTest : CalendarUiTestBase() {
 
     override fun assetPrefix(): String = CalendarDeveloperConfig.HISTORY_FIXTURE_PREFIX
 
-    override fun fixtureBalanceText(): String = "100 h"
+    override fun fixtureBalanceText(): String = "100.00 h"
 
     @Test
     fun staleCarryoverWarningKeepsTheYearAsIs() {
@@ -146,7 +146,7 @@ class MaintenanceFlowTest : CalendarUiTestBase() {
         }
         composeRule.onNodeWithTag("maintenance_apply").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("88.5 h").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("88.50 h").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -172,7 +172,7 @@ class MaintenanceVisualCaptureTest : CalendarUiTestBase() {
 
     override fun assetPrefix(): String = CalendarDeveloperConfig.HISTORY_FIXTURE_PREFIX
 
-    override fun fixtureBalanceText(): String = "100 h"
+    override fun fixtureBalanceText(): String = "100.00 h"
 
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test

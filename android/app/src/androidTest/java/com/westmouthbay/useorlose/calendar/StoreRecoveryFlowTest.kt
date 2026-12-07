@@ -60,9 +60,9 @@ class StoreRecoveryFlowTest {
         waitFor("calendar_screen")
         composeRule.onNodeWithTag("store_recovery").assertDoesNotExist()
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodes(androidx.compose.ui.test.hasText("90 h")).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("90.00 h")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("20 h").assertIsDisplayed()
+        composeRule.onNodeWithText("20.00 h").assertIsDisplayed()
         assertEquals(first, (runBlocking { store.open() } as OpenResult.Ready).snapshot.generationId)
         assertEquals(true, damaged.isDirectory)
     }

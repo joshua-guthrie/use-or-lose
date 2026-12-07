@@ -26,7 +26,7 @@ class CarryoverFlowTest : CalendarUiTestBase() {
 
     override fun fixtureAssets(): List<String> = CalendarDeveloperConfig.carryoverFixtureAssets
 
-    override fun fixtureBalanceText(): String = "280 h"
+    override fun fixtureBalanceText(): String = "280.00 h"
 
     override fun assetPrefix(): String = CalendarDeveloperConfig.CARRYOVER_FIXTURE_PREFIX
 
@@ -76,12 +76,12 @@ class CarryoverFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Annual leave starting balance").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("240 h").assertIsDisplayed()
-        composeRule.onNodeWithText("600 h").assertIsDisplayed()
-        composeRule.onNodeWithText("24 h").assertIsDisplayed()
+        composeRule.onNodeWithText("240.00 h").assertIsDisplayed()
+        composeRule.onNodeWithText("600.00 h").assertIsDisplayed()
+        composeRule.onNodeWithText("24.00 h").assertIsDisplayed()
         composeRule.onNodeWithText("exceed the configured limits.", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Annual leave 40 h", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Credit hours 6 h", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Annual leave 40.00 h", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Credit hours 6.00 h", substring = true).assertIsDisplayed()
 
         // The lots detail expands and reports no expiring lots.
         composeRule.onNodeWithTag("carryover_lots").performScrollTo().performClick()
@@ -121,7 +121,7 @@ class CarryoverVisualCaptureTest : CalendarUiTestBase() {
 
     override fun assetPrefix(): String = CalendarDeveloperConfig.CARRYOVER_FIXTURE_PREFIX
 
-    override fun fixtureBalanceText(): String = "280 h"
+    override fun fixtureBalanceText(): String = "280.00 h"
 
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test

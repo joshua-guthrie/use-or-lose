@@ -88,7 +88,7 @@ abstract class CalendarUiTestBase {
     }
 
     /** The balance-card figure the fixture renders once loaded. */
-    protected open fun fixtureBalanceText(): String = "90 h"
+    protected open fun fixtureBalanceText(): String = "90.00 h"
 
     /** Wait until the Calendar balance card has loaded the fixture values. */
     protected open fun waitForBalanceCard() {

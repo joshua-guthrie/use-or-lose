@@ -65,6 +65,9 @@ class YearOverYearTest : CalendarUiTestBase() {
         setAppContent()
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_reports").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Monthly usage").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
         composeRule.onNodeWithTag("reports_yoy").performClick()
         // The default comparison is Feb 29 on annual.
@@ -73,14 +76,14 @@ class YearOverYearTest : CalendarUiTestBase() {
         }
         composeRule.onNodeWithTag("yoy_row_2024").performScrollTo()
         composeRule.waitUntil(30_000) {
-            composeRule.onAllNodesWithText("19 h", substring = true).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("19.00 h", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("19 h", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("19.00 h", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("yoy_row_2025").performScrollTo()
         composeRule.waitUntil(30_000) {
-            composeRule.onAllNodesWithText("28 h", substring = true).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("28.00 h", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("28 h", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("28.00 h", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -88,6 +91,9 @@ class YearOverYearTest : CalendarUiTestBase() {
         setAppContent()
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_reports").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Monthly usage").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
         composeRule.onNodeWithTag("reports_yoy").performClick()
         composeRule.waitUntil(15_000) {
@@ -101,9 +107,9 @@ class YearOverYearTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Sick leave").performClick()
         // Sick has zero opening and zero use in both years: 0 h rows.
         composeRule.waitUntil(30_000) {
-            composeRule.onAllNodesWithText("2024 \u00b7 2024-02-29 \u00b7 0 h", substring = true)
+            composeRule.onAllNodesWithText("2024 \u00b7 2024-02-29 \u00b7 0.00 h", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("2024 \u00b7 2024-02-29 \u00b7 0 h", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("2024 \u00b7 2024-02-29 \u00b7 0.00 h", substring = true).assertIsDisplayed()
     }
 }

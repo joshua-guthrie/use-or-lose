@@ -31,9 +31,9 @@ class BalanceScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("As of today \u00b7 January 16, 2026").assertIsDisplayed()
         composeRule.onNodeWithText("2 balances").assertIsDisplayed()
         composeRule.onNodeWithText("Annual leave").assertIsDisplayed()
-        composeRule.onNodeWithText("90 h").assertIsDisplayed()
+        composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
         composeRule.onNodeWithText("Sick leave").assertIsDisplayed()
-        composeRule.onNodeWithText("20 h").assertIsDisplayed()
+        composeRule.onNodeWithText("20.00 h").assertIsDisplayed()
         composeRule.onNodeWithText("Back to Calendar").performClick()
         composeRule.onNodeWithText("As of today \u00b7 Jan 16, 2026").assertIsDisplayed()
     }
@@ -56,8 +56,8 @@ class BalanceScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Show January 24").performClick()
 
         composeRule.onNodeWithText("Projected balance \u00b7 Saturday, Jan 24, 2026").assertIsDisplayed()
-        composeRule.onNodeWithText("92 h").assertIsDisplayed()
-        composeRule.onNodeWithText("24 h").assertIsDisplayed()
+        composeRule.onNodeWithText("92.00 h").assertIsDisplayed()
+        composeRule.onNodeWithText("24.00 h").assertIsDisplayed()
 
         // The cutoff is a period end: the collapsed card expands to the
         // period detail with the closing totals.
@@ -81,7 +81,7 @@ class BalanceScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Cancel").performClick()
         // Back on Balances & date with the committed Today cutoff intact.
         composeRule.onNodeWithText("As of today \u00b7 January 16, 2026").assertIsDisplayed()
-        composeRule.onNodeWithText("90 h").assertIsDisplayed()
+        composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
     }
 
     @Test
@@ -93,8 +93,8 @@ class BalanceScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("balance_picker_day_2026-01-13").performClick()
         composeRule.onNodeWithText("Show January 13").performClick()
         composeRule.onNodeWithText("As of Tuesday, January 13, 2026").assertIsDisplayed()
-        composeRule.onNodeWithText("92 h").assertIsDisplayed()
-        composeRule.onNodeWithText("20 h").assertIsDisplayed()
+        composeRule.onNodeWithText("92.00 h").assertIsDisplayed()
+        composeRule.onNodeWithText("20.00 h").assertIsDisplayed()
         composeRule
             .onAllNodesWithText("Projected balance", substring = true)
             .fetchSemanticsNodes().isEmpty()
@@ -111,7 +111,7 @@ class BalanceScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Projected balance \u00b7 Thursday, Jan 22, 2026").assertIsDisplayed()
         composeRule.onNodeWithText("Includes dated leave and accruals through January 22.")
             .assertIsDisplayed()
-        composeRule.onNodeWithText("86 h").assertIsDisplayed()
+        composeRule.onNodeWithText("86.00 h").assertIsDisplayed()
     }
 
     @Test

@@ -24,7 +24,7 @@ import org.junit.Test
 
 /**
  * T-CAL-TX-01 on the Editable fixture: correct the 1 h annual row by its
- * descriptive activity (89 h → 88 h with the id surviving and the other 2 h
+ * descriptive activity (89.00 h → 88.00 h with the id surviving and the other 2.00 h
  * row untouched), then delete it after reviewing the two projected balances
  * (90 h as of the entry date and 239 h at the stored year end). The
  * out-of-year rejection assertions ride with the R3 core validation change.
@@ -35,7 +35,7 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
 
     override fun assetPrefix(): String = CalendarDeveloperConfig.EDITABLE_FIXTURE_PREFIX
 
-    override fun fixtureBalanceText(): String = "89 h"
+    override fun fixtureBalanceText(): String = "89.00 h"
 
     private fun openHistory() {
         composeRule.onNodeWithTag("calendar_menu_button").performClick()
@@ -63,7 +63,7 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         }
 
         // Choose the 1 h row by its descriptive activity and correct it to 2 h.
-        composeRule.onAllNodesWithText("1 h used").onFirst().performClick()
+        composeRule.onAllNodesWithText("1.00 h used").onFirst().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("Transaction details").fetchSemanticsNodes().isNotEmpty()
         }
@@ -73,7 +73,7 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("history_reason").performTextInput("Payroll review")
         composeRule.onNodeWithTag("history_save_correction").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("88 h").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("88.00 h").fetchSemanticsNodes().isNotEmpty()
         }
 
         // The id survived with the corrected values; the other 2 h row is untouched.
@@ -97,7 +97,7 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("history_row_2026-01-16_annual_used")).fetchSemanticsNodes().size >= 2
         }
-        composeRule.onAllNodesWithText("2 h used").get(1).performClick()
+        composeRule.onAllNodesWithText("2.00 h used").get(1).performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("Transaction details").fetchSemanticsNodes().isNotEmpty()
         }
@@ -112,12 +112,12 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         }
         composeRule.onNodeWithTag("history_delete_balance_on_entry_date").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("history_delete_balance_year_end").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("90 h", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("239 h", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("90.00 h", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("239.00 h", substring = true).assertIsDisplayed()
 
         composeRule.onNodeWithTag("history_delete").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("90 h").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("90.00 h").fetchSemanticsNodes().isNotEmpty()
         }
 
         // Only the chosen row was removed.
@@ -137,7 +137,7 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("history_row_2026-01-16_annual_used")).fetchSemanticsNodes().size >= 2
         }
-        composeRule.onAllNodesWithText("1 h used").onFirst().performClick()
+        composeRule.onAllNodesWithText("1.00 h used").onFirst().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("Transaction details").fetchSemanticsNodes().isNotEmpty()
         }
@@ -151,7 +151,7 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("history_save_correction").performScrollTo().performClick()
         // The corrected row moves off the Jan 16 cutoff: 89 h + 1 h = 90 h.
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("90 h").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("90.00 h").fetchSemanticsNodes().isNotEmpty()
         }
 
         val ledger = storedLedger()
@@ -172,7 +172,7 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("history_row_2026-01-16_annual_used")).fetchSemanticsNodes().size >= 2
         }
-        composeRule.onAllNodesWithText("1 h used").onFirst().performClick()
+        composeRule.onAllNodesWithText("1.00 h used").onFirst().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("Transaction details").fetchSemanticsNodes().isNotEmpty()
         }
@@ -227,7 +227,7 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("history_row_2026-01-16_annual_used")).fetchSemanticsNodes().size >= 2
         }
-        composeRule.onAllNodesWithText("1 h used").onFirst().performClick()
+        composeRule.onAllNodesWithText("1.00 h used").onFirst().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("Transaction details").fetchSemanticsNodes().isNotEmpty()
         }
@@ -240,7 +240,7 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("history_save_correction").performScrollTo().performClick()
         // The moved row leaves the frozen Jan 16 cutoff: 89 h + 1 h = 90 h.
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("90 h").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("90.00 h").fetchSemanticsNodes().isNotEmpty()
         }
 
         val ledger = storedLedger()

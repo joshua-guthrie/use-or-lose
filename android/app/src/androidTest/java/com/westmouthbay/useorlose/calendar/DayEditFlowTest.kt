@@ -36,7 +36,7 @@ class DayEditFlowTest : CalendarUiTestBase() {
 
     override fun assetPrefix(): String = CalendarDeveloperConfig.EDITABLE_FIXTURE_PREFIX
 
-    override fun fixtureBalanceText(): String = "89 h"
+    override fun fixtureBalanceText(): String = "89.00 h"
 
     private fun openDay(date: LocalDate) {
         composeRule.onNodeWithTag("calendar_day_$date").performClick()
@@ -64,7 +64,7 @@ class DayEditFlowTest : CalendarUiTestBase() {
     @Test
     fun addEntryOffersSickLeaveOnAnEmptyDayAndAnAnnualOnlyDay() {
         setAppContent()
-        waitForBalance("89 h")
+        waitForBalance("89.00 h")
         val dates = listOf(LocalDate.parse("2026-01-18"), LocalDate.parse("2026-01-13"))
         for (date in dates) {
             openDay(date)
@@ -119,7 +119,7 @@ class DayEditFlowTest : CalendarUiTestBase() {
     @Test
     fun editDayReplacesOnlyTheReviewedGroupAndSaves() {
         setAppContent()
-        waitForBalance("89 h")
+        waitForBalance("89.00 h")
         openDay(LocalDate.parse("2026-01-16"))
 
         openEditForm()
@@ -135,20 +135,20 @@ class DayEditFlowTest : CalendarUiTestBase() {
             composeRule.onAllNodesWithText("Replace 2 entries.", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("3 h → 3.5 h", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("3.00 h → 3.50 h", substring = true).performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("day_edit_save").performScrollTo().performClick()
 
         // Back on the Calendar, the balance reflects the saved edit.
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("88.5 h").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("88.50 h").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     @Test
     fun mixedReviewShowsDescriptiveRowsAndOpensChosenCorrection() {
         setAppContent()
-        waitForBalance("89 h")
+        waitForBalance("89.00 h")
         // A test-only generation: give one of the two annual-use rows a
         // different comment and add same-day protected activity.
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -223,7 +223,7 @@ class DayEditFlowTest : CalendarUiTestBase() {
     @Test
     fun backFromReviewPreservesTheDraft() {
         setAppContent()
-        waitForBalance("89 h")
+        waitForBalance("89.00 h")
         openDay(LocalDate.parse("2026-01-16"))
         openEditForm()
         composeRule.onNodeWithTag("day_edit_group").performClick()
@@ -246,7 +246,7 @@ class DayEditFlowTest : CalendarUiTestBase() {
     @Test
     fun uncoveredMonthOffersSetupAndThenOpensTheEditor() {
         setAppContent()
-        waitForBalance("89 h")
+        waitForBalance("89.00 h")
         // Browse to February 2027 through the month picker.
         composeRule.onNodeWithTag("calendar_month_selector").performClick()
         composeRule.onNodeWithText("2026").performClick()
@@ -308,7 +308,7 @@ class DayEditVisualCaptureTest : CalendarUiTestBase() {
 
     override fun assetPrefix(): String = CalendarDeveloperConfig.EDITABLE_FIXTURE_PREFIX
 
-    override fun fixtureBalanceText(): String = "89 h"
+    override fun fixtureBalanceText(): String = "89.00 h"
 
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test

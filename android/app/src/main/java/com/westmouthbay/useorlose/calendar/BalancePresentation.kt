@@ -164,12 +164,13 @@ object BalancePresentation {
         else -> status
     }
 
+    /** Two decimal places on every surface (owner directive, issue #26). */
     fun formatHours(hours: Double): String =
-        if (hours % 1.0 == 0.0) hours.toLong().toString() else hours.toString()
+        String.format(java.util.Locale.US, "%.2f", hours)
 
-    /** "A -2.0" → "A −2", matching the mockup's grid lines. */
+    /** "A -2.00" → "A −2.00", matching the two-decimal grid lines. */
     fun formatDisplayLine(line: String): String =
-        line.replace(Regex("\\.0$"), "").replace("-", "\u2212")
+        line.replace("-", "\u2212")
 
     /** The day-route value for one entry: "2 h used", "6 h earned". */
     fun entryValueText(context: Context, entry: DayEntry): String = when (entry.direction) {
