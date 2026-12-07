@@ -1,0 +1,376 @@
+{
+  "schema_version": 1,
+  "generator": "tools/capture_report_baselines.py",
+  "generator_sha256": "268ff79ee8e13a0af68eebf1acdb41d013a5b662307d35bdf789aba609df48b8",
+  "generator_source_revision": "25d3a3be9b91c602310da560e36977c47dbe0217",
+  "generator_environment": {
+    "python": "3.13.7",
+    "platform": "linux",
+    "QT_QPA_PLATFORM": "offscreen",
+    "tz": "America/New_York",
+    "locale": "C"
+  },
+  "frozen_local_date": "2026-01-16",
+  "timezone": "America/New_York",
+  "fixture": {
+    "fixture_id": "calendar-2026",
+    "tree_digest": "03e9e1757f73015b356b900703a13a88390e854f274c7bce78bd2f9f00c7aea9",
+    "manifest": "android/qa/fixtures/calendar-2026.manifest.json"
+  },
+  "profiles": {
+    "balance-1610": {
+      "format": "PNG",
+      "width": 1610,
+      "height": 1180
+    },
+    "analytics-1610": {
+      "format": "PNG",
+      "width": 1610,
+      "height": 1000
+    },
+    "month-1920": {
+      "format": "PNG|SVG",
+      "width": 1920,
+      "height": 1080
+    },
+    "calendar-usletter": {
+      "format": "PDF",
+      "page": "US Letter landscape"
+    }
+  },
+  "entries": [
+    {
+      "id": "balance-annual-2026",
+      "role": "characterization-reference",
+      "family": "balance",
+      "category": "annual",
+      "generator": "charting.render_balance_chart",
+      "generator_version": "pillow:charting.py@pre-migration",
+      "profile": "balance-1610",
+      "request": {
+        "year": 2026,
+        "local_date": "2026-01-16"
+      },
+      "path": "balance/annual-leave-2026.png",
+      "sha256": "4a0f79647d99ab0122488ea8d2291912f2200115ce69dfc75586055cc17dc732",
+      "size": 35632
+    },
+    {
+      "id": "balance-sick-2026",
+      "role": "characterization-reference",
+      "family": "balance",
+      "category": "sick",
+      "generator": "charting.render_balance_chart",
+      "generator_version": "pillow:charting.py@pre-migration",
+      "profile": "balance-1610",
+      "request": {
+        "year": 2026,
+        "local_date": "2026-01-16"
+      },
+      "path": "balance/sick-leave-2026.png",
+      "sha256": "1a6d6a2181fb1c93aa9b910b9f756c0fbce3772cd2ff79bbb87290a655530763",
+      "size": 38265
+    },
+    {
+      "id": "balance-credit-2026",
+      "role": "characterization-reference",
+      "family": "balance",
+      "category": "credit",
+      "generator": "charting.render_balance_chart",
+      "generator_version": "pillow:charting.py@pre-migration",
+      "profile": "balance-1610",
+      "request": {
+        "year": 2026,
+        "local_date": "2026-01-16"
+      },
+      "path": "balance/credit-leave-2026.png",
+      "sha256": "ea0f595267710d1d6eaa7d48174021556f4ce88f121649506c3538e58b5d2091",
+      "size": 28152
+    },
+    {
+      "id": "balance-comp-2026",
+      "role": "characterization-reference",
+      "family": "balance",
+      "category": "comp",
+      "generator": "charting.render_balance_chart",
+      "generator_version": "pillow:charting.py@pre-migration",
+      "profile": "balance-1610",
+      "request": {
+        "year": 2026,
+        "local_date": "2026-01-16"
+      },
+      "path": "balance/comp-leave-2026.png",
+      "sha256": "f7c918d5f2c47678372cf6d077269cc67914c09c6eef65a7be80c44aaf78bf5c",
+      "size": 28980
+    },
+    {
+      "id": "balance-travel_comp-2026",
+      "role": "characterization-reference",
+      "family": "balance",
+      "category": "travel_comp",
+      "generator": "charting.render_balance_chart",
+      "generator_version": "pillow:charting.py@pre-migration",
+      "profile": "balance-1610",
+      "request": {
+        "year": 2026,
+        "local_date": "2026-01-16"
+      },
+      "path": "balance/travel_comp-leave-2026.png",
+      "sha256": "566b48b96ec3681c5eb4a84eb3ede4282dc963307577a7c8adb3bf74700d7069",
+      "size": 29425
+    },
+    {
+      "id": "balance-time_off_award-2026",
+      "role": "characterization-reference",
+      "family": "balance",
+      "category": "time_off_award",
+      "generator": "charting.render_balance_chart",
+      "generator_version": "pillow:charting.py@pre-migration",
+      "profile": "balance-1610",
+      "request": {
+        "year": 2026,
+        "local_date": "2026-01-16"
+      },
+      "path": "balance/time_off_award-leave-2026.png",
+      "sha256": "43fc35b81f581becbb3f326dc3499e2b3a49ae763bc690e7412332946ebf85f5",
+      "size": 30399
+    },
+    {
+      "id": "comparison-annual-2026-02-29",
+      "role": "characterization-reference",
+      "family": "comparison",
+      "category": "annual",
+      "generator": "charting.render_comparison_chart",
+      "generator_version": "pillow:charting.py@pre-migration",
+      "profile": "balance-1610",
+      "request": {
+        "as_of": "2026-02-29"
+      },
+      "path": "balance/annual-yearly-comparison-2026-02-29.png",
+      "sha256": "324be0a4e5d5d2a93cb7d075312dee5e6ac3a1bf8a60769ef2b59ae116239706",
+      "size": 24029
+    },
+    {
+      "id": "comparison-sick-2026-02-29",
+      "role": "characterization-reference",
+      "family": "comparison",
+      "category": "sick",
+      "generator": "charting.render_comparison_chart",
+      "generator_version": "pillow:charting.py@pre-migration",
+      "profile": "balance-1610",
+      "request": {
+        "as_of": "2026-02-29"
+      },
+      "path": "balance/sick-yearly-comparison-2026-02-29.png",
+      "sha256": "2acae0a0a710071aa4c58250d72ea4a0f741837805777e68c23c146df6ad1759",
+      "size": 24216
+    },
+    {
+      "id": "comparison-credit-2026-02-29",
+      "role": "characterization-reference",
+      "family": "comparison",
+      "category": "credit",
+      "generator": "charting.render_comparison_chart",
+      "generator_version": "pillow:charting.py@pre-migration",
+      "profile": "balance-1610",
+      "request": {
+        "as_of": "2026-02-29"
+      },
+      "path": "balance/credit-yearly-comparison-2026-02-29.png",
+      "sha256": "3c532a3da7e1d455a6e5d3c67a66ca274fed0581980e9de5d909ef6d91340fb3",
+      "size": 24555
+    },
+    {
+      "id": "comparison-comp-2026-02-29",
+      "role": "characterization-reference",
+      "family": "comparison",
+      "category": "comp",
+      "generator": "charting.render_comparison_chart",
+      "generator_version": "pillow:charting.py@pre-migration",
+      "profile": "balance-1610",
+      "request": {
+        "as_of": "2026-02-29"
+      },
+      "path": "balance/comp-yearly-comparison-2026-02-29.png",
+      "sha256": "b43d7b93bd3cad0dbdd2893b9a1a3b6c18b0c6b32da2c8cfb461e54cd852f2c1",
+      "size": 23685
+    },
+    {
+      "id": "comparison-travel_comp-2026-02-29",
+      "role": "characterization-reference",
+      "family": "comparison",
+      "category": "travel_comp",
+      "generator": "charting.render_comparison_chart",
+      "generator_version": "pillow:charting.py@pre-migration",
+      "profile": "balance-1610",
+      "request": {
+        "as_of": "2026-02-29"
+      },
+      "path": "balance/travel_comp-yearly-comparison-2026-02-29.png",
+      "sha256": "1465730d9e25488154da1beaf3861f908f32833dc0c0fc90b08ee30df23a4004",
+      "size": 24801
+    },
+    {
+      "id": "comparison-time_off_award-2026-02-29",
+      "role": "characterization-reference",
+      "family": "comparison",
+      "category": "time_off_award",
+      "generator": "charting.render_comparison_chart",
+      "generator_version": "pillow:charting.py@pre-migration",
+      "profile": "balance-1610",
+      "request": {
+        "as_of": "2026-02-29"
+      },
+      "path": "balance/time_off_award-yearly-comparison-2026-02-29.png",
+      "sha256": "e0ee1ca28d54f60558766e0ad171337d01ec1fa279c558028ae6843534b064fa",
+      "size": 26129
+    },
+    {
+      "id": "comparison-overtime-2026-02-29",
+      "role": "characterization-reference",
+      "family": "comparison",
+      "category": "overtime",
+      "generator": "charting.render_comparison_chart",
+      "generator_version": "pillow:charting.py@pre-migration",
+      "profile": "balance-1610",
+      "request": {
+        "as_of": "2026-02-29"
+      },
+      "path": "balance/overtime-yearly-comparison-2026-02-29.png",
+      "sha256": "9632a8bf6a4e04e28e4f4481fa631faee397b4d06a31c6e027b637d9a893540f",
+      "size": 24635
+    },
+    {
+      "id": "month-2026-01-png",
+      "role": "characterization-reference",
+      "family": "month",
+      "generator": "useorlose_month_report_graphic",
+      "generator_version": "pillow:report.py@pre-migration",
+      "profile": "month-1920",
+      "request": {
+        "year": 2026,
+        "month": 1,
+        "local_date": "2026-01-16"
+      },
+      "path": "month/month-2026-01.png",
+      "sha256": "c583c7e1b3d83dc50fb0e5f111b71354965b7606226f7fe96d1091cf950d5ce7",
+      "size": 84106
+    },
+    {
+      "id": "month-2026-01-svg",
+      "role": "characterization-reference",
+      "family": "month",
+      "generator": "useorlose_month_report_graphic",
+      "generator_version": "pillow:report.py@pre-migration",
+      "profile": "month-1920",
+      "request": {
+        "year": 2026,
+        "month": 1,
+        "local_date": "2026-01-16"
+      },
+      "path": "month/month-2026-01.svg",
+      "sha256": "c873ee940f0cf309963991e8fa8a622064727e59c50ee16cdb3fbd39c813cd25",
+      "size": 34150
+    },
+    {
+      "id": "analytics-seasonality",
+      "role": "characterization-reference",
+      "family": "analytics",
+      "generator": "useorlose_analytics.charts.render_horizontal_bar_chart",
+      "generator_version": "qt:charts.py@pre-migration",
+      "profile": "analytics-1610",
+      "request": {
+        "grouping": "month",
+        "selection": "all-used",
+        "local_date": "2026-01-16"
+      },
+      "path": "analytics/seasonality-all-used-2026.png",
+      "sha256": "efbd929410a098816e3e05ff4d278038d3998d869274942cd7c3378573d24a6b",
+      "size": 35359
+    },
+    {
+      "id": "analytics-heatmap-year",
+      "role": "characterization-reference",
+      "family": "analytics",
+      "generator": "useorlose_analytics.charts.render_heatmap",
+      "generator_version": "qt:charts.py@pre-migration",
+      "profile": "analytics-1610",
+      "request": {
+        "selection": "all-used",
+        "view": "year",
+        "local_date": "2026-01-16"
+      },
+      "path": "analytics/heatmap-year-2026.png",
+      "sha256": "6e7c9b2f4de254377a68c360c43272e50b6328911be34a0b4f2fae2a8ffd0c2e",
+      "size": 21326
+    },
+    {
+      "id": "analytics-heatmap-month",
+      "role": "characterization-reference",
+      "family": "analytics",
+      "generator": "useorlose_analytics.charts.render_monthly_heatmap",
+      "generator_version": "qt:charts.py@pre-migration",
+      "profile": "analytics-1610",
+      "request": {
+        "selection": "all-used",
+        "view": "month",
+        "local_date": "2026-01-16"
+      },
+      "path": "analytics/heatmap-month-2026.png",
+      "sha256": "0c4c7a24096ee8987a46aeafdef7ab80d4a727877581c254f7a19b26e09cb868",
+      "size": 98324
+    },
+    {
+      "id": "analytics-lifecycle",
+      "role": "characterization-reference",
+      "family": "analytics",
+      "generator": "useorlose_analytics.charts.render_horizontal_bar_chart",
+      "generator_version": "qt:charts.py@pre-migration",
+      "profile": "analytics-1610",
+      "request": {
+        "view": "summary",
+        "local_date": "2026-01-16"
+      },
+      "path": "analytics/lifecycle-summary-2026.png",
+      "sha256": "5210c7c5f2170e703049db34a84d58b73070e288b844de72c1d315923c19d474",
+      "size": 44066
+    },
+    {
+      "id": "analytics-cumulative",
+      "role": "characterization-reference",
+      "family": "analytics",
+      "generator": "useorlose_analytics.charts.render_cumulative_usage",
+      "generator_version": "qt:charts.py@pre-migration",
+      "profile": "analytics-1610",
+      "request": {
+        "categories": [
+          "annual"
+        ],
+        "local_date": "2026-01-16"
+      },
+      "path": "analytics/cumulative-annual-2026.png",
+      "sha256": "9465c091522d49ad633ef688c27f3271dee35f4cf3478deb7433c66794b4677b",
+      "size": 35304
+    },
+    {
+      "id": "calendar-pdf",
+      "role": "characterization-reference",
+      "family": "calendar",
+      "generator": "useorlose_gui.main_window._print_document",
+      "generator_version": "qt:QPrinter+QSvgRenderer@pre-migration",
+      "profile": "calendar-usletter",
+      "request": {
+        "year": 2026,
+        "month": 1,
+        "local_date": "2026-01-16"
+      },
+      "dimensions": [
+        612,
+        792
+      ],
+      "path": "calendar/calendar-2026-01.pdf",
+      "sha256": "b596fff20cd96b7805f0846f73500c47814929d0f6f3f08d71ae82029bfe15bb",
+      "size": 23926
+    }
+  ]
+}

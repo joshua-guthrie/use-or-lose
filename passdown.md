@@ -1,5 +1,52 @@
 # Use or Lose Android planning passdown
 
+## PR #24 CI failure fix: CLI-surface tests resolve entry points from the interpreter (December 7, 2026)
+
+`tests/test_report_cli_surface.py` hard-coded `REPO/.venv/bin` for the
+companion console scripts. That path only exists in a developer venv; the
+CI workflow installs `-e ".[dev]"` into the runner Python, so all 14
+CLI-surface cases failed on both `tests (ubuntu-latest)` and
+`tests (windows-latest)` (FileNotFoundError on Windows, missing script on
+Linux) while the local `make check` stayed green — the local check cannot
+see CI-only environment assumptions. The tests now resolve the scripts
+directory with `sysconfig.get_path("scripts")` and look each command up
+with `shutil.which` (PATHEXT-aware for the Windows `.exe` launchers),
+failing with a clear install message when a script is missing. Verified in
+a fresh venv outside the repo that mirrors the CI install layout:
+full `make check` — 1,378 passed / 3 skipped. Reminder: any test that
+spawns an installed entry point must resolve it from the running
+interpreter, never from a repo-relative `.venv`.
+
+## Row 8 kickoff: approved spec folded, regression baselines begun (December 7, 2026)
+
+The owner approved the one-renderer specification on #16 ("yes, and the
+same thing for the image creation"), cross-approving Row 8 (#5): one
+pure-stdlib renderer under `src/useorlose/` emits the chart PNGs and the
+**US Letter** Calendar PDF; the PDF is CLI-generated (`calendar-pdf`, TBD
+surface); desktop Save/Print uses the generated file (Qt QPrinter path
+retired); Android shares the same bytes; wiki corrected at cutover. The
+planner's patch plan folded all of this into the row-8 brief, the
+acceptance cases (T-CAL-SHARE-01, T-REP-MONTH-01, T-REP-SHARE-01) and the
+menu/PDF chapters, plus a four-net regression strategy (golden captures,
+definition equivalence, CLI-surface contract, Android byte parity).
+
+First net landed on `issue/5-analytics-reports-charts-share`:
+`tests/test_charting_baseline.py` (27 cases) and
+`tests/test_usage_and_sick_baseline.py` (10 cases) pin today's value
+layer — tick rounding (including the 240→250 and 100.5→100 quirks),
+date mapping, format_hours without suffix, canonical balance points,
+ChartDimensions scaling, pixel transforms, cumulative-usage daily series
+and planned-row warnings — captured from the current implementation
+before any renderer change. The capture matrix is complete: 21 manifest entries, zero pending —
+the six balance charts, seven yearly comparisons, the month PNG+SVG
+(frozen clock), the five Qt analytics views (Seasonality, both
+heatmaps, lifecycle summary, Cumulative) and the Calendar SVG->PDF at
+US Letter landscape, each with SHA-256/size/dimensions/profile/generator
+records. `tests/test_report_cli_surface.py` (14 cases) pins the
+companion command names and flags. Full desktop check: 1,378 passed /
+3 skipped.
+
+
 ## Issue #3 · Wiki user manuals replace bundled Help (December 6, 2026)
 
 Owner directive: drop the offline bundled Help entirely and open the online
