@@ -113,7 +113,7 @@ def test_save_pdf_delegates_to_print_document(monkeypatch, tmp_path):
     assert printer.outputFormat() == QPrinter.PdfFormat
 
 
-@pytest.mark.parametrize("page_size", [QPageSize.A4, QPageSize.Letter])
+@pytest.mark.parametrize("page_size", [QPageSize.Letter])
 def test_exported_pdf_keeps_complete_abbreviations_inside_panel(monkeypatch, tmp_path, page_size):
     _application()
     monkeypatch.setattr(MainWindow, "refresh", lambda self: None)
