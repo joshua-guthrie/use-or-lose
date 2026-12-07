@@ -40,7 +40,7 @@ class DayEditFlowTest : CalendarUiTestBase() {
 
     private fun openDay(date: LocalDate) {
         composeRule.onNodeWithTag("calendar_day_$date").performClick()
-        // Add entry is offered on every day; Edit Leave only appears once
+        // Add Leave is offered on every day; Edit Leave only appears once
         // the day has saved entries (issues #11/#12).
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("day_add_entry")).fetchSemanticsNodes().isNotEmpty()
@@ -285,7 +285,7 @@ class DayEditFlowTest : CalendarUiTestBase() {
             composeRule.onAllNodes(hasTestTag("calendar_day_2027-02-01")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("calendar_day_2027-02-01").performClick()
-        // A fresh day has no saved leave, so only Add entry is offered; the
+        // A fresh day has no saved leave, so only Add Leave is offered; the
         // editor opens through the add path (issues #11/#12).
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("day_add_entry")).fetchSemanticsNodes().isNotEmpty()
@@ -293,7 +293,7 @@ class DayEditFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("day_add_entry").performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("day_add_type")).fetchSemanticsNodes().isNotEmpty() &&
-                composeRule.onAllNodesWithText("Add entry").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("Add Leave").fetchSemanticsNodes().isNotEmpty()
         }
     }
 }

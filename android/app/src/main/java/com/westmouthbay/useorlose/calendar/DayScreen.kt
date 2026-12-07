@@ -38,7 +38,7 @@ private data class DayEventRow(val label: String, val value: String)
 
 /**
  * The read-only day route from I05: the tapped date, its schedule events in
- * table order, and its saved leave activity. The Add entry and review
+ * table order, and its saved leave activity. The Add Leave and review
  * controls are I08's; the route opens from a Calendar cell or day row.
  */
 @Composable

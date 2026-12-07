@@ -24,6 +24,21 @@ source release. Entry URLs confirmed live: desktop (Windows + Linux) →
   walkthrough and DataSettings tests assert the new Help screen. The
   T-NAV-MENU-01 spec text that referenced the Help markers section needs a
   planner pass to match (flagged in the PR).
+## Issue #20 · Restore basis decisions (December 6, 2026)
+
+Per the owner's direction on #20, a same-year backup whose ledger basis
+(opening balances, accrual rates, dates, pay periods) differs from the
+stored year no longer hard-blocks the Android restore. The shared planner
+gains an opt-in `basis_decisions` mode (planner design doc committed as
+`android/implementation/briefs/restore-basis-decisions.md`); only the
+Android bridge opts in, so CLI/desktop behavior and no-resolution restore
+tokens stay byte-identical. The review screen asks per year: Replace this
+year / Merge backup's records (offered only when dates and pay periods
+match; keeps the stored basis authoritative and imports only the backup's
+new user-entered records) / Skip this year. Replace resolutions require an
+explicit confirm before publish; nothing publishes without the reviewed
+generation + token + I04 path. Desktop and connected suites green except
+the pre-existing environment-blocked force-balance RestoreFlowTest case.
 
 
 ## Bot identity and GitHub Flow live (December 6, 2026)

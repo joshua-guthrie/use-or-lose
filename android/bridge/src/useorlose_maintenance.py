@@ -346,13 +346,26 @@ def _settings_preview(body: dict) -> tuple[dict, dict]:
 
 def _restore_plan(body: dict, apply: bool) -> tuple[dict[str, str], dict]:
     """Regenerate the pure SC3 review; only I04 can publish returned files."""
-    from useorlose.importing import canonical_json, plan_import
+    from useorlose.importing import BASIS_ACTIONS, canonical_json, plan_import, valid_year_key
 
     files = _parse_files(body)
     archive = _require_str(body, "archive")
     mode = body.get("mode", "merge")
     if mode not in ("merge", "replace"):
         raise AccountingError("INVALID_REQUEST", "mode must be merge or replace.")
+    basis_resolutions = body.get("basis_resolutions")
+    if basis_resolutions is not None:
+        if not isinstance(basis_resolutions, dict):
+            raise AccountingError("INVALID_REQUEST", "basis_resolutions must be an object.")
+        parsed: dict[int, str] = {}
+        for key, value in basis_resolutions.items():
+            if not valid_year_key(str(key)) or not isinstance(value, str) or value not in BASIS_ACTIONS:
+                raise AccountingError(
+                    "INVALID_REQUEST",
+                    "basis_resolutions must map years to replace, merge_as_new_data, or skip.",
+                )
+            parsed[int(key)] = value
+        basis_resolutions = parsed
     current_identity = _require_str(body, "current_identity")
     archive_identity = _require_str(body, "archive_identity")
     base_hashes = _restore_file_hashes(body["files"])
@@ -380,6 +393,8 @@ def _restore_plan(body: dict, apply: bool) -> tuple[dict[str, str], dict]:
         archive_identity=archive_identity,
         restore_representation=True,
         first_use_defaults=first_use_defaults,
+        basis_decisions=True,
+        basis_resolutions=basis_resolutions,
     )
     write_hashes = _restore_file_hashes(plan.file_texts)
     config_provenance = None
@@ -396,21 +411,20 @@ def _restore_plan(body: dict, apply: bool) -> tuple[dict[str, str], dict]:
         }
     elif not plan.conflicts:
         config_provenance = "archive" if "config.json" in write_hashes else "kept"
-    token = sha256(
-        canonical_json(
-            [
-                "restore-v1",
-                mode,
-                current_identity,
-                archive_identity,
-                default_zone_id,
-                defaults_sha256,
-                config_provenance,
-                sorted(write_hashes.items()),
-                sorted(plan.write_origins.items()),
-            ]
-        )
-    ).hexdigest()
+    resolution_pairs = sorted((str(year), action) for year, action in (basis_resolutions or {}).items())
+    token_parts = [
+        "restore-v1",
+        mode,
+        current_identity,
+        archive_identity,
+        default_zone_id,
+        defaults_sha256,
+        config_provenance,
+    ]
+    if resolution_pairs:
+        token_parts.append(resolution_pairs)
+    token_parts.extend([sorted(write_hashes.items()), sorted(plan.write_origins.items())])
+    token = sha256(canonical_json(token_parts)).hexdigest()
     return (plan.file_texts if apply else {}), dict(
         plan.summary(),
         token=token,

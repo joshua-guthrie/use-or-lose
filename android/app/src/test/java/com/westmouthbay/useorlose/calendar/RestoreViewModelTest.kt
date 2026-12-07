@@ -22,6 +22,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -84,6 +85,8 @@ class RestoreViewModelTest {
         var apply: RestoreSummary? = null
         var previewCalls = 0
         var applyCalls = 0
+        var lastResolutions: Map<Int, String> = emptyMap()
+        var previewHandler: ((Map<Int, String>) -> RestoreSummary)? = null
 
         override suspend fun restorePreview(
             snapshot: StorageSnapshot?,
@@ -91,9 +94,12 @@ class RestoreViewModelTest {
             mode: String,
             archiveIdentity: String,
             defaultZoneId: String?,
+            basisResolutions: Map<Int, String>,
         ): RestoreSummary {
             previewCalls++
-            return (preview ?: plan(mode, snapshot, archiveIdentity, emptyMap())).copy(files = emptyMap())
+            lastResolutions = basisResolutions
+            val handled = previewHandler?.invoke(basisResolutions)
+            return handled ?: (preview ?: plan(mode, snapshot, archiveIdentity, emptyMap())).copy(files = emptyMap())
         }
 
         override suspend fun restoreApply(
@@ -102,8 +108,10 @@ class RestoreViewModelTest {
             mode: String,
             archiveIdentity: String,
             defaultZoneId: String?,
+            basisResolutions: Map<Int, String>,
         ): RestoreSummary {
             applyCalls++
+            lastResolutions = basisResolutions
             return apply ?: preview ?: plan(mode, snapshot, archiveIdentity, emptyMap())
         }
 
@@ -318,6 +326,239 @@ class RestoreViewModelTest {
         assertNull(vm.state.value.completion)
         assertEquals(0, maintenance.applyCalls)
         assertEquals(base.generationId, (coordinator.open() as OpenResult.Ready).snapshot.generationId)
+    }
+
+
+    @Test
+    fun needsDecisionDisablesApply() = runBlocking {
+        val root = tmp.newFolder("ready")
+        val coordinator = seededStore(root)
+        val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+        val maintenance = FakeMaintenance().apply {
+            previewHandler = { basisResolutions ->
+                plan("merge", snapshot, "archive-bytes", emptyMap()).copy(
+                    status = "needs_decision",
+                    decisions = listOf(
+                        com.westmouthbay.useorlose.core.RestoreDecision(
+                            2026,
+                            listOf("opening balances"),
+                            listOf("replace", "merge_as_new_data", "skip"),
+                            "Leave year 2026 has different opening balances.",
+                        ),
+                    ),
+                    files = emptyMap(),
+                    writeHashes = emptyMap(),
+                    writeOrigins = emptyMap(),
+                )
+            }
+        }
+        val vm = viewModel(coordinator, maintenance)
+        vm.begin(RestoreArchive("backup.json", "{}", "archive-bytes"))
+        vm.awaitIdle()
+
+        assertTrue(checkNotNull(vm.state.value.review).summary.needsDecision)
+        vm.requestApply()
+        vm.awaitIdle()
+        assertEquals(0, maintenance.applyCalls)
+        assertNull(vm.state.value.completion)
+    }
+
+    @Test
+    fun replaceDecisionConfirmsBeforePublishing() = runBlocking {
+        val root = tmp.newFolder("ready")
+        val coordinator = seededStore(root)
+        val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+        val files = mapOf("config.json" to stagedConfig())
+        val ready = plan("merge", snapshot, "archive-bytes", files)
+        val maintenance = FakeMaintenance().apply {
+            previewHandler = { basisResolutions ->
+                if (basisResolutions.isEmpty()) {
+                    plan("merge", snapshot, "archive-bytes", emptyMap()).copy(
+                        status = "needs_decision",
+                        decisions = listOf(
+                            com.westmouthbay.useorlose.core.RestoreDecision(
+                                2026, listOf("opening balances"),
+                                listOf("replace", "merge_as_new_data", "skip"),
+                                "Leave year 2026 has different opening balances.",
+                            ),
+                        ),
+                        files = emptyMap(),
+                        writeHashes = emptyMap(),
+                        writeOrigins = emptyMap(),
+                    )
+                } else {
+                    ready.copy(files = emptyMap())
+                }
+            }
+            apply = ready
+        }
+        val vm = viewModel(coordinator, maintenance)
+        vm.begin(RestoreArchive("backup.json", "{}", "archive-bytes"))
+        vm.awaitIdle()
+        assertTrue(vm.state.value.review?.summary?.needsDecision == true)
+
+        vm.chooseBasis(2026, "replace")
+        vm.awaitIdle()
+        assertEquals(mapOf(2026 to "replace"), vm.state.value.basisResolutions)
+        assertTrue(checkNotNull(vm.state.value.review).summary.status == "ready")
+
+        vm.requestApply()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.confirmingReplace)
+        assertEquals(0, maintenance.applyCalls)
+
+        vm.confirmReplace()
+        vm.awaitIdle()
+        assertEquals(1, maintenance.applyCalls)
+        assertNotNull(vm.state.value.completion)
+    }
+
+    @Test
+    fun skipDecisionPublishesWithoutConfirm() = runBlocking {
+        val root = tmp.newFolder("ready")
+        val coordinator = seededStore(root)
+        val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+        val files = mapOf("config.json" to stagedConfig())
+        val ready = plan("merge", snapshot, "archive-bytes", files)
+        val maintenance = FakeMaintenance().apply {
+            previewHandler = { basisResolutions ->
+                if (basisResolutions.isEmpty()) {
+                    plan("merge", snapshot, "archive-bytes", emptyMap()).copy(
+                        status = "needs_decision",
+                        decisions = listOf(
+                            com.westmouthbay.useorlose.core.RestoreDecision(
+                                2026, listOf("opening balances"),
+                                listOf("replace", "merge_as_new_data", "skip"),
+                                "Leave year 2026 has different opening balances.",
+                            ),
+                        ),
+                        files = emptyMap(),
+                        writeHashes = emptyMap(),
+                        writeOrigins = emptyMap(),
+                    )
+                } else {
+                    ready.copy(files = emptyMap())
+                }
+            }
+            apply = ready
+        }
+        val vm = viewModel(coordinator, maintenance)
+        vm.begin(RestoreArchive("backup.json", "{}", "archive-bytes"))
+        vm.awaitIdle()
+
+        vm.chooseBasis(2026, "skip")
+        vm.awaitIdle()
+        assertEquals(mapOf(2026 to "skip"), vm.state.value.basisResolutions)
+
+        vm.requestApply()
+        vm.awaitIdle()
+        assertFalse(vm.state.value.confirmingReplace)
+        assertEquals(1, maintenance.applyCalls)
+        assertNotNull(vm.state.value.completion)
+    }
+
+    @Test
+    fun replaceConfirmCanBeDismissed() = runBlocking {
+        val root = tmp.newFolder("ready")
+        val coordinator = seededStore(root)
+        val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+        val files = mapOf("config.json" to stagedConfig())
+        val ready = plan("merge", snapshot, "archive-bytes", files)
+        val maintenance = FakeMaintenance().apply {
+            previewHandler = { basisResolutions ->
+                if (basisResolutions.isEmpty()) {
+                    plan("merge", snapshot, "archive-bytes", emptyMap()).copy(
+                        status = "needs_decision",
+                        decisions = listOf(
+                            com.westmouthbay.useorlose.core.RestoreDecision(
+                                2026, listOf("opening balances"),
+                                listOf("replace", "merge_as_new_data", "skip"),
+                                "Leave year 2026 has different opening balances.",
+                            ),
+                        ),
+                        files = emptyMap(),
+                        writeHashes = emptyMap(),
+                        writeOrigins = emptyMap(),
+                    )
+                } else {
+                    ready.copy(files = emptyMap())
+                }
+            }
+        }
+        val vm = viewModel(coordinator, maintenance)
+        vm.begin(RestoreArchive("backup.json", "{}", "archive-bytes"))
+        vm.awaitIdle()
+        // A replace resolution still requires confirmation before publishing.
+        vm.chooseBasis(2026, "replace")
+        vm.awaitIdle()
+        assertEquals(mapOf(2026 to "replace"), vm.state.value.basisResolutions)
+        vm.requestApply()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.confirmingReplace)
+        vm.dismissReplaceConfirm()
+        assertEquals(0, maintenance.applyCalls)
+        assertFalse(vm.state.value.confirmingReplace)
+    }
+
+    @Test
+    fun modeSwitchClearsBasisResolutions() = runBlocking {
+        val root = tmp.newFolder("ready")
+        val coordinator = seededStore(root)
+        val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+        val maintenance = FakeMaintenance().apply {
+            previewHandler = { basisResolutions ->
+                if (basisResolutions.isEmpty()) {
+                    plan("merge", snapshot, "archive-bytes", emptyMap()).copy(
+                        status = "needs_decision",
+                        decisions = listOf(
+                            com.westmouthbay.useorlose.core.RestoreDecision(
+                                2026, listOf("opening balances"),
+                                listOf("replace", "merge_as_new_data", "skip"),
+                                "Leave year 2026 has different opening balances.",
+                            ),
+                        ),
+                        files = emptyMap(),
+                        writeHashes = emptyMap(),
+                        writeOrigins = emptyMap(),
+                    )
+                } else {
+                    plan("merge", snapshot, "archive-bytes", emptyMap()).copy(files = emptyMap())
+                }
+            }
+        }
+        val vm = viewModel(coordinator, maintenance)
+        vm.begin(RestoreArchive("backup.json", "{}", "archive-bytes"))
+        vm.awaitIdle()
+        vm.chooseBasis(2026, "skip")
+        vm.awaitIdle()
+        assertEquals(mapOf(2026 to "skip"), vm.state.value.basisResolutions)
+        vm.switchMode("replace")
+        vm.awaitIdle()
+        assertEquals(emptyMap<Int, String>(), vm.state.value.basisResolutions)
+        assertEquals(emptyMap<Int, String>(), maintenance.lastResolutions)
+    }
+
+    @Test
+    fun changedApplyPlanInvalidatesAResolvedReview() = runBlocking {
+        val root = tmp.newFolder("ready")
+        val coordinator = seededStore(root)
+        val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+        val files = mapOf("config.json" to stagedConfig())
+        val reviewed = plan("merge", snapshot, "archive-bytes", files)
+        val changed = reviewed.copy(token = "different-token")
+        val maintenance = FakeMaintenance().apply {
+            preview = reviewed.copy(files = emptyMap())
+            apply = changed
+        }
+        val vm = viewModel(coordinator, maintenance)
+        vm.begin(RestoreArchive("backup.json", "{}", "archive-bytes"))
+        vm.awaitIdle()
+        vm.chooseBasis(2026, "skip")
+        vm.awaitIdle()
+        vm.requestApply()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.stale)
+        assertNull(vm.state.value.completion)
     }
 
     @Test

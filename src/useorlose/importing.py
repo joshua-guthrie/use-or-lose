@@ -21,6 +21,7 @@ from .transaction_effects import direction_effect, signed_balance_effect, transa
 
 FORCED_DIRECTIONS = {"forced_increase", "forced_decrease"}
 MERGE_CONFLICT_CODES = {"FORCED_BALANCE_CONFLICT", "FORCED_BALANCE_BASIS_CHANGED", "INCOMPATIBLE_LEDGER_BASIS"}
+BASIS_ACTIONS = ("replace", "merge_as_new_data", "skip")
 RESTORE_MAX_BYTES = 20 * 1024 * 1024
 RESTORE_MAX_DEPTH = 128
 RestoreWriteOrigin = Literal["archive_verbatim", "archive_normalized", "merged", "defaults_staged"]
@@ -34,6 +35,7 @@ class ImportPlan:
     changes: list[dict] = field(default_factory=list)
     warnings: list[dict] = field(default_factory=list)
     conflicts: list[dict] = field(default_factory=list)
+    decisions: list[dict] = field(default_factory=list)
     affected_years: list[int] = field(default_factory=list)
     archive_kind: str = "archive"
     defaults_staged: bool = False
@@ -41,15 +43,27 @@ class ImportPlan:
     file_texts: dict[str, str] = field(default_factory=dict)
 
     def summary(self) -> dict:
+        if self.conflicts:
+            status = "blocked"
+        elif self.decisions:
+            status = "needs_decision"
+        else:
+            status = "ready"
         return {
-            "status": "blocked" if self.conflicts else "ready",
+            "status": status,
             "mode": self.mode,
             "preview_fingerprint": self.preview_fingerprint,
             "affected_years": self.affected_years,
             "changes": self.changes,
             "warnings": self.warnings,
             "conflicts": self.conflicts,
+            "decisions": self.decisions,
         }
+
+    def decide(self, code: str, year: int, *, fields: list[str], options: list[str], message: str) -> None:
+        self.decisions.append(
+            {"code": code, "leave_year": year, "fields": fields, "options": options, "message": message}
+        )
 
     def block(self, code: str, message: str, **details) -> None:
         self.conflicts.append({"code": code, "message": message, **details})
@@ -488,6 +502,56 @@ def _same_basis(plan: ImportPlan, year: int, current: dict, incoming: dict) -> b
     return not differing
 
 
+def _basis_decision(
+    plan: ImportPlan,
+    year: int,
+    current: dict,
+    incoming: dict,
+    basis_resolutions: dict[int, str] | None,
+) -> str:
+    """Return 'merge', 'replace', 'merge_as_new_data', 'skip', or 'pending'.
+
+    Only called when basis_decisions=True. `current`/`incoming` are already
+    validated ledgers (_ledger output). The stored basis stays authoritative
+    for merge_as_new_data; replace and skip need no basis check.
+    """
+    current_basis, incoming_basis = _basis(current), _basis(incoming)
+    differing = [field for field in current_basis if current_basis[field] != incoming_basis[field]]
+    if not differing:
+        return "merge"
+    mergeable = (
+        current_basis["leave-year dates"] == incoming_basis["leave-year dates"]
+        and current_basis["pay-period schedule"] == incoming_basis["pay-period schedule"]
+    )
+    options = ["replace", "merge_as_new_data", "skip"] if mergeable else ["replace", "skip"]
+    resolution = (basis_resolutions or {}).get(year)
+    if resolution is None:
+        plan.decide(
+            "INCOMPATIBLE_LEDGER_BASIS",
+            year,
+            fields=differing,
+            options=options,
+            message=f"Leave year {year} has different " + ", ".join(differing) + ".",
+        )
+        return "pending"
+    if resolution == "replace":
+        return "replace"
+    if resolution == "skip":
+        return "skip"
+    if resolution == "merge_as_new_data":
+        if not mergeable:
+            plan.block(
+                "INCOMPATIBLE_LEDGER_BASIS",
+                f"Leave year {year} cannot be merged because its dates or pay periods differ.",
+                leave_year=year,
+                fields=differing,
+            )
+            return "pending"
+        return "merge_as_new_data"
+    plan.block("INVALID_BASIS_RESOLUTION", f"Unknown basis resolution for leave year {year}.", leave_year=year)
+    return "pending"
+
+
 def _merge_year(
     plan: ImportPlan,
     year: int,
@@ -653,6 +717,8 @@ def plan_import(
     archive_identity: str,
     restore_representation: bool = False,
     first_use_defaults: dict | None = None,
+    basis_decisions: bool = False,
+    basis_resolutions: dict[int, str] | None = None,
 ) -> ImportPlan:
     """Classify and validate immutable input; never publish.
 
@@ -698,6 +764,7 @@ def plan_import(
             old = current.get(path)
             year = None
             origin: RestoreWriteOrigin = "archive_normalized" if path in normalized else "archive_verbatim"
+            effective_action = mode
             if path == "config.json" and plan.defaults_staged:
                 origin = "defaults_staged"
             if path.startswith("leave_years/"):
@@ -713,24 +780,47 @@ def plan_import(
                     plan.changes.append({"file": path, "action": "keep"})
                     continue
                 old = _ledger(current, year)
-                if not _same_basis(plan, year, old, payload):
-                    continue
-                payload = _merge_year(
-                    plan,
-                    year,
-                    _resolve(current, year, current_cache),
-                    _resolve(origins, year, incoming_cache),
-                    old,
-                    payload,
-                    incoming,
-                )
-                if payload is None:
-                    continue
-                origin = "merged"
+                if basis_decisions:
+                    action = _basis_decision(plan, year, old, payload, basis_resolutions)
+                    if action == "pending":
+                        continue
+                    if action == "skip":
+                        plan.changes.append({"file": path, "action": "skip", "year": year})
+                        continue
+                    if action == "replace":
+                        effective_action = "replace"  # payload stays the validated incoming ledger
+                    else:  # "merge" or "merge_as_new_data"
+                        payload = _merge_year(
+                            plan,
+                            year,
+                            _resolve(current, year, current_cache),
+                            _resolve(origins, year, incoming_cache),
+                            old,
+                            payload,
+                            incoming,
+                        )
+                        if payload is None:
+                            continue
+                        origin = "merged"
+                else:
+                    if not _same_basis(plan, year, old, payload):
+                        continue
+                    payload = _merge_year(
+                        plan,
+                        year,
+                        _resolve(current, year, current_cache),
+                        _resolve(origins, year, incoming_cache),
+                        old,
+                        payload,
+                        incoming,
+                    )
+                    if payload is None:
+                        continue
+                    origin = "merged"
             if _same_json(current.get(path), payload) if strict_restore else old == payload and mode != "replace":
                 plan.changes.append({"file": path, "action": "unchanged"})
                 continue
-            change = {"file": path, "action": "add" if old is None else mode}
+            change = {"file": path, "action": "add" if old is None else effective_action}
             if year is not None:
                 old_ids = {tx["id"] for tx in (old or {}).get("transactions", [])}
                 new_ids = {tx["id"] for tx in payload.get("transactions", [])}
@@ -754,7 +844,7 @@ def plan_import(
                         {"code": "MERGED", "file": path, "message": f"{path}: Combined saved and backup records."}
                     )
 
-        if not plan.conflicts:
+        if not plan.conflicts and not plan.decisions:
             if "config.json" in plan.writes:
                 config = candidate["config.json"]
                 if plan.defaults_staged:
@@ -812,6 +902,6 @@ def plan_import(
         plan.block(
             "INVALID_LEDGER", "The backup or an affected ledger has invalid fields or an unreadable accounting basis."
         )
-    if plan.conflicts:
+    if plan.conflicts or plan.decisions:
         plan.discard_writes()
     return plan
