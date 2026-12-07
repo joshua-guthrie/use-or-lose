@@ -1,5 +1,16 @@
 # Use or Lose Android planning passdown
 
+## Row 8 fixtures: analytics-history + YoY + dense-month landed; lifecycle deferred (December 7, 2026)
+
+Four T-REP fixture families built through the official builder and
+committed with manifests/digests: analytics-history-1/-6/-11 (totals
+10/52/94 h, verified), yoy-comparison (openings 20/30 h, verified), and
+dense-month (22 weekday entries with long comments). The lifecycle
+fixture (comp matured lot) is deferred to the planner: the analyzer does
+not resolve the fixture rows the way the minimal test payload does, and
+lot semantics are an R3 seam.
+
+
 ## Row 8 renderer: planner plan landed, coder harness slice begun (December 7, 2026)
 
 The planner delivered the shared-renderer implementation plan
