@@ -141,7 +141,7 @@ def _display_line(transaction: dict[str, Any]) -> str:
     signed_hours = signed_balance_effect(transaction)
     hours = abs(signed_hours)
     sign = "-" if signed_hours < 0 else "+"
-    return f"{label} {sign}{hours:.1f}"
+    return f"{label} {sign}{hours:.2f}"
 
 
 def _month_bounds(year: int, month: int) -> tuple[_date, _date, _date, _date]:

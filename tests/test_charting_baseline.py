@@ -6,9 +6,9 @@ the shared renderer refactor for Row 8 cannot silently change what the
 charts mean. Pixel rendering itself gets golden-image baselines
 separately; this suite needs no fonts or image libraries.
 
-All expectations below were captured from the current implementation
-(2026-12-07, DeepSeek session) — they document today's truth, including
-its quirks, on purpose.
+Updated 2026-12-07 for the owner's issue #26 decisions: two decimal
+places everywhere, and round-up that actually rounds up (exact multiples
+stay).
 """
 
 from datetime import date
@@ -73,8 +73,8 @@ def snapshot():
         (Decimal("10"), Decimal("10")),
         (Decimal("11"), Decimal("20")),
         (Decimal("100"), Decimal("100")),
-        # Floor semantics: 100.5 rounds down to the nearest ten below.
-        (Decimal("100.5"), Decimal("100")),
+        # True round-up: 100.5 goes up to 110 (issue #26).
+        (Decimal("100.5"), Decimal("110")),
     ],
 )
 def test_round_up_to_nearest_ten(value, expected):
@@ -88,7 +88,7 @@ def test_round_up_to_nearest_ten(value, expected):
         (Decimal("1"), Decimal("50")),
         (Decimal("50"), Decimal("50")),
         (Decimal("51"), Decimal("100")),
-        # Quirk pinned: exactly 240 rounds up to 250 under (value + 49) // 50.
+        # 240 is not a multiple of 50, so true round-up reaches 250.
         (Decimal("240"), Decimal("250")),
         (Decimal("240.25"), Decimal("250")),
     ],
@@ -102,7 +102,7 @@ def test_round_up_to_nearest_fifty(value, expected):
     [
         (Decimal("0"), Decimal("10")),
         (Decimal("45"), Decimal("10")),
-        (Decimal("51"), Decimal("10")),
+        (Decimal("51"), Decimal("20")),
         (Decimal("240"), Decimal("50")),
         (Decimal("241"), Decimal("50")),
         (Decimal("1000"), Decimal("200")),
@@ -125,9 +125,10 @@ def test_decimal_and_format_hours():
     assert _charting().decimal_hours(8) == Decimal("8")
     assert _charting().decimal_hours("2.25") == Decimal("2.25")
     assert _charting().decimal_hours(2.5) == Decimal("2.5")
-    # format_hours returns the bare number; the "h" suffix is added by callers.
-    assert _charting().format_hours(Decimal("100")) == "100"
+    # Two decimal places everywhere (issue #26); the "h" suffix is added by callers.
+    assert _charting().format_hours(Decimal("100")) == "100.00"
     assert _charting().format_hours(Decimal("2.25")) == "2.25"
+    assert _charting().format_hours(Decimal("2.5")) == "2.50"
 
 
 def test_pay_period_end_date_reads_either_key():

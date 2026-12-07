@@ -11,7 +11,7 @@ import sys
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -93,16 +93,23 @@ class ChartDimensions:
         self.scale = scale
 
 
+def _ceiling_to_multiple(value: Decimal, step: Decimal) -> Decimal:
+    """The smallest multiple of ``step`` that is >= value (exact multiples stay)."""
+    quotient = value / step
+    whole = quotient.to_integral_value(rounding=ROUND_FLOOR)
+    return (whole if quotient == whole else whole + 1) * step
+
+
 def round_up_to_nearest_ten(value: Decimal) -> Decimal:
     if value <= 0:
         return Decimal("0")
-    return ((value + 9) // 10) * 10
+    return _ceiling_to_multiple(value, Decimal("10"))
 
 
 def round_up_to_nearest_fifty(value: Decimal) -> Decimal:
     if value <= 0:
         return Decimal("0")
-    return ((value + 49) // 50) * 50
+    return _ceiling_to_multiple(value, Decimal("50"))
 
 
 def y_tick_step(y_max: Decimal) -> Decimal:
@@ -223,9 +230,8 @@ def decimal_hours(value: Any) -> Decimal:
 
 
 def format_hours(value: Decimal) -> str:
-    if value == value.to_integral():
-        return str(value.quantize(Decimal("1")))
-    return format(value.normalize(), "f")
+    """Two decimal places on every surface (owner directive, issue #26)."""
+    return str(value.quantize(Decimal("0.01")))
 
 
 def pay_period_end_date(period_data: Any) -> date:

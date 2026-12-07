@@ -332,10 +332,7 @@ def _fmt(value: Any, *, signed: bool = False) -> str:
         return ""
     if abs(number) < 0.00001:
         return ""
-    if number.is_integer():
-        text = str(int(abs(number)))
-    else:
-        text = f"{abs(number):.2f}".rstrip("0").rstrip(".")
+    text = f"{abs(number):.2f}"
     sign = ""
     if signed:
         sign = "+" if number > 0 else "-"
