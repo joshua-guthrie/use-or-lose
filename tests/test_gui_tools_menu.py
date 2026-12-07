@@ -670,7 +670,7 @@ def test_help_menu_hides_backend_about_action(monkeypatch):
     labels = [action.text() for action in help_action.menu().actions() if action.text()]
 
     assert labels == [
-        "Help Contents",
+        "User Manual (online)",
         "Leave Abbreviations",
         "Official Project Website",
         "Check for Updates...",
@@ -688,6 +688,34 @@ def test_open_project_website_uses_official_url(monkeypatch):
     window.open_project_website()
 
     assert opened == ["https://www.westmouthbay.com/UseOrLose-application/"]
+
+
+def test_open_user_manual_uses_the_wiki_url(monkeypatch):
+    _application()
+    opened: list[str] = []
+    monkeypatch.setattr(MainWindow, "refresh", lambda self: None)
+    monkeypatch.setattr("useorlose_gui.main_window.webbrowser.open", lambda url: opened.append(url) or True)
+    window = MainWindow()
+
+    window.open_user_manual()
+
+    assert opened == ["https://github.com/joshua-guthrie/use-or-lose/wiki/Operator-Manual-Desktop"]
+
+
+def test_open_user_manual_shows_the_url_when_the_browser_fails(monkeypatch):
+    _application()
+    warned: list[tuple[str, str]] = []
+    monkeypatch.setattr(MainWindow, "refresh", lambda self: None)
+    monkeypatch.setattr("useorlose_gui.main_window.webbrowser.open", lambda url: False)
+    monkeypatch.setattr(
+        "useorlose_gui.main_window.QMessageBox.warning", staticmethod(lambda *a: warned.append((a[1], a[2])))
+    )
+    window = MainWindow()
+
+    window.open_user_manual()
+
+    assert warned and warned[0][0] == "User Manual"
+    assert "github.com/joshua-guthrie/use-or-lose/wiki/Operator-Manual-Desktop" in warned[0][1]
 
 
 def test_select_month_action_updates_displayed_month(monkeypatch):

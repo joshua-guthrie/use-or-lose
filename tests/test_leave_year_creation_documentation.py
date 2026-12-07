@@ -84,11 +84,17 @@ def test_cli_help_exposes_modes_and_review_options(command, terms):
         assert term in visible_help
 
 
-def test_DOC_015_GUI_help_and_architecture_agree():
-    gui = (ROOT / "help/useorlose-calendar-help.html").read_text(encoding="utf-8")
+def test_DOC_015_GUI_help_points_at_the_wiki_manual():
+    # The bundled offline help is removed (issue #3); the Help menu opens the
+    # wiki manual in the browser instead, so the architecture and the manual
+    # URL are the single documented sources.
+    from useorlose.project_info import OFFICIAL_USER_MANUAL_URL
+
     architecture = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
-    assert "Manual Starting Balances" in gui and "Carry Over From Previous Leave Year" in gui
-    assert "GUI warns" in gui and "carryover-reconcile" in gui
+    main = (ROOT / "src/useorlose_gui/main_window.py").read_text(encoding="utf-8")
+    assert OFFICIAL_USER_MANUAL_URL.endswith("/wiki/Operator-Manual-Desktop")
+    assert "open_user_manual" in main
+    assert "User Manual (online)" in main
     assert "cross_year.py" in architecture and "categories.py" in architecture
     assert "sole canonical ledger writer" in architecture
 
