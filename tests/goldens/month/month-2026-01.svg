@@ -171,7 +171,7 @@
 <line x1="42.0" y1="808.0" x2="42.0" y2="874.0" stroke="#cbd5e1" stroke-width="1"/>
 <text x="317.0" y="825.0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">Balance</text>
 <line x1="262.0" y1="808.0" x2="262.0" y2="874.0" stroke="#cbd5e1" stroke-width="1"/>
-<text x="467.0" y="825.0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">End of Year Use or Loose</text>
+<text x="467.0" y="825.0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#1f2937" text-anchor="middle">End of Year Use or Lose</text>
 <line x1="372.0" y1="808.0" x2="372.0" y2="874.0" stroke="#cbd5e1" stroke-width="1"/>
 <line x1="562.0" y1="808.0" x2="562.0" y2="874.0" stroke="#cbd5e1" stroke-width="1"/>
 <rect x="42.0" y="832.0" width="520.0" height="21.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>

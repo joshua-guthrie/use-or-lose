@@ -45,8 +45,10 @@ class PdfCanvas:
         # Baseline position: y is the ascender top; approximate baseline = y + size*0.75.
         baseline = self._y(y + size * 0.75)
         width = size * 0.5 * len(text)  # approximate advance for centering
-        if anchor in ("ct", "rt"):
-            x = x - (0 if anchor == "rt" else width / 2)
+        if anchor == "rt":
+            x = x - width
+        elif anchor in ("ct", "mm"):
+            x = x - width / 2
         self._ops.append(f"BT /{font} {_num(size)} Tf {_num(x)} {_num(baseline)} Td ({_escape(text)}) Tj ET\n".encode())
 
     def line(self, x0: float, y0: float, x1: float, y1: float, *, width: float = 1, color: tuple = None) -> None:

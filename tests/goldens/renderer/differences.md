@@ -48,3 +48,38 @@ recorded here: the 8A1 values match the pinned acceptance numbers.
    codes now re-export from it, so the holiday short code is `H` (the graphic's
    spelling) where the desktop month view previously showed `Hol`. No other
    code changed.
+
+10. **Balance titles match the companions.** Titles are the installed
+    companion titles (`Annual Leave`, `Sick Leave`, `Credit Hours`, `Comp
+    Time`, `Travel Comp`, `Time-Off Award`); the characterization references
+    carried the capture tool's own lowercase `"<category> leave"` strings.
+
+11. **Balance y-axis labels are fully visible.** The companions (and their
+    characterization references) right-align tick labels at a margin that
+    clips the leading digits of labels like `350.00`; the shared renderer
+    widens the left margin so every tick label sits inside the canvas.
+
+12. **Balance markers are filled.** The shared renderer draws filled blue
+    diamonds exactly like `charting.draw_diamond`; the first renderer slice
+    drew outline-only diamonds.
+
+13. **Month report panel fidelity.** The green square in pay-period-end cells
+    of the first slice is removed (the SVG marks pay-period end with the green
+    cell border only), and the "As of Today" table omits zero-balance
+    categories exactly like the SVG's `_balance_rows` (capped at ten rows), so
+    the fixed 1920x1080 canvas never overflows.
+
+14. **Calendar PDF layout.** The PDF mirrors the PNG panels: a `Calendar`
+    heading, wrapped holiday captions (no truncation), `Category/Earned/Used/
+    Balance` column headers in the pay-period panel, the three-column
+    `As of Today` table with the `End of Year Use or Lose` header, the
+    four-swatch marker legend, out-of-month cells shaded like the PNG, and
+    right-aligned day numbers inside their cells. Cell borders are drawn in a
+    second pass so holiday/pay-day/today accents render as closed four-sided
+    rectangles over their tint fills. It shares no bytes with the retired
+    QPrinter output and keeps pinned `/Producer`/`/CreationDate`.
+
+15. **"Use or Lose" spelling.** The month report header is `End of Year Use
+    or Lose` per the November 25 rename decision (the product is spelled
+    "Lose"); the legacy SVG's `Use or Loose` typo is corrected in the shared
+    renderer, the desktop month graphic, and its golden SVG.

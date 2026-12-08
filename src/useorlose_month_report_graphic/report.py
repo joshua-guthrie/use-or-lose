@@ -695,7 +695,7 @@ def _render_bottom_svg(data: ReportData) -> list[str]:
         _render_table_svg(
             42,
             808,
-            ["Category", "Balance", "End of Year Use or Loose"],
+            ["Category", "Balance", "End of Year Use or Lose"],
             _balance_rows(data),
             [220, 110, 190],
             row_h=21,

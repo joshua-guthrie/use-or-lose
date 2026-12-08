@@ -641,80 +641,12 @@
   "title": "Use or Lose Month Report - January 2026",
   "today_balances": [
     [
-      "Admin",
-      "0.00"
-    ],
-    [
       "Annual",
       "90.00"
     ],
     [
-      "Comp Time",
-      "0.00"
-    ],
-    [
-      "Court",
-      "0.00"
-    ],
-    [
-      "Credit",
-      "0.00"
-    ],
-    [
-      "Excused",
-      "0.00"
-    ],
-    [
-      "Flex",
-      "0.00"
-    ],
-    [
-      "Family and Medical Leave Act (FMLA)",
-      "0.00"
-    ],
-    [
-      "Holiday",
-      "0.00"
-    ],
-    [
-      "LWOP",
-      "0.00"
-    ],
-    [
-      "Military",
-      "0.00"
-    ],
-    [
-      "Other",
-      "0.00"
-    ],
-    [
-      "Overtime",
-      "0.00"
-    ],
-    [
-      "Paid Parental Leave (PPL)",
-      "0.00"
-    ],
-    [
-      "Religious Comp",
-      "0.00"
-    ],
-    [
-      "Restored Annual",
-      "0.00"
-    ],
-    [
       "Sick",
       "20.00"
-    ],
-    [
-      "Time-Off Award",
-      "0.00"
-    ],
-    [
-      "Travel Comp",
-      "0.00"
     ]
   ],
   "use_or_lose": {

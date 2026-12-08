@@ -2,13 +2,13 @@
   "entries": [
     {
       "id": "balance-annual",
-      "sha256": "6622f6909c83c050770e0d55b2b768ce72ca229a4cc0ebd58d85744ebfc7aa92",
-      "size": 1651
+      "sha256": "4fce64c51a3fc64158605e8a235bbf9d8458f7e840e9887dd04b9307c34a5dac",
+      "size": 1643
     },
     {
       "id": "balance-sick",
-      "sha256": "759a668f55132bb4f7f2225829984c1f39b5c5cf7f61d8441bd8a7ea4a1a1f20",
-      "size": 1629
+      "sha256": "90be599be6ecfb554f2b2a5a586273a46c0d974e03baf354c991be53aafb6a01",
+      "size": 1621
     },
     {
       "id": "comparison-annual",
@@ -17,8 +17,8 @@
     },
     {
       "id": "month-2026-01",
-      "sha256": "ddb5e41acd561b4f6c40be106ac65826eb51a415c3dd2ea5a5d18d29ad1ae606",
-      "size": 9396
+      "sha256": "9f4432a3ac4709510f124f3ee5f0824806232294abc67e6954ef94738eb9e5b7",
+      "size": 9010
     },
     {
       "id": "seasonality-month",
@@ -47,8 +47,8 @@
     },
     {
       "id": "calendar-2026-01",
-      "sha256": "d2f2002de187aee1cc1f1a88eebe3ef79d97b60c5d1deb271ea9725c4dfe69f0",
-      "size": 9768
+      "sha256": "cce1730a9ad1b91734f3d8ad1729e4cebed1d74acf163cd564e30bb7159e1da7",
+      "size": 9416
     }
   ],
   "generator": "tools/capture_report_results.py",

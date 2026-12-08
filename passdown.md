@@ -1,5 +1,84 @@
 # Use or Lose Android planning passdown
 
+## Renderer review round three (December 7, 2026, continuing)
+
+The focused PDF re-check cleared As-of-Today rows, the MLK caption and the
+Generated stamp, and vindicated the one-cell border measurement. Two real
+items remained, both fixed:
+
+- Accent borders rendered as L-brackets: cells were filled+stroked in
+  row-major order, so a later neighbor's fill/grid stroke repainted the
+  shared right/bottom halves. The PDF now draws fills (pass 1), grid
+  strokes (pass 2) and accent strokes (pass 3) separately; special cells
+  also carry their tint fills (holiday/pay-day/today), matching the month
+  PNG. Pixel-verified: every accent edge now >400 matched pixels (closed).
+- "End of Year Use or Loose" is a rename-era typo: the November 25 owner
+  decision spells the product "Use or Lose" (user-visible branding, PDF
+  title included). Corrected in the shared renderer (month PNG + calendar
+  PDF), the desktop month graphic, its three pinned test assertions, and
+  the regenerated golden SVG (34207 -> 34206 bytes). The unrelated
+  calendar-PDF characterization churn (retired QPrinter wall-clock
+  /CreationDate) was reverted in the golden manifest.
+- Gate: full make check green (1386 passed / 3 skipped); month-graphic,
+  report-data, renderer-equivalence and CLI-surface suites green.
+
+
+## Renderer review round two (December 7, 2026, continuing)
+
+The Flash re-review cleared balance/month/dense (verdict: fixed) and found
+three remaining calendar-PDF items plus one false positive. Round two:
+
+- `_calendar_result` (the calendar family's own typed result) still carried
+  all 19 today-balance rows - the round-one filter only touched
+  `_month_result`. Same non-zero/cap-10 rule applied, so the PDF As-of-Today
+  shows Annual/Sick only and fits the page. `CalendarResult` gained
+  `generated_at` (frozen local date), which the PDF now stamps top-right
+  like the PNG and the reference mockup.
+- MLK caption: the PDF wrap (12 chars, 2 lines) dropped "Jr. Day"; widened
+  to 16 chars so "Martin Luther" / "King Jr. Day" renders complete.
+- The "oversized Today/PayDay rectangles" finding was a false positive:
+  pixel analysis of the 150 dpi raster shows every colored border hugs its
+  cell exactly (today/payday x-span = the Friday cell, holiday/pp-end exact).
+- PNG month legend nudged 4 px down with the label on the swatch baseline
+  (cosmetic, reviewer note).
+- Gate: full make check green on re-run (1386 passed / 3 skipped). The
+  planning_gui worker test errored once more and again passed in isolation
+  and on the full re-run - confirmed pre-existing Qt timing flake, recorded
+  for the QA report.
+
+
+## Renderer visual-review fix slice (December 7, 2026, continuing)
+
+PR #37 merged (R3 seams on master). A Flash visual review of the prototype
+outputs against the pre-migration references found real defects; each was
+verified against the code before fixing (branch `issue/16-renderer-visual-fixes`):
+
+- pdf_writer `rt` anchor did not subtract the text width, so right-aligned
+  text (day numbers, column values) rendered to the RIGHT of its anchor,
+  outside cells; `mm` was treated as left-aligned. Fixed; `ct`/`rt`/`mm` now
+  anchor correctly.
+- Calendar PDF: holiday captions hard-truncated at 12 chars (now wrapped like
+  the PNG); As-of-Today capped at 8 rows with no column headers (now mirrors
+  the PNG three-column table, all non-zero rows); Pay Period panel had no
+  Category/Earned/Used/Balance header row (added, columns right-aligned); the
+  marker legend and the `Calendar` heading were missing (added); out-of-month
+  cells used the header grey instead of the PNG's outside shade (aligned).
+- Month PNG: an extra green square in pay-period-end cells removed (the SVG
+  marks PP end with the border only); As-of-Today overflowed the 1080px
+  canvas by drawing all 19 categories — `_month_result` now mirrors the SVG
+  `_balance_rows` (skip zero-balance rows, cap 10), which also fixes the PDF.
+- Balance PNG: y-tick labels clipped at the left edge (the companions clip
+  identically) — left margin widened so `350.00`-class labels fit; markers
+  are now filled diamonds like `charting.draw_diamond`; the title drops the
+  added ` Balance` suffix and matches the companion titles (`Annual Leave`,
+  `Sick Leave`, `Credit Hours`, `Comp Time`, `Travel Comp`, `Time-Off Award`).
+- The dashed-future line was verified FAITHFUL: charting already splits
+  solid-historical/dashed-future (dash 18 gap 12, BLUE 5px); the shared
+  renderer splits at the pinned cutoff instead of the wall clock (by design).
+- differences.md gained items 10-14; goldens re-captured and re-verified
+  byte-reproducible; desktop gate 1386 passed / 3 skipped.
+
+
 ## Renderer R3 seams landed: 8A1/8A2, atlas, calendar-pdf, goldens (December 7, 2026)
 
 The planner's R3-seam slice for #16 (branch `issue/16-renderer-seams`) landed

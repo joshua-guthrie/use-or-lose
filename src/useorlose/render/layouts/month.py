@@ -157,14 +157,6 @@ def draw_month(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[Hi
             MONTH_TEXT if in_month else MONTH_BORDER,
             anchor="rt",
         )
-        if is_pp_end:
-            fb.fill_rect(
-                int(x + cell_w - 26),
-                int(y + cell_h - 26),
-                int(x + cell_w - 6),
-                int(y + cell_h - 6),
-                MONTH_PAY_PERIOD_STROKE,
-            )
 
         yy = y + 38
         if is_holiday:
@@ -206,7 +198,7 @@ def draw_month(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[Hi
     # As of Today + use-or-lose panel.
     atlas.draw_text(fb, 28, 764, "As of Today", 13, "bold", MONTH_TEXT, anchor="lt")
     fb.frame_rect(28, 790, 1208, 1040, MONTH_BORDER, 2)
-    for header, hx, anchor in (("Category", 42, "lt"), ("Balance", 480, "rt"), ("End of Year Use or Loose", 740, "rt")):
+    for header, hx, anchor in (("Category", 42, "lt"), ("Balance", 480, "rt"), ("End of Year Use or Lose", 740, "rt")):
         atlas.draw_text(fb, hx, 802, header, 13, "bold", MONTH_TEXT, anchor=anchor)
     yy = 816
     use_or_lose = result.get("use_or_lose", {})
@@ -241,9 +233,9 @@ def draw_month(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[Hi
     )
     for index, (label, fill, stroke) in enumerate(legend):
         x = 1240 + index * 154
-        fb.fill_rect(x, 1004, x + 16, 1020, fill)
-        fb.frame_rect(x, 1004, x + 16, 1020, stroke, 2)
-        atlas.draw_text(fb, x + 24, 1005, label, 11, "regular", MONTH_TEXT, anchor="lt")
+        fb.fill_rect(x, 1008, x + 16, 1024, fill)
+        fb.frame_rect(x, 1008, x + 16, 1024, stroke, 2)
+        atlas.draw_text(fb, x + 24, 1008, label, 11, "regular", MONTH_TEXT, anchor="lt")
 
     return ()
 
