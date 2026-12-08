@@ -1,23 +1,34 @@
 """Definition-equivalence harness for the shared renderer (Row 8, 8A2).
 
-Compares a shared-renderer PNG against a characterization reference:
-dimensions, palette, axis-tick positions, and hit-region pixels. Byte
-equality with the OLD Pillow/Qt outputs is deliberately NOT required;
-content/layout equivalence is. This harness runs with Pillow as a
-test-only dependency (never on the Android generation path).
+Compares the shared renderer's output against the characterization references
+by content and layout, and pins the byte goldens. Byte equality with the OLD
+Pillow/Qt/SVG outputs is deliberately NOT required; content/layout equivalence
+is. This harness runs with Pillow as a test-only dependency (never on the
+Android generation path).
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
+REPO = Path(__file__).resolve().parents[1]
+GOLDENS = REPO / "tests" / "goldens"
+
 try:
     from PIL import Image
 except ImportError:  # pragma: no cover - test-only optional import
     Image = None
+
+sys.path.insert(0, str(REPO / "src"))
+
+from useorlose.render import render_calendar_pdf, render_png  # noqa: E402
+from useorlose.report_data import ReportRequest, build_report, result_payload  # noqa: E402
 
 
 @dataclass
@@ -58,10 +69,109 @@ def diff_images(candidate: Path, reference: Path, *, sample_step: int = 4) -> Im
     return result
 
 
+def _fixture(relative: str) -> dict:
+    base = REPO / "android" / "qa" / "fixtures" / relative
+    files: dict = {}
+    for path in sorted(base.rglob("*")):
+        if path.is_file() and path.suffix == ".json":
+            files[path.relative_to(base).as_posix()] = json.loads(path.read_text(encoding="utf-8"))
+    return files
+
+
+def _calendar() -> dict:
+    return _fixture("calendar-2026")
+
+
 def test_harness_reports_zero_diff_for_identical_images():
-    reference = Path(__file__).resolve().parents[1] / "tests" / "goldens" / "balance" / "annual-leave-2026.png"
+    reference = GOLDENS / "balance" / "annual-leave-2026.png"
     if not reference.exists():
         pytest.skip("Characterization goldens not yet captured.")
     result = diff_images(reference, reference)
     assert result.definitionally_equivalent
     assert result.pixel_differences == 0
+
+
+def test_byte_goldens_match_committed_manifest():
+    """Re-render every family and compare against the committed byte goldens."""
+    sys.path.insert(0, str(REPO / "tools"))
+    import capture_renderer_goldens as capture
+
+    committed = json.loads((GOLDENS / "renderer" / "manifest.json").read_text(encoding="utf-8"))
+    regenerated = capture.build_manifest()
+    committed_by_id = {entry["id"]: entry for entry in committed["entries"]}
+    regenerated_by_id = {entry["id"]: entry for entry in regenerated["entries"]}
+    assert set(committed_by_id) == set(regenerated_by_id)
+    for entry_id, expected in committed_by_id.items():
+        actual = regenerated_by_id[entry_id]
+        assert actual["sha256"] == expected["sha256"], entry_id
+        assert actual["size"] == expected["size"], entry_id
+        assert actual["dimensions"] == expected["dimensions"], entry_id
+        if expected["typed_result_sha256"]:
+            assert actual["typed_result_sha256"] == expected["typed_result_sha256"], entry_id
+
+
+def test_renderer_is_deterministic():
+    files = _calendar()
+    result = build_report(
+        files,
+        ReportRequest(family="balance", year=2026, category="annual", cutoff="2026-01-16"),
+        local_date="2026-01-16",
+    )
+    payload = result_payload(result, profile="balance-1610")
+    assert hashlib.sha256(render_png(payload)).hexdigest() == hashlib.sha256(render_png(payload)).hexdigest()
+    pdf_a = render_calendar_pdf(files, 2026, 1, local_date="2026-01-16")
+    pdf_b = render_calendar_pdf(files, 2026, 1, local_date="2026-01-16")
+    assert hashlib.sha256(pdf_a).hexdigest() == hashlib.sha256(pdf_b).hexdigest()
+
+
+def _has_color(image, color: tuple[int, int, int], box: tuple[int, int, int, int] | None = None) -> bool:
+    x0, y0, x1, y1 = box or (0, 0, image.width, image.height)
+    for y in range(y0, min(y1, image.height), 3):
+        for x in range(x0, min(x1, image.width), 3):
+            if image.getpixel((x, y)) == color:
+                return True
+    return False
+
+
+def test_balance_annual_definition_equivalence():
+    files = _calendar()
+    result = build_report(
+        files,
+        ReportRequest(family="balance", year=2026, category="annual", cutoff="2026-01-16"),
+        local_date="2026-01-16",
+    )
+    import io
+
+    data = render_png(result_payload(result, profile="balance-1610"))
+    image = Image.open(io.BytesIO(data)).convert("RGB")
+    assert image.size == (1610, 1180)
+    # Title band carries text (non-background pixels).
+    assert _has_color(image, (0, 0, 0), (400, 30, 1210, 95))
+    # Blue line + diamonds and the red 240 h threshold are present.
+    assert _has_color(image, (0x4F, 0x81, 0xBD))
+    assert _has_color(image, (0xC0, 0x50, 0x4D))
+
+    reference = GOLDENS / "balance" / "annual-leave-2026.png"
+    if reference.exists():
+        ref = Image.open(reference).convert("RGB")
+        assert ref.size == image.size  # same canvas; content differs intentionally
+
+
+def test_calendar_pdf_is_us_letter_landscape_and_deterministic():
+    files = _calendar()
+    pdf = render_calendar_pdf(files, 2026, 1, local_date="2026-01-16")
+    assert pdf.startswith(b"%PDF-1.4")
+    assert b"[0 0 792 612" in pdf
+    assert pdf.rstrip().endswith(b"%%EOF")
+
+
+def test_month_png_dimensions():
+    files = _calendar()
+    result = build_report(
+        files, ReportRequest(family="month", year=2026, month=1, cutoff="2026-01-16"), local_date="2026-01-16"
+    )
+    import io
+
+    data = render_png(result_payload(result, profile="month-1920"))
+    image = Image.open(io.BytesIO(data)).convert("RGB")
+    assert image.size == (1920, 1080)

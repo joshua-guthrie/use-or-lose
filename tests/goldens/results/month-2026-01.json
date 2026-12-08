@@ -1,0 +1,726 @@
+{
+  "abbreviations": [
+    [
+      "A",
+      "Annual"
+    ],
+    [
+      "S",
+      "Sick"
+    ],
+    [
+      "Cr",
+      "Credit"
+    ],
+    [
+      "Comp",
+      "Comp Time"
+    ],
+    [
+      "TC",
+      "Travel Comp"
+    ],
+    [
+      "RA",
+      "Restored Annual"
+    ],
+    [
+      "TOA",
+      "Time-Off Award"
+    ],
+    [
+      "PPL",
+      "Paid Parental Leave (PPL)"
+    ],
+    [
+      "FMLA",
+      "Family and Medical Leave Act (FMLA)"
+    ],
+    [
+      "RC",
+      "Religious Comp"
+    ],
+    [
+      "OT",
+      "Overtime"
+    ],
+    [
+      "Admin",
+      "Admin"
+    ],
+    [
+      "LWOP",
+      "LWOP"
+    ],
+    [
+      "Mil",
+      "Military"
+    ],
+    [
+      "Court",
+      "Court"
+    ],
+    [
+      "Exc",
+      "Excused"
+    ],
+    [
+      "H",
+      "Holiday"
+    ],
+    [
+      "Flex",
+      "Flex"
+    ],
+    [
+      "Other",
+      "Other"
+    ]
+  ],
+  "days": [
+    {
+      "date": "2025-12-28",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": false,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2025-12-29",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": false,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2025-12-30",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": false,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2025-12-31",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": false,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-01",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": "New Year's Day",
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-02",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-03",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-04",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-05",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-06",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-07",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-08",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-09",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-10",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-11",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-12",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-13",
+      "display_lines": [
+        "A -8.00"
+      ],
+      "entries": [
+        {
+          "category": "annual",
+          "description": "",
+          "direction": "used",
+          "hours": 8.0,
+          "id": "20260113-001",
+          "source": "manual",
+          "status": "approved"
+        }
+      ],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-14",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-15",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-16",
+      "display_lines": [
+        "A -2.00"
+      ],
+      "entries": [
+        {
+          "category": "annual",
+          "description": "",
+          "direction": "used",
+          "hours": 2.0,
+          "id": "20260116-001",
+          "source": "manual",
+          "status": "approved"
+        }
+      ],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": true
+    },
+    {
+      "date": "2026-01-17",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-18",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-19",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": "Martin Luther King Jr. Day",
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-20",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-21",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-22",
+      "display_lines": [
+        "A -4.00"
+      ],
+      "entries": [
+        {
+          "category": "annual",
+          "description": "",
+          "direction": "used",
+          "hours": 4.0,
+          "id": "20260122-001",
+          "source": "manual",
+          "status": "planned"
+        }
+      ],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-23",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-24",
+      "display_lines": [
+        "A +6.00",
+        "S +4.00"
+      ],
+      "entries": [
+        {
+          "category": "annual",
+          "description": "Automatic annual leave accrual for pay period 1",
+          "direction": "earned",
+          "hours": 6.0,
+          "id": "20260124-001",
+          "source": "auto_accrual",
+          "status": "reconciled"
+        },
+        {
+          "category": "sick",
+          "description": "Automatic sick leave accrual for pay period 1",
+          "direction": "earned",
+          "hours": 4.0,
+          "id": "20260124-002",
+          "source": "auto_accrual",
+          "status": "reconciled"
+        }
+      ],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": true,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-25",
+      "display_lines": [
+        "A -3.00"
+      ],
+      "entries": [
+        {
+          "category": "annual",
+          "description": "",
+          "direction": "used",
+          "hours": 3.0,
+          "id": "20260125-001",
+          "source": "manual",
+          "status": "planned"
+        }
+      ],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-26",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-27",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-28",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-29",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-30",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": true,
+      "is_today": false
+    },
+    {
+      "date": "2026-01-31",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": true,
+      "is_pay_period_end": false,
+      "is_payday": false,
+      "is_today": false
+    },
+    {
+      "date": "2026-02-01",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": false
+    },
+    {
+      "date": "2026-02-02",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": false
+    },
+    {
+      "date": "2026-02-03",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": false
+    },
+    {
+      "date": "2026-02-04",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": false
+    },
+    {
+      "date": "2026-02-05",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": false
+    },
+    {
+      "date": "2026-02-06",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": false
+    },
+    {
+      "date": "2026-02-07",
+      "display_lines": [],
+      "entries": [],
+      "holiday_name": null,
+      "in_display_month": false
+    }
+  ],
+  "generated_at": "2026-01-16 00:00",
+  "month": 1,
+  "pay_periods": [
+    {
+      "end": "2026-01-24",
+      "ending_balances": {
+        "admin": 0.0,
+        "annual": 92.0,
+        "comp": 0.0,
+        "court": 0.0,
+        "credit": 0.0,
+        "excused": 0.0,
+        "flex": 0.0,
+        "fmla": 0.0,
+        "holiday": 0.0,
+        "lwop": 0.0,
+        "military": 0.0,
+        "other": 0.0,
+        "overtime": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 24.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "number": 1,
+      "pay_date": "2026-01-30",
+      "physical_absence_hours": 14.0,
+      "start": "2026-01-11",
+      "totals": {
+        "annual": {
+          "earned": 6.0,
+          "net": -8.0,
+          "used": 14.0,
+          "worked": 0.0
+        },
+        "sick": {
+          "earned": 4.0,
+          "net": 4.0,
+          "used": 0.0,
+          "worked": 0.0
+        }
+      },
+      "touches_display_month": true
+    },
+    {
+      "end": "2026-02-07",
+      "ending_balances": {
+        "admin": 0.0,
+        "annual": 95.0,
+        "comp": 0.0,
+        "court": 0.0,
+        "credit": 0.0,
+        "excused": 0.0,
+        "flex": 0.0,
+        "fmla": 0.0,
+        "holiday": 0.0,
+        "lwop": 0.0,
+        "military": 0.0,
+        "other": 0.0,
+        "overtime": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 28.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "number": 2,
+      "pay_date": "2026-02-13",
+      "physical_absence_hours": 3.0,
+      "start": "2026-01-25",
+      "totals": {
+        "annual": {
+          "earned": 6.0,
+          "net": 3.0,
+          "used": 3.0,
+          "worked": 0.0
+        },
+        "sick": {
+          "earned": 4.0,
+          "net": 4.0,
+          "used": 0.0,
+          "worked": 0.0
+        }
+      },
+      "touches_display_month": true
+    }
+  ],
+  "title": "Use or Lose Month Report - January 2026",
+  "today_balances": [
+    [
+      "Admin",
+      "0.00"
+    ],
+    [
+      "Annual",
+      "90.00"
+    ],
+    [
+      "Comp Time",
+      "0.00"
+    ],
+    [
+      "Court",
+      "0.00"
+    ],
+    [
+      "Credit",
+      "0.00"
+    ],
+    [
+      "Excused",
+      "0.00"
+    ],
+    [
+      "Flex",
+      "0.00"
+    ],
+    [
+      "Family and Medical Leave Act (FMLA)",
+      "0.00"
+    ],
+    [
+      "Holiday",
+      "0.00"
+    ],
+    [
+      "LWOP",
+      "0.00"
+    ],
+    [
+      "Military",
+      "0.00"
+    ],
+    [
+      "Other",
+      "0.00"
+    ],
+    [
+      "Overtime",
+      "0.00"
+    ],
+    [
+      "Paid Parental Leave (PPL)",
+      "0.00"
+    ],
+    [
+      "Religious Comp",
+      "0.00"
+    ],
+    [
+      "Restored Annual",
+      "0.00"
+    ],
+    [
+      "Sick",
+      "20.00"
+    ],
+    [
+      "Time-Off Award",
+      "0.00"
+    ],
+    [
+      "Travel Comp",
+      "0.00"
+    ]
+  ],
+  "use_or_lose": {
+    "annual_carryover": 240.0,
+    "carryover_limit": 240.0,
+    "use_or_lose": 6.0
+  },
+  "year": 2026
+}

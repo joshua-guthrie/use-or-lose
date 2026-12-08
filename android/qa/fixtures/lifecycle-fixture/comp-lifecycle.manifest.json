@@ -1,0 +1,36 @@
+{
+  "description": "Comp-lifecycle fixture: a matured comp lot with linked use/payout (seven views).",
+  "desktop_reference": {
+    "published_release": {
+      "source_commit": "97d10bc97f7e69647e57b56e39ed52fc8cd1f893",
+      "version": "1.1.1"
+    },
+    "source_archive_sha256": "17be2665b4239a1b4f6fa4a2b883cf41ffad0c00d175e58361d8df0aab654156",
+    "source_import": "src/useorlose/__init__.py",
+    "source_revision": "03484196f34dbabfd091ed978cb710b4923d4dc9"
+  },
+  "fixture_id": "comp-lifecycle",
+  "frozen_local_date": "2026-07-15",
+  "generated_by": "android/qa/fixtures/build_calendar_fixture.py",
+  "generator_environment": {
+    "holidays": "0.98",
+    "python": "3.13.7"
+  },
+  "generator_sha256": "e1db8534a0dea5f46c7837a0810c88d02b5fcc166525f14f1288e89ec01a8ef2",
+  "generator_source_revision": "03484196f34dbabfd091ed978cb710b4923d4dc9",
+  "schema_version": 1,
+  "store": {
+    "files": {
+      "config.json": "4a2a41a7545333f370f2464aaa686cd60db3747629fe65762cf882a3a354fedc",
+      "leave_years/2026.json": "44cf3660d89efd390c5c503e413c529abed98b9214eedb9a8353cab263368f3c"
+    },
+    "notes": [
+      "Manual transaction and holiday-cache timestamps are normalized to the frozen local date.",
+      "Automatic accrual rows keep their date-derived audit timestamps.",
+      "Local lock files and backup directories are excluded."
+    ],
+    "path": "android/qa/fixtures/lifecycle-fixture/comp-lifecycle",
+    "tree_digest": "f43172458a8d0db788b27aea30d065419adf9700913218d56063ef892dd97502"
+  },
+  "timezone": "America/New_York"
+}

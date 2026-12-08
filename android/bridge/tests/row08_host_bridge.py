@@ -12,10 +12,17 @@ Request shape::
 
     {
       "operation": "render_png" | "render_calendar_pdf",
-      "payload": "<JSON string with the typed result + profile ids>"
+      "payload": "<JSON string>"
     }
 
-Response: ``{"ok": true, "sha256": "<hex>"}`` or ``{"ok": false, ...}``.
+For ``render_png`` the payload is the ``report_data.result_payload``
+envelope: ``{"family", "profile", "renderer_version", "assets_version",
+"result"}``. For ``render_calendar_pdf`` the payload carries the store files
+and the calendar request: ``{"files": {relative_name: json_string},
+"year", "month", "local_date", "first_weekday", "profile"}``.
+
+Response: ``{"ok": true, "sha256": "<hex>", "size": <int>}`` or
+``{"ok": false, "error": ...}``.
 """
 
 from __future__ import annotations
@@ -57,10 +64,18 @@ def main() -> int:
         if not isinstance(payload, str):
             sys.stdout.write(json.dumps({"ok": False, "error": "payload must be a JSON string."}))
             return 2
+        arguments = json.loads(payload)
         if operation == "render_png":
-            artifact = render_png(json.loads(payload))
+            artifact = render_png(arguments)
         else:
-            artifact = calendar_pdf.render_calendar_pdf(json.loads(payload))
+            artifact = calendar_pdf.render_calendar_pdf(
+                arguments["files"],
+                int(arguments["year"]),
+                int(arguments["month"]),
+                local_date=str(arguments["local_date"]),
+                first_weekday=int(arguments.get("first_weekday", 6)),
+                profile=str(arguments.get("profile", "calendar-usletter")),
+            )
     except BaseException as exc:  # noqa: BLE001 - surface renderer crashes as failures
         sys.stdout.write(json.dumps({"ok": False, "error": f"renderer call failed: {exc!r}"}))
         return 1

@@ -15,6 +15,7 @@ from .commands.balances import (
     pay_periods_summary,
     use_or_lose,
 )
+from .commands.calendar_pdf import calendar_pdf
 from .commands.data import export_data, import_data, import_wms_http, init, validate, years
 from .commands.expirations import expiration_extend, expirations
 from .commands.forced_balance import force_balance
@@ -33,6 +34,7 @@ __all__ = [
     "balance",
     "carryover_status",
     "check_for_updates_command",
+    "calendar_pdf",
     "compare_leave_balances",
     "console",
     "correct",

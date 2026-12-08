@@ -1,0 +1,305 @@
+"""Analytics layouts: seasonality/lifecycle bars, heatmaps, cumulative (8A2)."""
+
+from __future__ import annotations
+
+from datetime import date as _date
+from datetime import timedelta as _timedelta
+from math import ceil
+
+from ..atlas import Atlas
+from ..primitives import Framebuffer, HitRegion
+from ..profiles import (
+    BACKGROUND,
+    BLUE,
+    BORDER,
+    GRID_MAJOR,
+    RED,
+    SERIES_COLORS,
+    TEXT,
+    heatmap_color,
+)
+from . import x_positions
+
+WIDTH = 1610
+
+
+def _float(row: dict, key: str) -> float:
+    try:
+        return float(row.get(key) or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _display(value: float) -> str:
+    if abs(value - round(value)) < 1e-9:
+        return str(int(round(value)))
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
+def _title(fb: Framebuffer, atlas: Atlas, title: str) -> None:
+    atlas.draw_text(fb, WIDTH // 2, 30, title, 24, "bold", TEXT, anchor="ct")
+
+
+def _legend(fb: Framebuffer, atlas: Atlas, series: list[tuple[str, str]], left: int) -> None:
+    x = left
+    for index, (_key, label) in enumerate(series):
+        color = SERIES_COLORS[index % len(SERIES_COLORS)]
+        fb.fill_rect(x, 103, x + 22, 119, color)
+        atlas.draw_text(fb, x + 29, 96, label, 10, "regular", TEXT, anchor="lt")
+        x += 245
+
+
+def draw_horizontal_bars(
+    fb: Framebuffer,
+    title: str,
+    rows: list[dict],
+    label_key: str,
+    series: list[tuple[str, str]],
+    height: int,
+    atlas: Atlas,
+) -> tuple[HitRegion, ...]:
+    _title(fb, atlas, title)
+    left, top, right, bottom = 190, 145, WIDTH - 65, height - 80
+    values = [_float(row, key) for row in rows for key, _label in series]
+    minimum = min([0.0, *values])
+    maximum = max([0.0, *values])
+    if abs(maximum - minimum) < 1e-9:
+        maximum = 1.0
+    padding = (maximum - minimum) * 0.08
+    if minimum < 0:
+        minimum -= padding
+    maximum += padding
+
+    for tick in range(6):
+        x = int(round(left + (right - left) * tick / 5))
+        fb.vline(x, top, bottom, GRID_MAJOR)
+        tick_value = minimum + (maximum - minimum) * tick / 5
+        atlas.draw_text(fb, x, bottom + 8, _display(tick_value), 10, "regular", TEXT, anchor="ct")
+
+    zero_x = left + (0 - minimum) / (maximum - minimum) * (right - left)
+    fb.vline(int(zero_x), top, bottom, BORDER)
+
+    row_height = (bottom - top) / max(1, len(rows))
+    bar_height = max(3.0, min(22.0, row_height * 0.72 / max(1, len(series))))
+    hit_regions: list[HitRegion] = []
+    for row_index, row in enumerate(rows):
+        center_y = int(round(top + row_height * (row_index + 0.5)))
+        atlas.draw_text(fb, left - 25, center_y, str(row.get(label_key, "")), 10, "regular", TEXT, anchor="rm")
+        for series_index, (key, _label) in enumerate(series):
+            value = _float(row, key)
+            y = int(round(center_y + (series_index - (len(series) - 1) / 2) * bar_height - bar_height / 2))
+            value_x = left + (value - minimum) / (maximum - minimum) * (right - left)
+            bar_left = min(zero_x, value_x)
+            width = max(1, int(abs(value_x - zero_x)))
+            color = SERIES_COLORS[series_index % len(SERIES_COLORS)]
+            fb.fill_rect(int(bar_left), y, int(bar_left) + width, y + max(1, int(bar_height - 2)), color)
+            if abs(value) > 1e-9:
+                atlas.draw_text(fb, int(value_x) + 5, y - 2, _display(value), 10, "regular", TEXT, anchor="lt")
+        hit_regions.append(
+            HitRegion(
+                f"{label_key}={row.get(label_key, '')}",
+                (left, center_y - int(row_height / 2), right, center_y + int(row_height / 2)),
+            )
+        )
+
+    _legend(fb, atlas, series, left)
+    fb.frame_rect(left, top, right, bottom, BORDER, 2)
+    return tuple(hit_regions)
+
+
+def draw_seasonality(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[HitRegion, ...]:
+    series = [tuple(item) for item in result["series"]]
+    return draw_horizontal_bars(fb, result["title"], list(result["rows"]), result["label_key"], series, 700, atlas)
+
+
+def draw_lifecycle(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[HitRegion, ...]:
+    series = [
+        ("through_today", "Through Today"),
+        ("future_scheduled", "Future Scheduled"),
+        ("full_leave_year", "Leave Year"),
+    ]
+    return draw_horizontal_bars(fb, result["title"], list(result["summary"]), "metric", series, 700, atlas)
+
+
+def _heatmap_title(fb: Framebuffer, atlas: Atlas, title: str) -> None:
+    atlas.draw_text(fb, WIDTH // 2, 30, title, 24, "bold", TEXT, anchor="ct")
+
+
+def heatmap_year_height(rows: list[dict]) -> int:
+    if not rows:
+        return 340
+    parsed = [(_date.fromisoformat(str(row["date"])), row) for row in rows]
+    first = parsed[0][0]
+    last = parsed[-1][0]
+    grid_start = first - _timedelta(days=first.weekday())
+    weeks = ((last - grid_start).days // 7) + 1
+    left, top, right = 120, 125, WIDTH - 55
+    cell = min(24, max(10, int((right - left) / weeks)))
+    return top + 7 * cell + 30
+
+
+def heatmap_month_height(rows: list[dict]) -> int:
+    parsed = sorted((_date.fromisoformat(str(row["date"])), row) for row in rows)
+    months = {(day.year, day.month) for day, _row in parsed}
+    if not months:
+        return 340
+    columns = 4
+    grid_rows = max(1, ceil(len(months) / columns))
+    left, top, right = 60, 120, WIDTH - 60
+    gap_x, gap_y = 40, 46
+    slot_width = (right - left - (columns - 1) * gap_x) / columns
+    cell = max(16, int((slot_width - 26) / 7))
+    month_height = 34 + 22 + 6 * cell
+    return top + grid_rows * month_height + max(0, grid_rows - 1) * gap_y + 50
+
+
+def draw_heatmap_year(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[HitRegion, ...]:
+    rows = list(result["rows"])
+    _heatmap_title(fb, atlas, result["title"])
+    maximum = float(result["maximum"]) or 1.0
+    if not rows:
+        atlas.draw_text(fb, WIDTH // 2, 200, "No heatmap data", 13, "regular", TEXT, anchor="ct")
+        return ()
+    parsed = [(_date.fromisoformat(str(row["date"])), row) for row in rows]
+    first = parsed[0][0]
+    grid_start = first - _timedelta(days=first.weekday())
+    last = parsed[-1][0]
+    weeks = ((last - grid_start).days // 7) + 1
+    left, top, right = 120, 125, WIDTH - 55
+    cell = min(24, max(10, int((right - left) / weeks)))
+    for weekday_index, weekday in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
+        atlas.draw_text(fb, left - 15, top + weekday_index * cell + cell // 2, weekday, 9, "regular", TEXT, anchor="rm")
+
+    hit_regions: list[HitRegion] = []
+    last_month = None
+    for day, row in parsed:
+        week = (day - grid_start).days // 7
+        weekday = day.weekday()
+        x, y = left + week * cell, top + weekday * cell
+        value = _float(row, "full_day_total")
+        color = heatmap_color(value, maximum)
+        fb.fill_rect(x, y, x + cell - 2, y + cell - 2, color)
+        future = _float(row, "future_scheduled") > 0
+        fb.frame_rect(x, y, x + cell - 2, y + cell - 2, RED if future else BORDER, 2 if future else 1)
+        if future:
+            atlas.draw_text(fb, x, y, "F", 9, "regular", RED, anchor="ct")
+        month_key = day.strftime("%Y-%m")
+        if month_key != last_month and day.day <= 7:
+            atlas.draw_text(fb, x, top - 26, day.strftime("%b %Y"), 9, "regular", TEXT, anchor="lt")
+            last_month = month_key
+        hit_regions.append(HitRegion(f"date={day.isoformat()}", (x, y, x + cell - 2, y + cell - 2)))
+    return tuple(hit_regions)
+
+
+def draw_heatmap_month(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[HitRegion, ...]:
+    rows = list(result["rows"])
+    _heatmap_title(fb, atlas, result["title"])
+    maximum = float(result["maximum"]) or 1.0
+    parsed = sorted((_date.fromisoformat(str(row["date"])), row) for row in rows)
+    if not parsed:
+        atlas.draw_text(fb, WIDTH // 2, 200, "No heatmap data", 13, "regular", TEXT, anchor="ct")
+        return ()
+    months: dict[tuple[int, int], dict[_date, dict]] = {}
+    for day, row in parsed:
+        months.setdefault((day.year, day.month), {})[day] = row
+    month_order = sorted(months)
+
+    columns = 4
+    left, top, right = 60, 120, WIDTH - 60
+    gap_x, gap_y = 40, 46
+    slot_width = (right - left - (columns - 1) * gap_x) / columns
+    cell = max(16, int((slot_width - 26) / 7))
+    month_width = cell * 7
+    month_title_height = 34
+    weekday_height = 22
+    month_height = month_title_height + weekday_height + 6 * cell
+
+    hit_regions: list[HitRegion] = []
+    for index, (year, month) in enumerate(month_order):
+        column, row_index = index % columns, index // columns
+        block_x = left + column * (slot_width + gap_x) + (slot_width - month_width) / 2
+        block_y = top + row_index * (month_height + gap_y)
+        month_start = _date(year, month, 1)
+        next_month = _date(year + (month == 12), month % 12 + 1, 1)
+        month_end = next_month - _timedelta(days=1)
+        grid_start = month_start - _timedelta(days=month_start.weekday())
+
+        atlas.draw_text(fb, int(block_x), int(block_y), month_start.strftime("%B %Y"), 15, "bold", TEXT, anchor="lt")
+        for weekday_index, weekday in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
+            atlas.draw_text(
+                fb,
+                int(block_x + weekday_index * cell + cell / 2),
+                int(block_y + month_title_height - 2 + weekday_height / 2),
+                weekday,
+                9,
+                "regular",
+                TEXT,
+                anchor="mm",
+            )
+
+        day_rows = months[(year, month)]
+        for day_in_month in range(1, month_end.day + 1):
+            day = _date(year, month, day_in_month)
+            data = day_rows.get(day, {})
+            week = (day - grid_start).days // 7
+            x = int(block_x + day.weekday() * cell)
+            y = int(block_y + month_title_height + weekday_height + week * cell)
+            value = _float(data, "full_day_total")
+            color = heatmap_color(value, maximum)
+            fb.fill_rect(x, y, x + cell - 2, y + cell - 2, color)
+            future = _float(data, "future_scheduled") > 0
+            fb.frame_rect(x, y, x + cell - 2, y + cell - 2, RED if future else BORDER, 2 if future else 1)
+            dark = value > 0 and value / maximum > 0.55
+            atlas.draw_text(
+                fb, x + 3, y + 1, str(day_in_month), 8, "regular", BACKGROUND if dark else TEXT, anchor="lt"
+            )
+            if future:
+                atlas.draw_text(
+                    fb, x + cell - 5, y + cell - 6, "F", 8, "regular", BACKGROUND if dark else RED, anchor="rb"
+                )
+            hit_regions.append(HitRegion(f"date={day.isoformat()}", (x, y, x + cell - 2, y + cell - 2)))
+    return tuple(hit_regions)
+
+
+def draw_cumulative(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[HitRegion, ...]:
+    atlas.draw_text(fb, WIDTH // 2, 15, result["title"], 21, "bold", TEXT, anchor="ct")
+    summary = result["summary"]
+    subtitle = f"{summary['start']} through {summary['end']} | Hours"
+    atlas.draw_text(fb, WIDTH // 2, 65, subtitle, 13, "regular", TEXT, anchor="ct")
+
+    rows = list(result["points"])
+    height, top = 1000, 150
+    left, right, bottom = 100, WIDTH - 45, height - 60
+    values = [_float(row, "hours") for row in rows]
+    maximum = max([1, *values]) * 1.08
+
+    def y(value: float) -> int:
+        return int(round(bottom - value / maximum * (bottom - top)))
+
+    for tick in range(6):
+        value = maximum * tick / 5
+        yy = y(value)
+        fb.hline(left, right, yy, GRID_MAJOR)
+        atlas.draw_text(fb, left - 5, yy, _display(value), 13, "regular", TEXT, anchor="rm")
+    fb.frame_rect(left, top, right, bottom, BORDER, 2)
+
+    xs = x_positions(len(rows), left, right)
+    for index in sorted({round(i * max(0, len(rows) - 1) / 5) for i in range(6)}):
+        atlas.draw_text(fb, xs[index], bottom + 10, str(rows[index]["date"]), 13, "regular", TEXT, anchor="ct")
+
+    # Legend.
+    fb.hline(100, 142, 118, BLUE)
+    atlas.draw_text(fb, 152, 104, "Cumulative used hours", 13, "regular", TEXT, anchor="lt")
+
+    hit_regions: list[HitRegion] = []
+    previous = None
+    for index, row in enumerate(rows):
+        value = _float(row, "hours")
+        current = (xs[index], y(value))
+        if previous is not None:
+            fb.line(previous[0], previous[1], current[0], current[1], BLUE, 4)
+        previous = current
+        hit_regions.append(
+            HitRegion(f"date={row['date']}", (current[0] - 2, current[1] - 2, current[0] + 2, current[1] + 2))
+        )
+    return tuple(hit_regions)
