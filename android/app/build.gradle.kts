@@ -52,11 +52,14 @@ val prepareBridgePython by tasks.registering(Sync::class) {
 tasks.withType<Test>().configureEach {
     dependsOn(prepareBridgePython)
     val driver = rootProject.file("bridge/tests/row06_host_bridge.py")
+    val row08Driver = rootProject.file("bridge/tests/row08_host_bridge.py")
     val source = bridgePythonSrc.get().asFile
-    inputs.files(driver)
+    inputs.files(driver, row08Driver)
     inputs.dir(source)
     systemProperty("row06.bridgeDriver", driver.absolutePath)
     systemProperty("row06.bridgeSource", source.absolutePath)
+    systemProperty("row08.bridgeDriver", row08Driver.absolutePath)
+    systemProperty("row08.bridgeSource", source.absolutePath)
 }
 
 android {

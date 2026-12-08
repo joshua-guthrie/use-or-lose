@@ -1,5 +1,32 @@
 # Use or Lose Android planning passdown
 
+## 8B/8C admission brief + renderer byte-parity driver (December 7-8, 2026)
+
+The planner recorded the Row 8 8B/8C admission brief
+(`android/implementation/briefs/row-08-8b-8c-admission.md`, bound to
+`28400df`): the eight report routes and their selectors/state rules, the
+Back contract, the 8C Share contract (distinct immutable copies,
+`use-or-lose-YYYY-MM.{png,pdf}`, read-only FileProvider), the planner-owned
+R3 retention numbers (cacheDir/report-share only, 7-day/168 h age bound,
+64-file count bound, revoke read grants before delete), the cutover
+checklist, and the test matrix per T-REP-*/T-CAL-SHARE-01.
+
+Coder work alongside it: the JVM byte-parity driver is wired -
+`Row08HostBridge.kt` + `RendererByteParityTest.kt` run the packaged bridge
+subset in isolated Python and assert its PNG/PDF bytes equal the desktop
+goldens (`balance-annual`, `month-2026-01`, `calendar-pdf` all match
+exactly); Gradle wires `row08.bridgeDriver`/`row08.bridgeSource` like
+row06. Full `:app:testDebugUnitTest` green.
+
+Open questions from the brief: Q1 hit-region seam and Q4 Summary adapter
+are planner-owned follow-ups (non-blocking: static charts + navigable
+tables first). Q2 chart-share filenames are a planner proposal the owner
+can adjust. Q3 (coder confirms): the desktop cutover is NOT complete -
+QPrinter/QSvgRenderer still live in useorlose_analytics/charts.py and
+useorlose_gui/ (main_window.py, chart_windows.py); that is the milestone-
+exit cutover item sequenced after 8B/8C, planner-owned, stop-and-report.
+
+
 ## Renderer review round three (December 7, 2026, continuing)
 
 The focused PDF re-check cleared As-of-Today rows, the MLK caption and the
