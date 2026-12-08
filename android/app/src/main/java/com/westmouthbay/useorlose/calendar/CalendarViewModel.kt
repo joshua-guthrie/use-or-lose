@@ -49,7 +49,6 @@ class CalendarViewModel(
     private val store: StoreCoordinator,
     private val timeSource: TimeSource,
     val displaySettings: CalendarDisplaySettings,
-    private val exporter: com.westmouthbay.useorlose.share.ReportExporter? = null,
     private val application: android.content.Context? = null,
     private val providedScope: CoroutineScope? = null,
 ) : ViewModel() {
@@ -768,26 +767,33 @@ class CalendarViewModel(
      */
     fun shareMonth() {
         val month = _state.value.displayMonth ?: return
-        val year = years[month.year] ?: return
-        val exporter = this.exporter ?: return
         val application = this.application ?: return
         _state.update { it.copy(shareError = false, shareIntent = null) }
         launchRead {
             val outcome = runCatching {
                 val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
                     ?: error("The store cannot be read.")
-                val report = bridge.monthReport(
-                    snapshot,
-                    month.year,
-                    month.monthValue,
-                    timeSource.today(),
+                val files = org.json.JSONObject()
+                for ((name, text) in snapshot.files) {
+                    files.put(name, text)
+                }
+                // The PDF follows Today (T-CAL-SHARE-01): the displayed
+                // Calendar month, but balances as of the real current date -
+                // never the balance card's custom date.
+                val artifact = bridge.renderArtifact(
+                    org.json.JSONObject()
+                        .put("format", "pdf")
+                        .put("files", files)
+                        .put("year", month.year)
+                        .put("month", month.monthValue)
+                        .put("local_date", timeSource.today().toString()),
                 )
-                val page = com.westmouthbay.useorlose.share.monthReportPage(report, application)
-                val fileName = "use-or-lose-${month.year}-${month.monthValue.toString().padStart(2, '0')}.pdf"
-                val file = exporter.renderPdf(page, fileName)
-                com.westmouthbay.useorlose.share.ReportExporter.chooser(
+                val cache = com.westmouthbay.useorlose.share.ReportShareCache(application)
+                val file = cache.write(artifact.bytes, "pdf")
+                val visibleName = "use-or-lose-${month.year}-${month.monthValue.toString().padStart(2, '0')}.pdf"
+                com.westmouthbay.useorlose.share.shareChooser(
                     application,
-                    exporter.shareUri(file),
+                    com.westmouthbay.useorlose.share.reportShareIntent(application, file, visibleName, "application/pdf"),
                     com.westmouthbay.useorlose.R.string.share_chooser_title,
                 )
             }
@@ -820,7 +826,6 @@ class CalendarViewModel(
                     store = dependencies.store,
                     timeSource = dependencies.timeSource,
                     displaySettings = dependencies.displaySettings,
-                    exporter = dependencies.appContext?.let { com.westmouthbay.useorlose.share.ReportExporter(it) },
                     application = dependencies.appContext,
                 )
             }

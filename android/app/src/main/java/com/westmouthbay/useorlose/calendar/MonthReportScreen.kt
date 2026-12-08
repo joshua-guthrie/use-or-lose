@@ -1,5 +1,6 @@
 package com.westmouthbay.useorlose.calendar
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -123,6 +124,36 @@ fun MonthReportScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
+            val months = state.months
+            if (months.isNotEmpty()) {
+                var monthMenu by remember { mutableStateOf(false) }
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .padding(vertical = 4.dp)
+                        .clickable { monthMenu = true }
+                        .testTag("month_report_month"),
+                ) {
+                    Text(
+                        text = monthName(context, state.result?.month ?: months.first()),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
+                DropdownMenu(expanded = monthMenu, onDismissRequest = { monthMenu = false }) {
+                    months.forEach { month ->
+                        DropdownMenuItem(
+                            text = { Text(monthName(context, month)) },
+                            onClick = {
+                                monthMenu = false
+                                val year = state.result?.year ?: return@DropdownMenuItem
+                                viewModel.selectMonth(year, month, state.today ?: java.time.LocalDate.now())
+                            },
+                        )
+                    }
+                }
+            }
             val result = state.result
             if (result == null) {
                 if (state.loading) {

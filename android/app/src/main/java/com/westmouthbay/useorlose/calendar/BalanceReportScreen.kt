@@ -67,6 +67,8 @@ fun BalanceReportScreen(
         title = categoryName(category),
         state = state,
         onBack = onBack,
+        onShare = viewModel::sharePng,
+        onShareIntentLaunched = viewModel::consumeShareIntent,
         selector = {
             var menu by remember { mutableStateOf(false) }
             Surface(

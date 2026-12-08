@@ -197,7 +197,7 @@ class ReportChartViewModelTest {
     @Test
     fun beginSendsTheBalanceRequestAndStoresResultAndPng() = runBlocking {
         val bridge = RecordingBridge()
-        val vm = ReportChartViewModel(bridge, publishedStore(), this)
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
         val request = JSONObject()
             .put("family", "balance")
             .put("year", 2026)
@@ -219,7 +219,7 @@ class ReportChartViewModelTest {
     fun staleResponseNeverOverwritesTheNewerSelection() = runBlocking {
         val annualGate = CompletableDeferred<Unit>()
         val bridge = RecordingBridge { category -> if (category == "annual") annualGate else null }
-        val vm = ReportChartViewModel(bridge, publishedStore(), this)
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
 
         vm.begin(
             "balance", 2026,

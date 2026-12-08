@@ -61,6 +61,8 @@ fun CumulativeReportScreen(
         title = "Cumulative usage",
         state = state,
         onBack = onBack,
+        onShare = viewModel::sharePng,
+        onShareIntentLaunched = viewModel::consumeShareIntent,
         selector = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

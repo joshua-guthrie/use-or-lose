@@ -11,12 +11,24 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.FixMethodOrder
 import org.junit.Test
+import org.junit.runners.MethodSorters
+import java.io.File
 
 /**
- * I15 acceptance cases for the on-screen Month report and the Sharesheet
- * handoff (T-REP-MONTH-01, T-REP-SHARE-01) on the calendar fixture.
+ * I15/8C acceptance cases for the on-screen Month report, the month selector
+ * and the Sharesheet handoff (T-REP-MONTH-01, T-REP-SHARE-01) on the
+ * calendar fixture.
+ *
+ * The real Sharesheet chooser backgrounds the test's host activity, which
+ * the harness cannot survive, so the tests that open the real chooser run
+ * last (z-prefixed names) and never touch the app afterwards. Repeat-share
+ * and attachment immutability behavior is pinned by ReportShareCacheTest.
  */
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class MonthReportShareTest : CalendarUiTestBase() {
 
     private val device: UiDevice
@@ -26,15 +38,27 @@ class MonthReportShareTest : CalendarUiTestBase() {
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_reports").performClick()
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithText("Monthly usage").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("reports_month_report").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
         composeRule.onNodeWithTag("reports_month_report").performClick()
         composeRule.waitUntil(15_000) {
             composeRule.onAllNodesWithTag("month_report_period_1").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("month_report_period_1").assertIsDisplayed()
     }
+
+    private fun shareFiles(extension: String): List<File> {
+        val directory = File(
+            InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "report-share",
+        )
+        return directory.listFiles()?.filter { it.name.endsWith(extension) }?.sortedBy { it.name } ?: emptyList()
+    }
+
+    private fun sha256(file: File): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(file.readBytes())
+            .joinToString("") { "%02x".format(it) }
 
     @Test
     fun monthReportShowsJanuaryPeriodOneFigures() {
@@ -52,7 +76,43 @@ class MonthReportShareTest : CalendarUiTestBase() {
     }
 
     @Test
-    fun monthReportSharePdfOpensTheSharesheetAndCancellationPreservesTheReport() {
+    fun monthSelectorSwitchesTheReportMonth() {
+        setAppContent()
+        openMonthReport()
+        composeRule.onNodeWithTag("month_report_month").performClick()
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("February").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("February").performClick()
+        // The selector and header now say February; the January rows are gone.
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithText("January").fetchSemanticsNodes().isEmpty()
+        }
+        assertTrue(
+            "The January period row survived the month switch.",
+            composeRule.onAllNodesWithText("Jan 11 \u2192 Jan 24").fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    fun zMonthReportSharePngWritesTheSharedRendererBytes() {
+        setAppContent()
+        openMonthReport()
+        composeRule.onNodeWithTag("month_report_share").performClick()
+        composeRule.onNodeWithText("Share as PNG").performClick()
+        device.wait(Until.hasObject(By.text("Share the report")), 15_000)
+        device.pressBack()
+        val pngs = shareFiles("png")
+        assert(pngs.isNotEmpty()) { "No PNG was written to the report-share cache." }
+        // The exact month-1920 shared-renderer bytes (desktop golden).
+        assertEquals(
+            "c4dc039285f29dedff0fd98aa4f308e5118277cd9a57e91c43548479e16924dd",
+            sha256(pngs.first()),
+        )
+    }
+
+    @Test
+    fun zMonthReportSharePdfOpensTheSharesheet() {
         setAppContent()
         openMonthReport()
         composeRule.onNodeWithTag("month_report_share").performClick()
@@ -60,9 +120,9 @@ class MonthReportShareTest : CalendarUiTestBase() {
         // One tap opens the native Sharesheet with the rendered attachment.
         val chooser = device.wait(Until.hasObject(By.text("Share the report")), 15_000)
         assert(chooser != null) { "The Sharesheet did not open." }
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val artifact = java.io.File(context.cacheDir, "share/use-or-lose-2026-01.pdf")
-        assert(artifact.exists() && artifact.length() > 0L) { "The January PDF was not rendered." }
         device.pressBack()
+        val pdfs = shareFiles("pdf")
+        assert(pdfs.isNotEmpty()) { "No PDF was written to the report-share cache." }
+        assert(pdfs.first().length() > 0L) { "The shared PDF is empty." }
     }
 }

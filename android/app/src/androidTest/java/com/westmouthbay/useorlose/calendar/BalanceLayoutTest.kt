@@ -33,6 +33,14 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
 
     open class LayoutBridge : CoreRead {
 
+        override suspend fun reportResult(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            request: org.json.JSONObject,
+            localDate: LocalDate,
+        ): com.westmouthbay.useorlose.core.ReportResultEnvelope = error("unused")
+
+        override suspend fun renderArtifact(request: org.json.JSONObject): com.westmouthbay.useorlose.core.RenderedArtifact =
+            error("unused")
 
         override suspend fun expirations(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,

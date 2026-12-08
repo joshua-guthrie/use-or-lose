@@ -56,6 +56,8 @@ fun HeatmapReportScreen(
         title = "Calendar heatmap",
         state = state,
         onBack = onBack,
+        onShare = viewModel::sharePng,
+        onShareIntentLaunched = viewModel::consumeShareIntent,
         selector = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 4.dp)) {
                 SelectorDropdown(label = if (view == "year") "Year" else "Month", tag = "heatmap_view") { close ->

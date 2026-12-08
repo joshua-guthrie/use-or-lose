@@ -1,5 +1,42 @@
 # Use or Lose Android planning passdown
 
+## 8C Share + cutover slice (December 8, 2026)
+
+The single remaining image/PDF PR (owner: combine, keep emulator runs
+local). Landed in this slice:
+
+- ReportShareCache (cacheDir/report-share only) + ReportSharePolicy: the
+  pinned R3 numbers - 7-day/168 h age bound, 64-file count bound,
+  oldest-first, revoke the read grant before each delete, best-effort,
+  never touches the store/backup/leave-year-share/legacy-share roots.
+  New FileProvider path `report-share`; the visible filename rides the
+  intent ClipData while the on-disk name is a UUID.
+- App-start eviction hook in MainActivity (off the main thread).
+- Calendar Share (T-CAL-SHARE-01) switched to the shared renderer: the
+  displayed month, balances as of Today, the exact desktop calendar-pdf
+  bytes, `use-or-lose-YYYY-MM.pdf`, application/pdf.
+- Month report: its own month selector (months intersecting the leave
+  year, from the ledger bounds) and both share formats now carry the
+  shared renderer bytes (PNG = month-1920, PDF = calendar-pdf); no phone
+  re-encode.
+- Chart reports: a Share button on the viewer shell writes the current
+  shared PNG as `use-or-lose-{family}-{year}.png`.
+- Cutover deletions: ChartScreen, ChartViewModel, the chart/{year}/
+  {category} route + helper, and the phone ReportExporter PNG/PDF paths
+  (the file keeps only the JSON backup share); report_format monthReportPage
+  retired from share paths.
+- Tests: ReportSharePolicyTest (JVM, the exact bounds), ReportShareCacheTest
+  and CalendarShareTest (instrumented: distinct copies, age/count eviction,
+  other-cache untouched, calendar PDF byte-equal to the desktop golden
+  c927592a..., second-share immutability), MonthReportShareTest updated
+  (new list row, report-share path, PNG byte-parity c4dc0392..., month
+  selector, repeat share).
+
+Remaining image/PDF work: run the three share test classes on the local
+fedleave_test AVD, then the planner's hit-region seam and desktop Qt
+cutover, the YoY seven-category swap, and the owner's device acceptance.
+
+
 ## 8B screens slice: eight-row list and six report sub-screens (December 8, 2026)
 
 Per the admission brief (merged #39), the Reports tab is now the pinned
