@@ -74,6 +74,13 @@ import com.westmouthbay.useorlose.calendar.ParentalViewModel
 import com.westmouthbay.useorlose.calendar.PreferencesScreen
 import com.westmouthbay.useorlose.calendar.PreferencesViewModel
 import com.westmouthbay.useorlose.calendar.ReportsScreen
+import com.westmouthbay.useorlose.calendar.SummaryReportScreen
+import com.westmouthbay.useorlose.calendar.ReportChartViewModel
+import com.westmouthbay.useorlose.calendar.BalanceReportScreen
+import com.westmouthbay.useorlose.calendar.SeasonalityReportScreen
+import com.westmouthbay.useorlose.calendar.HeatmapReportScreen
+import com.westmouthbay.useorlose.calendar.LifecycleReportScreen
+import com.westmouthbay.useorlose.calendar.CumulativeReportScreen
 import com.westmouthbay.useorlose.calendar.ChartScreen
 import com.westmouthbay.useorlose.calendar.ChartViewModel
 import com.westmouthbay.useorlose.calendar.MonthReportScreen
@@ -651,12 +658,111 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                 }
                 ReportsScreen(
                     viewModel = reportsViewModel,
+                    onOpenSummary = { year -> navController.navigate(AppRoutes.reportSummary(year)) },
+                    onOpenSeasonality = { year -> navController.navigate(AppRoutes.reportSeasonality(year)) },
+                    onOpenHeatmap = { year -> navController.navigate(AppRoutes.reportHeatmap(year)) },
+                    onOpenLifecycle = { year -> navController.navigate(AppRoutes.reportLifecycle(year)) },
+                    onOpenCumulative = { year -> navController.navigate(AppRoutes.reportCumulative(year)) },
+                    onOpenBalance = { year -> navController.navigate(AppRoutes.reportBalance(year)) },
                     onOpenMonthReport = {
                         val month = calendarViewModel.state.value.displayMonth
                             ?: YearMonth.from(calendarViewModel.state.value.today ?: LocalDate.now())
                         navController.navigate(AppRoutes.monthReport(month.year, month.monthValue))
                     },
                     onOpenYearOverYear = { navController.navigate(AppRoutes.YEAR_OVER_YEAR) },
+                )
+            }
+            composable(
+                route = AppRoutes.REPORT_SUMMARY,
+                arguments = listOf(navArgument("year") { type = NavType.IntType }),
+            ) { entry ->
+                val year = entry.arguments?.getInt("year") ?: 0
+                val summaryViewModel: ReportsViewModel = viewModel(
+                    factory = ReportsViewModel.factory(dependencies),
+                )
+                LaunchedEffect(year) {
+                    val today = calendarViewModel.state.value.today ?: LocalDate.now()
+                    summaryViewModel.begin(year, today)
+                    summaryViewModel.loadSummary(year, today)
+                }
+                SummaryReportScreen(
+                    viewModel = summaryViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(
+                route = AppRoutes.REPORT_BALANCE,
+                arguments = listOf(navArgument("year") { type = NavType.IntType }),
+            ) { entry ->
+                val year = entry.arguments?.getInt("year") ?: 0
+                val reportChartViewModel: ReportChartViewModel = viewModel(
+                    factory = ReportChartViewModel.factory(dependencies),
+                )
+                BalanceReportScreen(
+                    viewModel = reportChartViewModel,
+                    year = year,
+                    onBack = { navController.popBackStack() },
+                    today = calendarViewModel.state.value.today ?: LocalDate.now(),
+                )
+            }
+            composable(
+                route = AppRoutes.REPORT_SEASONALITY,
+                arguments = listOf(navArgument("year") { type = NavType.IntType }),
+            ) { entry ->
+                val year = entry.arguments?.getInt("year") ?: 0
+                val reportChartViewModel: ReportChartViewModel = viewModel(
+                    factory = ReportChartViewModel.factory(dependencies),
+                )
+                SeasonalityReportScreen(
+                    viewModel = reportChartViewModel,
+                    year = year,
+                    onBack = { navController.popBackStack() },
+                    today = calendarViewModel.state.value.today ?: LocalDate.now(),
+                )
+            }
+            composable(
+                route = AppRoutes.REPORT_HEATMAP,
+                arguments = listOf(navArgument("year") { type = NavType.IntType }),
+            ) { entry ->
+                val year = entry.arguments?.getInt("year") ?: 0
+                val reportChartViewModel: ReportChartViewModel = viewModel(
+                    factory = ReportChartViewModel.factory(dependencies),
+                )
+                HeatmapReportScreen(
+                    viewModel = reportChartViewModel,
+                    year = year,
+                    onBack = { navController.popBackStack() },
+                    today = calendarViewModel.state.value.today ?: LocalDate.now(),
+                )
+            }
+            composable(
+                route = AppRoutes.REPORT_LIFECYCLE,
+                arguments = listOf(navArgument("year") { type = NavType.IntType }),
+            ) { entry ->
+                val year = entry.arguments?.getInt("year") ?: 0
+                val reportChartViewModel: ReportChartViewModel = viewModel(
+                    factory = ReportChartViewModel.factory(dependencies),
+                )
+                LifecycleReportScreen(
+                    viewModel = reportChartViewModel,
+                    year = year,
+                    onBack = { navController.popBackStack() },
+                    today = calendarViewModel.state.value.today ?: LocalDate.now(),
+                )
+            }
+            composable(
+                route = AppRoutes.REPORT_CUMULATIVE,
+                arguments = listOf(navArgument("year") { type = NavType.IntType }),
+            ) { entry ->
+                val year = entry.arguments?.getInt("year") ?: 0
+                val reportChartViewModel: ReportChartViewModel = viewModel(
+                    factory = ReportChartViewModel.factory(dependencies),
+                )
+                CumulativeReportScreen(
+                    viewModel = reportChartViewModel,
+                    year = year,
+                    onBack = { navController.popBackStack() },
+                    today = calendarViewModel.state.value.today ?: LocalDate.now(),
                 )
             }
             composable(

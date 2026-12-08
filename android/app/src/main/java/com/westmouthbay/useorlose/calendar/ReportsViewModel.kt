@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreError
+import com.westmouthbay.useorlose.core.CoreRead
 import com.westmouthbay.useorlose.core.ReportsResult
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.StoreCoordinator
@@ -20,18 +21,22 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-/** The reports state (I13). */
+/** The reports list state (8B): the year selector and the summary read. */
 data class ReportsUiState(
+    /** Summary-screen data (I13 read; the planner's typed adapter, Q4, replaces it). */
     val result: ReportsResult? = null,
     val loading: Boolean = false,
     val error: CoreError? = null,
     /** The report-year selector (T-PREF-YEAR-01): the available years. */
     val years: List<Int> = emptyList(),
+    /** The currently selected list year; the single year source for every row. */
+    val selectedYear: Int? = null,
 )
 
 /**
- * The read-only reports: the year summary, the monthly series and the
- * heatmap inputs from the shared reports read.
+ * 8B: the Reports tab is an eight-row list. This view model holds the year
+ * selector state (the only year source, `T-PREF-YEAR-01`) and the I13
+ * summary read used by the Summary screen until the typed adapter lands.
  */
 class ReportsViewModel(
     private val bridge: com.westmouthbay.useorlose.core.CoreRead,
@@ -63,8 +68,9 @@ class ReportsViewModel(
         }
     }
 
+    /** List entry: set the selected year and load the available years. */
     fun begin(year: Int, localDate: LocalDate) {
-        _state.update { it.copy(loading = true, error = null) }
+        _state.update { it.copy(selectedYear = year, loading = false, error = null) }
         launchRead {
             val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
             val years = snapshot?.files?.keys
@@ -74,18 +80,18 @@ class ReportsViewModel(
                 ?: emptyList()
             _state.update { it.copy(years = years) }
         }
-        load(year, localDate)
     }
 
     /** Switches the report year without changing any ledger data. */
-    fun selectYear(year: Int, localDate: LocalDate) {
-        if (year == _state.value.result?.year) {
+    fun selectYear(year: Int) {
+        if (year == _state.value.selectedYear) {
             return
         }
-        load(year, localDate)
+        _state.update { it.copy(selectedYear = year) }
     }
 
-    private fun load(year: Int, localDate: LocalDate) {
+    /** Summary screen: load the I13 summary read for the given year. */
+    fun loadSummary(year: Int, localDate: LocalDate) {
         _state.update { it.copy(loading = true, error = null) }
         launchRead {
             val snapshot = (store.open() as? OpenResult.Ready)?.snapshot

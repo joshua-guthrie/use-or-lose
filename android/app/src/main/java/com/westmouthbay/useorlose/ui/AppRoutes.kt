@@ -25,6 +25,13 @@ object AppRoutes {
     const val CHART = "chart/{year}/{category}"
     const val MONTH_REPORT = "reports/month/{year}/{month}"
     const val YEAR_OVER_YEAR = "reports/year-over-year"
+    const val REPORT_SUMMARY = "reports/summary/{year}"
+    const val REPORT_SEASONALITY = "reports/seasonality/{year}"
+    const val REPORT_HEATMAP = "reports/heatmap/{year}"
+    const val REPORT_LIFECYCLE = "reports/lifecycle/{year}"
+    const val REPORT_CUMULATIVE = "reports/cumulative/{year}"
+    const val REPORT_BALANCE = "reports/balance/{year}"
+    const val REPORT_EXPAND = "reports/expand/{family}/{year}"
     const val RESTORE_REVIEW = "restore/review"
     const val DATA_CHECK = "settings/data-check"
     const val HELP = "settings/help"
@@ -55,6 +62,20 @@ object AppRoutes {
     fun chart(year: Int, category: String): String = "chart/$year/$category"
 
     fun monthReport(year: Int, month: Int): String = "reports/month/$year/$month"
+
+    fun reportSummary(year: Int): String = "reports/summary/$year"
+
+    fun reportSeasonality(year: Int): String = "reports/seasonality/$year"
+
+    fun reportHeatmap(year: Int): String = "reports/heatmap/$year"
+
+    fun reportLifecycle(year: Int): String = "reports/lifecycle/$year"
+
+    fun reportCumulative(year: Int): String = "reports/cumulative/$year"
+
+    fun reportBalance(year: Int): String = "reports/balance/$year"
+
+    fun reportExpand(family: String, year: Int): String = "reports/expand/$family/$year"
 
     /** The day editor's direct correction route; not a public deep link. */
     fun historyEntry(year: Int, date: LocalDate, transactionId: String): String =
