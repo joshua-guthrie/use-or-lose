@@ -36,11 +36,14 @@ data class ReportChartUiState(
     val envelope: ReportResultEnvelope? = null,
     val pngBytes: ByteArray? = null,
     val pngSha256: String? = null,
+    val shareIntent: android.content.Intent? = null,
+    val shareError: Boolean = false,
 )
 
 class ReportChartViewModel(
     private val bridge: CoreRead,
     private val store: StoreCoordinator,
+    private val application: android.content.Context? = null,
     private val providedScope: CoroutineScope? = null,
 ) : ViewModel() {
 
@@ -126,12 +129,50 @@ class ReportChartViewModel(
         else -> CoreError.Unexpected(message ?: javaClass.simpleName, this)
     }
 
+    /**
+     * 8C: write the currently displayed PNG (the shared renderer's exact
+     * bytes) to a new report-share copy and hand the Sharesheet intent to
+     * the UI. The visible filename is `use-or-lose-{family}-{year}.png`.
+     * Failure sets [ReportChartUiState.shareError] so the screen can offer
+     * Retry without opening the chooser.
+     */
+    fun sharePng() {
+        val application = this.application ?: return
+        val bytes = _state.value.pngBytes ?: return
+        val state = _state.value
+        val visibleName = "use-or-lose-${state.family}-${state.year}.png"
+        _state.update { it.copy(shareError = false, shareIntent = null) }
+        launchRead {
+            val outcome = runCatching {
+                val cache = com.westmouthbay.useorlose.share.ReportShareCache(application)
+                val file = cache.write(bytes, "png")
+                com.westmouthbay.useorlose.share.shareChooser(
+                    application,
+                    com.westmouthbay.useorlose.share.reportShareIntent(application, file, visibleName, "image/png"),
+                    com.westmouthbay.useorlose.R.string.share_chooser_title,
+                )
+            }
+            _state.update {
+                it.copy(
+                    shareIntent = outcome.getOrNull(),
+                    shareError = outcome.isFailure,
+                )
+            }
+        }
+    }
+
+    /** Clears the one-shot Sharesheet handoff after the UI launches it. */
+    fun consumeShareIntent() {
+        _state.update { it.copy(shareIntent = null) }
+    }
+
     companion object {
         fun factory(dependencies: AppDependencies): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ReportChartViewModel(
                     bridge = dependencies.bridge,
                     store = dependencies.store,
+                    application = dependencies.appContext,
                 )
             }
         }

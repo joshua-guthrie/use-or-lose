@@ -76,6 +76,12 @@ Explain storage safeguards in plain language. Distinguish checking and locking
 the selected data folder from handling old data folders. Do not describe the
 retired SC1 migration design as supported behavior or give migration instructions.
 
+GitHub-facing writing (PR bodies, issue comments, commit messages) is written
+for a beginning programmer: short sentences, concrete words, no jargon without
+an explanation, and enough context that each change answers "what did this do,
+why, and how would I know it worked". Err toward explaining more rather than
+less (owner directive, December 8, 2026).
+
 ## Keep the Android developer README current
 
 `android/README.md` is the entry point for viewing the project in Android Studio, the build and test commands, the architecture and the directory layout. Update it in the same change whenever those facts change. I01 must replace its placeholder toolchain with the tested versions; I02 records the bridge module and runtime. Do not leave stale instructions in it.

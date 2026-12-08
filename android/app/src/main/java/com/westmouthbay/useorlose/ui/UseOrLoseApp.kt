@@ -81,8 +81,6 @@ import com.westmouthbay.useorlose.calendar.SeasonalityReportScreen
 import com.westmouthbay.useorlose.calendar.HeatmapReportScreen
 import com.westmouthbay.useorlose.calendar.LifecycleReportScreen
 import com.westmouthbay.useorlose.calendar.CumulativeReportScreen
-import com.westmouthbay.useorlose.calendar.ChartScreen
-import com.westmouthbay.useorlose.calendar.ChartViewModel
 import com.westmouthbay.useorlose.calendar.MonthReportScreen
 import com.westmouthbay.useorlose.calendar.MonthReportViewModel
 import com.westmouthbay.useorlose.calendar.RestoreReviewScreen
@@ -198,10 +196,6 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     val reportsViewModel: ReportsViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = ReportsViewModel.factory(dependencies),
-    )
-    val chartViewModel: ChartViewModel = viewModel(
-        viewModelStoreOwner = activity,
-        factory = ChartViewModel.factory(dependencies),
     )
     val monthReportViewModel: MonthReportViewModel = viewModel(
         viewModelStoreOwner = activity,
@@ -633,21 +627,6 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     viewModel = calendarViewModel,
                     onClose = { navController.popBackStack() },
                 )
-            }
-            composable(
-                route = AppRoutes.CHART,
-                arguments = listOf(
-                    navArgument("year") { type = NavType.IntType },
-                    navArgument("category") { type = NavType.StringType },
-                ),
-            ) { entry ->
-                val year = entry.arguments?.getInt("year") ?: 0
-                val category = entry.arguments?.getString("category") ?: "annual"
-                LaunchedEffect(year, category) {
-                    val today = calendarViewModel.state.value.today ?: LocalDate.now()
-                    chartViewModel.begin(year, category, today)
-                }
-                ChartScreen(viewModel = chartViewModel)
             }
             composable(AppRoutes.REPORTS) {
                 LaunchedEffect(Unit) {

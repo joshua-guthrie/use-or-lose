@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
@@ -23,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,9 +49,19 @@ fun ReportChartScreen(
     title: String,
     state: ReportChartUiState,
     onBack: () -> Unit,
+    onShare: (() -> Unit)? = null,
+    onShareIntentLaunched: () -> Unit = {},
     selector: @Composable ColumnScope.() -> Unit,
     table: @Composable ColumnScope.(JSONObject) -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shareIntent = state.shareIntent
+    LaunchedEffect(shareIntent) {
+        if (shareIntent != null) {
+            context.startActivity(shareIntent)
+            onShareIntentLaunched()
+        }
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         Row {
             IconButton(onClick = onBack, modifier = Modifier.padding(4.dp)) {
@@ -61,7 +73,32 @@ fun ReportChartScreen(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(top = 14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(top = 14.dp),
+            )
+            if (onShare != null && state.pngBytes != null) {
+                IconButton(
+                    onClick = onShare,
+                    modifier = Modifier
+                        .padding(4.dp)
+                        .testTag("report_share"),
+                ) {
+                    Icon(
+                        Icons.Filled.Share,
+                        contentDescription = stringResource(R.string.share_action),
+                    )
+                }
+            }
+        }
+        if (state.shareError) {
+            Text(
+                text = stringResource(R.string.share_retry),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("share_retry"),
             )
         }
         Column(

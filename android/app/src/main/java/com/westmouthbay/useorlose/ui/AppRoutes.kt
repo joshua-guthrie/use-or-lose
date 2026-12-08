@@ -22,7 +22,6 @@ object AppRoutes {
     const val EXPIRATIONS = "expirations/{year}"
     const val PARENTAL = "parental/{year}"
     const val PREFERENCES = "preferences"
-    const val CHART = "chart/{year}/{category}"
     const val MONTH_REPORT = "reports/month/{year}/{month}"
     const val YEAR_OVER_YEAR = "reports/year-over-year"
     const val REPORT_SUMMARY = "reports/summary/{year}"
@@ -58,8 +57,6 @@ object AppRoutes {
     fun expirations(year: Int): String = "expirations/$year"
 
     fun parental(year: Int): String = "parental/$year"
-
-    fun chart(year: Int, category: String): String = "chart/$year/$category"
 
     fun monthReport(year: Int, month: Int): String = "reports/month/$year/$month"
 

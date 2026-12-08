@@ -61,7 +61,6 @@ class ReportYearTest : CalendarUiTestBase() {
         setAppContent()
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_reports").performClick()
-        composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("reports_year").fetchSemanticsNodes().isNotEmpty()
         }

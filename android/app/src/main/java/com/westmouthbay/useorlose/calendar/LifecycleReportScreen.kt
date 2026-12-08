@@ -53,6 +53,8 @@ fun LifecycleReportScreen(
         title = "Overtime, comp and credit",
         state = state,
         onBack = onBack,
+        onShare = viewModel::sharePng,
+        onShareIntentLaunched = viewModel::consumeShareIntent,
         selector = {
             SelectorDropdown(
                 label = LIFECYCLE_VIEWS.first { it.first == view }.second,
