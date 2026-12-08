@@ -711,6 +711,16 @@ class CalendarViewModelTest {
         ): com.westmouthbay.useorlose.core.ParentalResult =
             com.westmouthbay.useorlose.core.ParentalResult(year, null, null, emptyList(), null, null, null, emptyList())
 
+        override suspend fun reportResult(
+            snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
+            request: org.json.JSONObject,
+            localDate: LocalDate,
+        ): com.westmouthbay.useorlose.core.ReportResultEnvelope =
+            error("reportResult is not exercised by this test")
+
+        override suspend fun renderArtifact(request: org.json.JSONObject): com.westmouthbay.useorlose.core.RenderedArtifact =
+            error("renderArtifact is not exercised by this test")
+
         override suspend fun yearEndBalance(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             asOf: LocalDate,

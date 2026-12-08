@@ -210,4 +210,48 @@ class CoreModelsTest {
         assertEquals("UNKNOWN", error.code)
         assertNull(error.field)
     }
+    @Test
+    fun reportResultEnvelopeParsesFamilyProfileAndRawResult() {
+        val envelope = ReportResultEnvelope.fromJson(
+            JSONObject(
+                """
+                {
+                  "family": "balance",
+                  "profile": "balance-1610",
+                  "renderer_version": "1",
+                  "assets_version": "1",
+                  "result": {"title": "Annual Leave", "points": [["2026-01-24", "92.00"]]},
+                  "request": {"family": "balance", "year": 2026, "category": "annual"}
+                }
+                """.trimIndent(),
+            ),
+        )
+        assertEquals("balance", envelope.family)
+        assertEquals("balance-1610", envelope.profile)
+        assertEquals("1", envelope.rendererVersion)
+        assertEquals("1", envelope.assetsVersion)
+        assertEquals("Annual Leave", envelope.result.getString("title"))
+        assertEquals(2026, envelope.request.getInt("year"))
+    }
+
+    @Test
+    fun renderedArtifactDecodesBase64BytesAndLengths() {
+        val payload = byteArrayOf(1, 2, 3, -1, 0, 42)
+        val envelope = JSONObject(
+            """
+            {
+              "bytes": "AQID/wAq",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size": 6
+            }
+            """.trimIndent(),
+        )
+        val artifact = RenderedArtifact.fromJson(envelope)
+        assertTrue(payload.contentEquals(artifact.bytes))
+        assertEquals(6L, artifact.size)
+        assertEquals(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            artifact.sha256,
+        )
+    }
 }

@@ -112,6 +112,16 @@ interface CoreRead {
         yearEnd: LocalDate,
         localDate: LocalDate,
     ): DatedBalanceResult
+
+    /** Row 8 8B: one typed report result per family (report_data.build_report). */
+    suspend fun reportResult(
+        snapshot: StorageSnapshot,
+        request: JSONObject,
+        localDate: LocalDate,
+    ): ReportResultEnvelope
+
+    /** Row 8 8C: render one PNG or calendar PDF artifact to shared bytes. */
+    suspend fun renderArtifact(request: JSONObject): RenderedArtifact
 }
 
 class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
@@ -373,6 +383,43 @@ class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
         }
         if (envelope.optBoolean("ok")) {
             envelope.optJSONObject("result")?.toString()
+                ?: throw CoreError.Unexpected("Bridge returned ok=true without a result object.")
+        } else {
+            throw CoreError.fromErrorObject(envelope.optJSONObject("error") ?: JSONObject())
+        }
+    }
+
+    override suspend fun reportResult(
+        snapshot: StorageSnapshot,
+        request: JSONObject,
+        localDate: LocalDate,
+    ): ReportResultEnvelope = ReportResultEnvelope.fromJson(
+        call(
+            snapshot,
+            request.put("operation", "report_result"),
+            localDate,
+        ),
+    )
+
+    override suspend fun renderArtifact(request: JSONObject): RenderedArtifact =
+        RenderedArtifact.fromJson(artifactCall(request.put("operation", "render_artifact")))
+
+    private suspend fun artifactCall(request: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("schema_version", 1)
+            .put("request", request)
+        val raw = try {
+            python.getModule("useorlose_probe").callAttr("call", payload.toString()).toString()
+        } catch (error: Throwable) {
+            throw CoreError.Unexpected("Bridge call failed: ${error.message}", error)
+        }
+        val envelope = try {
+            JSONObject(raw)
+        } catch (error: Exception) {
+            throw CoreError.Unexpected("Bridge returned non-JSON text.", error)
+        }
+        if (envelope.optBoolean("ok")) {
+            envelope.optJSONObject("result")
                 ?: throw CoreError.Unexpected("Bridge returned ok=true without a result object.")
         } else {
             throw CoreError.fromErrorObject(envelope.optJSONObject("error") ?: JSONObject())
