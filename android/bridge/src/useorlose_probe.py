@@ -32,6 +32,13 @@ def call(payload: str) -> str:
     if body.get("schema_version") != SCHEMA_VERSION:
         return _error("INVALID_REQUEST", "schema_version", "Unsupported schema_version.")
 
+    nested = body.get("request")
+    operation = body.get("operation") or (nested.get("operation") if isinstance(nested, dict) else None) or "read"
+    if operation == "report_result":
+        return _report_result(body)
+    if operation == "render_artifact":
+        return _render_artifact(body)
+
     local_date = body.get("local_date")
     raw_files = body.get("files")
     request = body.get("request")
@@ -55,6 +62,128 @@ def call(payload: str) -> str:
         return json.dumps(read(files, request, local_date=local_date), sort_keys=True)
     except ReadApiError as exc:
         return _error(exc.code, exc.field, str(exc))
+
+
+def _parse_files(raw_files: object, *, error_field: str = "files") -> dict | None:
+    """Parse the standard ``{name: json string}`` store envelope (objects are
+    accepted as-is). Returns the parsed dict or None with an error emitted."""
+    if not isinstance(raw_files, dict):
+        return None
+    files = {}
+    for name, text in raw_files.items():
+        if not isinstance(name, str):
+            return None
+        if isinstance(text, str):
+            try:
+                files[name] = json.loads(text)
+            except (TypeError, ValueError):
+                return None
+        else:
+            files[name] = text
+    return files
+
+
+def _report_result(body: dict) -> str:
+    """One typed report result per family (Row 8, 8B bridge seam)."""
+    from useorlose.report_data import ReportRequest, build_report, result_payload
+
+    local_date = body.get("local_date")
+    if not isinstance(local_date, str):
+        return _error("INVALID_REQUEST", "local_date", "local_date must be an ISO date string.")
+    files = _parse_files(body.get("files"))
+    if files is None:
+        return _error("INVALID_REQUEST", "files", "files must be an object of JSON strings.")
+    request = body.get("request")
+    if request is None:
+        request = body
+    if not isinstance(request, dict):
+        return _error("INVALID_REQUEST", "request", "request must be an object.")
+    family = request.get("family")
+    if family not in ("balance", "comparison", "month", "seasonality", "heatmap", "lifecycle", "cumulative"):
+        return _error("UNKNOWN_FAMILY", "family", f"Unknown report family: {family!r}.")
+    categories = request.get("categories")
+    if categories is not None and not isinstance(categories, list):
+        return _error("INVALID_REQUEST", "categories", "categories must be a list of category keys.")
+    report_request = ReportRequest(
+        family=family,
+        year=request.get("year"),
+        month=request.get("month"),
+        cutoff=request.get("cutoff") or local_date,
+        category=request.get("category"),
+        categories=tuple(categories) if categories else None,
+        grouping=request.get("grouping"),
+        activity=request.get("activity"),
+        filter_key=request.get("filter_key"),
+        first_weekday=request.get("first_weekday", 6),
+        profile=request.get("profile") or "balance-1610",
+    )
+    try:
+        result = build_report(files, report_request, local_date=local_date)
+    except ReadApiError as exc:
+        return _error(exc.code, exc.field, str(exc))
+    envelope = result_payload(result, profile=report_request.profile)
+    envelope["request"] = request
+    return json.dumps(
+        {"schema_version": SCHEMA_VERSION, "ok": True, "result": envelope},
+        sort_keys=True,
+    )
+
+
+def _render_artifact(body: dict) -> str:
+    """Render one PNG or calendar PDF to bytes (Row 8, 8C bridge seam)."""
+    import base64
+    import hashlib
+
+    from useorlose.render import render_calendar_pdf, render_png
+
+    request = body.get("request")
+    if request is None:
+        request = body
+    if not isinstance(request, dict):
+        return _error("INVALID_REQUEST", "request", "request must be an object.")
+    fmt = request.get("format")
+    if fmt == "png":
+        payload = request.get("payload")
+        if not isinstance(payload, dict):
+            return _error("INVALID_REQUEST", "payload", "payload must be the result_payload object.")
+        try:
+            data = render_png(payload)
+        except (KeyError, TypeError, ValueError) as exc:
+            return _error("INVALID_REQUEST", "payload", f"render failed: {exc!r}")
+    elif fmt == "pdf":
+        files = _parse_files(request.get("files"))
+        if files is None:
+            return _error("INVALID_REQUEST", "files", "files must be an object of JSON strings.")
+        local_date = request.get("local_date") or body.get("local_date")
+        if not isinstance(local_date, str):
+            return _error("INVALID_REQUEST", "local_date", "local_date must be an ISO date string.")
+        try:
+            data = render_calendar_pdf(
+                files,
+                int(request["year"]),
+                int(request["month"]),
+                local_date=local_date,
+                first_weekday=int(request.get("first_weekday", 6)),
+                profile=str(request.get("profile", "calendar-usletter")),
+            )
+        except ReadApiError as exc:
+            return _error(exc.code, exc.field, str(exc))
+        except (KeyError, TypeError, ValueError) as exc:
+            return _error("INVALID_REQUEST", "request", f"render failed: {exc!r}")
+    else:
+        return _error("INVALID_REQUEST", "format", f"Unknown artifact format: {fmt!r}.")
+    return json.dumps(
+        {
+            "schema_version": SCHEMA_VERSION,
+            "ok": True,
+            "result": {
+                "bytes": base64.b64encode(data).decode("ascii"),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+            },
+        },
+        sort_keys=True,
+    )
 
 
 def validate(payload: str) -> str:

@@ -2,6 +2,7 @@ package com.westmouthbay.useorlose.core
 
 import org.json.JSONObject
 import java.time.LocalDate
+import java.util.Base64
 
 /**
  * Typed results of the versioned read facade (`useorlose.read_api`, schema 1)
@@ -773,4 +774,52 @@ private fun JSONObject.toDoubleMap(): Map<String, Double> {
 internal inline fun <T> JSONObject.objectList(key: String, transform: (JSONObject) -> T): List<T> {
     val array = optJSONArray(key) ?: return emptyList()
     return (0 until array.length()).map { transform(array.getJSONObject(it)) }
+}
+
+/**
+ * Row 8 8B: the `report_result` bridge envelope. [result] stays a raw
+ * [JSONObject] so the field language of the typed results is single-sourced
+ * in `report_data`; the UI reads it field-by-field.
+ */
+data class ReportResultEnvelope(
+    val family: String,
+    val profile: String,
+    val rendererVersion: String,
+    val assetsVersion: String,
+    val result: JSONObject,
+    val request: JSONObject,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ReportResultEnvelope = ReportResultEnvelope(
+            family = json.getString("family"),
+            profile = json.getString("profile"),
+            rendererVersion = json.getString("renderer_version"),
+            assetsVersion = json.getString("assets_version"),
+            result = json.getJSONObject("result"),
+            request = json.getJSONObject("request"),
+        )
+    }
+}
+
+/**
+ * Row 8 8C: the `render_artifact` bridge envelope - the shared renderer's
+ * exact bytes plus their SHA-256 and length.
+ */
+data class RenderedArtifact(
+    val bytes: ByteArray,
+    val sha256: String,
+    val size: Long,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): RenderedArtifact = RenderedArtifact(
+            bytes = Base64.getDecoder().decode(json.getString("bytes")),
+            sha256 = json.getString("sha256"),
+            size = json.getLong("size"),
+        )
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is RenderedArtifact && sha256 == other.sha256 && size == other.size && bytes.contentEquals(other.bytes)
+
+    override fun hashCode(): Int = sha256.hashCode()
 }
