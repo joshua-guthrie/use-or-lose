@@ -270,6 +270,13 @@
     <string name="report_month_open">Month report</string>
     <string name="report_yoy_title">Year over year</string>
     <string name="report_yoy_open">Year over year</string>
+    <string name="report_summary_open">Summary</string>
+    <string name="report_seasonality_open">Seasonality</string>
+    <string name="report_heatmap_open">Calendar heatmap</string>
+    <string name="report_lifecycle_open">Overtime, comp and credit</string>
+    <string name="report_cumulative_open">Cumulative usage</string>
+    <string name="report_balance_open">Balance charts</string>
+    <string name="report_month_report_open">Month report</string>
     <string name="report_yoy_day">Compare %1$s %2$d</string>
     <string name="report_yoy_row">%1$d \u00b7 %2$s \u00b7 %3$s h</string>
     <string name="share_action">Share</string>

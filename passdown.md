@@ -1,5 +1,34 @@
 # Use or Lose Android planning passdown
 
+## 8B screens slice: eight-row list and six report sub-screens (December 8, 2026)
+
+Per the admission brief (merged #39), the Reports tab is now the pinned
+eight-row list (Summary, Seasonality, Calendar heatmap, Overtime/comp/
+credit, Cumulative usage, Balance charts, Yearly comparison, Month report)
+with the Leave year selector as the single year source; every year-scoped
+row opens its route with the selected year captured.
+
+- Routes: reports/summary/{year}, reports/seasonality/{year},
+  reports/heatmap/{year}, reports/lifecycle/{year}, reports/cumulative/
+  {year}, reports/balance/{year}, reports/expand/{family}/{year}
+  (AppRoutes constants + helpers).
+- Shared infrastructure: ReportChartViewModel (report_result +
+  render_artifact PNG, stale-generation rejection, no ledger writes) and
+  ReportChartScreen/ReportPng/SelectorDropdown (static chart until the
+  planner's hit-region seam, exact table per family).
+- Family screens: Balance (six series selector + period-end table),
+  Seasonality (grouping/category/activity + rows), Heatmap (year/month +
+  filter + cell counts), Lifecycle (seven views over the result sections),
+  Cumulative (absence-only multi-select + summary), Summary (I13
+  read_api.reports cards; the planner's typed adapter Q4 swaps the source
+  later).
+- ReportsViewModel split: list state (years/selectedYear) + loadSummary
+  for the Summary screen; ReportsScreen is now the static row list.
+- Tests: ReportChartViewModelTest (request mapping + stale-response
+  discard, real fixture store, gated recording bridge). Full
+  assembleDebug + testDebugUnitTest + lintDebug green.
+
+
 ## 8B/8C admission brief + renderer byte-parity driver (December 7-8, 2026)
 
 The planner recorded the Row 8 8B/8C admission brief
