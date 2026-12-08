@@ -17,9 +17,13 @@ from .profiles import (
     MONTH_BORDER,
     MONTH_GRID,
     MONTH_HEADER,
+    MONTH_HOLIDAY_FILL,
     MONTH_HOLIDAY_STROKE,
+    MONTH_OUTSIDE,
     MONTH_PAY_PERIOD_STROKE,
+    MONTH_PAYDAY_FILL,
     MONTH_PAYDAY_STROKE,
+    MONTH_TODAY_FILL,
     MONTH_TODAY_STROKE,
 )
 
@@ -48,9 +52,13 @@ def build_calendar_pdf(result: dict, profile, assets_version: str, renderer_vers
     month = int(result["month"])
     title = f"Use or Lose Month Report - {_month_name(month)} {year}"
     canvas.text(PAGE_WIDTH / 2, 20, title, 14, FONT_HELVETICA_BOLD, anchor="ct")
+    generated = _format_generated(str(result.get("generated_at") or ""))
+    if generated:
+        canvas.text(PAGE_WIDTH - 20, 20, f"Generated: {generated}", 8, FONT_HELVETICA, anchor="rt")
 
     # Calendar grid (six-week).
     x0, y0, w, h = 20.0, 46.0, 450.0, 400.0
+    canvas.text(x0, 28, "Calendar", 10, FONT_HELVETICA_BOLD, anchor="lt")
     header_h = 24.0
     cell_w = w / 7
     cell_h = (h - header_h) / 6
@@ -61,6 +69,7 @@ def build_calendar_pdf(result: dict, profile, assets_version: str, renderer_vers
         canvas.text(x + cell_w / 2, y0 + header_h / 2, name, 8, FONT_HELVETICA_BOLD, anchor="mm")
 
     days = list(result["days"])
+    cells: list[tuple[float, float, tuple, tuple]] = []
     for index, day in enumerate(days):
         row, col = divmod(index, 7)
         x = x0 + col * cell_w
@@ -71,18 +80,37 @@ def build_calendar_pdf(result: dict, profile, assets_version: str, renderer_vers
         is_payday = bool(day.get("is_payday")) and in_month
         is_pp_end = bool(day.get("is_pay_period_end"))
 
-        fill = BACKGROUND if in_month else MONTH_HEADER
+        fill = BACKGROUND if in_month else MONTH_OUTSIDE
         stroke = MONTH_GRID
         if is_payday:
-            stroke = MONTH_PAYDAY_STROKE
+            fill, stroke = MONTH_PAYDAY_FILL, MONTH_PAYDAY_STROKE
         if is_holiday:
-            stroke = MONTH_HOLIDAY_STROKE
+            fill, stroke = MONTH_HOLIDAY_FILL, MONTH_HOLIDAY_STROKE
         if is_today:
-            stroke = MONTH_TODAY_STROKE
+            fill, stroke = MONTH_TODAY_FILL, MONTH_TODAY_STROKE
         if is_pp_end and not is_holiday and not is_today:
             stroke = MONTH_PAY_PERIOD_STROKE
+        cells.append((x, y, fill, stroke))
+
+    # Pass 1: every cell fill (special cells carry their tint).
+    for x, y, fill, _stroke in cells:
         canvas.rect_fill(x, y, cell_w, cell_h, color=fill)
-        canvas.rect_stroke(x, y, cell_w, cell_h, color=stroke, width=1 if stroke == MONTH_GRID else 1.5)
+    # Pass 2: the plain grid border for every cell.
+    for x, y, _fill, _stroke in cells:
+        canvas.rect_stroke(x, y, cell_w, cell_h, color=MONTH_GRID, width=1)
+    # Pass 3: accent borders last, so each accent renders as a closed
+    # four-sided rectangle over the grid (a single pass let later cells
+    # repaint the shared right/bottom stroke halves).
+    for x, y, _fill, stroke in cells:
+        if stroke != MONTH_GRID:
+            canvas.rect_stroke(x, y, cell_w, cell_h, color=stroke, width=1.5)
+
+    for index, day in enumerate(days):
+        row, col = divmod(index, 7)
+        x = x0 + col * cell_w
+        y = y0 + header_h + row * cell_h
+        in_month = bool(day.get("in_display_month"))
+        is_holiday = bool(day.get("holiday_name"))
         canvas.text(
             x + cell_w - 4,
             y + 3,
@@ -94,8 +122,9 @@ def build_calendar_pdf(result: dict, profile, assets_version: str, renderer_vers
 
         yy = y + 14
         if is_holiday:
-            canvas.text(x + 4, yy, str(day.get("holiday_name"))[:12], 6, FONT_HELVETICA, anchor="lt")
-            yy += 8
+            for line in _wrap(str(day.get("holiday_name")), 16)[:2]:
+                canvas.text(x + 4, yy, line, 6, FONT_HELVETICA, anchor="lt")
+                yy += 8
         for entry in day.get("entries", [])[:3]:
             label, amount = _entry_parts(entry)
             if not amount:
@@ -112,39 +141,68 @@ def build_calendar_pdf(result: dict, profile, assets_version: str, renderer_vers
         title = f"PP {period.get('number')}  {period.get('start')} - {period.get('end')}"
         canvas.text(px + 8, py, title, 8, FONT_HELVETICA_BOLD, anchor="lt")
         py += 12
+        for header, hx, anchor in (
+            ("Category", px + 8, "lt"),
+            ("Earned", px + 150, "rt"),
+            ("Used", px + 200, "rt"),
+            ("Balance", px + 268, "rt"),
+        ):
+            canvas.text(hx, py, header, 7, FONT_HELVETICA_BOLD, anchor=anchor)
+        py += 10
         for category, earned, used, balance in _pay_period_rows(period, max_rows=4):
-            canvas.text(px + 8, py, f"{category[:10]} {earned} {used} {balance}", 7, FONT_COURIER, anchor="lt")
+            canvas.text(px + 8, py, category, 7, FONT_HELVETICA, anchor="lt")
+            canvas.text(px + 150, py, earned, 7, FONT_COURIER, anchor="rt")
+            canvas.text(px + 200, py, used, 7, FONT_COURIER, anchor="rt")
+            canvas.text(px + 268, py, balance, 7, FONT_COURIER, anchor="rt")
             py += 9
         py += 8
 
     # As of Today + year-end figures.
     ay = 470.0
     canvas.text(x0, ay, "As of Today", 11, FONT_HELVETICA_BOLD, anchor="lt")
-    canvas.rect_stroke(x0, ay + 10, 450.0, 110.0, color=MONTH_BORDER, width=1.5)
+    canvas.rect_stroke(x0, ay + 10, 450.0, 130.0, color=MONTH_BORDER, width=1.5)
     ty = ay + 24
-    for category, balance in result.get("today_balances", [])[:8]:
+    for header, hx, anchor in (
+        ("Category", x0 + 8, "lt"),
+        ("Balance", x0 + 210, "rt"),
+        ("End of Year Use or Lose", x0 + 440, "rt"),
+    ):
+        canvas.text(hx, ty, header, 7, FONT_HELVETICA_BOLD, anchor=anchor)
+    ty += 11
+    use_or_lose = result.get("use_or_lose") or {}
+    for category, balance in result.get("today_balances", []):
+        lose = use_or_lose.get("use_or_lose") if category == "Annual" else ""
+        lose_text = _fmt(lose) if lose else ""
         canvas.text(x0 + 8, ty, category, 8, FONT_HELVETICA, anchor="lt")
-        canvas.text(x0 + 220, ty, balance, 8, FONT_COURIER, anchor="rt")
-        ty += 11
-    canvas.text(x0 + 230, ay + 24, "End of Year", 8, FONT_HELVETICA_BOLD, anchor="lt")
-    ty = ay + 24
-    for category, balance in result.get("projected", [])[:8]:
-        canvas.text(x0 + 340, ty, balance, 8, FONT_COURIER, anchor="rt")
-        ty += 11
+        canvas.text(x0 + 210, ty, balance, 8, FONT_COURIER, anchor="rt")
+        canvas.text(x0 + 440, ty, lose_text, 8, FONT_COURIER, anchor="rt")
+        ty += 10
 
     # Abbreviations legend.
     ax = 490.0
     canvas.text(ax, ay, "Abbreviations", 11, FONT_HELVETICA_BOLD, anchor="lt")
-    canvas.rect_stroke(ax, ay + 10, 280.0, 110.0, color=MONTH_BORDER, width=1.5)
+    canvas.rect_stroke(ax, ay + 10, 280.0, 130.0, color=MONTH_BORDER, width=1.5)
     ty = ay + 22
+    abbrev = result.get("abbreviations", [])
+    rows_per_column = (len(abbrev) + 1) // 2
     for column in range(2):
-        cx = ax + 8 + column * 145
+        cx = ax + 8 + column * 150
         tty = ty
-        abbrev = result.get("abbreviations", [])
-        rows_per_column = (len(abbrev) + 1) // 2
-        for short, full in abbrev[column * rows_per_column : (column + 1) * rows_per_column][:9]:
-            canvas.text(cx, tty, f"{short} {full}", 6, FONT_HELVETICA, anchor="lt")
+        for short, full in abbrev[column * rows_per_column : (column + 1) * rows_per_column]:
+            canvas.text(cx, tty, f"{short}  {full}", 6, FONT_HELVETICA, anchor="lt")
             tty += 8
+
+    legend = (
+        ("Holiday", MONTH_HOLIDAY_FILL, MONTH_HOLIDAY_STROKE),
+        ("Pay Day", MONTH_PAYDAY_FILL, MONTH_PAYDAY_STROKE),
+        ("Pay Period End", BACKGROUND, MONTH_PAY_PERIOD_STROKE),
+        ("Today", MONTH_TODAY_FILL, MONTH_TODAY_STROKE),
+    )
+    for index, (label, fill, stroke) in enumerate(legend):
+        lx = ax + 8 + index * 70
+        canvas.rect_fill(lx, ay + 104, 12, 12, color=fill)
+        canvas.rect_stroke(lx, ay + 104, 12, 12, color=stroke, width=1)
+        canvas.text(lx + 16, ay + 104, label, 6, FONT_HELVETICA, anchor="lt")
 
     content = canvas.content()
     return write_pdf(
@@ -182,6 +240,35 @@ def _fmt(value: object) -> str:
     if abs(number) < 0.00001:
         return ""
     return f"{abs(number):.2f}"
+
+
+def _format_generated(generated_at: str) -> str:
+    # generated_at is "YYYY-MM-DD HH:MM"; render "Month D, YYYY HH:MM".
+    parts = generated_at.split(" ")
+    date_part = parts[0]
+    time_part = parts[1] if len(parts) > 1 else "00:00"
+    try:
+        d = _date.fromisoformat(date_part)
+    except ValueError:
+        return generated_at
+    return f"{_month_name(d.month)} {d.day}, {d.year} {time_part}"
+
+
+def _wrap(text: str, max_chars: int) -> list[str]:
+    words = text.split()
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        candidate = word if not current else f"{current} {word}"
+        if len(candidate) <= max_chars:
+            current = candidate
+        else:
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return lines[:2]
 
 
 def render_calendar_pdf(

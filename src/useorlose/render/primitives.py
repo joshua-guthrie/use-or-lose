@@ -117,6 +117,12 @@ class Framebuffer:
         self.line(x, y + radius, x - radius, y, rgb)
         self.line(x - radius, y, x, y - radius, rgb)
 
+    def diamond_filled(self, x: int, y: int, radius: int, rgb: tuple[int, int, int]) -> None:
+        """Fill a diamond with horizontal spans (deterministic integer math)."""
+        for dy in range(-radius, radius + 1):
+            half = radius - abs(dy)
+            self.hline(x - half, x + half, y + dy, rgb)
+
     def blit(self, x: int, y: int, bitmap: tuple[tuple[int, ...], ...], rgb: tuple[int, int, int]) -> None:
         """Blit a monochrome bitmap (rows of 0/1) with a solid color."""
         index = self.color_index(rgb)

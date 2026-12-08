@@ -159,6 +159,7 @@ class CalendarResult:
     use_or_lose: dict
     abbreviations: tuple[tuple[str, str], ...]
     first_weekday: int
+    generated_at: str = ""
 
 
 _FAMILIES = ("balance", "comparison", "month", "seasonality", "heatmap", "lifecycle", "cumulative", "calendar")
@@ -262,7 +263,7 @@ def _balance_result(files: Mapping[str, Any], request: ReportRequest, local_date
         y_step = y_tick_step(y_max)
         threshold = None
 
-    title = f"{COMPARISON_CATEGORY_LABELS.get(request.category, full_label(request.category))} Balance"
+    title = COMPARISON_CATEGORY_LABELS.get(request.category, full_label(request.category))
     return BalanceChartResult(
         title=title,
         category=request.category,
@@ -353,10 +354,18 @@ def _month_result(files: Mapping[str, Any], request: ReportRequest, local_date: 
 
     title = f"Use or Lose Month Report - {_calendar.month_name[month]} {year}"
     days = _six_week_days(view.get("days", []), year, month)
-    today_balances = tuple(
-        (full_label(category), format_hours(Decimal(str(value))))
-        for category, value in sorted(view["balance_as_of_today"]["balances"].items())
-    )
+    # Mirror the SVG month report's _balance_rows: skip rows where both the
+    # balance and (for annual) the use-or-lose figure are blank, then cap at
+    # ten rows so the panel always fits its fixed canvas.
+    lose_value = Decimal(str((view["projected_balance"]["use_or_lose"] or {}).get("use_or_lose") or 0))
+    today_rows: list[tuple[str, str]] = []
+    for category, value in sorted(view["balance_as_of_today"]["balances"].items()):
+        balance = Decimal(str(value))
+        lose = lose_value if category == "annual" else Decimal(0)
+        if balance == 0 and lose == 0:
+            continue
+        today_rows.append((full_label(category), format_hours(balance)))
+    today_balances = tuple(today_rows[:10])
     use_or_lose = view["projected_balance"]["use_or_lose"]
     abbreviations = tuple((short_label(c), full_label(c)) for c in _abbreviation_categories())
     return MonthResult(
@@ -493,10 +502,18 @@ def _calendar_result(files: Mapping[str, Any], request: ReportRequest, local_dat
     year = int(view["year"])
     month = int(view["month"])
     days = _six_week_days(view.get("days", []), year, month)
-    today_balances = tuple(
-        (full_label(category), format_hours(Decimal(str(value))))
-        for category, value in sorted(view["balance_as_of_today"]["balances"].items())
-    )
+    # Same rule as _month_result (mirrors the SVG _balance_rows): skip rows
+    # where both the balance and (for annual) the use-or-lose figure are
+    # blank, then cap at ten rows.
+    lose_value = Decimal(str((view["projected_balance"]["use_or_lose"] or {}).get("use_or_lose") or 0))
+    today_rows: list[tuple[str, str]] = []
+    for category, value in sorted(view["balance_as_of_today"]["balances"].items()):
+        balance = Decimal(str(value))
+        lose = lose_value if category == "annual" else Decimal(0)
+        if balance == 0 and lose == 0:
+            continue
+        today_rows.append((full_label(category), format_hours(balance)))
+    today_balances = tuple(today_rows[:10])
     projected = tuple(
         (full_label(category), format_hours(Decimal(str(value))))
         for category, value in sorted(view["projected_balance"]["balances"].items())
@@ -513,6 +530,7 @@ def _calendar_result(files: Mapping[str, Any], request: ReportRequest, local_dat
         use_or_lose=dict(use_or_lose),
         abbreviations=abbreviations,
         first_weekday=request.first_weekday,
+        generated_at=f"{local_date} 00:00",
     )
 
 

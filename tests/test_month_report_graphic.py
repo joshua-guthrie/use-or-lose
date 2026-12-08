@@ -178,7 +178,7 @@ def test_render_svg_applies_issue_28_cosmetic_layout():
     assert ">Markers<" not in svg
     assert ">Projected<" not in svg
     assert ">Use/Lose<" not in svg
-    assert ">End of Year Use or Loose<" in svg
+    assert ">End of Year Use or Lose<" in svg
     assert ">Category<" in svg
     assert ">Earned<" in svg
     assert ">Used<" in svg
@@ -243,7 +243,7 @@ def test_render_svg_shows_year_end_use_or_lose_when_annual_exceeds_carryover():
 
     svg = render_svg(data, 1920)
 
-    assert ">End of Year Use or Loose<" in svg
+    assert ">End of Year Use or Lose<" in svg
     assert ">Annual<" in svg
     assert ">300.00<" in svg
     assert ">60.00<" in svg
@@ -264,7 +264,7 @@ def test_render_svg_shows_decimal_use_or_lose_from_issue_30_backup():
 
     svg = render_svg(data, 1920)
 
-    assert ">End of Year Use or Loose<" in svg
+    assert ">End of Year Use or Lose<" in svg
     assert ">180.35<" in svg
     assert ">52.35<" in svg
     assert ">0<" not in svg

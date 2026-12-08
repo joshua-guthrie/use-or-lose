@@ -2,7 +2,7 @@
   "schema_version": 1,
   "generator": "tools/capture_report_baselines.py",
   "generator_sha256": "f66e376798ff80f52d60357523af9d4caca82fe2fc7f67d83b13ef1fc6eaf29e",
-  "generator_source_revision": "4e3f861ad7da5ce193d65913bb450bd83c18ba12",
+  "generator_source_revision": "f8e0ff95c77bc52d7e1f7e5cd1eb20aaee7fdbfc",
   "generator_environment": {
     "python": "3.13.7",
     "platform": "linux",
@@ -269,8 +269,8 @@
         "local_date": "2026-01-16"
       },
       "path": "month/month-2026-01.svg",
-      "sha256": "28440aa7f990c64680c7e0502dcf9cbefc38e664b911d5fa79ccbee3166526d1",
-      "size": 34207
+      "sha256": "8e54a4420b13a594f41d57ea41b696657eb6c8e480ff2fa8d61d8b123040ca85",
+      "size": 34206
     },
     {
       "id": "analytics-seasonality",
