@@ -1,34 +1,148 @@
 #!/usr/bin/env python3
-"""Capture typed-result JSON goldens for the shared renderer (Row 8, 8A1/8A2).
+"""Capture typed-result JSON goldens for the shared renderer (Row 8, 8A1).
 
-Once the planner lands `useorlose.report_data` (8A1), this tool writes one
-typed-result JSON per family/profile into `tests/goldens/results/` with a
-SHA-256 record, so byte-parity checks can prove the renderer consumed the
-exact typed result — "equally wrong data" cannot pass.
+Writes one sorted-key typed-result JSON per family into
+``tests/goldens/results/`` with a SHA-256 record, so byte-parity checks can
+prove the renderer consumed the exact typed result. No wall clock enters the
+pipeline (every cutoff is the frozen local date).
 
 Run: .venv/bin/python tools/capture_report_results.py
 """
 
 from __future__ import annotations
 
-import argparse
+import copy
+import hashlib
+import json
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 RESULTS = REPO / "tests" / "goldens" / "results"
+FIXTURES = REPO / "android" / "qa" / "fixtures"
+FROZEN_DATE = "2026-01-16"
+
+sys.path.insert(0, str(REPO / "src"))
+
+from useorlose.report_data import ReportRequest, build_report, result_to_dict  # noqa: E402
+
+
+def load_fixture(relative: str) -> dict:
+    base = FIXTURES / relative
+    files: dict = {}
+    for path in sorted(base.rglob("*")):
+        if path.is_file() and path.suffix == ".json":
+            files[path.relative_to(base).as_posix()] = json.loads(path.read_text(encoding="utf-8"))
+    return files
+
+
+def with_sick_use(files: dict) -> dict:
+    copied = copy.deepcopy(files)
+    copied["leave_years/2026.json"]["transactions"].append(
+        {
+            "id": "20260115-001",
+            "date": "2026-01-15",
+            "category": "sick",
+            "direction": "used",
+            "hours": 2,
+            "status": "approved",
+            "source": "manual",
+        }
+    )
+    return copied
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
-    try:
-        from useorlose import report_data  # noqa: F401  (8A1 seam, planner-owned)
-    except ImportError as exc:
-        print(f"report_data is not landed yet (8A1, planner-owned): {exc}", file=sys.stderr)
-        return 1
     RESULTS.mkdir(parents=True, exist_ok=True)
-    print("report_data landed; typed-result capture not yet wired (8A2)")
+    calendar = load_fixture("calendar-2026")
+    yoy = load_fixture("yoy-fixture/yoy-comparison")
+    lifecycle = load_fixture("lifecycle-fixture/comp-lifecycle")
+
+    cases: list[tuple[str, dict]] = [
+        (
+            "balance-annual",
+            build_report(
+                calendar,
+                ReportRequest(family="balance", year=2026, category="annual", cutoff=FROZEN_DATE),
+                local_date=FROZEN_DATE,
+            ),
+        ),
+        (
+            "balance-sick",
+            build_report(
+                calendar,
+                ReportRequest(family="balance", year=2026, category="sick", cutoff=FROZEN_DATE),
+                local_date=FROZEN_DATE,
+            ),
+        ),
+        (
+            "comparison-annual",
+            build_report(
+                yoy, ReportRequest(family="comparison", category="annual", cutoff="2024-02-29"), local_date=FROZEN_DATE
+            ),
+        ),
+        (
+            "month-2026-01",
+            build_report(
+                calendar, ReportRequest(family="month", year=2026, month=1, cutoff=FROZEN_DATE), local_date=FROZEN_DATE
+            ),
+        ),
+        (
+            "seasonality-month",
+            build_report(
+                calendar,
+                ReportRequest(family="seasonality", year=2026, grouping="month", cutoff=FROZEN_DATE),
+                local_date=FROZEN_DATE,
+            ),
+        ),
+        (
+            "heatmap-year",
+            build_report(
+                calendar,
+                ReportRequest(family="heatmap", year=2026, view="year", cutoff=FROZEN_DATE),
+                local_date=FROZEN_DATE,
+            ),
+        ),
+        (
+            "lifecycle",
+            build_report(
+                lifecycle, ReportRequest(family="lifecycle", year=2026, cutoff="2026-07-15"), local_date="2026-07-15"
+            ),
+        ),
+        (
+            "cumulative-annual",
+            build_report(
+                calendar,
+                ReportRequest(family="cumulative", year=2026, categories=("annual",), cutoff=FROZEN_DATE),
+                local_date=FROZEN_DATE,
+            ),
+        ),
+        (
+            "cumulative-annual-sick",
+            build_report(
+                with_sick_use(calendar),
+                ReportRequest(family="cumulative", year=2026, categories=("annual", "sick"), cutoff=FROZEN_DATE),
+                local_date=FROZEN_DATE,
+            ),
+        ),
+        (
+            "calendar-2026-01",
+            build_report(
+                calendar,
+                ReportRequest(family="calendar", year=2026, month=1, cutoff=FROZEN_DATE),
+                local_date=FROZEN_DATE,
+            ),
+        ),
+    ]
+
+    index = {"schema_version": 1, "generator": "tools/capture_report_results.py", "entries": []}
+    for name, result in cases:
+        payload = result_to_dict(result)
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        (RESULTS / f"{name}.json").write_text(json.dumps(payload, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        index["entries"].append({"id": name, "sha256": hashlib.sha256(encoded).hexdigest(), "size": len(encoded)})
+    (RESULTS / "manifest.json").write_text(json.dumps(index, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {len(cases)} typed-result goldens to tests/goldens/results/")
     return 0
 
 

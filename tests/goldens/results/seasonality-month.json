@@ -1,0 +1,221 @@
+{
+  "activity": "used",
+  "category": "all",
+  "columns": [
+    [
+      "month",
+      "Month"
+    ],
+    [
+      "through_today",
+      "Recorded Through Cutoff"
+    ],
+    [
+      "future_scheduled",
+      "Future Scheduled"
+    ],
+    [
+      "full_leave_year",
+      "Full Leave Year"
+    ]
+  ],
+  "cutoff": "2026-01-16",
+  "grouping": "month",
+  "label_key": "month",
+  "rows": [
+    {
+      "full_leave_year": 17.0,
+      "future_scheduled": 7.0,
+      "month": "Jan 2026",
+      "month_key": "2026-01",
+      "through_today": 10.0
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "month": "Feb 2026",
+      "month_key": "2026-02",
+      "through_today": 0
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "month": "Mar 2026",
+      "month_key": "2026-03",
+      "through_today": 0
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "month": "Apr 2026",
+      "month_key": "2026-04",
+      "through_today": 0
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "month": "May 2026",
+      "month_key": "2026-05",
+      "through_today": 0
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "month": "Jun 2026",
+      "month_key": "2026-06",
+      "through_today": 0
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "month": "Jul 2026",
+      "month_key": "2026-07",
+      "through_today": 0
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "month": "Aug 2026",
+      "month_key": "2026-08",
+      "through_today": 0
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "month": "Sep 2026",
+      "month_key": "2026-09",
+      "through_today": 0
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "month": "Oct 2026",
+      "month_key": "2026-10",
+      "through_today": 0
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "month": "Nov 2026",
+      "month_key": "2026-11",
+      "through_today": 0
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "month": "Dec 2026",
+      "month_key": "2026-12",
+      "through_today": 0
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "month": "Jan 2027",
+      "month_key": "2027-01",
+      "through_today": 0
+    }
+  ],
+  "series": [
+    [
+      "through_today",
+      "Recorded Through Cutoff"
+    ],
+    [
+      "future_scheduled",
+      "Future Scheduled"
+    ]
+  ],
+  "title": "All Leave Used by Month \u2014 2026",
+  "transactions": [
+    {
+      "category": "annual",
+      "created_at": "2026-01-16T00:00:00",
+      "date": "2026-01-13",
+      "derived": false,
+      "description": "",
+      "direction": "used",
+      "earned_transaction_id": null,
+      "expiration_date": null,
+      "expiration_extended_at": null,
+      "expiration_extension_reason": null,
+      "expiration_pay_period": null,
+      "hours": 8.0,
+      "id": "20260113-001",
+      "source": "manual",
+      "source_leave_year": 2026,
+      "source_transaction_id": "20260113-001",
+      "status": "approved",
+      "timing": "Recorded Through Cutoff",
+      "transaction_id": "20260113-001",
+      "updated_at": "2026-01-16T00:00:00"
+    },
+    {
+      "category": "annual",
+      "created_at": "2026-01-16T00:00:00",
+      "date": "2026-01-16",
+      "derived": false,
+      "description": "",
+      "direction": "used",
+      "earned_transaction_id": null,
+      "expiration_date": null,
+      "expiration_extended_at": null,
+      "expiration_extension_reason": null,
+      "expiration_pay_period": null,
+      "hours": 2.0,
+      "id": "20260116-001",
+      "source": "manual",
+      "source_leave_year": 2026,
+      "source_transaction_id": "20260116-001",
+      "status": "approved",
+      "timing": "Recorded Through Cutoff",
+      "transaction_id": "20260116-001",
+      "updated_at": "2026-01-16T00:00:00"
+    },
+    {
+      "category": "annual",
+      "created_at": "2026-01-16T00:00:00",
+      "date": "2026-01-22",
+      "derived": false,
+      "description": "",
+      "direction": "used",
+      "earned_transaction_id": null,
+      "expiration_date": null,
+      "expiration_extended_at": null,
+      "expiration_extension_reason": null,
+      "expiration_pay_period": null,
+      "hours": 4.0,
+      "id": "20260122-001",
+      "source": "manual",
+      "source_leave_year": 2026,
+      "source_transaction_id": "20260122-001",
+      "status": "planned",
+      "timing": "Future Scheduled",
+      "transaction_id": "20260122-001",
+      "updated_at": "2026-01-16T00:00:00"
+    },
+    {
+      "category": "annual",
+      "created_at": "2026-01-16T00:00:00",
+      "date": "2026-01-25",
+      "derived": false,
+      "description": "",
+      "direction": "used",
+      "earned_transaction_id": null,
+      "expiration_date": null,
+      "expiration_extended_at": null,
+      "expiration_extension_reason": null,
+      "expiration_pay_period": null,
+      "hours": 3.0,
+      "id": "20260125-001",
+      "source": "manual",
+      "source_leave_year": 2026,
+      "source_transaction_id": "20260125-001",
+      "status": "planned",
+      "timing": "Future Scheduled",
+      "transaction_id": "20260125-001",
+      "updated_at": "2026-01-16T00:00:00"
+    }
+  ],
+  "units": "hours",
+  "warnings": []
+}

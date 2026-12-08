@@ -89,15 +89,12 @@ def test_month_graphic_keeps_its_flag_surface():
         assert flag in help_text, flag
 
 
-def test_calendar_pdf_surface_is_pinned_until_8a2_lands():
+def test_calendar_pdf_surface_is_pinned():
     """The additive `use-or-lose calendar-pdf` command ships with 8A2.
 
     Its exact surface is fixed by the renderer plan: --year, --month,
-    --outputFile, --data-dir, --first-weekday, --today. The test is
-    skipped (not silently passing) until the planner lands the command.
+    --outputFile, --data-dir, --first-weekday, --today.
     """
-    pytest.skip("calendar-pdf lands with 8A2; its surface is pinned by the renderer plan.")
-
     help_text = _help_useorlose("calendar-pdf")
     for flag in ("--year", "--month", "--outputFile", "--data-dir", "--first-weekday", "--today"):
         assert flag in help_text, flag

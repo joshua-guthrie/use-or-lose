@@ -26,31 +26,10 @@ from .ledger import (
     ensure_automatic_accruals,
 )
 from .payperiods import normalize_pay_period, pay_period_pay_date
+from .report_labels import DISPLAY_CATEGORY_LABELS as _DISPLAY_CATEGORY_LABELS
 from .transaction_effects import signed_balance_effect, transaction_is_effective, transaction_is_physical_absence
 
 SCHEMA_VERSION = 1
-
-_DISPLAY_CATEGORY_LABELS = {
-    "annual": "A",
-    "sick": "S",
-    "overtime": "OT",
-    "comp": "Comp",
-    "credit": "Cr",
-    "travel_comp": "TC",
-    "admin": "Admin",
-    "lwop": "LWOP",
-    "military": "Mil",
-    "court": "Court",
-    "religious_comp": "RC",
-    "time_off_award": "TOA",
-    "excused": "Exc",
-    "holiday": "Hol",
-    "flex": "Flex",
-    "other": "Other",
-    "restored_annual": "RA",
-    "ppl": "PPL",
-    "fmla": "FMLA",
-}
 
 _LEAVE_YEAR_FILE = re.compile(r"^leave_years/(\d+)\.json$")
 _HOLIDAY_CACHE_FILE = re.compile(r"^holiday_cache/.*\.json$")

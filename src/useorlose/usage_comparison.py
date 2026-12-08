@@ -4,17 +4,24 @@ Balances, accrual tiers, cross-year comparisons and prediction are deliberately
 absent from this model. The curve is the running total of effective ``used``
 rows for the selected absence categories across the whole represented leave
 year. Unknown categories and non-usage directions are simply not usage.
+
+This module is bridge-safe (stdlib + ``categories`` + ``transaction_effects``
+only): the ``days`` generator and ``source_identity`` metadata are inlined here
+so the Android bridge subset does not have to package the planning/history
+modules and their heavy transitive dependencies.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
+from math import isfinite
+from typing import Any
 
 from .categories import CATEGORY_POLICIES
-from .history import days
-from .planning import source_identity
 from .transaction_effects import TRANSACTION_DIRECTIONS, signed_balance_effect, transaction_is_effective
 
 ABSENCE_CATEGORIES = tuple(category for category in CATEGORY_POLICIES if category not in {"overtime", "fmla"})
@@ -35,6 +42,47 @@ class CumulativeUsage:
     warnings: tuple[dict, ...]
     schema_version: int = 1
     method_version: str = "cumulative-usage-2"
+
+
+def _days(start: str, end: str):
+    day, last = date.fromisoformat(start), date.fromisoformat(end)
+    while day <= last:
+        yield day.isoformat()
+        day += timedelta(days=1)
+
+
+def _fingerprint(value: Any) -> str:
+    def canonical(item):
+        if isinstance(item, dict):
+            result = {key: canonical(val) for key, val in item.items() if key not in {"accounting_warnings"}}
+            if isinstance(result.get("transactions"), list):
+                result["transactions"].sort(
+                    key=lambda tx: (
+                        (str(tx.get("date")), str(tx.get("id")))
+                        if isinstance(tx, dict)
+                        else ("malformed", json.dumps(tx, sort_keys=True))
+                    )
+                )
+            return result
+        if isinstance(item, (tuple, list)):
+            return [canonical(val) for val in item]
+        if isinstance(item, float) and not isfinite(item):
+            return {"invalid_number": str(item)}
+        return item
+
+    return hashlib.sha256(json.dumps(canonical(value), sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _source_identity(snapshot: dict) -> dict:
+    context = snapshot.get("calculation_context", {})
+    return {
+        "leave_year": snapshot.get("leave_year", snapshot.get("year")),
+        "leave_year_start": snapshot.get("leave_year_start"),
+        "leave_year_end": snapshot.get("leave_year_end"),
+        "data_store": context.get("data_store"),
+        "backend": context.get("backend"),
+        "snapshot_fingerprint": _fingerprint(snapshot),
+    }
 
 
 def cumulative_usage(snapshot, categories):
@@ -113,13 +161,13 @@ def cumulative_usage(snapshot, categories):
     for row in rows:
         by_date.setdefault(row["date"], []).append(row)
     points, total = [], 0.0
-    for day in days(start, end):
+    for day in _days(start, end):
         total += sum(row["hours"] for row in by_date.get(day, ()))
         points.append({"date": day, "hours": total})
 
     return CumulativeUsage(
         CumulativeParameters(categories),
-        source_identity(snapshot),
+        _source_identity(snapshot),
         {
             "total_hours": total,
             "categories": list(categories),

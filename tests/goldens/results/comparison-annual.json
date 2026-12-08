@@ -1,0 +1,23 @@
+{
+  "as_of": "2024-02-29",
+  "category": "annual",
+  "points": [
+    [
+      2024,
+      "2024-02-29",
+      "19.00"
+    ],
+    [
+      2025,
+      "2025-02-28",
+      "28.00"
+    ]
+  ],
+  "title": "Annual Leave Yearly Comparison",
+  "x_label": "year",
+  "y_axis": [
+    0,
+    28
+  ],
+  "y_step": "10"
+}

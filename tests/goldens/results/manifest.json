@@ -1,0 +1,56 @@
+{
+  "entries": [
+    {
+      "id": "balance-annual",
+      "sha256": "6622f6909c83c050770e0d55b2b768ce72ca229a4cc0ebd58d85744ebfc7aa92",
+      "size": 1651
+    },
+    {
+      "id": "balance-sick",
+      "sha256": "759a668f55132bb4f7f2225829984c1f39b5c5cf7f61d8441bd8a7ea4a1a1f20",
+      "size": 1629
+    },
+    {
+      "id": "comparison-annual",
+      "sha256": "499dae22fee7578fb0d3b2a74230d800646127b0261f0cfbd530ae02bf30e9b9",
+      "size": 197
+    },
+    {
+      "id": "month-2026-01",
+      "sha256": "ddb5e41acd561b4f6c40be106ac65826eb51a415c3dd2ea5a5d18d29ad1ae606",
+      "size": 9396
+    },
+    {
+      "id": "seasonality-month",
+      "sha256": "17bae22ebd04477c908c0044ed3f3b9585c927d4b94a306edf5692df47ca85bf",
+      "size": 3808
+    },
+    {
+      "id": "heatmap-year",
+      "sha256": "e3b05000f44f12ab1778736d8fb0e2d87935832016eaf4cf9ad6f1182b44a670",
+      "size": 49691
+    },
+    {
+      "id": "lifecycle",
+      "sha256": "bd7e87167af6bc8cd9749ded782191d3ddb722800cf24f1a2fa5b205094c08f4",
+      "size": 5895
+    },
+    {
+      "id": "cumulative-annual",
+      "sha256": "041c9b3762641c1268eea654103d9fc73e39f4f0577de7f682680a75740c939d",
+      "size": 14905
+    },
+    {
+      "id": "cumulative-annual-sick",
+      "sha256": "84c3317b104ac94c9fe16893cbf403bf9939910bb221982daffd20d80890aa7a",
+      "size": 15074
+    },
+    {
+      "id": "calendar-2026-01",
+      "sha256": "d2f2002de187aee1cc1f1a88eebe3ef79d97b60c5d1deb271ea9725c4dfe69f0",
+      "size": 9768
+    }
+  ],
+  "generator": "tools/capture_report_results.py",
+  "schema_version": 1
+}

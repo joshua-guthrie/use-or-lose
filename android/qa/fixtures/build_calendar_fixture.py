@@ -33,6 +33,9 @@ CARRYOVER_FIXTURE_ID = "carryover-2026"
 CARRYOVER_FIXTURE_DIR = QA / "fixtures" / "carryover-fixture" / CARRYOVER_FIXTURE_ID
 MARKER_FIXTURE_ID = "calendar-markers"
 MARKER_FIXTURE_DIR = QA / "fixtures" / "marker-fixture" / MARKER_FIXTURE_ID
+LIFECYCLE_FIXTURE_ID = "comp-lifecycle"
+LIFECYCLE_FIXTURE_DIR = QA / "fixtures" / "lifecycle-fixture" / LIFECYCLE_FIXTURE_ID
+LIFECYCLE_FROZEN_DATE = "2026-07-15"
 ANALYTICS_HISTORY_ID = "analytics-history"
 ANALYTICS_HISTORY_DIR = QA / "fixtures" / "analytics-history-fixture" / ANALYTICS_HISTORY_ID
 DENSE_MONTH_ID = "dense-month"
@@ -41,6 +44,8 @@ DENSE_MONTH_DIR = QA / "fixtures" / "dense-month-fixture" / DENSE_MONTH_ID
 
 def analytics_history_dir(months: int) -> Path:
     return QA / "fixtures" / "analytics-history-fixture" / f"analytics-history-{months}"
+
+
 YOY_ID = "yoy-comparison"
 YOY_DIR = QA / "fixtures" / "yoy-fixture" / YOY_ID
 FROZEN_DATE = "2026-01-16"
@@ -471,6 +476,85 @@ def build_yoy_store(oracle: Oracle, data_dir: Path) -> None:
         )
 
 
+def build_lifecycle_store(oracle: Oracle, data_dir: Path) -> None:
+    """The comp-lifecycle fixture (planner ruling, Row 8).
+
+    The comp lot analyzer reads a stored ``expiration_date`` on the earned lot
+    and ``earned_transaction_id`` links on the disposal rows. The CLI ``add``
+    command cannot express either (comp expiration is derived in memory and
+    FIFO links are never persisted), so the four comp rows are written
+    directly into the ledger after ``init``. The frozen date is 2026-07-15 so
+    the 2026-06-30 comp lot has matured, matching
+    ``test_comp_lifecycle_reconciles_and_uses_matured_lots_only``.
+    """
+    run_cli(
+        oracle,
+        "init",
+        "--year",
+        "2026",
+        "--leave-year-start",
+        "2026-01-01",
+        "--pay-periods",
+        "26",
+        "--annual-accrual",
+        "0",
+        "--annual-start",
+        "0",
+        "--sick-start",
+        "0",
+        "--comp-start",
+        "2",
+        data_dir=data_dir,
+    )
+    ledger_path = data_dir / "leave_years" / "2026.json"
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    ledger["transactions"].extend(
+        [
+            {
+                "id": "comp-earned",
+                "date": "2026-01-01",
+                "category": "comp",
+                "direction": "earned",
+                "hours": 10,
+                "status": "reconciled",
+                "source": "manual",
+                "expiration_date": "2026-06-30",
+            },
+            {
+                "id": "comp-use-before",
+                "date": "2026-03-02",
+                "category": "comp",
+                "direction": "used",
+                "hours": 4,
+                "status": "reconciled",
+                "source": "manual",
+                "earned_transaction_id": "comp-earned",
+            },
+            {
+                "id": "comp-pay",
+                "date": "2026-06-30",
+                "category": "comp",
+                "direction": "paid_out",
+                "hours": 4,
+                "status": "planned",
+                "source": "manual",
+                "earned_transaction_id": "comp-earned",
+            },
+            {
+                "id": "comp-use-after",
+                "date": "2026-07-01",
+                "category": "comp",
+                "direction": "used",
+                "hours": 2,
+                "status": "planned",
+                "source": "manual",
+                "earned_transaction_id": "comp-earned",
+            },
+        ]
+    )
+    write_json(ledger_path, ledger)
+
+
 def normalize_store(data_dir: Path, names: tuple[str, ...]) -> None:
     for name in names:
         path = data_dir / name
@@ -785,6 +869,7 @@ def write_fixture_manifest(
     description: str,
     provenance: dict,
     cases: list[dict] | None = None,
+    frozen_local_date: str = FROZEN_DATE,
 ) -> str:
     fixture = output / fixture_dir
     files = tree_hashes(fixture)
@@ -794,7 +879,7 @@ def write_fixture_manifest(
         "fixture_id": fixture.name,
         "description": description,
         **provenance,
-        "frozen_local_date": FROZEN_DATE,
+        "frozen_local_date": frozen_local_date,
         "timezone": TIMEZONE,
         "store": {
             "path": fixture_dir.as_posix(),
@@ -845,6 +930,11 @@ def main() -> None:
             DENSE_MONTH_DIR,
             "Dense-month fixture: one entry per January 2026 weekday with long comments.",
         ),
+        "lifecycle": (
+            build_lifecycle_store,
+            LIFECYCLE_FIXTURE_DIR,
+            "Comp-lifecycle fixture: a matured comp lot with linked use/payout (seven views).",
+        ),
         "carryover": (
             build_carryover_store,
             CARRYOVER_FIXTURE_DIR,
@@ -892,13 +982,20 @@ def main() -> None:
                         "leave_years/2025.json",
                     )
                     if target == "yoy"
-                    else STORED_FILES
+                    else (("config.json", "leave_years/2026.json") if target == "lifecycle" else STORED_FILES)
                 )
             )
             normalize_store(store, names)
             copy_store(store, output / fixture_dir, names)
             cases = write_goldens(oracle, store, output / GOLDEN_DIR) if target == "calendar" else None
-            digest = write_fixture_manifest(output, fixture_dir, description, provenance, cases)
+            digest = write_fixture_manifest(
+                output,
+                fixture_dir,
+                description,
+                provenance,
+                cases,
+                frozen_local_date=LIFECYCLE_FROZEN_DATE if target == "lifecycle" else FROZEN_DATE,
+            )
             print(f"{fixture_dir.name}: {digest}")
             if target == "calendar":
                 build_storage_fixtures(output / fixture_dir, output, provenance)

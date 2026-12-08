@@ -1,0 +1,450 @@
+{
+  "allocations": [
+    {
+      "allocation_method": "Explicit",
+      "earned_lot_date": "2026-01-01",
+      "event_date": "2026-03-02",
+      "event_type": "used",
+      "expiration_date": "2026-06-30",
+      "hours": 4.0,
+      "transaction_id": "comp-use-before"
+    },
+    {
+      "allocation_method": "Explicit",
+      "earned_lot_date": "2026-01-01",
+      "event_date": "2026-06-30",
+      "event_type": "paid_out",
+      "expiration_date": "2026-06-30",
+      "hours": 4.0,
+      "transaction_id": "comp-pay"
+    },
+    {
+      "allocation_method": "Explicit",
+      "earned_lot_date": "2026-01-01",
+      "event_date": "2026-07-01",
+      "event_type": "used",
+      "expiration_date": "2026-06-30",
+      "hours": 2.0,
+      "transaction_id": "comp-use-after"
+    }
+  ],
+  "lots": [
+    {
+      "age": 195,
+      "description": "",
+      "earned_date": "2026-01-01",
+      "expiration": "2026-06-30",
+      "expired": 0,
+      "forfeited": 0,
+      "lot_id": "comp-earned",
+      "original": 10.0,
+      "paid_out": 4.0,
+      "projected_remaining": 0.0,
+      "remaining_today": 0.0,
+      "source": "manual",
+      "status": "Closed",
+      "used": 6.0
+    }
+  ],
+  "matured_summary": [
+    {
+      "earned_hours": 10.0,
+      "expired": 0.0,
+      "forfeited": 0.0,
+      "matured_lots": 1,
+      "paid_out": 4.0,
+      "percentage_consumed": 40.0,
+      "used_before_expiration": 4.0
+    }
+  ],
+  "monthly_comp": [
+    {
+      "earned": 10.0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Jan 2026",
+      "paid_out": 0,
+      "used": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Feb 2026",
+      "paid_out": 0,
+      "used": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Mar 2026",
+      "paid_out": 0,
+      "used": 4.0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Apr 2026",
+      "paid_out": 0,
+      "used": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "May 2026",
+      "paid_out": 0,
+      "used": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Jun 2026",
+      "paid_out": 4.0,
+      "used": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Jul 2026",
+      "paid_out": 0,
+      "used": 2.0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Aug 2026",
+      "paid_out": 0,
+      "used": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Sep 2026",
+      "paid_out": 0,
+      "used": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Oct 2026",
+      "paid_out": 0,
+      "used": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Nov 2026",
+      "paid_out": 0,
+      "used": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Dec 2026",
+      "paid_out": 0,
+      "used": 0
+    }
+  ],
+  "monthly_credit": [
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Jan 2026",
+      "used": 0,
+      "worked": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Feb 2026",
+      "used": 0,
+      "worked": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Mar 2026",
+      "used": 0,
+      "worked": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Apr 2026",
+      "used": 0,
+      "worked": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "May 2026",
+      "used": 0,
+      "worked": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Jun 2026",
+      "used": 0,
+      "worked": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Jul 2026",
+      "used": 0,
+      "worked": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Aug 2026",
+      "used": 0,
+      "worked": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Sep 2026",
+      "used": 0,
+      "worked": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Oct 2026",
+      "used": 0,
+      "worked": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Nov 2026",
+      "used": 0,
+      "worked": 0
+    },
+    {
+      "earned": 0,
+      "expired": 0,
+      "forfeited": 0,
+      "month": "Dec 2026",
+      "used": 0,
+      "worked": 0
+    }
+  ],
+  "monthly_overtime_vs_comp": [
+    {
+      "combined_additional_work": 10.0,
+      "comp_earned": 10.0,
+      "credit_earned": 0,
+      "month": "Jan 2026",
+      "overtime_worked": 0
+    },
+    {
+      "combined_additional_work": 0,
+      "comp_earned": 0,
+      "credit_earned": 0,
+      "month": "Feb 2026",
+      "overtime_worked": 0
+    },
+    {
+      "combined_additional_work": 0,
+      "comp_earned": 0,
+      "credit_earned": 0,
+      "month": "Mar 2026",
+      "overtime_worked": 0
+    },
+    {
+      "combined_additional_work": 0,
+      "comp_earned": 0,
+      "credit_earned": 0,
+      "month": "Apr 2026",
+      "overtime_worked": 0
+    },
+    {
+      "combined_additional_work": 0,
+      "comp_earned": 0,
+      "credit_earned": 0,
+      "month": "May 2026",
+      "overtime_worked": 0
+    },
+    {
+      "combined_additional_work": 0,
+      "comp_earned": 0,
+      "credit_earned": 0,
+      "month": "Jun 2026",
+      "overtime_worked": 0
+    },
+    {
+      "combined_additional_work": 0,
+      "comp_earned": 0,
+      "credit_earned": 0,
+      "month": "Jul 2026",
+      "overtime_worked": 0
+    },
+    {
+      "combined_additional_work": 0,
+      "comp_earned": 0,
+      "credit_earned": 0,
+      "month": "Aug 2026",
+      "overtime_worked": 0
+    },
+    {
+      "combined_additional_work": 0,
+      "comp_earned": 0,
+      "credit_earned": 0,
+      "month": "Sep 2026",
+      "overtime_worked": 0
+    },
+    {
+      "combined_additional_work": 0,
+      "comp_earned": 0,
+      "credit_earned": 0,
+      "month": "Oct 2026",
+      "overtime_worked": 0
+    },
+    {
+      "combined_additional_work": 0,
+      "comp_earned": 0,
+      "credit_earned": 0,
+      "month": "Nov 2026",
+      "overtime_worked": 0
+    },
+    {
+      "combined_additional_work": 0,
+      "comp_earned": 0,
+      "credit_earned": 0,
+      "month": "Dec 2026",
+      "overtime_worked": 0
+    }
+  ],
+  "summary": [
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "metric": "Overtime Worked",
+      "through_today": 0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 10.0,
+      "future_scheduled": 0.0,
+      "metric": "Comp Earned",
+      "through_today": 10.0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 6.0,
+      "future_scheduled": 0.0,
+      "metric": "Comp Used",
+      "through_today": 6.0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 4.0,
+      "future_scheduled": 0.0,
+      "metric": "Comp Paid Out",
+      "through_today": 4.0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "metric": "Comp Forfeited",
+      "through_today": 0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "metric": "Comp Expired",
+      "through_today": 0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 0.0,
+      "future_scheduled": 0.0,
+      "metric": "Net Comp Change",
+      "through_today": 0.0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 2.0,
+      "future_scheduled": 0.0,
+      "metric": "Outstanding Comp",
+      "through_today": 2.0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "metric": "Credit Hours Earned",
+      "through_today": 0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "metric": "Credit Hours Worked",
+      "through_today": 0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "metric": "Credit Hours Used",
+      "through_today": 0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "metric": "Credit Hours Forfeited",
+      "through_today": 0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "metric": "Credit Hours Expired",
+      "through_today": 0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 0,
+      "future_scheduled": 0,
+      "metric": "Net Credit Hours Change",
+      "through_today": 0,
+      "units": "hours"
+    },
+    {
+      "full_leave_year": 0.0,
+      "future_scheduled": 0,
+      "metric": "Outstanding Credit Hours",
+      "through_today": 0.0,
+      "units": "hours"
+    }
+  ],
+  "title": "Overtime, comp and credit"
+}

@@ -31,6 +31,13 @@ val prepareBridgePython by tasks.registering(Sync::class) {
         include("editing.py")
         include("import_storage.py")
         include("importing.py")
+        include("report_data.py")
+        include("report_labels.py")
+        include("report_format.py")
+        include("seasonality.py")
+        include("usage_comparison.py")
+        include("render/*.py")
+        include("render/layouts/*.py")
         into("useorlose")
     }
     from(rootProject.file("bridge/src")) {

@@ -39,6 +39,7 @@ from .executable_search import is_executable, iter_executable_candidates, valida
 from .exporting import export_file
 from .ledger import calculate_balances
 from .project_info import HELP_EPILOG
+from .report_labels import COMPARISON_CATEGORY_LABELS as _COMPARISON_CATEGORY_LABELS
 
 Y_MIN = Decimal("0")
 
@@ -66,15 +67,7 @@ class ComparisonChartSpec:
     y_rounding: int = 10
 
 
-COMPARISON_CATEGORY_LABELS = {
-    "annual": "Annual Leave",
-    "sick": "Sick Leave",
-    "overtime": "Overtime Worked",
-    "credit": "Credit Hours",
-    "comp": "Comp Time",
-    "travel_comp": "Travel Comp",
-    "time_off_award": "Time-Off Award",
-}
+COMPARISON_CATEGORY_LABELS = _COMPARISON_CATEGORY_LABELS
 
 
 class ChartDimensions:
