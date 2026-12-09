@@ -47,7 +47,7 @@ class PrivateStoreTest {
             .associate { it.toString() to it.toFile().readText(Charsets.UTF_8) }
 
     @Test
-    fun fixtureImportsUnderNoBackupDirectoryAndReopens() = runBlocking {
+    fun fixtureImportsUnderBackupEligibleDirectoryAndReopens() = runBlocking {
         val storeRoot = StorePaths.forContext(targetContext())
         val coordinator = StoreCoordinator(storeRoot)
 
@@ -55,8 +55,8 @@ class PrivateStoreTest {
         assertTrue(result is PublishResult.Published)
         assertEquals(pinnedDigest, (result as PublishResult.Published).generationId)
 
-        val noBackup = targetContext().noBackupFilesDir.absolutePath
-        assertTrue(storeRoot.absolutePath.startsWith(noBackup))
+        val filesDir = targetContext().filesDir.absolutePath
+        assertTrue(storeRoot.absolutePath.startsWith(filesDir))
 
         val before = tree(storeRoot)
         val reopened = StoreCoordinator(storeRoot).open()
