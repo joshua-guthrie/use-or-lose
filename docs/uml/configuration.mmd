@@ -1,0 +1,50 @@
+%% Use or Lose — UML class diagram: Configuration
+%% Covers config_models.UserConfig, DefaultsConfig, HolidaysConfig, Config;
+%% config.AnnualRules, SickRules, CompRules, TravelCompRules, CreditRules,
+%% TimeOffAwardRules, RestoredAnnualRules, ReligiousCompRules, LeaveYear;
+%% categories.CategoryPolicy.
+%% Source of truth: docs/uml/configuration.mmd (rendered inline in
+%% Admin-Manual-Class-Reference.md on the wiki).
+classDiagram
+    direction TB
+
+    class PureModel {
+        <<base class>>
+    }
+    class Config
+    class UserConfig
+    class DefaultsConfig
+    class HolidaysConfig
+    class AnnualRules
+    class SickRules
+    class CompRules
+    class TravelCompRules
+    class CreditRules
+    class TimeOffAwardRules
+    class RestoredAnnualRules
+    class ReligiousCompRules
+    class LeaveYear
+    class CategoryPolicy {
+        <<frozen dataclass>>
+    }
+
+    PureModel <|-- Config
+    PureModel <|-- UserConfig
+    PureModel <|-- DefaultsConfig
+    PureModel <|-- HolidaysConfig
+    PureModel <|-- AnnualRules
+    PureModel <|-- SickRules
+    PureModel <|-- CompRules
+    PureModel <|-- TravelCompRules
+    PureModel <|-- CreditRules
+    PureModel <|-- TimeOffAwardRules
+    PureModel <|-- RestoredAnnualRules
+    PureModel <|-- ReligiousCompRules
+    PureModel <|-- LeaveYear
+
+    Config *-- UserConfig : "user"
+    Config *-- DefaultsConfig : "defaults"
+    Config *-- HolidaysConfig : "holidays"
+
+    note for Config "rules maps each category to one of the eight *Rules models"
+    note for CategoryPolicy "CATEGORY_POLICIES maps each category to its CategoryPolicy"
