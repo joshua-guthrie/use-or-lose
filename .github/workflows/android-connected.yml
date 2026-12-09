@@ -75,23 +75,20 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          # TCG (software) boot on the free 2-vCPU runner takes roughly
-          # 20-40 minutes. The action's 600 s default gives up long before
-          # the guest finishes booting, so raise the boot deadline while
-          # staying inside the job's 150-minute budget for the suite.
-          emulator-boot-timeout: 2400
+          # TCG (software) boot measured 297 s on the 2-vCPU runner; allow
+          # a generous margin without spending the whole job budget on a
+          # stall if boot ever hangs.
+          emulator-boot-timeout: 1200
           # -no-metrics: the emulator warns this will become a blocking
           # prompt in a future release; opt out now.
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
+          # The action runs the script line by line, one `sh -c` per line:
+          # shell constructs cannot span lines, and `export`/`cd` do not
+          # persist between lines. Keep this a single line and use the
+          # working-directory input instead of `cd`.
+          working-directory: android
           script: |
-            export PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH"
-            cd android
-            if [ -n "${{ github.event.inputs.test_class }}" ]; then
-              ./gradlew :app:connectedDebugAndroidTest \
-                -Pandroid.testInstrumentationRunnerArguments.class="${{ github.event.inputs.test_class }}"
-            else
-              ./gradlew :app:connectedDebugAndroidTest
-            fi
+            export PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH" && if [ -n "${{ github.event.inputs.test_class }}" ]; then ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="${{ github.event.inputs.test_class }}"; else ./gradlew :app:connectedDebugAndroidTest; fi
 
       - name: Upload test reports on failure
         if: failure()

@@ -15,11 +15,19 @@ First PR run failed before the guest ever started: the runner's emulator
 37.3.10 exits immediately on `-accel off` with "Software CPU emulation
 (-accel off) is not supported" (the adb boot poll then only prints
 `device 'emulator-5554' not found` until the 600 s boot deadline). Fix:
-`ANDROID_I_WANT_MY_TCG=yes` (the opt-in the error names), a 2400 s
-`emulator-boot-timeout` (TCG boot on the 2-vCPU runner is 20-40 min), and
-`-no-metrics` in the emulator options. If the 150-minute job budget turns
-out too small for the whole suite, the next lever is a lower API level
-or a macOS arm64 runner (10x minutes) - an owner decision, not made here.
+`ANDROID_I_WANT_MY_TCG=yes` (the opt-in the error names), a 1200 s
+`emulator-boot-timeout` (measured TCG boot: 297 s), and `-no-metrics` in
+the emulator options.
+
+Second PR run booted fine and failed in our own script instead: the
+action executes the `script` input line by line, one `sh -c` per line, so
+the multi-line `if/then/fi` was a syntax error and `export`/`cd` lines
+did not persist either - the suite never ran at all. Fix: one single
+script line chained with `&&` (one-line `if ...; then ...; else ...; fi`)
+plus the action's `working-directory: android` input. If the 150-minute
+job budget turns out too small for the whole suite, the next lever is a
+lower API level or a macOS arm64 runner (10x minutes) - an owner
+decision, not made here.
 
 
 
