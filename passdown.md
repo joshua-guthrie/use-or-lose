@@ -11,6 +11,17 @@ software-emulated on the free runner. It is NOT a required branch-protection
 check and cannot block merges; the Row 9 handset acceptance still runs on
 the owner's phone.
 
+First PR run failed before the guest ever started: the runner's emulator
+37.3.10 exits immediately on `-accel off` with "Software CPU emulation
+(-accel off) is not supported" (the adb boot poll then only prints
+`device 'emulator-5554' not found` until the 600 s boot deadline). Fix:
+`ANDROID_I_WANT_MY_TCG=yes` (the opt-in the error names), a 2400 s
+`emulator-boot-timeout` (TCG boot on the 2-vCPU runner is 20-40 min), and
+`-no-metrics` in the emulator options. If the 150-minute job budget turns
+out too small for the whole suite, the next lever is a lower API level
+or a macOS arm64 runner (10x minutes) - an owner decision, not made here.
+
+
 
 ## 8C Share + cutover slice (December 8, 2026)
 

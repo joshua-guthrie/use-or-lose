@@ -64,11 +64,25 @@ jobs:
       # dispatch can pass `test_class` to scope the run to one test class.
       - name: Run instrumented tests on the emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Emulator 37+ refuses software CPU emulation unless it is opted
+          # in explicitly. Without this, the process exits immediately with
+          # "Software CPU emulation (-accel off) is not supported" and the
+          # action's boot poll only ever reports a missing emulator-5554.
+          ANDROID_I_WANT_MY_TCG: yes
         with:
           api-level: 35
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          # TCG (software) boot on the free 2-vCPU runner takes roughly
+          # 20-40 minutes. The action's 600 s default gives up long before
+          # the guest finishes booting, so raise the boot deadline while
+          # staying inside the job's 150-minute budget for the suite.
+          emulator-boot-timeout: 2400
+          # -no-metrics: the emulator warns this will become a blocking
+          # prompt in a future release; opt out now.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
           script: |
             export PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH"
             cd android
