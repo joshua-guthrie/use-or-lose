@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
+import com.westmouthbay.useorlose.core.ParentalWarning
 
 /**
  * The parental details (I12): the active PPL windows with their deadlines
@@ -148,12 +149,7 @@ fun ParentalScreen(
                 }
             }
             result.warnings.forEach { warning ->
-                Text(
-                    text = warning,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(vertical = 4.dp),
-                )
+                ParentalWarningText(warning)
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -188,5 +184,65 @@ private fun ParentalRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/**
+ * How the parental screen presents one core warning (I43). Informational
+ * notices are not errors, so they use the plain text color; problems the
+ * user must act on keep the error color and their mapped string says what
+ * to do.
+ */
+sealed interface ParentalWarningPresentation {
+    /** Informational: not an error, so not red. */
+    data class Notice(val messageRes: Int) : ParentalWarningPresentation
+
+    /** Something to act on: red, and the mapped text says what to do. */
+    data class Action(val messageRes: Int) : ParentalWarningPresentation
+
+    /** A code the app does not know; show the core's own message. */
+    data class Raw(val message: String) : ParentalWarningPresentation
+}
+
+/** Maps the core's parental warning codes to plain-language presentation. */
+fun ParentalWarning.presentation(): ParentalWarningPresentation = when (code) {
+    "INCOMPLETE_FMLA_HISTORY" ->
+        ParentalWarningPresentation.Notice(R.string.parental_warning_history_incomplete)
+    "UNVERIFIED_HISTORICAL_TOUR" ->
+        ParentalWarningPresentation.Notice(R.string.parental_warning_unverified_tour)
+    "PROVISIONAL_FMLA_USAGE" ->
+        ParentalWarningPresentation.Notice(R.string.parental_warning_provisional)
+    "FMLA_LIMIT_EXCEEDED" ->
+        ParentalWarningPresentation.Action(R.string.parental_warning_limit_exceeded)
+    "POSSIBLE_DUPLICATE_FMLA" ->
+        ParentalWarningPresentation.Action(R.string.parental_warning_duplicate)
+    "INVALID_PARENTAL_HISTORY" ->
+        ParentalWarningPresentation.Action(R.string.parental_warning_invalid_history)
+    "MISSING_LOT_PROVENANCE" ->
+        ParentalWarningPresentation.Action(R.string.parental_warning_usage_no_lot)
+    else -> ParentalWarningPresentation.Raw(message)
+}
+
+@Composable
+private fun ParentalWarningText(warning: ParentalWarning) {
+    when (val presentation = warning.presentation()) {
+        is ParentalWarningPresentation.Notice -> Text(
+            text = stringResource(presentation.messageRes),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+        is ParentalWarningPresentation.Action -> Text(
+            text = stringResource(presentation.messageRes),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+        is ParentalWarningPresentation.Raw -> Text(
+            text = presentation.message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
     }
 }

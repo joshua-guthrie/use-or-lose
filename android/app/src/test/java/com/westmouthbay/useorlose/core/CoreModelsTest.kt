@@ -188,6 +188,50 @@ class CoreModelsTest {
     }
 
     @Test
+    fun parentalResultParsesWarningCodesAndMessages() {
+        val json = JSONObject(
+            """
+            {
+              "year": 2026, "as_of": "2026-01-16",
+              "ppl_available_hours": null, "ppl_usable_hours": null,
+              "windows": [],
+              "fmla": {"remaining_hours": null},
+              "warnings": [
+                {"code": "INCOMPLETE_FMLA_HISTORY",
+                 "message": "History incomplete: PPL/FMLA availability cannot be verified."},
+                {"code": "PROVISIONAL_FMLA_USAGE", "transaction_id": "t1",
+                 "message": "Scheduled or unresolved usage is a planning assumption."}
+              ]
+            }
+            """.trimIndent(),
+        )
+        val result = ParentalResult.fromJson(json)
+        assertEquals(2, result.warnings.size)
+        assertEquals("INCOMPLETE_FMLA_HISTORY", result.warnings[0].code)
+        assertEquals(
+            "History incomplete: PPL/FMLA availability cannot be verified.",
+            result.warnings[0].message,
+        )
+        assertEquals("PROVISIONAL_FMLA_USAGE", result.warnings[1].code)
+        assertEquals(
+            "Scheduled or unresolved usage is a planning assumption.",
+            result.warnings[1].message,
+        )
+    }
+
+    @Test
+    fun parentalResultTreatsMissingWarningFieldsAsBlank() {
+        val json = JSONObject(
+            """
+            {"year": 2026, "windows": [], "warnings": [{}]}
+            """.trimIndent(),
+        )
+        val warning = ParentalResult.fromJson(json).warnings.single()
+        assertEquals("", warning.code)
+        assertEquals("", warning.message)
+    }
+
+    @Test
     fun errorEnvelopeMapsStructuredCode() {
         val error = CoreError.fromErrorObject(
             JSONObject(
