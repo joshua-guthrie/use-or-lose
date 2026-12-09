@@ -59,10 +59,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.MonthDay
@@ -700,7 +702,7 @@ private fun DayCell(
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val lines = day.displayLines.map { BalancePresentation.formatDisplayLine(it) }
+    val lines = day.displayLines.map { BalancePresentation.formatDayTileLine(it) }
     val spoken = buildList {
         add(day.date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.getDefault())))
         markers.forEach { add(it.spoken) }
@@ -760,11 +762,8 @@ private fun DayCell(
             }
         }
         lines.take(2).forEach { line ->
-            Text(
+            DayTileLine(
                 text = line,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
@@ -777,6 +776,45 @@ private fun DayCell(
             )
         }
     }
+}
+
+/**
+ * The day-tile entry font: one notch below the small label size so a
+ * two- or three-letter abbreviation and its rounded hours ("Cr +1.5")
+ * fit the cell. [DAY_TILE_LINE_MIN_FONT_SIZE] is the readability floor.
+ */
+private val DAY_TILE_LINE_FONT_SIZE = 10.sp
+private val DAY_TILE_LINE_MIN_FONT_SIZE = 9.sp
+
+/**
+ * One leave-entry line inside a day tile. Starts at
+ * [DAY_TILE_LINE_FONT_SIZE] and steps down half a point at a time until
+ * the line fits the cell width, so the abbreviation and the hours stay
+ * on one line instead of wrapping or being clipped. Never shrinks below
+ * [DAY_TILE_LINE_MIN_FONT_SIZE].
+ */
+@Composable
+private fun DayTileLine(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    var fontSize by remember(text) { mutableStateOf(DAY_TILE_LINE_FONT_SIZE) }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSize),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        modifier = modifier,
+        onTextLayout = { result ->
+            if (result.hasVisualOverflow && fontSize > DAY_TILE_LINE_MIN_FONT_SIZE) {
+                fontSize = (fontSize.value - 0.5f)
+                    .coerceAtLeast(DAY_TILE_LINE_MIN_FONT_SIZE.value)
+                    .sp
+            }
+        },
+    )
 }
 
 @Composable
