@@ -151,6 +151,18 @@ QPrinter/QSvgRenderer still live in useorlose_analytics/charts.py and
 useorlose_gui/ (main_window.py, chart_windows.py); that is the milestone-
 exit cutover item sequenced after 8B/8C, planner-owned, stop-and-report.
 
+December 9: the YoY seven-category swap landed (issue/16-yoy-seven-
+categories): the selector now offers exactly the approved comparison set
+(annual, sick, overtime, credit, comp, travel comp, time-off award) via
+one shared constant, the YearOverYearViewModel awaitIdle helper got the
+same copy/remove race fix as HistoryViewModel, and the instrumented
+YearOverYearTest passes 3/3 on the local AVD after its waits were
+updated: 8B's rename ("Monthly usage" -> "Month report") had silently
+broken the class since #40. Flagged follow-up (not done here): the same
+stale label still lives in CalendarScreenTest, NavMenuWalkthroughTest and
+BottomControlsStayAboveSystemNavTest - those classes cannot pass until
+their "Monthly usage" waits become "Month report".
+
 
 ## Renderer review round three (December 7, 2026, continuing)
 

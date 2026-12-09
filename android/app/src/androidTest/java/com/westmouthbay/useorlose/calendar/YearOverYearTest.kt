@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
+import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.StoreCandidate
 import com.westmouthbay.useorlose.storage.StoreCoordinator
@@ -66,9 +67,9 @@ class YearOverYearTest : CalendarUiTestBase() {
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_reports").performClick()
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithText("Monthly usage").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Month report").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
+        composeRule.onNodeWithText("Month report").assertIsDisplayed()
         composeRule.onNodeWithTag("reports_yoy").performClick()
         // The default comparison is Feb 29 on annual.
         composeRule.waitUntil(15_000) {
@@ -92,9 +93,9 @@ class YearOverYearTest : CalendarUiTestBase() {
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_reports").performClick()
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithText("Monthly usage").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Month report").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
+        composeRule.onNodeWithText("Month report").assertIsDisplayed()
         composeRule.onNodeWithTag("reports_yoy").performClick()
         composeRule.waitUntil(15_000) {
             composeRule.onAllNodesWithTag("yoy_row_2024").fetchSemanticsNodes().isNotEmpty()
@@ -111,5 +112,57 @@ class YearOverYearTest : CalendarUiTestBase() {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("2024 \u00b7 2024-02-29 \u00b7 0.00 h", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun categorySelectorOffersTheSevenApprovedCategoriesAndRetiresTheOldPair() {
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("tab_reports").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Month report").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reports_yoy").performClick()
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("yoy_row_2024").fetchSemanticsNodes().isNotEmpty()
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val seven = listOf(
+            R.string.cat_annual_full,
+            R.string.cat_sick_full,
+            R.string.cat_overtime_full,
+            R.string.cat_credit_full,
+            R.string.cat_comp_full,
+            R.string.cat_travel_comp_full,
+            R.string.cat_time_off_award_full,
+        ).map { context.getString(it) }
+        // Each approved category is offered and loads rows for both years.
+        for (label in seven) {
+            composeRule.onNodeWithTag("yoy_category").performClick()
+            composeRule.waitUntil(20_000) {
+                composeRule.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onAllNodesWithText(label).onFirst().performClick()
+            composeRule.waitUntil(30_000) {
+                composeRule.onAllNodesWithTag("yoy_row_2024").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("yoy_row_2024").assertIsDisplayed()
+        }
+        // The retired pair is gone from the menu.
+        composeRule.onNodeWithTag("yoy_category").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText(context.getString(R.string.cat_sick_full))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val retiredLabels = listOf(
+            R.string.cat_religious_comp_full,
+            R.string.cat_restored_annual_full,
+        ).map { context.getString(it) }
+        for (label in retiredLabels) {
+            assertTrue(
+                "retired category $label is still offered",
+                composeRule.onAllNodesWithText(label).fetchSemanticsNodes().isEmpty(),
+            )
+        }
     }
 }
