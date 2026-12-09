@@ -254,4 +254,33 @@ class CoreModelsTest {
             artifact.sha256,
         )
     }
+
+    @Test
+    fun renderedHitRegionsParsesKeyedRectList() {
+        val regions = RenderedHitRegions.fromJson(
+            JSONObject(
+                """
+                {
+                  "regions": [
+                    {"key": "period_end=2026-01-24", "x0": 121, "y0": 695, "x1": 139, "y1": 713},
+                    {"key": "date=2026-01-13", "x0": 144, "y0": 149, "x1": 166, "y1": 171}
+                  ]
+                }
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(2, regions.regions.size)
+        assertEquals("period_end=2026-01-24", regions.regions[0].key)
+        assertEquals(121, regions.regions[0].x0)
+        assertEquals(695, regions.regions[0].y0)
+        assertEquals(139, regions.regions[0].x1)
+        assertEquals(713, regions.regions[0].y1)
+        assertEquals("date=2026-01-13", regions.regions[1].key)
+    }
+
+    @Test
+    fun renderedHitRegionsMissingListIsEmpty() {
+        val regions = RenderedHitRegions.fromJson(JSONObject())
+        assertTrue(regions.regions.isEmpty())
+    }
 }

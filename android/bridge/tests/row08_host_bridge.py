@@ -11,18 +11,22 @@ depends on it must skip on that code, never pass).
 Request shape::
 
     {
-      "operation": "render_png" | "render_calendar_pdf",
+      "operation": "render_png" | "render_calendar_pdf" | "render_png_hit_regions",
       "payload": "<JSON string>"
     }
 
-For ``render_png`` the payload is the ``report_data.result_payload``
-envelope: ``{"family", "profile", "renderer_version", "assets_version",
-"result"}``. For ``render_calendar_pdf`` the payload carries the store files
-and the calendar request: ``{"files": {relative_name: json_string},
-"year", "month", "local_date", "first_weekday", "profile"}``.
+For ``render_png`` and ``render_png_hit_regions`` the payload is the
+``report_data.result_payload`` envelope: ``{"family", "profile",
+"renderer_version", "assets_version", "result"}``. For ``render_calendar_pdf``
+the payload carries the store files and the calendar request: ``{"files":
+{relative_name: json_string}, "year", "month", "local_date", "first_weekday",
+"profile"}``.
 
-Response: ``{"ok": true, "sha256": "<hex>", "size": <int>}`` or
-``{"ok": false, "error": ...}``.
+Response: ``{"ok": true, "sha256": "<hex>", "size": <int>}`` for the byte
+artifacts, or ``{"ok": true, "regions": [...], "sha256": "<hex>", "size":
+<int>, "count": <int>}`` for ``render_png_hit_regions`` (the ``sha256``/``size``
+are over the canonical sorted-key JSON of the regions), or ``{"ok": false,
+"error": ...}``.
 """
 
 from __future__ import annotations
@@ -43,11 +47,11 @@ def main() -> int:
         sys.stdout.write(json.dumps({"ok": False, "error": "request must be JSON."}))
         return 2
     operation = request.get("operation")
-    if operation not in {"render_png", "render_calendar_pdf"}:
+    if operation not in {"render_png", "render_calendar_pdf", "render_png_hit_regions"}:
         sys.stdout.write(json.dumps({"ok": False, "error": f"unknown operation: {operation!r}"}))
         return 2
     try:
-        from useorlose.render import calendar_pdf, render_png
+        from useorlose.render import calendar_pdf, render_png, render_png_hit_regions
     except ImportError:
         sys.stdout.write(
             json.dumps(
@@ -65,6 +69,22 @@ def main() -> int:
             sys.stdout.write(json.dumps({"ok": False, "error": "payload must be a JSON string."}))
             return 2
         arguments = json.loads(payload)
+        if operation == "render_png_hit_regions":
+            regions = render_png_hit_regions(arguments)
+            canonical = json.dumps(regions, sort_keys=True, separators=(",", ":"))
+            sys.stdout.write(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "regions": regions,
+                        "sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+                        "size": len(canonical.encode("utf-8")),
+                        "count": len(regions),
+                    }
+                )
+                + "\n"
+            )
+            return 0
         if operation == "render_png":
             artifact = render_png(arguments)
         else:

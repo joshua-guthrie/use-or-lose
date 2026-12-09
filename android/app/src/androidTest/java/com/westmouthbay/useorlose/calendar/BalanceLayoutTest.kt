@@ -42,6 +42,9 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         override suspend fun renderArtifact(request: org.json.JSONObject): com.westmouthbay.useorlose.core.RenderedArtifact =
             error("unused")
 
+        override suspend fun renderHitRegions(request: org.json.JSONObject): com.westmouthbay.useorlose.core.RenderedHitRegions =
+            error("unused")
+
         override suspend fun expirations(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             year: Int,

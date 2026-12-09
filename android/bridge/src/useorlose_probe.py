@@ -134,7 +134,7 @@ def _render_artifact(body: dict) -> str:
     import base64
     import hashlib
 
-    from useorlose.render import render_calendar_pdf, render_png
+    from useorlose.render import render_calendar_pdf, render_png, render_png_hit_regions
 
     request = body.get("request")
     if request is None:
@@ -150,6 +150,22 @@ def _render_artifact(body: dict) -> str:
             data = render_png(payload)
         except (KeyError, TypeError, ValueError) as exc:
             return _error("INVALID_REQUEST", "payload", f"render failed: {exc!r}")
+    elif fmt == "png_hit_regions":
+        payload = request.get("payload")
+        if not isinstance(payload, dict):
+            return _error("INVALID_REQUEST", "payload", "payload must be the result_payload object.")
+        try:
+            regions = render_png_hit_regions(payload)
+        except (KeyError, TypeError, ValueError) as exc:
+            return _error("INVALID_REQUEST", "payload", f"render failed: {exc!r}")
+        return json.dumps(
+            {
+                "schema_version": SCHEMA_VERSION,
+                "ok": True,
+                "result": {"regions": regions},
+            },
+            sort_keys=True,
+        )
     elif fmt == "pdf":
         files = _parse_files(request.get("files"))
         if files is None:

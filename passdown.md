@@ -78,6 +78,23 @@ Remaining image/PDF work: run the three share test classes on the local
 fedleave_test AVD, then the planner's hit-region seam and desktop Qt
 cutover, the YoY seven-category swap, and the owner's device acceptance.
 
+December 9 local run of the three share classes (fresh boot, Gradle
+daemons stopped, tests driven by `am instrument` directly - the earlier
+`connectedDebugAndroidTest` runs kept crashing the guest): 6/9 first
+pass, then CalendarShareTest and 3/4 MonthReportShareTest green on the
+warm-guest re-run. The only remaining failure is
+monthSelectorSwitchesTheReportMonth, the known emulator-flaky
+month-picker test deferred to the Row 9 handset pass. ReportShareCacheTest
+4/4 (retention/revocation) and the calendar-PDF byte-parity test pass.
+
+Local crash root cause (worth keeping): the guest's bluetooth stack
+aborts under load (SIGABRT in bt_stack_manage), the network stack dies
+with it, and system_server follows ("Lost network stack") - that is the
+INSTRUMENTATION_ABORTED: System has crashed signature. Fix that works:
+`adb shell pm disable-user --user 0 com.android.bluetooth` (persists in
+the AVD userdata) before running instrumented tests; combined with no
+host Gradle daemon during the test phase the guest survives full runs.
+
 
 ## 8B screens slice: eight-row list and six report sub-screens (December 8, 2026)
 

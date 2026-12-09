@@ -162,6 +162,9 @@ class HistoryViewModelTest {
         override suspend fun renderArtifact(request: org.json.JSONObject): com.westmouthbay.useorlose.core.RenderedArtifact =
             error("unused")
 
+        override suspend fun renderHitRegions(request: org.json.JSONObject): com.westmouthbay.useorlose.core.RenderedHitRegions =
+            error("unused")
+
         override suspend fun history(
             snapshot: StorageSnapshot,
             start: LocalDate,
