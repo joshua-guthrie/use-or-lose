@@ -46,7 +46,7 @@ def test_graphic_exports_preserve_linked_ledger(application, tmp_path, monkeypat
     pixmap = QPixmap(8, 8)
     pixmap.fill(QColor("white"))
     if window_type == "calendar":
-        window = LeaveChartDialog("Synthetic security audit", pixmap)
+        window = LeaveChartDialog("Synthetic security audit", pixmap, png_bytes=b"\x89PNG\r\n\x1a\npayload")
     else:
         window = AnalyticsChartWindow("Synthetic security audit", pixmap, [], [])
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
@@ -64,13 +64,11 @@ def test_month_pdf_preserves_linked_ledger(application, tmp_path, monkeypatch):
     destination = tmp_path / "month.pdf"
     os.link(ledger, destination)
 
-    def draw(printer):
-        painter = QPainter(printer)
-        painter.drawText(20, 20, "Synthetic local audit")
-        painter.end()
-
     window = SimpleNamespace(
-        settings=SimpleNamespace(pdf_export_folder=str(tmp_path)), year=2026, month=7, _print_document=draw
+        settings=SimpleNamespace(pdf_export_folder=str(tmp_path)),
+        year=2026,
+        month=7,
+        _calendar_pdf_bytes=lambda: b"%PDF-1.4 shared-renderer-bytes",
     )
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(destination), ""))
@@ -151,7 +149,14 @@ def test_pdf_renderer_failure_preserves_report_and_releases_staging(application,
         window = AnalyticsChartWindow("Failure test", pixmap, [], [])
     else:
         window = SimpleNamespace(settings=SimpleNamespace(pdf_export_folder=str(tmp_path)), year=2026, month=7)
-    monkeypatch.setattr(window, "_print_document", failed, raising=False)
+        monkeypatch.setattr(
+            window,
+            "_calendar_pdf_bytes",
+            lambda: (_ for _ in ()).throw(OSError("synthetic renderer failure")),
+            raising=False,
+        )
+    if window_type != "month":
+        monkeypatch.setattr(window, "_print_document", failed, raising=False)
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(destination), ""))
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
     try:
@@ -206,12 +211,11 @@ def test_windows_python_without_private_mkdir_fails_before_staging(tmp_path, mon
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("window_type", ["calendar", "analytics", "month"])
+@pytest.mark.parametrize("window_type", ["calendar", "analytics"])
 @pytest.mark.parametrize("link", ["symlink", "hardlink"])
 def test_print_to_file_preserves_linked_ledger(application, tmp_path, monkeypatch, window_type, link):
     import useorlose_analytics.charts as analytics_charts
     import useorlose_gui.chart_windows as calendar_charts
-    import useorlose_gui.main_window as calendar_main
 
     ledger = tmp_path / "2026.json"
     ledger.write_text("canonical")
@@ -234,19 +238,14 @@ def test_print_to_file_preserves_linked_ledger(application, tmp_path, monkeypatc
     if window_type == "calendar":
         module = calendar_charts
         window = LeaveChartDialog("Print test", pixmap)
-    elif window_type == "analytics":
+    else:
         module = analytics_charts
         window = AnalyticsChartWindow("Print test", pixmap, [], [])
-    else:
-        module = calendar_main
-        window = SimpleNamespace(_print_document=draw)
-        window._print_job = lambda printer: MainWindow._print_job(window, printer)
     monkeypatch.setattr(module, "QPrintDialog", dialog)
     monkeypatch.setattr(window, "_print_document", draw)
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
     try:
-        MainWindow.print_month(window) if window_type == "month" else window.print_chart()
+        window.print_chart()
         assert ledger.read_text() == "canonical"
     finally:
-        if window_type != "month":
-            window.close()
+        window.close()
