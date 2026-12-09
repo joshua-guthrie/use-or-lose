@@ -823,3 +823,46 @@ data class RenderedArtifact(
 
     override fun hashCode(): Int = sha256.hashCode()
 }
+
+/**
+ * One image-space hit region (Row 8 hit-region seam). [key] is the row/date/
+ * point identity from the typed result (e.g. `date=2026-01-13`,
+ * `period_end=2026-01-24`, `year=2024`). The rectangle is in the PNG's own
+ * coordinate space (top-left origin, y increasing downward) — identical to the
+ * space the `render_artifact` "png" bytes use — so the consumer inverts only
+ * its display transform and never recomputes hit geometry or report values.
+ */
+data class HitRegion(
+    val key: String,
+    val x0: Int,
+    val y0: Int,
+    val x1: Int,
+    val y1: Int,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): HitRegion = HitRegion(
+            key = json.getString("key"),
+            x0 = json.getInt("x0"),
+            y0 = json.getInt("y0"),
+            x1 = json.getInt("x1"),
+            y1 = json.getInt("y1"),
+        )
+    }
+}
+
+/**
+ * Row 8 hit-region seam: the `render_artifact` "png_hit_regions" envelope.
+ * [regions] is the full, ordered list of interactive elements for the rendered
+ * image; non-interactive families (month) return an empty list.
+ */
+data class RenderedHitRegions(
+    val regions: List<HitRegion>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): RenderedHitRegions = RenderedHitRegions(
+            regions = json.optJSONArray("regions")?.let { array ->
+                (0 until array.length()).map { index -> HitRegion.fromJson(array.getJSONObject(index)) }
+            } ?: emptyList(),
+        )
+    }
+}

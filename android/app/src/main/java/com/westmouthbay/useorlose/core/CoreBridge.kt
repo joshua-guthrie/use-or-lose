@@ -122,6 +122,9 @@ interface CoreRead {
 
     /** Row 8 8C: render one PNG or calendar PDF artifact to shared bytes. */
     suspend fun renderArtifact(request: JSONObject): RenderedArtifact
+
+    /** Row 8 hit-region seam: `render_artifact` "png_hit_regions" (image-space taps). */
+    suspend fun renderHitRegions(request: JSONObject): RenderedHitRegions
 }
 
 class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
@@ -403,6 +406,11 @@ class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
 
     override suspend fun renderArtifact(request: JSONObject): RenderedArtifact =
         RenderedArtifact.fromJson(artifactCall(request.put("operation", "render_artifact")))
+
+    override suspend fun renderHitRegions(request: JSONObject): RenderedHitRegions =
+        RenderedHitRegions.fromJson(
+            artifactCall(request.put("operation", "render_artifact").put("format", "png_hit_regions")),
+        )
 
     private suspend fun artifactCall(request: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         val payload = JSONObject()

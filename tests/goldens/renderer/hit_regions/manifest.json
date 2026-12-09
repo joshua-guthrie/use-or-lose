@@ -1,0 +1,46 @@
+{
+  "assets_version": "1",
+  "entries": [
+    {
+      "count": 26,
+      "family": "balance",
+      "id": "balance-annual",
+      "profile": "balance-1610",
+      "request": {
+        "category": "annual",
+        "local_date": "2026-01-16",
+        "year": 2026
+      },
+      "sha256": "18031a644b524848b747d30460e330b9bc00ed7ccc843a8e5833ef8e0c98f5df",
+      "size": 1790
+    },
+    {
+      "count": 364,
+      "family": "heatmap",
+      "id": "heatmap-year",
+      "profile": "analytics-1610",
+      "request": {
+        "selection": "all-used",
+        "view": "year"
+      },
+      "sha256": "4a91456979b9805657937ca336afb8b452cc3c290e13d0fb75f886a970b75cea",
+      "size": 22798
+    },
+    {
+      "count": 396,
+      "family": "heatmap",
+      "id": "heatmap-month",
+      "profile": "analytics-1610",
+      "request": {
+        "selection": "all-used",
+        "view": "month"
+      },
+      "sha256": "a555e01f21391e52b34b5b9a10569512dccfd023f5d0a1a8a4b195413d9397cd",
+      "size": 25056
+    }
+  ],
+  "frozen_local_date": "2026-01-16",
+  "generator": "tools/capture_renderer_hit_regions.py",
+  "renderer_version": "1",
+  "schema_version": 1
+}

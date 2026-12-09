@@ -12,6 +12,7 @@ import com.westmouthbay.useorlose.core.MonthViewResult
 import com.westmouthbay.useorlose.core.ParentalResult
 import com.westmouthbay.useorlose.core.PayPeriodDetailResult
 import com.westmouthbay.useorlose.core.RenderedArtifact
+import com.westmouthbay.useorlose.core.RenderedHitRegions
 import com.westmouthbay.useorlose.core.ReportResultEnvelope
 import com.westmouthbay.useorlose.core.ReportsResult
 import com.westmouthbay.useorlose.core.ValidationResult
@@ -95,6 +96,9 @@ class ReportChartViewModelTest {
 
         override suspend fun renderArtifact(request: JSONObject): RenderedArtifact =
             RenderedArtifact(byteArrayOf(1, 2, 3), "sha", 3)
+
+        override suspend fun renderHitRegions(request: JSONObject): RenderedHitRegions =
+            RenderedHitRegions(emptyList())
 
         override suspend fun datedBalance(
             snapshot: StorageSnapshot,

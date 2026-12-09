@@ -721,6 +721,9 @@ class CalendarViewModelTest {
         override suspend fun renderArtifact(request: org.json.JSONObject): com.westmouthbay.useorlose.core.RenderedArtifact =
             error("renderArtifact is not exercised by this test")
 
+        override suspend fun renderHitRegions(request: org.json.JSONObject): com.westmouthbay.useorlose.core.RenderedHitRegions =
+            error("renderHitRegions is not exercised by this test")
+
         override suspend fun yearEndBalance(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             asOf: LocalDate,

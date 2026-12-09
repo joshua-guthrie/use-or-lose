@@ -22,7 +22,7 @@ from .layouts.analytics import (
 from .layouts.balance import draw_balance, draw_comparison
 from .layouts.month import draw_month
 from .png_writer import write_png
-from .primitives import Framebuffer
+from .primitives import Framebuffer, HitRegion
 from .profiles import PROFILE_BY_NAME, profile_height
 
 RENDERER_VERSION = "1"
@@ -34,6 +34,7 @@ __all__ = [
     "Profile",
     "HitRegion",
     "render_png",
+    "render_png_hit_regions",
     "render_calendar_pdf",
     "build_calendar_pdf",
 ]
@@ -71,12 +72,12 @@ def _dimensions(family: str, profile_name: str, result: dict) -> tuple[int, int]
     return profile.width, profile_height(profile)
 
 
-def render_png(payload: dict) -> bytes:
-    """Render one typed result to a byte-reproducible PNG.
+def _draw(payload: dict) -> tuple[Framebuffer, tuple[HitRegion, ...]]:
+    """Draw one typed result and return the framebuffer + its hit regions.
 
-    ``payload`` is the byte-parity envelope produced by
-    ``report_data.result_payload``: ``{"family", "profile", "renderer_version",
-    "assets_version", "result"}``.
+    Shared by ``render_png`` and ``render_png_hit_regions`` so the hit regions
+    are always the exact geometry of the rendered bytes (same draw, same
+    coordinate space), never a separate computation.
     """
     family = payload["family"]
     profile_name = payload.get("profile") or _HEIGHT_POLICY[family][0]
@@ -87,9 +88,48 @@ def render_png(payload: dict) -> bytes:
     atlas = Atlas()
     if family == "heatmap":
         if result.get("view") == "month":
-            draw_heatmap_month(fb, result, profile, atlas)
+            regions = draw_heatmap_month(fb, result, profile, atlas)
         else:
-            draw_heatmap_year(fb, result, profile, atlas)
+            regions = draw_heatmap_year(fb, result, profile, atlas)
     else:
-        _DRAWERS[family](fb, result, profile, atlas)
-    return write_png(width, height, fb.palette, fb.index_rows)
+        regions = _DRAWERS[family](fb, result, profile, atlas)
+    return fb, regions
+
+
+def render_png(payload: dict) -> bytes:
+    """Render one typed result to a byte-reproducible PNG.
+
+    ``payload`` is the byte-parity envelope produced by
+    ``report_data.result_payload``: ``{"family", "profile", "renderer_version",
+    "assets_version", "result"}``.
+    """
+    fb, _regions = _draw(payload)
+    return write_png(fb.width, fb.height, fb.palette, fb.index_rows)
+
+
+def render_png_hit_regions(payload: dict) -> list[dict]:
+    """Render one typed result and return its image-space hit regions.
+
+    Returns a list of ``{"key", "x0", "y0", "x1", "y1"}`` objects, one per
+    interactive element, in the PNG's own coordinate space (top-left origin,
+    y increasing downward — the same space the ``render_png`` bytes use), so
+    the consumer inverts only its display transform and never recomputes hit
+    geometry or report values.
+
+    Keys are the row/date/point identities from the typed result
+    (``date=2026-01-13``, ``period_end=2026-01-24``, ``year=2024``, ...).
+    Non-interactive families (``month``) return an empty list. The rendered
+    bytes are unaffected; this exposes the regions the drawers already return
+    and ``render_png`` previously discarded.
+    """
+    _fb, regions = _draw(payload)
+    return [
+        {
+            "key": region.key,
+            "x0": region.rect[0],
+            "y0": region.rect[1],
+            "x1": region.rect[2],
+            "y1": region.rect[3],
+        }
+        for region in regions
+    ]
