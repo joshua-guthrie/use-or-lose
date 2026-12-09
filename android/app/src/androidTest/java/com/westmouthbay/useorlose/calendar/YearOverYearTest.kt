@@ -67,9 +67,9 @@ class YearOverYearTest : CalendarUiTestBase() {
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_reports").performClick()
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithText("Monthly usage").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Month report").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
+        composeRule.onNodeWithText("Month report").assertIsDisplayed()
         composeRule.onNodeWithTag("reports_yoy").performClick()
         // The default comparison is Feb 29 on annual.
         composeRule.waitUntil(15_000) {
@@ -93,9 +93,9 @@ class YearOverYearTest : CalendarUiTestBase() {
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_reports").performClick()
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithText("Monthly usage").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Month report").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
+        composeRule.onNodeWithText("Month report").assertIsDisplayed()
         composeRule.onNodeWithTag("reports_yoy").performClick()
         composeRule.waitUntil(15_000) {
             composeRule.onAllNodesWithTag("yoy_row_2024").fetchSemanticsNodes().isNotEmpty()
@@ -120,7 +120,7 @@ class YearOverYearTest : CalendarUiTestBase() {
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_reports").performClick()
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithText("Monthly usage").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Month report").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("reports_yoy").performClick()
         composeRule.waitUntil(15_000) {
