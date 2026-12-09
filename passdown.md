@@ -1,35 +1,33 @@
 # Use or Lose Android planning passdown
 
-## Connected tests moved to GitHub Actions (December 8, 2026)
+## Connected tests stay on the local host (December 9, 2026)
 
-The local host (5.6 GiB RAM) can no longer run the AVD reliably - the guest
-low-memory killer and popup-input/activity-launch flakiness blocked the
-connected runs. Owner decision: the emulator tasks move to GitHub. New
-`android-connected.yml` runs `connectedDebugAndroidTest` on pull requests
-to master (and manual dispatch, optionally scoped to one test class),
-software-emulated on the free runner. It is NOT a required branch-protection
-check and cannot block merges; the Row 9 handset acceptance still runs on
-the owner's phone.
+The December 8 move of the connected suite to GitHub Actions is reversed.
+Owner decision: remove the GitHub emulator task and run the suite on the
+local computer again; the owner will keep other work off the machine
+while the emulator runs. The `android-connected.yml` workflow is deleted.
 
-First PR run failed before the guest ever started: the runner's emulator
-37.3.10 exits immediately on `-accel off` with "Software CPU emulation
-(-accel off) is not supported" (the adb boot poll then only prints
-`device 'emulator-5554' not found` until the 600 s boot deadline). Fix:
-`ANDROID_I_WANT_MY_TCG=yes` (the opt-in the error names), a 1200 s
-`emulator-boot-timeout` (measured TCG boot: 297 s), and `-no-metrics` in
-the emulator options.
+What the GitHub experiment showed (for the record, in case anyone
+rethinks this):
 
-Second PR run booted fine and failed in our own script instead: the
-action executes the `script` input line by line, one `sh -c` per line, so
-the multi-line `if/then/fi` was a syntax error and `export`/`cd` lines
-did not persist either - the suite never ran at all. Fix: one single
-script line chained with `&&` (one-line `if ...; then ...; else ...; fi`)
-plus the action's `working-directory: android` input. If the 150-minute
-job budget turns out too small for the whole suite, the next lever is a
-lower API level or a macOS arm64 runner (10x minutes) - an owner
-decision, not made here.
+- The free Linux runner has no hardware acceleration. Emulator 37.3.10
+  refuses `-accel off` unless `ANDROID_I_WANT_MY_TCG=yes` opts into TCG
+  software emulation; with the opt-in the API 35 guest cold-boots in
+  about 297 s on the 2-vCPU runner.
+- The `reactivecircus/android-emulator-runner` action executes the
+  `script` input line by line (one `sh -c` per line): multi-line shell
+  constructs cannot span lines and `export`/`cd` do not persist between
+  lines. Any script for that action must be a single line chained with
+  `&&` and use the `working-directory` input.
+- The 139-test instrumented suite is far too slow under software
+  emulation to be a useful automatic PR check (still running past the
+  30-minute mark with no end in sight), and the setup portion (SDK
+  installs and the cold boot) repeats every run because GitHub runners
+  are ephemeral. Not worth the squeeze.
 
-
+Local reminder (5.6 GiB host): stop the Gradle daemon before booting the
+AVD, keep the machine otherwise idle, and dismiss ANR dialogs with Wait.
+The Row 9 handset acceptance still runs on the owner's phone.
 
 ## 8C Share + cutover slice (December 8, 2026)
 
