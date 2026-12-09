@@ -58,3 +58,7 @@ Then launch the calendar with `UseOrLoseCalendar`, the analytics with `UseOrLose
 - **[Wiki — Software Administrator Manual](https://github.com/joshua-guthrie/use-or-lose/wiki)** — installation and upgrade details, file locations, project organization, the architecture, the JSON file definitions, and MCP administration.
 - **[Android development](android/README.md)** — the phone app's status, architecture and roadmap.
 - **[Wiki — How to contribute](https://github.com/joshua-guthrie/use-or-lose/wiki/Contributing)** — the approve-to-merge contributor workflow: issue, branch, pull request, CI checks, and owner approval and merge.
+
+## Continuous integration
+
+Every push to `master` and to `issue/*` branches runs the desktop checks (formatting, linting, typing, package build, and the test suites on Linux and Windows) and the Android build checks (build, unit tests, lint). Pull requests to `master` additionally run the Android instrumented test suite on a GitHub-hosted emulator (software-emulated, deliberately not a required check). The merge gate is the owner's approving review plus the required status checks; releases are dispatched by the owner only.
