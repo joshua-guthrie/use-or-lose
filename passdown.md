@@ -39,6 +39,24 @@ Tests: JVM `ReportTapMappingTest` (canned golden regions + typed results) and
 `ReportHitTestTest` (transform + inclusive hit-test), `ReportChartViewModelTest`
 extended (region fetch + selection retention + stale discard); instrumented
 `ReportTapTest` (tap→entries→Back, all five families, ledger bytes unchanged).
+## Desktop Qt cutover — chart/export consolidation (December 9, 2026)
+
+The desktop calendar and leave-chart Save/Print paths now hand the shared
+renderer's bytes to the OS instead of re-encoding through Qt (milestone-exit
+checklist item 5, passdowns/43). `save_pdf` writes the shared US Letter
+`calendar-pdf` bytes; `print_month` hands that file to the OS queue
+(`lp`/`lpr`/`startfile`); `print_preview` previews the shared PDF via
+`QPdfDocument`; the GUI leave charts render the shared `balance`/`comparison`
+families (`balance-1610`) and `save_png` writes those bytes. No
+`QSvgRenderer`, no `QPrinter` re-encode, no `render_month_report_svg` on these
+paths. Tests pin the bytes against `tests/goldens/renderer/manifest.json`.
+
+Blocked for an owner decision (recorded in passdowns/44, not cut over):
+analytics chart Save/Print (`useorlose_analytics/charts.py` — no
+shared-renderer equivalent for its Qt chart pipeline), chart Save PDF/Print
+(no shared chart-PDF writer), and the calendar boundary month
+(`render_calendar_pdf` has no `calendar_year`). See
+`android/specification/passdowns/44-desktop-qt-cutover-2026-12-09.md`.
 
 ## Connected tests stay on the local host (December 9, 2026)
 

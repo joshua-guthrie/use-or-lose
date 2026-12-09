@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import calendar
 import html
+import os
 import subprocess
 import tempfile
 import webbrowser
@@ -13,10 +14,10 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QByteArray, QDate, Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QColor, QFont, QPageLayout, QPainter, QPixmap, QResizeEvent, QTextDocument
-from PySide6.QtPrintSupport import QPrintDialog, QPrinter, QPrintPreviewDialog
-from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtCore import QDate, Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QFont, QPainter, QPixmap, QResizeEvent, QTextDocument
+from PySide6.QtPdf import QPdfDocument
+from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -50,13 +51,14 @@ from PySide6.QtWidgets import (
 
 from useorlose.config import get_default_data_dir
 from useorlose.default_store import Selection, select_store
-from useorlose.exporting import export_file, render_print_job
+from useorlose.exporting import export_file
 from useorlose.importing import MERGE_CONFLICT_CODES
 from useorlose.payperiods import calculate_pay_date
 from useorlose.project_info import OFFICIAL_PROJECT_URL, OFFICIAL_USER_MANUAL_URL
-from useorlose_month_report_graphic.report import BASE_WIDTH as MONTH_REPORT_WIDTH
-from useorlose_month_report_graphic.report import ReportData as MonthReportData
-from useorlose_month_report_graphic.report import render_svg as render_month_report_svg
+from useorlose.read_api import ReadApiError
+from useorlose.render import render_calendar_pdf, render_png
+from useorlose.report_data import ReportRequest, build_report, result_payload
+from useorlose.storage import load_json
 
 from .backend import BackendError, BackendMissingError, BackendOptions, UseOrLoseBackend, find_analytics
 from .chart_windows import LeaveChartDialog
@@ -114,6 +116,38 @@ CHART_APP_CATEGORIES = {
     "TravelCompChartForTheYear": "travel_comp",
     "TimeOffAwardChartForTheYear": "time_off_award",
 }
+
+
+def _load_store_files(data_dir: Path) -> dict[str, Any]:
+    """Load the canonical store files the shared renderer reads.
+
+    Mirrors ``useorlose.commands.calendar_pdf._load_store_files``: only
+    ``config.json``, ``leave_years/*.json`` and ``holiday_cache/*.json`` enter
+    the snapshot, so the renderer sees exactly what the CLI and phone bridge see.
+    """
+    base = Path(data_dir)
+    files: dict[str, Any] = {}
+    for path in sorted(base.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(base).as_posix()
+        if relative == "config.json" or relative.startswith("leave_years/") or relative.startswith("holiday_cache/"):
+            files[relative] = load_json(path)
+    return files
+
+
+def _print_file_to_os(path: Path) -> None:
+    """Hand a generated file to the operating system's print queue.
+
+    No Qt rasterization: the OS spooler prints the exact bytes we generated.
+    """
+    if os.name == "nt":
+        os.startfile(str(path), "print")
+        return
+    try:
+        subprocess.run(["lp", str(path)], check=True, capture_output=True)
+    except FileNotFoundError:
+        subprocess.run(["lpr", str(path)], check=True, capture_output=True)
 
 
 @dataclass
@@ -2557,34 +2591,42 @@ class MainWindow(QMainWindow):
         self.settings.last_expiration_reminder_date = today_text
         save_settings(self.settings)
 
+    def _render_balance_png(self, category: str) -> bytes:
+        files = _load_store_files(self.backend.data_directory())
+        year = self.display_ledger_year if self.display_ledger_year is not None else self.year
+        request = ReportRequest(family="balance", year=year, cutoff=self.today.isoformat(), category=category)
+        result = build_report(files, request, local_date=self.today.isoformat())
+        return render_png(result_payload(result, profile="balance-1610"))
+
+    def _render_comparison_png(self, category: str, as_of: str) -> bytes:
+        files = _load_store_files(self.backend.data_directory())
+        request = ReportRequest(family="comparison", cutoff=as_of, category=category)
+        result = build_report(files, request, local_date=self.today.isoformat())
+        return render_png(result_payload(result, profile="balance-1610"))
+
     def open_leave_chart(self, app_name: str, label: str) -> None:
-        year = self.month_json.get("year") if isinstance(self.month_json, dict) else self.year
-        data_dir = str(self.backend.data_directory())
-        with tempfile.TemporaryDirectory() as temp_dir_name:
-            output_file = Path(temp_dir_name) / f"{app_name}.png"
-            try:
-                self.backend.run_chart_app(
-                    app_name,
-                    output_file=output_file,
-                    year=int(year) if year is not None else None,
-                    data_dir=data_dir,
-                )
-            except BackendError as exc:
-                QMessageBox.warning(self, f"{label} Chart", str(exc))
-                return
-            pixmap = QPixmap(str(output_file))
-            if pixmap.isNull():
-                QMessageBox.warning(self, f"{label} Chart", "Chart image could not be loaded.")
-                return
-            dialog = LeaveChartDialog(label, pixmap, self)
-            self._leave_chart_windows.append(dialog)
+        category = CHART_APP_CATEGORIES.get(app_name)
+        if category is None:
+            QMessageBox.warning(self, f"{label} Chart", f"Unsupported chart: {app_name}.")
+            return
+        try:
+            data = self._render_balance_png(category)
+        except (ReadApiError, OSError, ValueError, BackendError) as exc:
+            QMessageBox.warning(self, f"{label} Chart", str(exc))
+            return
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(data):
+            QMessageBox.warning(self, f"{label} Chart", "Chart image could not be loaded.")
+            return
+        dialog = LeaveChartDialog(label, pixmap, self, png_bytes=data)
+        self._leave_chart_windows.append(dialog)
 
-            def _cleanup() -> None:
-                if dialog in self._leave_chart_windows:
-                    self._leave_chart_windows.remove(dialog)
+        def _cleanup() -> None:
+            if dialog in self._leave_chart_windows:
+                self._leave_chart_windows.remove(dialog)
 
-            dialog.finished.connect(lambda _: _cleanup())
-            dialog.show()
+        dialog.finished.connect(lambda _: _cleanup())
+        dialog.show()
 
     def open_analytics(self) -> None:
         self._launch_analytics()
@@ -2620,87 +2662,95 @@ class MainWindow(QMainWindow):
             return
         self._analytics_processes.append(process)
 
-    def open_yearly_leave_comparison(self, app_name: str, label: str, _category: str) -> None:
+    def open_yearly_leave_comparison(self, app_name: str, label: str, category: str) -> None:
         dialog = SelectDateDialog(f"{label} Comparison", self)
         if dialog.exec() != QDialog.Accepted:
             return
+        try:
+            data = self._render_comparison_png(category, dialog.selected_date().isoformat())
+        except (ReadApiError, OSError, ValueError, BackendError) as exc:
+            QMessageBox.warning(self, f"{label} Comparison", str(exc))
+            return
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(data):
+            QMessageBox.warning(self, f"{label} Comparison", "Chart image could not be loaded.")
+            return
+        chart_dialog = LeaveChartDialog(f"{label} Comparison", pixmap, self, png_bytes=data)
+        self._leave_chart_windows.append(chart_dialog)
 
-        data_dir = str(self.backend.data_directory())
-        with tempfile.TemporaryDirectory() as temp_dir_name:
-            output_file = Path(temp_dir_name) / f"{app_name}.png"
-            try:
-                self.backend.run_chart_app(
-                    app_name,
-                    output_file=output_file,
-                    as_of=dialog.selected_date().isoformat(),
-                    data_dir=data_dir,
-                )
-            except BackendError as exc:
-                QMessageBox.warning(self, f"{label} Comparison", str(exc))
-                return
-            pixmap = QPixmap(str(output_file))
-            if pixmap.isNull():
-                QMessageBox.warning(self, f"{label} Comparison", "Chart image could not be loaded.")
-                return
-            chart_dialog = LeaveChartDialog(f"{label} Comparison", pixmap, self)
-            self._leave_chart_windows.append(chart_dialog)
+        def _cleanup() -> None:
+            if chart_dialog in self._leave_chart_windows:
+                self._leave_chart_windows.remove(chart_dialog)
 
-            def _cleanup() -> None:
-                if chart_dialog in self._leave_chart_windows:
-                    self._leave_chart_windows.remove(chart_dialog)
+        chart_dialog.finished.connect(lambda _: _cleanup())
+        chart_dialog.show()
 
-            chart_dialog.finished.connect(lambda _: _cleanup())
-            chart_dialog.show()
-
-    def _month_report_data(self) -> MonthReportData:
-        if not self.month_json:
-            raise BackendError("Month data is not loaded.")
-        month_json = dict(self.month_json)
-        balance_json = month_json.get("balance_as_of_today")
-        if not isinstance(balance_json, dict):
-            balance_json = {"balances": {}}
-        projected_json = self.use_or_lose_json
-        if not isinstance(projected_json, dict):
-            projected_json = month_json.get("projected_balance")
-        if not isinstance(projected_json, dict):
-            projected_json = {"balances": {}, "use_or_lose": {}}
-        return MonthReportData(
-            month_json=month_json,
-            balance_json=balance_json,
-            projected_json=projected_json,
-            pay_periods_json=None,
-            today=self.today,
-            generated_at=datetime.now(),
+    def _calendar_pdf_bytes(self) -> bytes:
+        """Render the displayed month to the shared US Letter calendar PDF."""
+        backend = getattr(self, "backend", None)
+        data_dir = backend.data_directory() if backend else get_default_data_dir()
+        files = _load_store_files(data_dir)
+        first_weekday = 0 if self.settings.first_day_of_week == "Monday" else 6
+        year = self.display_ledger_year if self.display_ledger_year is not None else self.year
+        return render_calendar_pdf(
+            files,
+            year,
+            self.month,
+            local_date=self.today.isoformat(),
+            first_weekday=first_weekday,
         )
 
-    def _print_document(self, printer: QPrinter) -> None:
-        printer.setPageOrientation(QPageLayout.Landscape)
-        svg = render_month_report_svg(self._month_report_data(), MONTH_REPORT_WIDTH)
-        renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
-        painter = QPainter(printer)
-        try:
-            painter.fillRect(printer.pageLayout().paintRectPixels(printer.resolution()), QColor("white"))
-            renderer.render(painter, printer.pageLayout().paintRectPixels(printer.resolution()))
-        finally:
-            painter.end()
-
     def print_preview(self) -> None:
+        try:
+            data = self._calendar_pdf_bytes()
+        except (ReadApiError, OSError, ValueError, BackendError) as exc:
+            QMessageBox.warning(self, "Print Preview", str(exc))
+            return
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as handle:
+            handle.write(data)
+            path = Path(handle.name)
+        document = QPdfDocument(self)
+        try:
+            if document.load(str(path)) != QPdfDocument.Error.None_:
+                QMessageBox.warning(self, "Print Preview", "The month report could not be previewed.")
+                return
+        finally:
+            path.unlink(missing_ok=True)
+
         preview = QPrintPreviewDialog(self)
-        preview.paintRequested.connect(self._print_job)
+
+        def _paint(printer: QPrinter) -> None:
+            image = document.render(0, document.pagePointSize(0).toSize() * 2)
+            painter = QPainter(printer)
+            try:
+                target = printer.pageLayout().paintRectPixels(printer.resolution())
+                scaled = image.scaled(target.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                painter.drawImage(
+                    target.x() + max(0, (target.width() - scaled.width()) // 2),
+                    target.y() + max(0, (target.height() - scaled.height()) // 2),
+                    scaled,
+                )
+            finally:
+                painter.end()
+
+        preview.paintRequested.connect(_paint)
         preview.exec()
 
     def print_month(self) -> None:
-        printer = QPrinter(QPrinter.HighResolution)
-        dialog = QPrintDialog(printer, self)
-        if dialog.exec() == QDialog.Accepted:
-            self._print_job(printer)
-
-    def _print_job(self, printer: QPrinter) -> None:
         try:
-            backend = getattr(self, "backend", None)
-            render_print_job(printer, self._print_document, backend.data_directory() if backend else None)
-        except (OSError, ValueError) as exc:
+            data = self._calendar_pdf_bytes()
+        except (ReadApiError, OSError, ValueError, BackendError) as exc:
             QMessageBox.warning(self, "Print Month", str(exc))
+            return
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as handle:
+            handle.write(data)
+            path = Path(handle.name)
+        try:
+            _print_file_to_os(path)
+        except OSError as exc:
+            QMessageBox.warning(self, "Print Month", f"Could not send the month report to the printer: {exc}")
+        finally:
+            path.unlink(missing_ok=True)
 
     def save_pdf(self) -> None:
         folder = self.settings.pdf_export_folder or str(Path.home())
@@ -2709,16 +2759,11 @@ class MainWindow(QMainWindow):
         if not path:
             return
         try:
+            data = self._calendar_pdf_bytes()
             backend = getattr(self, "backend", None)
             with export_file(path, backend.data_directory() if backend else None) as destination:
-                printer = QPrinter(QPrinter.HighResolution)
-                printer.setOutputFormat(QPrinter.PdfFormat)
-                printer.setOutputFileName(str(destination))
-                try:
-                    self._print_document(printer)
-                finally:
-                    del printer
-        except (OSError, ValueError) as exc:
+                destination.write_bytes(data)
+        except (ReadApiError, OSError, ValueError, BackendError) as exc:
             QMessageBox.warning(self, "Save Month", str(exc))
 
     def open_user_manual(self) -> None:

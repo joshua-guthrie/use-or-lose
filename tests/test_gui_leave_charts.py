@@ -1,16 +1,43 @@
+import hashlib
+import json
 import os
 import sys
+from datetime import date
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtPrintSupport import QPrinter
-from PySide6.QtWidgets import QApplication, QFileDialog
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from useorlose_gui.chart_windows import LeaveChartDialog
 from useorlose_gui.main_window import MainWindow
 from useorlose_gui.settings import GuiSettings
+
+REPO = Path(__file__).resolve().parents[1]
+CALENDAR_FIXTURE = REPO / "android" / "qa" / "fixtures" / "calendar-2026"
+GOLDEN_MANIFEST = REPO / "tests" / "goldens" / "renderer" / "manifest.json"
+
+
+def _golden_sha256(entry_id: str) -> str:
+    manifest = json.loads(GOLDEN_MANIFEST.read_text(encoding="utf-8"))
+    return next(entry["sha256"] for entry in manifest["entries"] if entry["id"] == entry_id)
+
+
+def _window_with_fixture(monkeypatch) -> MainWindow:
+    _application()
+    monkeypatch.setattr(MainWindow, "refresh", lambda self: None)
+    monkeypatch.setattr(
+        "useorlose_gui.main_window.load_settings",
+        lambda: GuiSettings(data_dir=str(CALENDAR_FIXTURE)),
+    )
+    window = MainWindow()
+    window.year = 2026
+    window.month = 1
+    window.today = date(2026, 1, 16)
+    return window
 
 
 def _application() -> QApplication:
@@ -82,7 +109,22 @@ def test_yearly_leave_comparison_submenu_is_disabled_with_one_leave_year(monkeyp
     assert yearly_comparison_action.menu().isEnabled() is False
 
 
-def test_leave_chart_dialog_can_save_png(monkeypatch, tmp_path):
+def test_leave_chart_dialog_save_png_writes_shared_renderer_bytes(monkeypatch, tmp_path):
+    _application()
+    pixmap = QPixmap(320, 180)
+    pixmap.fill(Qt.white)
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"shared-renderer-bytes"
+    dialog = LeaveChartDialog("Credit Hours Balance", pixmap, png_bytes=png_bytes)
+
+    output = tmp_path / "chart.png"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(output), "PNG files (*.png)"))
+
+    dialog.save_png()
+
+    assert output.read_bytes() == png_bytes
+
+
+def test_leave_chart_dialog_save_png_without_bytes_warns_and_writes_nothing(monkeypatch, tmp_path):
     _application()
     pixmap = QPixmap(320, 180)
     pixmap.fill(Qt.white)
@@ -90,11 +132,20 @@ def test_leave_chart_dialog_can_save_png(monkeypatch, tmp_path):
 
     output = tmp_path / "chart.png"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(output), "PNG files (*.png)"))
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warned.append(True))
 
     dialog.save_png()
 
-    assert output.exists()
-    assert output.stat().st_size > 0
+    assert warned
+    assert not output.exists()
+
+
+def test_render_balance_png_matches_shared_renderer_golden(monkeypatch):
+    window = _window_with_fixture(monkeypatch)
+    data = window._render_balance_png("annual")
+    assert data.startswith(b"\x89PNG\r\n\x1a\n")
+    assert hashlib.sha256(data).hexdigest() == _golden_sha256("balance-annual")
 
 
 def test_leave_chart_dialog_prints_landscape_pdf(tmp_path):

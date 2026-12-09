@@ -14,6 +14,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -21,6 +24,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.westmouthbay.useorlose.ui.UseOrLoseApp
 import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -122,6 +126,53 @@ class CalendarScreenTest : CalendarUiTestBase() {
     }
 
     @Test
+    fun dayCellsShareOneUniformHeightAcrossTheGrid() {
+        // Issue #34: every day tile has the same height whether the day is
+        // empty, carries one entry, or carries several. August 2026 is a
+        // six-row month, so the grid covers empty and populated rows in one
+        // layout pass. On this device the six rows exceed the grid area, so
+        // the layout takes the scroll branch - the branch that used to let
+        // each row size itself to its content. The fill branch is uniform
+        // by construction (equal weights plus fillMaxHeight).
+        setAppContent()
+        waitForBalanceCard()
+        navigateToAugust()
+        assertUniformDayCellHeights()
+    }
+
+    private fun navigateToAugust() {
+        composeRule.onNodeWithTag("calendar_month_selector").performClick()
+        composeRule.onNodeWithText("August").performScrollTo().performClick()
+        composeRule.onNodeWithText("August 2026").assertIsDisplayed()
+    }
+
+    private fun assertUniformDayCellHeights() {
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithTag("calendar_day_2026-08-01").fetchSemanticsNodes().isNotEmpty()
+        }
+        val dayCellMatcher = SemanticsMatcher("has test tag starting with calendar_day_") { node ->
+            node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("calendar_day_") == true
+        }
+        val nodes = composeRule.onAllNodes(dayCellMatcher).fetchSemanticsNodes()
+        assertTrue("no day cells found", nodes.isNotEmpty())
+        val heights = nodes.map { it.boundsInRoot.height }
+        val uniform = heights.max()
+        // One trailing row may straddle the scroll fold; its cells report a
+        // clipped (shorter) height, so at most one row's worth of cells may
+        // sit below the uniform height. Every other cell must be exactly
+        // uniform, and no cell may be taller - the bug this pins is rows
+        // growing with their content (issue #34).
+        assertTrue(
+            "most cells must share the uniform height, got $heights",
+            heights.count { it == uniform } >= heights.size - 7,
+        )
+        assertTrue(
+            "no cell may exceed the uniform height, got $heights",
+            heights.all { it <= uniform },
+        )
+    }
+
+    @Test
     fun monthPickerListScrollsToDecemberWithTheCancelPinned() {
         setAppContent()
         waitForBalanceCard()
@@ -180,9 +231,9 @@ class CalendarScreenTest : CalendarUiTestBase() {
         waitForBalanceCard()
         composeRule.onNodeWithTag("tab_reports").performClick()
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithText("Monthly usage").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Month report").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Monthly usage").assertIsDisplayed()
+        composeRule.onNodeWithText("Month report").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithText("Leave-year maintenance").fetchSemanticsNodes().isNotEmpty()

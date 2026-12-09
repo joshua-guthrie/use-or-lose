@@ -25,10 +25,18 @@ from useorlose.exporting import export_file, render_print_job
 class LeaveChartDialog(QDialog):
     """Show one full-quality chart with viewport fitting and export actions."""
 
-    def __init__(self, title: str, pixmap: QPixmap, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        title: str,
+        pixmap: QPixmap,
+        parent: QWidget | None = None,
+        *,
+        png_bytes: bytes | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setAttribute(Qt.WA_DeleteOnClose, True)
         self._pixmap = pixmap
+        self._png_bytes = png_bytes
         self._base_name = "-".join(part for part in title.lower().split()) or "leave-chart"
         backend = getattr(parent, "backend", None)
         self._data_dir = backend.data_directory() if backend else None
@@ -83,10 +91,13 @@ class LeaveChartDialog(QDialog):
         )
         if not path:
             return
+        data = self._png_bytes
+        if data is None:
+            QMessageBox.warning(self, "Save Chart", "This chart has no shared renderer output to save.")
+            return
         try:
             with export_file(Path(path), self._data_dir) as destination:
-                if not self._pixmap.save(str(destination), "PNG"):
-                    raise OSError(f"Could not save PNG to {path}.")
+                destination.write_bytes(data)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Save Chart", str(exc))
 
