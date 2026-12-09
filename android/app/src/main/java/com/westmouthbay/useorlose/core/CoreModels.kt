@@ -219,6 +219,16 @@ data class ParentalWindow(
     }
 }
 
+/**
+ * One warning from the core's parental report (I43). [code] drives the
+ * plain-language mapping on the parental details screen; [message] is the
+ * core's own text, kept as the fallback for codes the app does not know.
+ */
+data class ParentalWarning(
+    val code: String,
+    val message: String,
+)
+
 data class ParentalResult(
     val year: Int,
     val pplAvailableHours: Double?,
@@ -227,7 +237,7 @@ data class ParentalResult(
     val fmlaRemainingHours: Double?,
     val physicalAbsenceHours: Double?,
     val derivedHours: Double?,
-    val warnings: List<String>,
+    val warnings: List<ParentalWarning>,
 ) {
     companion object {
         fun fromJson(json: JSONObject): ParentalResult {
@@ -243,7 +253,13 @@ data class ParentalResult(
                 physicalAbsenceHours = fmla.nullableDouble("physical_absence_hours"),
                 derivedHours = fmla.nullableDouble("derived_hours"),
                 warnings = json.optJSONArray("warnings")?.let { array ->
-                    (0 until array.length()).map { index -> array.getJSONObject(index).optString("message") }
+                    (0 until array.length()).map { index ->
+                        val row = array.getJSONObject(index)
+                        ParentalWarning(
+                            code = row.optString("code", ""),
+                            message = row.optString("message", ""),
+                        )
+                    }
                 } ?: emptyList(),
             )
         }

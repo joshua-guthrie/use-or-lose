@@ -203,6 +203,13 @@
     <string name="settings_expirations">Expiring leave</string>
     <string name="parental_title">Paid parental leave</string>
     <string name="parental_unavailable">No parental information for this year.</string>
+    <string name="parental_warning_history_incomplete">Your verified FMLA history start date isn\u2019t set, so the PPL and FMLA numbers here aren\u2019t confirmed yet. To see confirmed numbers, open Settings \u2192 Accounting preferences and enter the date under FMLA tracking.</string>
+    <string name="parental_warning_unverified_tour">A few earlier PPL or FMLA records don\u2019t show their weekly work hours, so Use or Lose used your standard work week in the math.</string>
+    <string name="parental_warning_provisional">Some planned or unconfirmed leave is included as an estimate. These numbers will settle when you record what actually happened.</string>
+    <string name="parental_warning_limit_exceeded">Your records show more than 12 workweeks of FMLA in one 12-month period. Review the FMLA entries in this year and correct any that are wrong.</string>
+    <string name="parental_warning_duplicate">Both PPL and FMLA are recorded on the same day. PPL already counts toward FMLA, so check that the FMLA entry is separate, additional leave.</string>
+    <string name="parental_warning_invalid_history">Your parental leave records have a problem Use or Lose can\u2019t sort out on its own. Review the PPL and FMLA entries in this year and correct any that don\u2019t match.</string>
+    <string name="parental_warning_usage_no_lot">Some PPL use has no matching earned PPL entry. Review the PPL records in this year and add or correct the earned entry.</string>
     <string name="parental_available">PPL available</string>
     <string name="parental_usable">PPL usable</string>
     <string name="parental_fmla_remaining">FMLA remaining</string>
