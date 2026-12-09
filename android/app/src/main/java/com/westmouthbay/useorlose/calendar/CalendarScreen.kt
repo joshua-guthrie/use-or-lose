@@ -58,8 +58,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -764,7 +766,7 @@ private fun DayCell(
         lines.take(2).forEach { line ->
             DayTileLine(
                 text = line,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                modifier = Modifier.padding(horizontal = 2.dp),
             )
         }
         if (lines.size > 2) {
@@ -784,37 +786,55 @@ private fun DayCell(
  * fit the cell. [DAY_TILE_LINE_MIN_FONT_SIZE] is the readability floor.
  */
 private val DAY_TILE_LINE_FONT_SIZE = 10.sp
-private val DAY_TILE_LINE_MIN_FONT_SIZE = 9.sp
+private val DAY_TILE_LINE_MIN_FONT_SIZE = 8.sp
 
 /**
- * One leave-entry line inside a day tile. Starts at
- * [DAY_TILE_LINE_FONT_SIZE] and steps down half a point at a time until
- * the line fits the cell width, so the abbreviation and the hours stay
- * on one line instead of wrapping or being clipped. Never shrinks below
- * [DAY_TILE_LINE_MIN_FONT_SIZE].
+ * One leave-entry line inside a day tile. The line is measured before it
+ * draws: it starts at [DAY_TILE_LINE_FONT_SIZE] and steps down half a
+ * point until it fits the cell width, so the abbreviation and the hours
+ * stay on one line instead of wrapping or being clipped. The tile lines
+ * use 2 dp of horizontal padding (the day-number row keeps 4 dp) so long
+ * codes like "Admin −1.0" have the full cell width to work with. Never
+ * shrinks below [DAY_TILE_LINE_MIN_FONT_SIZE].
  */
 @Composable
 private fun DayTileLine(
     text: String,
     modifier: Modifier = Modifier,
 ) {
-    var fontSize by remember(text) { mutableStateOf(DAY_TILE_LINE_FONT_SIZE) }
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSize),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Clip,
-        modifier = modifier,
-        onTextLayout = { result ->
-            if (result.hasVisualOverflow && fontSize > DAY_TILE_LINE_MIN_FONT_SIZE) {
-                fontSize = (fontSize.value - 0.5f)
-                    .coerceAtLeast(DAY_TILE_LINE_MIN_FONT_SIZE.value)
-                    .sp
+    val baseStyle = MaterialTheme.typography.labelSmall
+    val textMeasurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier = modifier) {
+        val maxWidth = constraints.maxWidth
+        val fontSize = remember(text, maxWidth) {
+            var size = DAY_TILE_LINE_FONT_SIZE.value
+            var fitted = DAY_TILE_LINE_MIN_FONT_SIZE.value
+            while (size >= DAY_TILE_LINE_MIN_FONT_SIZE.value) {
+                val measured = textMeasurer.measure(
+                    text = text,
+                    style = baseStyle.copy(fontSize = size.sp),
+                    overflow = TextOverflow.Clip,
+                    softWrap = false,
+                    maxLines = 1,
+                    constraints = Constraints(maxWidth = maxWidth),
+                )
+                if (!measured.hasVisualOverflow) {
+                    fitted = size
+                    break
+                }
+                size -= 0.5f
             }
-        },
-    )
+            fitted
+        }
+        Text(
+            text = text,
+            style = baseStyle.copy(fontSize = fontSize.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+        )
+    }
 }
 
 @Composable

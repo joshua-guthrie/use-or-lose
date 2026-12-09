@@ -18,6 +18,16 @@ class DayTileLineTest {
     }
 
     @Test
+    fun longAbbreviationsKeepTheirFullHoursAtOneDecimal() {
+        // The two longest frozen codes: five letters ("Admin") and three
+        // ("TOA"). The trailing zero must survive, unlike the pre-fix
+        // tiles that clipped "Admin -1.0" to "Admin -1.".
+        assertEquals("Admin \u22121.0", BalancePresentation.formatDayTileLine("Admin -1.00"))
+        assertEquals("TOA \u22123.0", BalancePresentation.formatDayTileLine("TOA -3.00"))
+        assertEquals("Court \u22121.0", BalancePresentation.formatDayTileLine("Court -1.00"))
+    }
+
+    @Test
     fun singleLetterAbbreviationsAlsoShowOneDecimal() {
         assertEquals("A \u22128.0", BalancePresentation.formatDayTileLine("A -8.00"))
         assertEquals("S \u22123.0", BalancePresentation.formatDayTileLine("S -3.00"))
