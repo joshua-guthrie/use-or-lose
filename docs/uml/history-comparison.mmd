@@ -1,0 +1,19 @@
+%% Use or Lose — UML class diagram: History and comparison
+%% Covers history.HistoricalYear, usage_comparison.CumulativeParameters,
+%% usage_comparison.CumulativeUsage.
+%% Source of truth: docs/uml/history-comparison.mmd (rendered inline in
+%% Admin-Manual-Class-Reference.md on the wiki).
+classDiagram
+    direction TB
+
+    class HistoricalYear {
+        <<frozen dataclass>>
+    }
+    class CumulativeParameters {
+        <<frozen dataclass>>
+    }
+    class CumulativeUsage {
+        <<frozen dataclass>>
+    }
+
+    CumulativeUsage *-- CumulativeParameters : "parameters"

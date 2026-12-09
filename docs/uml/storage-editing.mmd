@@ -1,0 +1,64 @@
+%% Use or Lose — UML class diagram: Storage and editing
+%% Covers default_store.UnsafeStore, DefaultSession, Selection, SessionIdentity;
+%% storage_guard.RestrictedWriteError; locking.LockedCommand;
+%% importing.ImportPlan; wms_import.WmsImportError, WmsTransactionSpec,
+%% WmsImportReport; read_api.ReadApiError.
+%% Source of truth: docs/uml/storage-editing.mmd (rendered inline in
+%% Admin-Manual-Class-Reference.md on the wiki).
+classDiagram
+    direction TB
+
+    class UnsafeStore {
+        <<exception>>
+    }
+    class DefaultSession {
+        <<dataclass>>
+    }
+    class Selection {
+        <<frozen dataclass>>
+    }
+    class SessionIdentity {
+        <<frozen dataclass>>
+    }
+    class RestrictedWriteError {
+        <<exception>>
+    }
+    class LockedCommand
+    class ImportPlan {
+        <<dataclass>>
+    }
+    class WmsImportError {
+        <<exception>>
+    }
+    class WmsTransactionSpec {
+        <<frozen dataclass>>
+    }
+    class WmsImportReport {
+        <<frozen dataclass>>
+    }
+    class ReadApiError {
+        <<exception>>
+    }
+
+    class OSError {
+        <<external stdlib>>
+    }
+    class RuntimeError {
+        <<external stdlib>>
+    }
+    class ValueError {
+        <<external stdlib>>
+    }
+    class TyperCommand {
+        <<external typer>>
+    }
+
+    OSError <|-- UnsafeStore
+    RuntimeError <|-- RestrictedWriteError
+    ValueError <|-- WmsImportError
+    ValueError <|-- ReadApiError
+    TyperCommand <|-- LockedCommand
+
+    Selection --> DefaultSession : "session"
+    DefaultSession ..> SessionIdentity : "encodes stamp"
+    WmsImportReport *-- WmsTransactionSpec : "specs"

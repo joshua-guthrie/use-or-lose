@@ -1,0 +1,41 @@
+%% Use or Lose — UML class diagram: Accounting settings, cross-year, and parental leave
+%% Covers accounting_settings.SettingsView, SettingsPlan;
+%% cross_year.AccountingError, Snapshot; parental.WriteIssue,
+%% ParentalQuestion, ParentalWriteCheck.
+%% Source of truth: docs/uml/accounting-settings.mmd (rendered inline in
+%% Admin-Manual-Class-Reference.md on the wiki).
+classDiagram
+    direction TB
+
+    class SettingsView {
+        <<frozen dataclass>>
+    }
+    class SettingsPlan {
+        <<frozen dataclass>>
+    }
+    class AccountingError {
+        <<exception>>
+    }
+    class Snapshot
+    class WriteIssue {
+        <<frozen dataclass>>
+    }
+    class ParentalQuestion
+    class ParentalWriteCheck {
+        <<frozen dataclass>>
+    }
+
+    class ValueError {
+        <<external stdlib>>
+    }
+    class dict {
+        <<external stdlib>>
+    }
+
+    ValueError <|-- AccountingError
+    dict <|-- Snapshot
+    WriteIssue <|-- ParentalQuestion
+
+    SettingsPlan --> WriteIssue : "errors"
+    ParentalWriteCheck --> WriteIssue : "hard_blocks"
+    ParentalWriteCheck --> ParentalQuestion : "questions"

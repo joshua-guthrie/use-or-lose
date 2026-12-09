@@ -1,0 +1,47 @@
+%% Use or Lose — UML class diagram: Adapters and MCP server
+%% Covers charting.LeaveChartSpec, ComparisonChartSpec, ChartDimensions;
+%% mcp.catalog.CatalogError, Parameter, Command; mcp.policy.PolicyError, Policy;
+%% mcp.execution.Executor.
+%% Source of truth: docs/uml/adapters-mcp.mmd (rendered inline in
+%% Admin-Manual-Class-Reference.md on the wiki).
+classDiagram
+    direction TB
+
+    class LeaveChartSpec {
+        <<frozen dataclass>>
+    }
+    class ComparisonChartSpec {
+        <<frozen dataclass>>
+    }
+    class ChartDimensions
+    class CatalogError {
+        <<exception>>
+    }
+    class Parameter {
+        <<dataclass>>
+    }
+    class Command {
+        <<dataclass>>
+    }
+    class PolicyError {
+        <<exception>>
+    }
+    class Policy {
+        <<frozen via init=False>>
+    }
+    class Executor
+
+    class PureModel {
+        <<base class>>
+    }
+    class ValueError {
+        <<external stdlib>>
+    }
+
+    PureModel <|-- Policy
+    ValueError <|-- CatalogError
+    ValueError <|-- PolicyError
+
+    Command *-- Parameter : "parameters"
+    Executor --> Policy : "policy"
+    Executor ..> Command : "resolves tool"

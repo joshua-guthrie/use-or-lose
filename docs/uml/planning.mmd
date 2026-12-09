@@ -1,0 +1,58 @@
+%% Use or Lose — UML class diagram: Planning (what-if)
+%% Covers planning.PlanningWarning, PlanningValidationError, ScenarioOperation,
+%% Scenario, CategoryProjection, CategoryComparison, DailyBalance, CapacityDay,
+%% ProjectionEvent, LotEffect, ProjectionResult.
+%% Source of truth: docs/uml/planning.mmd (rendered inline in
+%% Admin-Manual-Class-Reference.md on the wiki).
+classDiagram
+    direction TB
+
+    class PlanningWarning {
+        <<frozen dataclass>>
+    }
+    class PlanningValidationError {
+        <<exception>>
+    }
+    class ScenarioOperation {
+        <<frozen dataclass>>
+    }
+    class Scenario {
+        <<frozen dataclass>>
+    }
+    class CategoryProjection {
+        <<frozen dataclass>>
+    }
+    class CategoryComparison {
+        <<frozen dataclass>>
+    }
+    class DailyBalance {
+        <<frozen dataclass>>
+    }
+    class CapacityDay {
+        <<frozen dataclass>>
+    }
+    class ProjectionEvent {
+        <<frozen dataclass>>
+    }
+    class LotEffect {
+        <<frozen dataclass>>
+    }
+    class ProjectionResult {
+        <<frozen dataclass>>
+    }
+
+    class ValueError {
+        <<external stdlib>>
+    }
+
+    ValueError <|-- PlanningValidationError
+
+    Scenario *-- ScenarioOperation : "operations"
+    CategoryComparison *-- CategoryProjection : "baseline, scenario"
+    ProjectionResult *-- CategoryComparison : "categories"
+    ProjectionResult *-- DailyBalance : "daily"
+    ProjectionResult *-- CapacityDay : "capacity"
+    ProjectionResult *-- ProjectionEvent : "events"
+    ProjectionResult *-- LotEffect : "lots"
+    ProjectionResult *-- PlanningWarning : "warnings"
+    ProjectionResult --> ScenarioOperation : "operations"
