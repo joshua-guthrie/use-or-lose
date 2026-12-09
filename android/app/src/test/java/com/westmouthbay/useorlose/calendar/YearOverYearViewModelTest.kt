@@ -159,6 +159,9 @@ class YearOverYearViewModelTest {
 
         override suspend fun renderArtifact(request: JSONObject): RenderedArtifact = error("unused")
 
+        override suspend fun renderHitRegions(request: JSONObject): com.westmouthbay.useorlose.core.RenderedHitRegions =
+            error("unused")
+
         override suspend fun exportBackup(
             snapshot: StorageSnapshot,
             exportedAt: String,
