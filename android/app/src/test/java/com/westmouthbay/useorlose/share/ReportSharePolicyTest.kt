@@ -48,7 +48,10 @@ class ReportSharePolicyTest {
 
     @Test
     fun overSixtyFourFilesEvictsOldestFirst() {
-        val files = (1..65).map { file("f$it.png", 1_000L + it) }
+        // One minute apart: a filesystem that stores file times at second
+        // granularity must not collapse two files onto the same timestamp,
+        // because a tie would let the stable sort evict in creation order.
+        val files = (1..65).map { file("f$it.png", 60_000L * it) }
         val candidates = ReportSharePolicy.evictCandidates(files, System.currentTimeMillis())
         // f65 has the largest age, so it is the oldest and must go first.
         assertEquals(listOf(files.last()), candidates)
@@ -57,7 +60,7 @@ class ReportSharePolicyTest {
     @Test
     fun combinedBoundsEvictAgeThenOverflow() {
         val old = (1..10).map { file("old$it.png", 8 * day) }
-        val young = (1..60).map { file("young$it.png", 1_000L + it) }
+        val young = (1..60).map { file("young$it.png", 60_000L * it) }
         val candidates = ReportSharePolicy.evictCandidates(old + young, System.currentTimeMillis())
         // 10 too-old files evicted; 60 young files are under the 64 bound, so nothing else.
         assertEquals(old.toSet(), candidates.toSet())

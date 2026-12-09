@@ -1,5 +1,42 @@
 # Use or Lose Android planning passdown
 
+## Connected tests stay on the local host (December 9, 2026)
+
+The December 8 move of the connected suite to GitHub Actions is reversed.
+Owner decision: remove the GitHub emulator task and run the suite on the
+local computer again; the owner will keep other work off the machine
+while the emulator runs. The `android-connected.yml` workflow is deleted.
+
+What the GitHub experiment showed (for the record, in case anyone
+rethinks this):
+
+- The free Linux runner has no hardware acceleration. Emulator 37.3.10
+  refuses `-accel off` unless `ANDROID_I_WANT_MY_TCG=yes` opts into TCG
+  software emulation; with the opt-in the API 35 guest cold-boots in
+  about 297 s on the 2-vCPU runner.
+- The `reactivecircus/android-emulator-runner` action executes the
+  `script` input line by line (one `sh -c` per line): multi-line shell
+  constructs cannot span lines and `export`/`cd` do not persist between
+  lines. Any script for that action must be a single line chained with
+  `&&` and use the `working-directory` input.
+- The 139-test instrumented suite is far too slow under software
+  emulation to be a useful automatic PR check (still running past the
+  30-minute mark with no end in sight), and the setup portion (SDK
+  installs and the cold boot) repeats every run because GitHub runners
+  are ephemeral. Not worth the squeeze.
+
+Local reminder (5.6 GiB host): stop the Gradle daemon before booting the
+AVD, keep the machine otherwise idle, and dismiss ANR dialogs with Wait.
+The Row 9 handset acceptance still runs on the owner's phone.
+
+December 9 unit-suite flake fixes (both pre-existing, both reddened the
+required Android CI check on this branch): ReportSharePolicyTest timestamps
+now one minute apart instead of one millisecond (coarse file-time
+granularity tied files, see 8C below); HistoryViewModel.awaitIdle now
+copies trackedJobs under the list's own lock (the completion callback's
+remove() raced Kotlin's toList() size-1 get(0) fast path and threw
+IndexOutOfBoundsException).
+
 ## 8C Share + cutover slice (December 8, 2026)
 
 The single remaining image/PDF PR (owner: combine, keep emulator runs
@@ -10,7 +47,12 @@ local). Landed in this slice:
   oldest-first, revoke the read grant before each delete, best-effort,
   never touches the store/backup/leave-year-share/legacy-share roots.
   New FileProvider path `report-share`; the visible filename rides the
-  intent ClipData while the on-disk name is a UUID.
+  intent ClipData while the on-disk name is a UUID. December 9:
+  ReportSharePolicyTest hardened - the synthetic files are now one minute
+  apart instead of one millisecond, because a filesystem that stores file
+  times at coarse granularity ties two files onto one timestamp and the
+  stable sort then evicts in creation order instead of oldest-first
+  (flaked the Android CI check once).
 - App-start eviction hook in MainActivity (off the main thread).
 - Calendar Share (T-CAL-SHARE-01) switched to the shared renderer: the
   displayed month, balances as of Today, the exact desktop calendar-pdf

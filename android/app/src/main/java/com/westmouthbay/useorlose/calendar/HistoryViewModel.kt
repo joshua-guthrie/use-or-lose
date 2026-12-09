@@ -103,7 +103,11 @@ class HistoryViewModel(
     /** Test-only: wait for launched work to finish. */
     suspend fun awaitIdle() {
         while (true) {
-            val pending = trackedJobs.toList()
+            // Copy under the list's own lock: the completion callback can
+            // remove a job at any moment, and Kotlin's toList() fast path
+            // (size == 1 -> get(0)) races with the removal and throws
+            // IndexOutOfBoundsException on an empty list.
+            val pending = synchronized(trackedJobs) { trackedJobs.toList() }
             if (pending.isEmpty()) {
                 return
             }
