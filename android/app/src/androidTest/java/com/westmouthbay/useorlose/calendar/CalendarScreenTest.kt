@@ -54,12 +54,14 @@ class CalendarScreenTest : CalendarUiTestBase() {
     fun gridShowsMarkersAndActivityLines() {
         setAppContent()
         waitForBalanceCard()
-        composeRule.onNodeWithText("A \u22128.00").assertIsDisplayed()
-        composeRule.onNodeWithText("A \u22122.00").assertIsDisplayed()
-        composeRule.onNodeWithText("A \u22124.00").assertIsDisplayed()
-        composeRule.onNodeWithText("A +6.00").assertIsDisplayed()
-        composeRule.onNodeWithText("S +4.00").assertIsDisplayed()
-        composeRule.onNodeWithText("A \u22123.00").assertIsDisplayed()
+        // Day tiles round to one decimal place (issue #35); every other
+        // surface keeps two decimals.
+        composeRule.onNodeWithText("A \u22128.0").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22122.0").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22124.0").assertIsDisplayed()
+        composeRule.onNodeWithText("A +6.0").assertIsDisplayed()
+        composeRule.onNodeWithText("S +4.0").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22123.0").assertIsDisplayed()
         composeRule
             .onNodeWithContentDescription("Thursday, January 1, 2026. Holiday, New Year's Day")
             .assertIsDisplayed()

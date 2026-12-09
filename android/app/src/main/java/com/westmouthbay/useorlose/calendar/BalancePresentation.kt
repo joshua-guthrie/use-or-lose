@@ -172,6 +172,26 @@ object BalancePresentation {
     fun formatDisplayLine(line: String): String =
         line.replace("-", "\u2212")
 
+    /** The trailing "label +/−hours" shape of a core grid line. */
+    private val DAY_TILE_LINE = Regex("""^(.+?)[ ]*([+−])(\d+(?:\.\d+)?)$""")
+
+    /**
+     * The calendar day-tile form of a grid line. The core sends two
+     * decimal places ("Cr +1.50"); the day tile shows one ("Cr +1.5") so
+     * the longer two- and three-letter abbreviations and their hours fit
+     * in one cell line instead of being clipped. Negative values keep the
+     * typographic minus from [formatDisplayLine]; every other surface
+     * keeps the two-decimal form. Lines that are not in the signed-hours
+     * shape pass through unchanged.
+     */
+    fun formatDayTileLine(line: String): String {
+        val normalized = formatDisplayLine(line)
+        val match = DAY_TILE_LINE.matchEntire(normalized) ?: return normalized
+        val (label, sign, digits) = match.destructured
+        val hours = digits.toDoubleOrNull() ?: return normalized
+        return "$label $sign${String.format(java.util.Locale.US, "%.1f", hours)}"
+    }
+
     /** The day-route value for one entry: "2 h used", "6 h earned". */
     fun entryValueText(context: Context, entry: DayEntry): String = when (entry.direction) {
         "earned" -> context.getString(R.string.hours_earned, formatHours(entry.hours))

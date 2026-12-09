@@ -117,4 +117,16 @@ class BalancePresentationTest {
         assertEquals("A \u22128.00", BalancePresentation.formatDisplayLine("A -8.00"))
         assertEquals("S +4.50", BalancePresentation.formatDisplayLine("S +4.50"))
     }
+
+    @Test
+    fun dayTileLinesRoundToOneDecimalWhileOtherSurfacesKeepTwo() {
+        // The day tile (issue #35): one decimal place so the longer
+        // abbreviations and their hours fit on one line.
+        assertEquals("Cr +1.5", BalancePresentation.formatDayTileLine("Cr +1.50"))
+        assertEquals("Hol \u22128.0", BalancePresentation.formatDayTileLine("Hol -8.00"))
+        assertEquals("A \u22128.0", BalancePresentation.formatDayTileLine("A -8.00"))
+        // The same value keeps two decimals on every other surface.
+        assertEquals("8.00", BalancePresentation.formatHours(8.0))
+        assertEquals("A \u22128.00", BalancePresentation.formatDisplayLine("A -8.00"))
+    }
 }

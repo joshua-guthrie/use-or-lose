@@ -119,7 +119,10 @@ class CoreBridgeTest {
         val day16 = result.days.first { it.date == LocalDate.parse("2026-01-16") }
         assertTrue(day16.isToday)
         assertTrue(day16.inDisplayMonth)
-        assertEquals(listOf("A -2.0"), day16.displayLines)
+        // The bridge passes the core's two-decimal grid lines through
+        // unchanged; the day tile rounds to one decimal at render time
+        // (issue #35).
+        assertEquals(listOf("A -2.00"), day16.displayLines)
         assertEquals("20260116-001", day16.entries.single().id)
         assertEquals(2.0, day16.entries.single().hours, 0.0)
 
