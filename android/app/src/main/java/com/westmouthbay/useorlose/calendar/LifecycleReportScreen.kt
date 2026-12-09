@@ -55,6 +55,8 @@ fun LifecycleReportScreen(
         onBack = onBack,
         onShare = viewModel::sharePng,
         onShareIntentLaunched = viewModel::consumeShareIntent,
+        onRegionTapped = viewModel::onRegionTapped,
+        onDismissEntries = viewModel::dismissEntries,
         selector = {
             SelectorDropdown(
                 label = LIFECYCLE_VIEWS.first { it.first == view }.second,

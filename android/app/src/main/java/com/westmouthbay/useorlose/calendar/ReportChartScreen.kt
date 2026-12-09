@@ -2,7 +2,10 @@ package com.westmouthbay.useorlose.calendar
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -10,8 +13,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -26,16 +32,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
+import com.westmouthbay.useorlose.core.HitRegion
 import org.json.JSONObject
 
 /**
@@ -51,6 +62,8 @@ fun ReportChartScreen(
     onBack: () -> Unit,
     onShare: (() -> Unit)? = null,
     onShareIntentLaunched: () -> Unit = {},
+    onRegionTapped: (String) -> Unit = {},
+    onDismissEntries: () -> Unit = {},
     selector: @Composable ColumnScope.() -> Unit,
     table: @Composable ColumnScope.(JSONObject) -> Unit,
 ) {
@@ -61,6 +74,14 @@ fun ReportChartScreen(
             context.startActivity(shareIntent)
             onShareIntentLaunched()
         }
+    }
+    if (state.entriesVisible) {
+        ReportEntriesScreen(
+            title = stringResource(R.string.report_entries_title),
+            entries = state.entries,
+            onBack = onDismissEntries,
+        )
+        return
     }
     Column(modifier = Modifier.fillMaxSize()) {
         Row {
@@ -126,26 +147,79 @@ fun ReportChartScreen(
                 Spacer(Modifier.height(24.dp))
                 return@Column
             }
-            state.pngBytes?.let { bytes -> ReportPng(bytes) }
+            state.pngBytes?.let { bytes ->
+                ReportPng(
+                    bytes = bytes,
+                    regions = state.regions,
+                    selectedKey = state.selectedKey,
+                    onRegionTap = onRegionTapped,
+                )
+            }
             table(envelope.result)
             Spacer(Modifier.height(24.dp))
         }
     }
 }
 
-/** Decode and display the shared renderer's exact PNG bytes. */
+/**
+ * Display the shared renderer's exact PNG bytes with the Row 8 tap layer:
+ * taps are mapped to PNG coordinates through the single uniform FillWidth
+ * scale and hit-tested against the seam's inclusive rectangles. The selected
+ * region draws a tagged highlight overlay - the chart itself is never
+ * re-drawn or re-rendered.
+ */
 @Composable
-fun ReportPng(bytes: ByteArray) {
+fun ReportPng(
+    bytes: ByteArray,
+    regions: List<HitRegion>,
+    selectedKey: String?,
+    onRegionTap: (String) -> Unit,
+) {
     val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+    var displayedWidthPx by remember { mutableFloatStateOf(0f) }
     if (bitmap != null) {
-        Image(
-            bitmap = bitmap.asImageBitmap(),
-            contentDescription = null,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            contentScale = ContentScale.FillWidth,
-        )
+                .padding(vertical = 8.dp)
+                .onSizeChanged { displayedWidthPx = it.width.toFloat() }
+                .pointerInput(regions, bitmap) {
+                    detectTapGestures { offset ->
+                        if (displayedWidthPx <= 0f) return@detectTapGestures
+                        val scale = ReportHitTest.scaleFor(displayedWidthPx, bitmap.width)
+                        val (pngX, pngY) = ReportHitTest.toPng(scale, offset.x, offset.y)
+                        ReportHitTest.regionAt(regions, pngX, pngY)?.let { region ->
+                            onRegionTap(region.key)
+                        }
+                    }
+                }
+                .testTag("report_png"),
+        ) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.fillMaxWidth(),
+                contentScale = ContentScale.FillWidth,
+            )
+            val selected = regions.firstOrNull { it.key == selectedKey }
+            if (selected != null && displayedWidthPx > 0f) {
+                val density = LocalDensity.current
+                val scale = ReportHitTest.scaleFor(displayedWidthPx, bitmap.width)
+                Box(
+                    modifier = Modifier
+                        .offset(
+                            x = with(density) { (selected.x0 * scale).toDp() },
+                            y = with(density) { (selected.y0 * scale).toDp() },
+                        )
+                        .size(
+                            width = with(density) { ((selected.x1 - selected.x0 + 1) * scale).toDp() },
+                            height = with(density) { ((selected.y1 - selected.y0 + 1) * scale).toDp() },
+                        )
+                        .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp))
+                        .testTag("report_selected_region"),
+                )
+            }
+        }
     }
 }
 

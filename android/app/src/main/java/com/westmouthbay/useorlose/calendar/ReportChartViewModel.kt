@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.CoreRead
+import com.westmouthbay.useorlose.core.HitRegion
 import com.westmouthbay.useorlose.core.ReportResultEnvelope
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.StoreCoordinator
@@ -36,6 +37,10 @@ data class ReportChartUiState(
     val envelope: ReportResultEnvelope? = null,
     val pngBytes: ByteArray? = null,
     val pngSha256: String? = null,
+    val regions: List<HitRegion> = emptyList(),
+    val selectedKey: String? = null,
+    val entries: List<ReportEntry> = emptyList(),
+    val entriesVisible: Boolean = false,
     val shareIntent: android.content.Intent? = null,
     val shareError: Boolean = false,
 )
@@ -54,6 +59,7 @@ class ReportChartViewModel(
 
     private val trackedJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
     private var latestRequest = 0L
+    private var lastLocalDate: LocalDate? = null
 
     private fun launchRead(block: suspend () -> Unit) {
         val job = scope.launch { block() }
@@ -64,7 +70,11 @@ class ReportChartViewModel(
     /** Test-only: wait for launched work to finish. */
     suspend fun awaitIdle() {
         while (true) {
-            val pending = trackedJobs.toList()
+            // Copy under the list's own lock: the completion callback can
+            // remove a job at any moment, and Kotlin's toList() fast path
+            // (size == 1 -> get(0)) races with the removal and throws
+            // IndexOutOfBoundsException on an empty list.
+            val pending = synchronized(trackedJobs) { trackedJobs.toList() }
             if (pending.isEmpty()) {
                 return
             }
@@ -72,10 +82,22 @@ class ReportChartViewModel(
         }
     }
 
-    /** Load one typed result and render its PNG for the given request. */
+    /** Load one typed result, its PNG, and its hit regions for the request. */
     fun begin(family: String, year: Int, request: JSONObject, localDate: LocalDate) {
         val generation = ++latestRequest
-        _state.update { it.copy(family = family, year = year, loading = true, error = null) }
+        lastLocalDate = localDate
+        _state.update {
+            it.copy(
+                family = family,
+                year = year,
+                loading = true,
+                error = null,
+                regions = emptyList(),
+                selectedKey = null,
+                entries = emptyList(),
+                entriesVisible = false,
+            )
+        }
         launchRead {
             val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
             if (snapshot == null) {
@@ -98,18 +120,20 @@ class ReportChartViewModel(
                     .put("assets_version", envelope.assetsVersion)
                     .put("result", envelope.result)
                 val artifact = bridge.renderArtifact(JSONObject().put("format", "png").put("payload", payload))
-                envelope to artifact
+                val hitRegions = bridge.renderHitRegions(JSONObject().put("payload", payload))
+                Triple(envelope, artifact, hitRegions.regions)
             }
             if (generation != latestRequest) {
                 return@launchRead
             }
             outcome.fold(
-                onSuccess = { (envelope, artifact) ->
+                onSuccess = { (envelope, artifact, regions) ->
                     _state.update {
                         it.copy(
                             envelope = envelope,
                             pngBytes = artifact.bytes,
                             pngSha256 = artifact.sha256,
+                            regions = regions,
                             loading = false,
                             error = null,
                         )
@@ -164,6 +188,65 @@ class ReportChartViewModel(
     /** Clears the one-shot Sharesheet handoff after the UI launches it. */
     fun consumeShareIntent() {
         _state.update { it.copy(shareIntent = null) }
+    }
+
+    /**
+     * Row 8 tap wiring: resolve the tapped region key to its contributor
+     * rows (admission brief §2.2) and open the read-only entries screen.
+     * Keys with no typed-result identity are ignored (the screen only
+     * forwards keys from the returned [HitRegion] list). A selection change
+     * mid-resolve discards the stale response.
+     */
+    fun onRegionTapped(key: String) {
+        val state = _state.value
+        val envelope = state.envelope ?: return
+        val localDate = lastLocalDate ?: return
+        if (!ReportTapMapping.hasIdentity(state.family, key, envelope.result)) {
+            return
+        }
+        _state.update { it.copy(selectedKey = key, entriesVisible = true, entries = emptyList()) }
+        launchRead {
+            val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
+            if (snapshot == null) {
+                _state.update { current ->
+                    if (current.selectedKey != key) current else current.copy(entries = emptyList())
+                }
+                return@launchRead
+            }
+            val outcome = runCatching {
+                when (state.family) {
+                    "balance" -> {
+                        val reports = bridge.reports(snapshot, state.year, localDate)
+                        val rows = bridge.history(snapshot, reports.start, reports.end, localDate).rows
+                        ReportTapMapping.balanceEntries(envelope.result, rows)
+                    }
+                    else -> ReportTapMapping.entriesFor(
+                        state.family,
+                        key,
+                        envelope.result,
+                    ) { start, end -> bridge.history(snapshot, start, end, localDate).rows }
+                }
+            }
+            outcome.fold(
+                onSuccess = { entries ->
+                    _state.update { current ->
+                        if (current.selectedKey != key) current
+                        else current.copy(entries = entries, entriesVisible = true)
+                    }
+                },
+                onFailure = {
+                    _state.update { current ->
+                        if (current.selectedKey != key) current
+                        else current.copy(entries = emptyList(), entriesVisible = true)
+                    }
+                },
+            )
+        }
+    }
+
+    /** Hide the entries screen; the selected region stays highlighted. */
+    fun dismissEntries() {
+        _state.update { it.copy(entriesVisible = false) }
     }
 
     companion object {

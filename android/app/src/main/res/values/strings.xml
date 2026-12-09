@@ -291,6 +291,8 @@
     <string name="share_as_png">Share as PNG</string>
     <string name="share_chooser_title">Share the report</string>
     <string name="share_retry">Share failed. Retry</string>
+    <string name="report_entries_empty">No entries for this selection.</string>
+    <string name="report_entries_title">Entries</string>
     <string name="share_period_heading">Pay period %1$d</string>
     <string name="share_period_span">%1$s \u2192 %2$s</string>
     <string name="share_payday">Payday</string>

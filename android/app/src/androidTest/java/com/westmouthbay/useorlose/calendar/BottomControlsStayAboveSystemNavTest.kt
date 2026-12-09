@@ -140,13 +140,13 @@ class BottomControlsStayAboveSystemNavTest : CalendarUiTestBase() {
 
         // Reports tab and the month report.
         click("tab_reports")
-        waitForText("Monthly usage")
+        waitForText("Month report")
         assertControlsAboveSystemNavigation()
         composeRule.onNodeWithTag("reports_month_report").performScrollTo().performClick()
         waitForTag("month_report_period_1")
         assertControlsAboveSystemNavigation()
         click("month_report_back")
-        waitForText("Monthly usage")
+        waitForText("Month report")
     }
 
     @Test

@@ -2,6 +2,8 @@ package com.westmouthbay.useorlose.calendar
 
 import com.westmouthbay.useorlose.core.CoreRead
 import com.westmouthbay.useorlose.core.DatedBalanceRequest
+import com.westmouthbay.useorlose.core.HitRegion
+import com.westmouthbay.useorlose.core.HistoryRow
 import com.westmouthbay.useorlose.core.DatedBalanceResult
 import com.westmouthbay.useorlose.core.DateRequest
 import com.westmouthbay.useorlose.core.DayActivityResult
@@ -27,6 +29,7 @@ import com.westmouthbay.useorlose.storage.StorageSnapshot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,6 +79,13 @@ class ReportChartViewModelTest {
         val gateFor: (String) -> CompletableDeferred<Unit>? = { null },
     ) : CoreRead {
         val requests = mutableListOf<JSONObject>()
+        val regionPayloads = mutableListOf<JSONObject>()
+        var cannedRegions: List<HitRegion> = emptyList()
+        var resultJson: (JSONObject) -> JSONObject = {
+            JSONObject().put("request_category", it.optString("category"))
+        }
+        var historyGateFor: (LocalDate) -> CompletableDeferred<Unit>? = { null }
+        val historyCalls = mutableListOf<Pair<LocalDate, LocalDate>>()
 
         override suspend fun reportResult(
             snapshot: StorageSnapshot,
@@ -89,7 +99,7 @@ class ReportChartViewModelTest {
                 profile = request.optString("profile", "balance-1610"),
                 rendererVersion = "1",
                 assetsVersion = "1",
-                result = JSONObject().put("request_category", request.optString("category")),
+                result = resultJson(request),
                 request = request,
             )
         }
@@ -97,8 +107,40 @@ class ReportChartViewModelTest {
         override suspend fun renderArtifact(request: JSONObject): RenderedArtifact =
             RenderedArtifact(byteArrayOf(1, 2, 3), "sha", 3)
 
-        override suspend fun renderHitRegions(request: JSONObject): RenderedHitRegions =
-            RenderedHitRegions(emptyList())
+        override suspend fun renderHitRegions(request: JSONObject): RenderedHitRegions {
+            regionPayloads += request
+            return RenderedHitRegions(cannedRegions)
+        }
+
+        override suspend fun history(
+            snapshot: StorageSnapshot,
+            start: LocalDate,
+            end: LocalDate,
+            localDate: LocalDate,
+        ): HistoryResult {
+            historyCalls += start to end
+            historyGateFor(start)?.await()
+            return HistoryResult(
+                start = start,
+                end = end,
+                rows = listOf(
+                    HistoryRow(
+                        year = start.year,
+                        date = start,
+                        category = "annual",
+                        direction = "used",
+                        hours = 8.0,
+                        status = "approved",
+                        source = "manual",
+                        description = "",
+                        kind = "ordinary",
+                        id = "tap-$start",
+                        effective = true,
+                        editable = true,
+                    ),
+                ),
+            )
+        }
 
         override suspend fun datedBalance(
             snapshot: StorageSnapshot,
@@ -123,13 +165,6 @@ class ReportChartViewModelTest {
             request: DateRequest,
             localDate: LocalDate,
         ): DayActivityResult = error("unused")
-
-        override suspend fun history(
-            snapshot: StorageSnapshot,
-            start: LocalDate,
-            end: LocalDate,
-            localDate: LocalDate,
-        ): HistoryResult = error("unused")
 
         override suspend fun expirations(
             snapshot: StorageSnapshot,
@@ -252,5 +287,96 @@ class ReportChartViewModelTest {
         annualGate.complete(Unit)
         vm.awaitIdle()
         assertEquals("sick", vm.state.value.envelope?.result?.optString("request_category"))
+    }
+
+    @Test
+    fun beginAlsoRequestsHitRegionsAndStoresThem() = runBlocking {
+        val bridge = RecordingBridge()
+        bridge.cannedRegions = listOf(
+            HitRegion(key = "period_end=2026-01-24", x0 = 121, y0 = 695, x1 = 139, y1 = 713),
+        )
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+        vm.begin(
+            "balance", 2026,
+            JSONObject().put("family", "balance").put("year", 2026).put("category", "annual").put("profile", "balance-1610"),
+            jan16,
+        )
+        vm.awaitIdle()
+        assertEquals(1, bridge.regionPayloads.size)
+        assertEquals("balance", bridge.regionPayloads[0].getJSONObject("payload").getString("family"))
+        assertEquals(1, vm.state.value.regions.size)
+        assertEquals("period_end=2026-01-24", vm.state.value.regions[0].key)
+    }
+
+    @Test
+    fun selectionSurvivesDismissEntries() = runBlocking {
+        val bridge = RecordingBridge()
+        bridge.resultJson = {
+            JSONObject()
+                .put("points", JSONArray().put(JSONObject().put("date", "2026-01-13").put("hours", 17.0)))
+                .put(
+                    "transactions",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("id", "tx-1")
+                            .put("date", "2026-01-13")
+                            .put("category", "annual")
+                            .put("direction", "used")
+                            .put("hours", 8.0)
+                            .put("description", ""),
+                    ),
+                )
+        }
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+        vm.begin(
+            "cumulative", 2026,
+            JSONObject().put("family", "cumulative").put("year", 2026).put("profile", "analytics-1610"),
+            jan16,
+        )
+        vm.awaitIdle()
+        vm.onRegionTapped("date=2026-01-13")
+        vm.awaitIdle()
+        val tapped = vm.state.value
+        assertEquals("date=2026-01-13", tapped.selectedKey)
+        assertTrue(tapped.entriesVisible)
+        assertEquals(listOf("tx-1"), tapped.entries.map { it.entry.id })
+        vm.dismissEntries()
+        val dismissed = vm.state.value
+        assertFalse(dismissed.entriesVisible)
+        assertEquals("date=2026-01-13", dismissed.selectedKey)
+    }
+
+    @Test
+    fun aStaleTapResponseNeverOverwritesTheNewerSelection() = runBlocking {
+        val slowGate = CompletableDeferred<Unit>()
+        val bridge = RecordingBridge()
+        bridge.resultJson = {
+            JSONObject()
+                .put("rows", JSONArray().put(JSONObject().put("date", "2026-01-13")).put(JSONObject().put("date", "2026-01-14")))
+        }
+        bridge.historyGateFor = { start -> if (start == LocalDate.parse("2026-01-13")) slowGate else null }
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+        vm.begin(
+            "heatmap", 2026,
+            JSONObject().put("family", "heatmap").put("year", 2026).put("view", "year").put("profile", "analytics-1610"),
+            jan16,
+        )
+        vm.awaitIdle()
+        // First tap parks on its history gate; second tap resolves.
+        vm.onRegionTapped("date=2026-01-13")
+        vm.onRegionTapped("date=2026-01-14")
+        withTimeout(5_000) {
+            while (!vm.state.value.entriesVisible || vm.state.value.entries.isEmpty()) {
+                kotlinx.coroutines.yield()
+            }
+        }
+        assertEquals("date=2026-01-14", vm.state.value.selectedKey)
+        assertEquals("tap-2026-01-14", vm.state.value.entries.single().entry.id)
+
+        // Release the stale tap; it must not overwrite the newer selection.
+        slowGate.complete(Unit)
+        vm.awaitIdle()
+        assertEquals("date=2026-01-14", vm.state.value.selectedKey)
+        assertEquals("tap-2026-01-14", vm.state.value.entries.single().entry.id)
     }
 }

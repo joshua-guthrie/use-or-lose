@@ -63,6 +63,8 @@ fun CumulativeReportScreen(
         onBack = onBack,
         onShare = viewModel::sharePng,
         onShareIntentLaunched = viewModel::consumeShareIntent,
+        onRegionTapped = viewModel::onRegionTapped,
+        onDismissEntries = viewModel::dismissEntries,
         selector = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
