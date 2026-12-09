@@ -58,6 +58,8 @@ fun HeatmapReportScreen(
         onBack = onBack,
         onShare = viewModel::sharePng,
         onShareIntentLaunched = viewModel::consumeShareIntent,
+        onRegionTapped = viewModel::onRegionTapped,
+        onDismissEntries = viewModel::dismissEntries,
         selector = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 4.dp)) {
                 SelectorDropdown(label = if (view == "year") "Year" else "Month", tag = "heatmap_view") { close ->

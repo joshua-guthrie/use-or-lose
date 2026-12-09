@@ -39,6 +39,26 @@ Tests: JVM `ReportTapMappingTest` (canned golden regions + typed results) and
 `ReportHitTestTest` (transform + inclusive hit-test), `ReportChartViewModelTest`
 extended (region fetch + selection retention + stale discard); instrumented
 `ReportTapTest` (tap→entries→Back, all five families, ledger bytes unchanged).
+
+Implementation landed December 9: `ReportTapMapping` (pure mapping; balance is
+category-scoped history over the reports bounds, heatmap is single-day
+history, seasonality filters the typed transactions by bucket, lifecycle maps
+the five comp metrics to allocations, cumulative filters by date; no-identity
+keys are no-ops and zero-row identities show the explicit empty state),
+`ReportHitTest` (uniform-scale inverse + inclusive region hit-test),
+`ReportEntriesScreen` (read-only (date, id)-sorted rows with the empty state),
+and the tap layer in `ReportChartScreen`/`ReportPng` (tagged highlight
+overlay, tap coordinates through the FillWidth scale). The entry rows carry
+the date alongside `DayEntry` (which has no date field) as `ReportEntry`.
+Instrumented verification on the local AVD: `ReportTapTest` 3/3 (balance
+period tap → 8 h entry, heatmap Jan 13 tap → 8 h entry, Jan 11 tap → explicit
+empty state; ledger hashed unchanged in every test), and the two remaining
+stale-label classes (`NavMenuWalkthroughTest`,
+`BottomControlsStayAboveSystemNavTest`) pass again (3/3 combined). The five
+families' mappings are JVM-pinned; the end-to-end walk uses balance and
+heatmap-year because only those families have committed hit-region goldens
+for a deterministic tap target.
+
 ## Desktop Qt cutover — chart/export consolidation (December 9, 2026)
 
 The desktop calendar and leave-chart Save/Print paths now hand the shared
