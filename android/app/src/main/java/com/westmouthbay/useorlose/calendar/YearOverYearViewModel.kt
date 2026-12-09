@@ -20,6 +20,23 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
+/**
+ * The seven approved comparison categories for the year-over-year screen
+ * (T-REP-YOY-01), the same set as the shared renderer's
+ * `COMPARISON_CATEGORY_LABELS` order in `report_labels.py`: annual, sick,
+ * overtime, credit, comp, travel comp, and time-off award. `religious_comp`
+ * and `restored_annual` are no longer offered here.
+ */
+internal val YOY_COMPARISON_CATEGORIES = listOf(
+    "annual",
+    "sick",
+    "overtime",
+    "credit",
+    "comp",
+    "travel_comp",
+    "time_off_award",
+)
+
 /** The year-over-year comparison state (I15). */
 data class YearOverYearUiState(
     val result: YearOverYearResult? = null,
@@ -54,7 +71,11 @@ class YearOverYearViewModel(
     /** Test-only: wait for launched work to finish. */
     suspend fun awaitIdle() {
         while (true) {
-            val pending = trackedJobs.toList()
+            // Copy under the list's own lock: the completion callback can
+            // remove a job at any moment, and Kotlin's toList() fast path
+            // (size == 1 -> get(0)) races with the removal and throws
+            // IndexOutOfBoundsException on an empty list.
+            val pending = synchronized(trackedJobs) { trackedJobs.toList() }
             if (pending.isEmpty()) {
                 return
             }

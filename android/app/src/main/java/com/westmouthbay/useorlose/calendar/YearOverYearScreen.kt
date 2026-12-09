@@ -40,15 +40,7 @@ import java.time.LocalDate
 import java.time.Month
 
 /** The category list drives T-REP-YOY-01's seven supported categories. */
-private val YOY_CATEGORIES = listOf(
-    "annual",
-    "sick",
-    "comp",
-    "credit",
-    "religious_comp",
-    "restored_annual",
-    "time_off_award",
-)
+private val YOY_CATEGORIES = YOY_COMPARISON_CATEGORIES
 
 /**
  * The year-over-year comparison (I15, T-REP-YOY-01): pick the category and
