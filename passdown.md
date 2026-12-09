@@ -39,7 +39,12 @@ local). Landed in this slice:
   oldest-first, revoke the read grant before each delete, best-effort,
   never touches the store/backup/leave-year-share/legacy-share roots.
   New FileProvider path `report-share`; the visible filename rides the
-  intent ClipData while the on-disk name is a UUID.
+  intent ClipData while the on-disk name is a UUID. December 9:
+  ReportSharePolicyTest hardened - the synthetic files are now one minute
+  apart instead of one millisecond, because a filesystem that stores file
+  times at coarse granularity ties two files onto one timestamp and the
+  stable sort then evicts in creation order instead of oldest-first
+  (flaked the Android CI check once).
 - App-start eviction hook in MainActivity (off the main thread).
 - Calendar Share (T-CAL-SHARE-01) switched to the shared renderer: the
   displayed month, balances as of Today, the exact desktop calendar-pdf
