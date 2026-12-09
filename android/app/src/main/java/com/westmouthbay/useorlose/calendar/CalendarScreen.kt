@@ -570,7 +570,12 @@ private fun MonthGrid(
                         onOpenDay = onOpenDay,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
+                            .weight(1f)
+                            // Issue #34: the weighted share sets only the
+                            // maximum; without the fill the row still sizes
+                            // to its own content, which made a row with two
+                            // activity lines taller than an empty row.
+                            .fillMaxHeight(),
                     )
                 }
             }
@@ -597,7 +602,7 @@ private fun MonthGrid(
                         onOpenDay = onOpenDay,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = MIN_ROW_HEIGHT),
+                            .height(MIN_ROW_HEIGHT),
                     )
                 }
             }
@@ -652,11 +657,14 @@ private fun GridWeekRow(
 }
 
 /**
- * Minimum height a grid row needs for its bounded content (day number, up to
- * two marker rows, two activity lines and the overflow count). Used as the
- * fill-vs-scroll threshold and the scroll-branch row minimum.
+ * The uniform height of every grid row in the scroll branch (issue #34).
+ * It must fit the bounded worst-case cell: the day-number row, the extra
+ * marker row (only when a day carries more than two markers), two tile
+ * lines, and the "+N" overflow line. The fill branch derives its row
+ * height from the available space and is uniform by construction; this
+ * constant also sets the fill-vs-scroll threshold.
  */
-private val MIN_ROW_HEIGHT = 56.dp
+private val MIN_ROW_HEIGHT = 72.dp
 
 @Composable
 private fun WeekdayHeader(weekStart: DayOfWeek) {
