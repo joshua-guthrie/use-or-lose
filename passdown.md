@@ -1,5 +1,44 @@
 # Use or Lose Android planning passdown
 
+## Row 8 tap-wiring slice admitted (December 9, 2026)
+
+The planner admitted the interactive tap layer over the landed hit-region seam
+(checkpoint 43 / PR #47) as `android/implementation/briefs/row-08-tap-wiring.md`
+(binds to `6d1a59d`; checkpoint
+`android/specification/passdowns/44-row-08-tap-wiring-2026-12-09.md`). Coder
+slice, no planner-owned Python change.
+
+Pinned rulings (the ones the briefs left open):
+
+- **Tap surface** = the five `ReportChartScreen` families (balance, seasonality,
+  heatmap year+month, lifecycle, cumulative). Comparison has no PNG display
+  surface (the "Yearly comparison" route is still the table-only
+  `YearOverYearScreen`), so it is out of this slice; its `year=<int>` mapping is
+  pinned forward-only. Month/calendar/Summary stay static.
+- **Key → contributor mapping**: balance → `history` over the leave year
+  filtered `effective && category == result.category`; seasonality → filter the
+  typed `transactions` by bucket; heatmap → `history` for the exact date (a key
+  with no `rows` entry, i.e. heatmap-month out-of-leave-year cells, is a no-op);
+  lifecycle → `allocations` for the comp metrics; cumulative → filter the typed
+  `transactions` by date.
+- **Display transform**: single uniform `ContentScale.FillWidth` scale
+  (`scale = displayedWidthPx / bitmap.width`); regions inclusive `(x0,y0,x1,y1)`
+  top-left origin; re-render-at-native-size and any second geometry path are
+  forbidden.
+- **Selection/Back**: `selectedKey` + `entries` in `ReportChartViewModel`;
+  `dismissEntries` keeps the selection; highlight is a tagged overlay
+  (`report_selected_region`), never a re-draw.
+- **Stale-label plumbing rides this slice**: `CalendarScreenTest`,
+  `NavMenuWalkthroughTest`, `BottomControlsStayAboveSystemNavTest` still wait for
+  "Monthly usage"; the 8B rename to "Month report" is applied here so the Android
+  CI check the new `ReportTapTest` lands in goes green.
+- **Desktop Qt cutover** remains a separate planner work item (checkpoint 43
+  item 5), not coder work.
+
+Tests: JVM `ReportTapMappingTest` (canned golden regions + typed results) and
+`ReportHitTestTest` (transform + inclusive hit-test), `ReportChartViewModelTest`
+extended (region fetch + selection retention + stale discard); instrumented
+`ReportTapTest` (tap→entries→Back, all five families, ledger bytes unchanged).
 ## Desktop Qt cutover — chart/export consolidation (December 9, 2026)
 
 The desktop calendar and leave-chart Save/Print paths now hand the shared
