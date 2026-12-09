@@ -1,5 +1,17 @@
 # Use or Lose Android planning passdown
 
+## Connected tests moved to GitHub Actions (December 8, 2026)
+
+The local host (5.6 GiB RAM) can no longer run the AVD reliably - the guest
+low-memory killer and popup-input/activity-launch flakiness blocked the
+connected runs. Owner decision: the emulator tasks move to GitHub. New
+`android-connected.yml` runs `connectedDebugAndroidTest` on pull requests
+to master (and manual dispatch, optionally scoped to one test class),
+software-emulated on the free runner. It is NOT a required branch-protection
+check and cannot block merges; the Row 9 handset acceptance still runs on
+the owner's phone.
+
+
 ## 8C Share + cutover slice (December 8, 2026)
 
 The single remaining image/PDF PR (owner: combine, keep emulator runs
