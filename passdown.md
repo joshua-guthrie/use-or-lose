@@ -29,6 +29,14 @@ Local reminder (5.6 GiB host): stop the Gradle daemon before booting the
 AVD, keep the machine otherwise idle, and dismiss ANR dialogs with Wait.
 The Row 9 handset acceptance still runs on the owner's phone.
 
+December 9 unit-suite flake fixes (both pre-existing, both reddened the
+required Android CI check on this branch): ReportSharePolicyTest timestamps
+now one minute apart instead of one millisecond (coarse file-time
+granularity tied files, see 8C below); HistoryViewModel.awaitIdle now
+copies trackedJobs under the list's own lock (the completion callback's
+remove() raced Kotlin's toList() size-1 get(0) fast path and threw
+IndexOutOfBoundsException).
+
 ## 8C Share + cutover slice (December 8, 2026)
 
 The single remaining image/PDF PR (owner: combine, keep emulator runs
