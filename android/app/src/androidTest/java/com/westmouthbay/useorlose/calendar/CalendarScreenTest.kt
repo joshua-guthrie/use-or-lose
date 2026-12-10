@@ -188,12 +188,19 @@ class CalendarScreenTest : CalendarUiTestBase() {
         assertTileLineDisplayed("A \u22121.3")
         assertTileLineDisplayed("+1")
         // The overflow line fits inside its cell (unmerged bounds, as the
-        // cell merges its descendants).
+        // cell merges its descendants), and keeps the issue #56 polish
+        // bottom clearance below it instead of sitting flush on the edge.
         val cell = composeRule.onNodeWithTag("calendar_day_2026-01-24")
             .fetchSemanticsNode().boundsInRoot
         val overflow = composeRule.onNodeWithText("+1", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         assertTrue("overflow line clips below its cell: $overflow vs $cell", overflow.bottom <= cell.bottom)
+        val clearancePx = cell.bottom - overflow.bottom
+        val minClearancePx = with(composeRule.density) { 4.dp.toPx() }
+        assertTrue(
+            "overflow line lacks bottom clearance: $overflow vs $cell ($clearancePx px)",
+            clearancePx >= minClearancePx - 0.5f,
+        )
         // The day route still reveals every entry, including the hidden one.
         composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
         composeRule.onNodeWithText("Edit day").assertIsDisplayed()
@@ -220,7 +227,7 @@ class CalendarScreenTest : CalendarUiTestBase() {
         val uniform = heights.max()
         // Trailing rows may straddle the scroll fold; their cells report a
         // clipped (shorter or zero) height. Issue #56 raised the row height
-        // from 72 dp to 84 dp, so up to two rows can now sit at the fold:
+        // from 72 dp to 88 dp, so up to two rows can now sit at the fold:
         // allow two rows' worth of cells below the uniform height. Every
         // other cell must be exactly uniform, and no cell may be taller -
         // the bug this pins is rows growing with their content (issue #34).

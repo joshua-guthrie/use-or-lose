@@ -180,6 +180,10 @@ class CalendarVisualCaptureTest : CalendarUiTestBase() {
         setAppContent()
         waitForBalanceCard()
         composeRule.onNodeWithText("A \u22121.3").assertExists()
+        runCatching {
+            composeRule.onNodeWithTag("calendar_day_2026-01-24").performScrollTo()
+        }
+        composeRule.waitForIdle()
         capture("calendar-three-entries-system-light")
     }
 
@@ -192,6 +196,10 @@ class CalendarVisualCaptureTest : CalendarUiTestBase() {
         seedExtraTransaction("2026-01-24", "20260124-091", "annual", "used", 0.5)
         setAppContent()
         waitForBalanceCard()
+        runCatching {
+            composeRule.onNodeWithTag("calendar_day_2026-01-24").performScrollTo()
+        }
+        composeRule.waitForIdle()
         assertTileLineDisplayed("+1")
         capture("calendar-four-entries-system-light")
     }

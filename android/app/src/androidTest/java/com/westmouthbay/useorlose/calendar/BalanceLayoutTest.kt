@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.CoreRead
@@ -309,7 +310,10 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         setAppContent()
         waitForBalanceCard()
         // Issue #56: all three entries sit on their own tile lines and the
-        // "+N" overflow line is gone at exactly three.
+        // "+N" overflow line is gone at exactly three. With the 88 dp rows
+        // the fake's tall balance card can push January 24 near the scroll
+        // fold; scroll the cell into view when the grid scrolls.
+        scrollJanuary24IntoView()
         assertTileLineDisplayed("A +6.0")
         assertTileLineDisplayed("A +4.0")
         assertTileLineDisplayed("A +1.0")
@@ -327,6 +331,7 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         bridge.fourthEntry = true
         setAppContent()
         waitForBalanceCard()
+        scrollJanuary24IntoView()
         // Three lines plus "+1" for the fourth entry; the fourth line
         // itself stays hidden on the tile and tapping still opens the day
         // route with every entry.
@@ -340,5 +345,14 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("4.00 h earned").assertIsDisplayed()
         composeRule.onNodeWithText("1.00 h earned").assertIsDisplayed()
         composeRule.onNodeWithText("1.00 h used").assertIsDisplayed()
+    }
+
+    /** Bring the January 24 cell into view when the grid scrolls; a no-op
+     * when the grid still fills the space (the fill branch has no
+     * scrollable parent). */
+    private fun scrollJanuary24IntoView() {
+        runCatching {
+            composeRule.onNodeWithTag("calendar_day_2026-01-24").performScrollTo()
+        }
     }
 }

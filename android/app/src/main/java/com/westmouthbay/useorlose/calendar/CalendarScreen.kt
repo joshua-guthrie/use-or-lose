@@ -663,11 +663,12 @@ private fun GridWeekRow(
  * lines, and the "+N" overflow line (issue #56 raised the tile from two
  * lines to three). The day-number row is 20 sp tall with 1 dp of vertical
  * padding, the marker row is 9 dp, the tile and overflow lines are 13 sp
- * tall each: 22 + 9 + 3 x 13 + 13 = 83 dp, rounded up. The fill branch
- * derives its row height from the available space and is uniform by
- * construction; this constant also sets the fill-vs-scroll threshold.
+ * tall each, and the cell content keeps 4 dp of bottom clearance under
+ * the last line: 22 + 9 + 3 x 13 + 13 + 4 = 87 dp, rounded up. The fill
+ * branch derives its row height from the available space and is uniform
+ * by construction; this constant also sets the fill-vs-scroll threshold.
  */
-private val MIN_ROW_HEIGHT = 84.dp
+private val MIN_ROW_HEIGHT = 88.dp
 
 @Composable
 private fun WeekdayHeader(weekStart: DayOfWeek) {
@@ -734,7 +735,11 @@ private fun DayCell(
             .border(if (highlighted) 2.dp else 1.dp, borderColor, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = spoken }
-            .testTag("calendar_day_${day.date}"),
+            .testTag("calendar_day_${day.date}")
+            // Issue #56 polish: bottom clearance so the last line (the
+            // "+N" overflow on a four-entry day) never sits flush against
+            // the tile's bottom edge.
+            .padding(bottom = DAY_CELL_BOTTOM_PADDING),
         horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.Top,
     ) {
@@ -806,6 +811,13 @@ private val DAY_TILE_LINE_MIN_FONT_SIZE = 8.sp
  * 10 sp font with tight, legible spacing so three entries fit the tile.
  */
 private val DAY_TILE_LINE_HEIGHT = 13.sp
+
+/**
+ * The bottom padding of the day-cell content column (issue #56 polish):
+ * keeps the last line — the "+N" overflow on a four-entry day — clear of
+ * the tile's bottom edge. [MIN_ROW_HEIGHT] accounts for it.
+ */
+private val DAY_CELL_BOTTOM_PADDING = 4.dp
 
 /**
  * One leave-entry line inside a day tile. The line is measured before it
