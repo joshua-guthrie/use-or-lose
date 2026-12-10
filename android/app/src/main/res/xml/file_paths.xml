@@ -3,9 +3,6 @@
     <cache-path
         name="share"
         path="share/" />
-    <cache-path
-        name="backup"
-        path="backup/" />
     <cache-path name="leave-year-share" path="leave-year-share/" />
     <cache-path
         name="report-share"
