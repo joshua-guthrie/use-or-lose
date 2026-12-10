@@ -141,6 +141,31 @@ class MonthReportShareTest : CalendarUiTestBase() {
     }
 
     @Test
+    fun monthReportShowsYearPayPeriodNumbers() {
+        // Issue #58: the card heading shows the pay period of the year
+        // (the ledger's pay_period_number), not its position inside the
+        // selected month. February's periods are PP3 and PP4, which used
+        // to render as "Period 1" and "Period 2".
+        setAppContent()
+        openMonthReport()
+        dismissAnrDialogs()
+        composeRule.onNodeWithTag("month_report_month").performClick()
+        // This host's emulator opens the dropdown slowly; allow it more
+        // time than the other switch test before giving up.
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("February").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("February").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Pay period 3").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Pay period 3").assertIsDisplayed()
+        composeRule.onNodeWithText("Pay period 4").performScrollTo().assertIsDisplayed()
+        // Window evidence for the visual review of the corrected headings.
+        capture("issue58-month-report-february-periods")
+    }
+
+    @Test
     fun zMonthReportSharePngWritesTheSharedRendererBytes() {
         setAppContent()
         openMonthReport()

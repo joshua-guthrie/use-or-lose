@@ -126,9 +126,12 @@ class MonthReportViewModel(
     }
 
     /**
-     * The months that intersect the leave year, read from the year's ledger
-     * bounds (leave_year_start..leave_year_end). Falls back to the whole year
-     * if the ledger is missing.
+     * The months of [year] that intersect the leave year, read from the
+     * year's ledger bounds (leave_year_start..leave_year_end). A leave year
+     * normally spans two calendar years (issue #58 found the selector stuck
+     * on January because the old code compared month numbers only), so the
+     * bounds' years pick the in-year first and last month. Falls back to
+     * the whole year if the ledger is missing.
      */
     private fun monthsIntersectingYear(files: Map<String, String>, year: Int): List<Int> {
         val raw = files["leave_years/$year.json"] ?: return (1..12).toList()
@@ -138,7 +141,9 @@ class MonthReportViewModel(
         if (start == null || end == null) {
             return (1..12).toList()
         }
-        return (start.monthValue..end.monthValue).toList()
+        val first = if (start.year == year) start.monthValue else 1
+        val last = if (end.year == year) end.monthValue else 12
+        return (first..last).toList()
     }
 
     /** Renders the shared artifact and hands the Sharesheet intent to the UI. */
