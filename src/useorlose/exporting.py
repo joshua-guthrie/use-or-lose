@@ -1,6 +1,7 @@
 """Guarded, private staging for user-requested report exports."""
 
 import os
+import subprocess
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -51,6 +52,20 @@ def export_file(path: Path | str, data_dir: Path | str | None = None, *, overwri
         else:
             # Atomic create-only publication; a concurrent creator wins safely.
             os.link(temporary, destination)
+
+
+def print_file_to_os(path: Path) -> None:
+    """Hand a generated file to the operating system's print queue.
+
+    No Qt rasterization: the OS spooler prints the exact bytes we generated.
+    """
+    if os.name == "nt":
+        os.startfile(str(path), "print")
+        return
+    try:
+        subprocess.run(["lp", str(path)], check=True, capture_output=True)
+    except FileNotFoundError:
+        subprocess.run(["lpr", str(path)], check=True, capture_output=True)
 
 
 def render_print_job(printer, render, data_dir=None, *, export_target=None) -> None:

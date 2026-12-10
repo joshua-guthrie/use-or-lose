@@ -1,17 +1,14 @@
-"""Create sortable analytics tables and Qt-rendered chart graphics."""
+"""Create sortable analytics tables and shared-renderer chart graphics."""
 
 from __future__ import annotations
 
-from datetime import date, timedelta
-from math import ceil
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QPainter, QPen, QPixmap, QResizeEvent
-from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import (
-    QDialog,
     QFileDialog,
     QHeaderView,
     QLabel,
@@ -25,7 +22,8 @@ from PySide6.QtWidgets import (
 )
 
 from useorlose.chart_style import BACKGROUND, BLUE, BORDER, GRID_MAJOR, RED, TEXT
-from useorlose.exporting import export_file, render_print_job
+from useorlose.exporting import export_file, print_file_to_os
+from useorlose.render.analytics import render_cumulative_png, render_heatmap_png, render_horizontal_bars_png
 
 SERIES_COLORS = [BLUE, "#82A9D1", RED, "#D99694", "#8064A2", "#4BACC6"]
 WIDTH = 1610
@@ -115,6 +113,13 @@ def _display(value: Any) -> str:
     if isinstance(value, float):
         return f"{value:.2f}".rstrip("0").rstrip(".")
     return str(value)
+
+
+def pixmap_from_png(data: bytes) -> QPixmap:
+    """Load shared-renderer PNG bytes into a QPixmap for display."""
+    pixmap = QPixmap()
+    pixmap.loadFromData(data)
+    return pixmap
 
 
 def table_widget(rows: list[dict[str, Any]], columns: list[tuple[str, str]]) -> QTableWidget:
@@ -268,6 +273,18 @@ def render_bar_chart(
     return pixmap
 
 
+def render_horizontal_bar_chart_bytes(
+    title: str,
+    rows: list[dict[str, Any]],
+    label_key: str,
+    series: list[tuple[str, str]],
+    *,
+    height: int = HORIZONTAL_HEIGHT,
+) -> bytes:
+    """Render grouped horizontal bars into shared-renderer PNG bytes."""
+    return render_horizontal_bars_png(title, rows, label_key, series, height=height)
+
+
 def render_horizontal_bar_chart(
     title: str,
     rows: list[dict[str, Any]],
@@ -276,261 +293,28 @@ def render_horizontal_bar_chart(
     *,
     height: int = HORIZONTAL_HEIGHT,
 ) -> QPixmap:
-    """Render grouped horizontal bars into an export-quality Qt pixmap."""
-    pixmap = QPixmap(WIDTH, height)
-    pixmap.fill(QColor(BACKGROUND))
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    try:
-        painter.setPen(QColor(TEXT))
-        title_font = QFont(painter.font())
-        title_font.setPointSize(24)
-        title_font.setBold(True)
-        painter.setFont(title_font)
-        painter.drawText(60, 30, WIDTH - 120, 55, Qt.AlignCenter, title)
+    """Render grouped horizontal bars into a full-quality chart image."""
+    return pixmap_from_png(render_horizontal_bar_chart_bytes(title, rows, label_key, series, height=height))
 
-        body_font = QFont(painter.font())
-        body_font.setPointSize(AXIS_FONT_SIZE)
-        body_font.setBold(False)
-        painter.setFont(body_font)
 
-        left, top, right, bottom = 190, 145, WIDTH - 65, height - 80
-        values = [float(row.get(key) or 0) for row in rows for key, _label in series]
-        minimum = min([0.0, *values])
-        maximum = max([0.0, *values])
-        if abs(maximum - minimum) < 1e-9:
-            maximum = 1.0
-        padding = (maximum - minimum) * 0.08
-        minimum -= padding if minimum < 0 else 0
-        maximum += padding
-        painter.setPen(QPen(QColor(GRID_MAJOR), 1))
-        for tick in range(6):
-            x = left + (right - left) * tick / 5
-            painter.drawLine(int(x), top, int(x), bottom)
-            painter.setPen(QColor(TEXT))
-            tick_value = minimum + (maximum - minimum) * tick / 5
-            painter.drawText(int(x) - 40, bottom + 8, 80, 24, Qt.AlignHCenter | Qt.AlignTop, _display(tick_value))
-            painter.setPen(QPen(QColor(GRID_MAJOR), 1))
-
-        zero_x = left + (0 - minimum) / (maximum - minimum) * (right - left)
-        painter.setPen(QPen(QColor(BORDER), 2))
-        painter.drawLine(int(zero_x), top, int(zero_x), bottom)
-
-        row_height = (bottom - top) / max(1, len(rows))
-        bar_height = max(3.0, min(22.0, row_height * 0.72 / max(1, len(series))))
-        for row_index, row in enumerate(rows):
-            center_y = top + row_height * (row_index + 0.5)
-            painter.setPen(QColor(TEXT))
-            painter.drawText(
-                10,
-                int(center_y - row_height / 2),
-                left - 25,
-                int(row_height),
-                Qt.AlignRight | Qt.AlignVCenter,
-                str(row.get(label_key, "")),
-            )
-            for series_index, (key, _label) in enumerate(series):
-                value = float(row.get(key) or 0)
-                y = center_y + (series_index - (len(series) - 1) / 2) * bar_height - bar_height / 2
-                value_x = left + (value - minimum) / (maximum - minimum) * (right - left)
-                bar_left = min(zero_x, value_x)
-                width = max(1, int(abs(value_x - zero_x)))
-                painter.fillRect(
-                    int(bar_left),
-                    int(y),
-                    width,
-                    max(1, int(bar_height - 2)),
-                    QColor(SERIES_COLORS[series_index % len(SERIES_COLORS)]),
-                )
-                if abs(value) > 1e-9:
-                    painter.setPen(QColor(TEXT))
-                    label_x = int(value_x) + 5 if value >= 0 else int(value_x) - 80
-                    alignment = Qt.AlignLeft if value >= 0 else Qt.AlignRight
-                    painter.drawText(
-                        label_x, int(y) - 2, 75, int(bar_height + 4), alignment | Qt.AlignVCenter, _display(value)
-                    )
-
-        legend_x = left
-        for series_index, (_key, label) in enumerate(series):
-            painter.fillRect(legend_x, 103, 22, 16, QColor(SERIES_COLORS[series_index % len(SERIES_COLORS)]))
-            painter.setPen(QColor(TEXT))
-            painter.drawText(legend_x + 29, 96, 210, 30, Qt.AlignLeft | Qt.AlignVCenter, label)
-            legend_x += 245
-        painter.setPen(QPen(QColor(BORDER), 2))
-        painter.drawRect(left, top, right - left, bottom - top)
-    finally:
-        painter.end()
-    return pixmap
+def render_heatmap_bytes(title: str, rows: list[dict[str, Any]]) -> bytes:
+    """Render daily leave totals as shared-renderer year-heatmap bytes."""
+    return render_heatmap_png(title, rows, view="year")
 
 
 def render_heatmap(title: str, rows: list[dict[str, Any]]) -> QPixmap:
     """Render daily leave totals as a week-column calendar heatmap."""
-    parsed = [(date.fromisoformat(str(row["date"])), row) for row in rows]
-    if parsed:
-        first = parsed[0][0]
-        grid_start = first - timedelta(days=first.weekday())
-        last = parsed[-1][0]
-        weeks = ((last - grid_start).days // 7) + 1
-        left, top, right = 120, 125, WIDTH - 55
-        cell = min(24, max(10, int((right - left) / weeks)))
-        height = top + 7 * cell + 30
-    else:
-        grid_start = date.today()
-        left, top, right, cell, height = 120, 125, WIDTH - 55, 20, 340
+    return pixmap_from_png(render_heatmap_bytes(title, rows))
 
-    pixmap = QPixmap(WIDTH, height)
-    pixmap.fill(QColor(BACKGROUND))
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    try:
-        painter.setPen(QColor(TEXT))
-        title_font = QFont(painter.font())
-        title_font.setPointSize(24)
-        title_font.setBold(True)
-        painter.setFont(title_font)
-        painter.drawText(60, 30, WIDTH - 120, 55, Qt.AlignCenter, title)
-        if not rows:
-            painter.drawText(0, 0, WIDTH, height, Qt.AlignCenter, "No heatmap data")
-            return pixmap
 
-        maximum = max(float(row.get("full_day_total") or 0) for _day, row in parsed) or 1.0
-
-        normal_font = QFont(painter.font())
-        normal_font.setPointSize(9)
-        painter.setFont(normal_font)
-        for weekday_index, weekday in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
-            painter.setPen(QColor(TEXT))
-            painter.drawText(25, top + weekday_index * cell, 80, cell, Qt.AlignRight | Qt.AlignVCenter, weekday)
-
-        last_month = None
-        for day, row in parsed:
-            week = (day - grid_start).days // 7
-            weekday = day.weekday()
-            x, y = left + week * cell, top + weekday * cell
-            value = float(row.get("full_day_total") or 0)
-            if value <= 0:
-                color = QColor(BACKGROUND)
-            else:
-                color = QColor(BLUE)
-                color.setAlphaF(0.2 + 0.8 * min(1.0, value / maximum))
-            painter.fillRect(x, y, cell - 2, cell - 2, color)
-            future = float(row.get("future_scheduled") or 0) > 0
-            painter.setPen(QPen(QColor(RED if future else BORDER), 2 if future else 1))
-            painter.drawRect(x, y, cell - 2, cell - 2)
-            if future:
-                painter.setPen(QColor(RED))
-                painter.drawText(x, y, cell - 2, cell - 2, Qt.AlignCenter, "F")
-            month_key = day.strftime("%Y-%m")
-            if month_key != last_month and day.day <= 7:
-                painter.setPen(QColor(TEXT))
-                painter.drawText(x, top - 26, 100, 20, Qt.AlignLeft, day.strftime("%b %Y"))
-                last_month = month_key
-
-    finally:
-        painter.end()
-    return pixmap
+def render_monthly_heatmap_bytes(title: str, rows: list[dict[str, Any]]) -> bytes:
+    """Render the leave year as shared-renderer monthly-calendar heatmap bytes."""
+    return render_heatmap_png(title, rows, view="month")
 
 
 def render_monthly_heatmap(title: str, rows: list[dict[str, Any]]) -> QPixmap:
     """Render the leave year as separate monthly calendar heatmaps."""
-    parsed = sorted(((date.fromisoformat(str(row["date"])), row) for row in rows), key=lambda item: item[0])
-    months: dict[tuple[int, int], dict[date, dict[str, Any]]] = {}
-    for day, row in parsed:
-        months.setdefault((day.year, day.month), {})[day] = row
-    month_order = sorted(months)
-
-    columns = 4
-    grid_rows = max(1, ceil(len(month_order) / columns)) if month_order else 1
-    left, top, right = 60, 120, WIDTH - 60
-    gap_x, gap_y = 40, 46
-    slot_width = (right - left - (columns - 1) * gap_x) / columns
-    cell = max(16, int((slot_width - 26) / 7))
-    month_width = cell * 7
-    month_title_height = 34
-    weekday_height = 22
-    month_height = month_title_height + weekday_height + 6 * cell
-    height = top + grid_rows * month_height + max(0, grid_rows - 1) * gap_y + 50
-
-    pixmap = QPixmap(WIDTH, height)
-    pixmap.fill(QColor(BACKGROUND))
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    try:
-        painter.setPen(QColor(TEXT))
-        title_font = QFont(painter.font())
-        title_font.setPointSize(24)
-        title_font.setBold(True)
-        painter.setFont(title_font)
-        painter.drawText(60, 30, WIDTH - 120, 55, Qt.AlignCenter, title)
-        if not month_order:
-            painter.drawText(0, 0, WIDTH, height, Qt.AlignCenter, "No heatmap data")
-            return pixmap
-
-        maximum = max(float(row.get("full_day_total") or 0) for _day, row in parsed) or 1.0
-        month_font = QFont(painter.font())
-        month_font.setPointSize(15)
-        month_font.setBold(True)
-        weekday_font = QFont(painter.font())
-        weekday_font.setPointSize(9)
-        day_font = QFont(painter.font())
-        day_font.setPointSize(8)
-
-        for index, (year, month) in enumerate(month_order):
-            column, row_index = index % columns, index // columns
-            block_x = left + column * (slot_width + gap_x) + (slot_width - month_width) / 2
-            block_y = top + row_index * (month_height + gap_y)
-            month_start = date(year, month, 1)
-            month_end = date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)
-            grid_start = month_start - timedelta(days=month_start.weekday())
-
-            painter.setFont(month_font)
-            painter.setPen(QColor(TEXT))
-            painter.drawText(
-                int(block_x),
-                int(block_y),
-                int(month_width),
-                28,
-                Qt.AlignLeft | Qt.AlignVCenter,
-                month_start.strftime("%B %Y"),
-            )
-            painter.setFont(weekday_font)
-            for weekday_index, weekday in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
-                painter.drawText(
-                    int(block_x + weekday_index * cell),
-                    int(block_y + month_title_height - 2),
-                    cell,
-                    weekday_height,
-                    Qt.AlignCenter,
-                    weekday,
-                )
-
-            day_rows = months[(year, month)]
-            painter.setFont(day_font)
-            for day_in_month in range(1, month_end.day + 1):
-                day = date(year, month, day_in_month)
-                data = day_rows.get(day, {})
-                week = (day - grid_start).days // 7
-                x = int(block_x + day.weekday() * cell)
-                y = int(block_y + month_title_height + weekday_height + week * cell)
-                value = float(data.get("full_day_total") or 0)
-                if value <= 0:
-                    color = QColor(BACKGROUND)
-                else:
-                    color = QColor(BLUE)
-                    color.setAlphaF(0.2 + 0.8 * min(1.0, value / maximum))
-                painter.fillRect(x, y, cell - 2, cell - 2, color)
-                future = float(data.get("future_scheduled") or 0) > 0
-                painter.setPen(QPen(QColor(RED if future else BORDER), 2 if future else 1))
-                painter.drawRect(x, y, cell - 2, cell - 2)
-                dark = value > 0 and value / maximum > 0.55
-                painter.setPen(QColor(BACKGROUND if dark else TEXT))
-                painter.drawText(x + 3, y + 1, cell - 8, 15, Qt.AlignLeft | Qt.AlignTop, str(day_in_month))
-                if future:
-                    painter.setPen(QColor(BACKGROUND if dark else RED))
-                    painter.drawText(x, y, cell - 4, cell - 4, Qt.AlignRight | Qt.AlignBottom, "F")
-    finally:
-        painter.end()
-    return pixmap
+    return pixmap_from_png(render_monthly_heatmap_bytes(title, rows))
 
 
 def render_planning_chart(
@@ -668,73 +452,15 @@ def render_planning_chart(
     return pixmap
 
 
+def render_cumulative_usage_bytes(result) -> bytes:
+    """Render the exact cumulative used-hours curve as shared-renderer bytes."""
+    title = "Cumulative Usage — " + ", ".join(result.parameters.categories)
+    return render_cumulative_png(title, result.summary, result.points)
+
+
 def render_cumulative_usage(result) -> QPixmap:
     """Draw the exact cumulative used-hours curve for one leave year."""
-    title = "Cumulative Usage — " + ", ".join(result.parameters.categories)
-    pixmap = QPixmap(WIDTH, HEIGHT)
-    pixmap.fill(QColor(BACKGROUND))
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    rows = result.points
-    height, top = HEIGHT, 150
-    try:
-        font = QFont(painter.font())
-        font.setPointSize(21)
-        font.setBold(True)
-        painter.setFont(font)
-        painter.setPen(QColor(TEXT))
-        painter.drawText(
-            40, 15, WIDTH - 80, 45, Qt.AlignCenter, QFontMetrics(font).elidedText(title, Qt.ElideRight, WIDTH - 90)
-        )
-        font.setPointSize(13)
-        font.setBold(False)
-        painter.setFont(font)
-        painter.drawText(
-            35,
-            65,
-            WIDTH - 70,
-            35,
-            Qt.AlignCenter,
-            f"{result.summary['start']} through {result.summary['end']} | Hours",
-        )
-        left, right, bottom = 100, WIDTH - 45, height - 60
-        values = [row["hours"] for row in rows if row.get("hours") is not None]
-        maximum = max([1, *values]) * 1.08
-
-        def x(index):
-            return left + (right - left) * index / max(1, len(rows) - 1)
-
-        def y(value):
-            return bottom - value / maximum * (bottom - top)
-
-        for tick in range(6):
-            value = maximum * tick / 5
-            painter.setPen(QPen(QColor(GRID_MAJOR), 1))
-            painter.drawLine(QPointF(left, y(value)), QPointF(right, y(value)))
-            painter.setPen(QColor(TEXT))
-            painter.drawText(5, round(y(value)) - 13, 80, 26, Qt.AlignRight | Qt.AlignVCenter, _display(value))
-        painter.setPen(QPen(QColor(BORDER), 2))
-        painter.drawRect(left, top, right - left, bottom - top)
-        for index in sorted({round(i * max(0, len(rows) - 1) / 5) for i in range(6)}):
-            painter.drawText(round(x(index)) - 85, bottom + 10, 170, 28, Qt.AlignCenter, rows[index]["date"])
-        painter.setPen(QPen(QColor(BLUE), 4, Qt.SolidLine))
-        painter.drawLine(100, 118, 142, 118)
-        painter.drawText(152, 104, 420, 28, Qt.AlignLeft | Qt.AlignVCenter, "Cumulative used hours")
-        previous = None
-        for index, row in enumerate(rows):
-            value = row.get("hours")
-            if value is None:
-                previous = None
-                continue
-            current = QPointF(x(index), y(value))
-            if previous is not None:
-                painter.drawLine(previous, current)
-            else:
-                painter.drawEllipse(current, 2, 2)
-            previous = current
-    finally:
-        painter.end()
-    return pixmap
+    return pixmap_from_png(render_cumulative_usage_bytes(result))
 
 
 class ChartPreviewWindow(QMainWindow):
@@ -775,9 +501,12 @@ class AnalyticsChartWindow(ChartPreviewWindow):
         default_folder: str = "",
         base_name: str = "useorlose-analytics",
         export_target=None,
+        *,
+        png_bytes: bytes | None = None,
     ) -> None:
         super().__init__(title, pixmap, rows, columns)
         self._pixmap = pixmap
+        self._png_bytes = png_bytes
         self._default_folder = Path(default_folder).expanduser() if default_folder else Path()
         self._base_name = base_name
         self._export_target = export_target
@@ -785,7 +514,6 @@ class AnalyticsChartWindow(ChartPreviewWindow):
         file_menu = self.menuBar().addMenu("File")
         for label, callback in (
             ("Save Graphic as PNG...", self.save_png),
-            ("Save Graphic as PDF...", self.save_pdf),
             ("Print...", self.print_chart),
         ):
             action = QAction(label, self)
@@ -804,51 +532,29 @@ class AnalyticsChartWindow(ChartPreviewWindow):
         path, _filter = QFileDialog.getSaveFileName(
             self, "Save Graphic as PNG", self._default_path("png"), "PNG files (*.png)"
         )
-        if path:
-            try:
-                with self._export_target(path) if self._export_target else export_file(path) as destination:
-                    if not self._pixmap.save(str(destination), "PNG"):
-                        raise OSError(f"Could not save PNG to {path}.")
-            except (OSError, ValueError) as exc:
-                QMessageBox.warning(self, "Save Graphic", str(exc))
-
-    def save_pdf(self) -> None:
-        path, _filter = QFileDialog.getSaveFileName(
-            self, "Save Graphic as PDF", self._default_path("pdf"), "PDF files (*.pdf)"
-        )
         if not path:
+            return
+        data = self._png_bytes
+        if data is None:
+            QMessageBox.warning(self, "Save Graphic", "This chart has no shared renderer output to save.")
             return
         try:
             with self._export_target(path) if self._export_target else export_file(path) as destination:
-                printer = QPrinter(QPrinter.HighResolution)
-                printer.setOutputFormat(QPrinter.PdfFormat)
-                printer.setOutputFileName(str(destination))
-                try:
-                    self._print_document(printer)
-                finally:
-                    del printer
+                destination.write_bytes(data)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Save Graphic", str(exc))
 
     def print_chart(self) -> None:
-        printer = QPrinter(QPrinter.HighResolution)
-        dialog = QPrintDialog(printer, self)
-        if dialog.exec() == QDialog.Accepted:
-            try:
-                render_print_job(printer, self._print_document, export_target=self._export_target)
-            except (OSError, ValueError) as exc:
-                QMessageBox.warning(self, "Print Graphic", str(exc))
-
-    def _print_document(self, printer: QPrinter) -> None:
-        painter = QPainter(printer)
+        data = self._png_bytes
+        if data is None:
+            QMessageBox.warning(self, "Print Graphic", "This chart has no shared renderer output to print.")
+            return
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as handle:
+            handle.write(data)
+            path = Path(handle.name)
         try:
-            target = printer.pageLayout().paintRectPixels(printer.resolution())
-            painter.fillRect(target, QColor(BACKGROUND))
-            scaled = self._pixmap.scaled(target.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            painter.drawPixmap(
-                target.x() + max(0, (target.width() - scaled.width()) // 2),
-                target.y() + max(0, (target.height() - scaled.height()) // 2),
-                scaled,
-            )
+            print_file_to_os(path)
+        except OSError as exc:
+            QMessageBox.warning(self, "Print Graphic", f"Could not send the chart to the printer: {exc}")
         finally:
-            painter.end()
+            path.unlink(missing_ok=True)

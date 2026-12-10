@@ -165,6 +165,16 @@ def test_calendar_pdf_is_us_letter_landscape_and_deterministic():
     assert pdf.rstrip().endswith(b"%%EOF")
 
 
+def test_calendar_pdf_renders_trailing_january_under_the_calendar_year():
+    files = _calendar()
+    # The calendar-2026 leave year runs 2026-01-11 .. 2027-01-09, so January
+    # 2027 is its trailing month: the displayed year must be 2027, not the
+    # leave-year number 2026.
+    pdf = render_calendar_pdf(files, 2026, 1, local_date="2027-01-05", calendar_year=2027)
+    assert b"January 2027" in pdf
+    assert b"January 2026" not in pdf
+
+
 def test_month_png_dimensions():
     files = _calendar()
     result = build_report(

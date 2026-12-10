@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import calendar
 import html
-import os
 import subprocess
 import tempfile
 import webbrowser
@@ -51,7 +50,7 @@ from PySide6.QtWidgets import (
 
 from useorlose.config import get_default_data_dir
 from useorlose.default_store import Selection, select_store
-from useorlose.exporting import export_file
+from useorlose.exporting import export_file, print_file_to_os
 from useorlose.importing import MERGE_CONFLICT_CODES
 from useorlose.payperiods import calculate_pay_date
 from useorlose.project_info import OFFICIAL_PROJECT_URL, OFFICIAL_USER_MANUAL_URL
@@ -141,13 +140,7 @@ def _print_file_to_os(path: Path) -> None:
 
     No Qt rasterization: the OS spooler prints the exact bytes we generated.
     """
-    if os.name == "nt":
-        os.startfile(str(path), "print")
-        return
-    try:
-        subprocess.run(["lp", str(path)], check=True, capture_output=True)
-    except FileNotFoundError:
-        subprocess.run(["lpr", str(path)], check=True, capture_output=True)
+    print_file_to_os(path)
 
 
 @dataclass
@@ -2698,6 +2691,7 @@ class MainWindow(QMainWindow):
             self.month,
             local_date=self.today.isoformat(),
             first_weekday=first_weekday,
+            calendar_year=self.year,
         )
 
     def print_preview(self) -> None:

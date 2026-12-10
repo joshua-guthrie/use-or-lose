@@ -51,6 +51,7 @@ class ReportRequest:
     family: str
     year: int | None = None
     month: int | None = None
+    calendar_year: int | None = None
     cutoff: str | None = None
     category: str | None = None
     categories: tuple[str, ...] | None = None
@@ -343,7 +344,10 @@ def _month_view(files: Mapping[str, Any], request: ReportRequest, local_date: st
         raise ReadApiError("INVALID_REQUEST", "year", "month requires an integer year.")
     if not isinstance(request.month, int) or isinstance(request.month, bool):
         raise ReadApiError("INVALID_REQUEST", "month", "month requires an integer month.")
-    return month_view(files, {"year": request.year, "month": request.month}, local_date=local_date)
+    request_payload: dict[str, Any] = {"year": request.year, "month": request.month}
+    if isinstance(request.calendar_year, int) and not isinstance(request.calendar_year, bool):
+        request_payload["calendar_year"] = request.calendar_year
+    return month_view(files, request_payload, local_date=local_date)
 
 
 def _month_result(files: Mapping[str, Any], request: ReportRequest, local_date: str) -> MonthResult:

@@ -51,6 +51,19 @@ def test_calendar_pdf_bytes_are_the_shared_renderer_output(monkeypatch):
     assert data.rstrip().endswith(b"%%EOF")
 
 
+def test_calendar_pdf_bytes_use_the_display_calendar_year(monkeypatch):
+    window = _window_with_fixture(monkeypatch)
+    # The calendar-2026 leave year runs into January 2027; viewing January 2027
+    # must render the calendar-year month, not the leave year's January 2026.
+    window.year = 2027
+    window.month = 1
+    window.display_ledger_year = 2026
+    window.today = date(2027, 1, 5)
+    data = window._calendar_pdf_bytes()
+    assert b"January 2027" in data
+    assert b"January 2026" not in data
+
+
 def test_save_pdf_writes_shared_renderer_bytes(monkeypatch, tmp_path):
     window = _window_with_fixture(monkeypatch)
     output = tmp_path / "month.pdf"

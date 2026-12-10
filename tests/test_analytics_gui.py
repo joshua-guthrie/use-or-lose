@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontMetrics
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton
 
 from test_analytics import seasonal_payload, seasonal_tx
 from useorlose_analytics.analytics import analyze_leave_year
@@ -426,6 +426,18 @@ def test_seasonality_popup_and_image_use_exact_selection(qtbot, tmp_path):
     png = tmp_path / "selected.png"
     assert chart._pixmap.save(str(png))
     assert png.stat().st_size > 1000
+
+
+def test_seasonality_popup_save_png_writes_shared_renderer_bytes(qtbot, tmp_path, monkeypatch):
+    window = _seasonality_window(qtbot)
+    window.open_chart()
+    chart = window._chart_windows[-1]
+    assert chart._png_bytes is not None
+    output = tmp_path / "selected.png"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(output), "PNG files (*.png)"))
+    chart.save_png()
+    assert output.read_bytes() == chart._png_bytes
+    assert output.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
 
 def test_seasonality_loaded_from_readonly_exact_datastore_never_writes(qtbot, tmp_path, monkeypatch):
