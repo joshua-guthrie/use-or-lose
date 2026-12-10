@@ -203,10 +203,9 @@ private fun ReportBody(result: MonthReportResult) {
                     stringResource(R.string.report_month_payday, period.payday?.let(::formatDay) ?: "—"),
                 )
                 for (category in period.close.keys.sorted()) {
-                    ReportRow(
-                        context,
-                        BalancePresentation.fullLabel(context, category),
-                        context.getString(
+                    PeriodCategoryRow(
+                        label = BalancePresentation.fullLabel(context, category),
+                        totals = context.getString(
                             R.string.report_month_period_totals,
                             BalancePresentation.formatHours(period.earned[category] ?: 0.0),
                             BalancePresentation.formatHours(period.used[category] ?: 0.0),
@@ -243,6 +242,34 @@ private fun ReportBody(result: MonthReportResult) {
 
 private fun monthName(context: android.content.Context, month: Int): String =
     java.time.Month.of(month).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+
+/**
+ * One leave category inside a period card: the full category label on its
+ * own line, with the earned/used/close totals beneath it. The shared
+ * label/value row cannot fit the long totals string on a portrait screen:
+ * the unweighted value claims its whole width, the weighted label falls to
+ * zero and stacks one letter per line under the metrics text (issue #32).
+ * Stacking the two lines keeps the label horizontal and the figures clear
+ * at any portrait width; each line wraps at word boundaries when needed.
+ */
+@Composable
+private fun PeriodCategoryRow(label: String, totals: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Text(
+            text = totals,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
 
 private val DAY_FORMAT = java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.getDefault())
 
