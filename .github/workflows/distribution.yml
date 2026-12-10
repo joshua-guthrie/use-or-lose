@@ -359,9 +359,15 @@ jobs:
             git push origin "$SOURCE_COMMIT:refs/tags/v$PACKAGE_VERSION"
           fi
           python installer/package.py check-release-tag --required --version "$PACKAGE_VERSION" --source "$SOURCE_COMMIT"
+          notes_file="docs/release-notes/${PACKAGE_VERSION}.md"
+          if [[ -f "$notes_file" ]]; then
+            notes_args=(--notes-file "$notes_file")
+          else
+            notes_args=(--notes "Desktop release of Use or Lose $PACKAGE_VERSION. Android artifacts are not part of this release.")
+          fi
           gh release create "v$PACKAGE_VERSION" \
             --title "Use or Lose $PACKAGE_VERSION" \
-            --notes "Desktop release of Use or Lose $PACKAGE_VERSION. Android artifacts are not part of this release." \
+            "${notes_args[@]}" \
             --verify-tag \
             "release/UseOrLose-Setup-$PACKAGE_VERSION-Windows-x64.exe" \
             "release/UseOrLose-Setup-$PACKAGE_VERSION-Windows-x64.exe.sha256" \
