@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cloud backup rules for Android 11 (API 30) and below. Android 12+
+     (API 31+) uses data_extraction_rules.xml instead. Issue #25: back up the
+     canonical store so Google can protect it, while excluding the transient
+     candidate staging area. Everything else in app-private storage stays out
+     of the backup. -->
+<full-backup-content>
+    <include domain="file" path="useorlose/" />
+    <exclude domain="file" path="useorlose/candidates/" />
+</full-backup-content>

@@ -6,6 +6,7 @@ import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.westmouthbay.useorlose.calendar.CalendarDisplaySettings
 import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StoreMigration
 import com.westmouthbay.useorlose.storage.StorePaths
 
 /**
@@ -32,6 +33,12 @@ class AppDependencies(
                 Python.start(AndroidPlatform(applicationContext))
             }
             val prefs = com.westmouthbay.useorlose.calendar.DisplayPrefsStore(applicationContext)
+            // Issue #25: move an existing no-backup store into the
+            // backup-eligible files directory before any coordinator opens it.
+            StoreMigration.migrate(
+                legacyRoot = StorePaths.legacyRoot(applicationContext),
+                newRoot = StorePaths.forContext(applicationContext),
+            )
             val store = processStore ?: StoreCoordinator(StorePaths.forContext(applicationContext)).also {
                 processStore = it
             }

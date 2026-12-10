@@ -150,7 +150,7 @@ class StoreCoordinator(
             io.syncDirectory(candidatesDir)
         }
         io.syncDirectory(generationsDir)
-        // The no-backup directory must also retain the root entry on first publication.
+        // The parent files directory must also retain the root entry on first publication.
         root.parentFile?.let(io::syncDirectory)
     }
 
