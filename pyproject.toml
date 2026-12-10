@@ -1,6 +1,6 @@
 [project]
 name = "use-or-lose"
-version = "1.1.1"
+version = "1.2.0"
 description = "Federal leave and time tracker"
 authors = [
   {name = "Joshua Guthrie"}

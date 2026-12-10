@@ -50,7 +50,7 @@ def test_every_application_uses_the_authoritative_project_version() -> None:
         useorlose_month_report_graphic,
     ]
 
-    assert declared_version == "1.1.1"
+    assert declared_version == "1.2.0"
     assert useorlose.__base_version__ == declared_version
     assert useorlose.__build_commit__ == ""
     assert {package.__version__ for package in packages} == {declared_version}
