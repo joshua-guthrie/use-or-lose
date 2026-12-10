@@ -14,6 +14,7 @@ import com.westmouthbay.useorlose.core.PayPeriodDetailResult
 import com.westmouthbay.useorlose.core.RenderedArtifact
 import com.westmouthbay.useorlose.core.ReportResultEnvelope
 import com.westmouthbay.useorlose.core.ReportsResult
+import com.westmouthbay.useorlose.core.TimeSource
 import com.westmouthbay.useorlose.core.ValidationResult
 import com.westmouthbay.useorlose.core.YearOverYearResult
 import com.westmouthbay.useorlose.core.YearOverYearRow
@@ -37,7 +38,8 @@ import java.time.LocalDate
 
 /**
  * T-REP-YOY-01 state pins: the seven approved comparison categories, the
- * request the screen's selectors map to, and the rule that the per-year
+ * request the screen's selectors map to, the entry default (always the
+ * injected clock's today, issue #57), and the rule that the per-year
  * clamping is the server's - the view model forwards month/day unchanged and
  * keeps each row's server-computed date.
  */
@@ -47,6 +49,16 @@ class YearOverYearViewModelTest {
     val tmp = TemporaryFolder()
 
     private val jan16 = LocalDate.parse("2026-01-16")
+
+    private fun newViewModel(
+        bridge: RecordingBridge,
+        today: String = "2026-01-16",
+    ): YearOverYearViewModel = YearOverYearViewModel(
+        bridge,
+        publishedStore(),
+        timeSource = TimeSource.fixed(today),
+        providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+    )
 
     private class RecordingBridge : CoreRead {
         var lastMonth: Int? = null
@@ -205,7 +217,7 @@ class YearOverYearViewModelTest {
     }
 
     @Test
-    fun loadForwardsTheSelectorsUnchanged() = runBlocking {
+    fun selectForwardsTheSelectorsUnchanged() = runBlocking {
         val bridge = RecordingBridge()
         bridge.result = YearOverYearResult(
             month = 2,
@@ -213,8 +225,8 @@ class YearOverYearViewModelTest {
             category = "travel_comp",
             rows = listOf(YearOverYearRow(2024, LocalDate.parse("2024-02-29"), 19.0)),
         )
-        val vm = YearOverYearViewModel(bridge, publishedStore(), providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()))
-        vm.load(month = 2, day = 29, category = "travel_comp", localDate = jan16)
+        val vm = newViewModel(bridge)
+        vm.select(month = 2, day = 29, category = "travel_comp", localDate = jan16)
         vm.awaitIdle()
 
         assertEquals(2, bridge.lastMonth)
@@ -225,6 +237,39 @@ class YearOverYearViewModelTest {
         assertNull(state.error)
         assertNotNull(state.result)
         assertEquals("travel_comp", state.result?.category)
+    }
+
+    @Test
+    fun entryLoadDefaultsToTheInjectedClockToday() = runBlocking {
+        val bridge = RecordingBridge()
+        val vm = newViewModel(bridge, today = "2026-01-16")
+        // The navigation host still passes the old Feb 29 entry defaults;
+        // the screen's default is today's date (issue #57).
+        vm.load(month = 2, day = 29, category = "annual", localDate = jan16)
+        vm.awaitIdle()
+
+        assertEquals(1, bridge.lastMonth)
+        assertEquals(16, bridge.lastDay)
+        assertEquals("annual", bridge.lastCategory)
+        assertEquals(jan16, bridge.lastLocalDate)
+        assertNotNull(vm.state.value.result)
+    }
+
+    @Test
+    fun entryLoadAlwaysUsesTheClockTodayNotTheLegacyFebTwentyNine() = runBlocking {
+        val bridge = RecordingBridge()
+        val vm = newViewModel(bridge, today = "2026-12-31")
+        vm.load(month = 2, day = 29, category = "annual", localDate = jan16)
+        vm.awaitIdle()
+
+        assertEquals(12, bridge.lastMonth)
+        assertEquals(31, bridge.lastDay)
+    }
+
+    @Test
+    fun todayReturnsTheInjectedClockDate() {
+        assertEquals(jan16, newViewModel(RecordingBridge(), today = "2026-01-16").today())
+        assertEquals(LocalDate.parse("2026-12-31"), newViewModel(RecordingBridge(), today = "2026-12-31").today())
     }
 
     @Test
@@ -241,8 +286,8 @@ class YearOverYearViewModelTest {
                 YearOverYearRow(2025, LocalDate.parse("2025-02-28"), 28.0),
             ),
         )
-        val vm = YearOverYearViewModel(bridge, publishedStore(), providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()))
-        vm.load(month = 2, day = 29, category = "annual", localDate = jan16)
+        val vm = newViewModel(bridge)
+        vm.select(month = 2, day = 29, category = "annual", localDate = jan16)
         vm.awaitIdle()
 
         val rows = vm.state.value.result?.rows ?: emptyList()
@@ -259,8 +304,8 @@ class YearOverYearViewModelTest {
     fun aBridgeFailureSurfacesAsAnErrorWithoutAResult() = runBlocking {
         val bridge = RecordingBridge()
         bridge.failure = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read.")
-        val vm = YearOverYearViewModel(bridge, publishedStore(), providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()))
-        vm.load(month = 2, day = 29, category = "annual", localDate = jan16)
+        val vm = newViewModel(bridge)
+        vm.select(month = 2, day = 29, category = "annual", localDate = jan16)
         vm.awaitIdle()
 
         val state = vm.state.value

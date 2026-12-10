@@ -45,6 +45,8 @@ private val YOY_CATEGORIES = YOY_COMPARISON_CATEGORIES
 /**
  * The year-over-year comparison (I15, T-REP-YOY-01): pick the category and
  * the day of year; the rows show each stored year's clamped day and balance.
+ * The default day is always today's date (issue #57), read from the view
+ * model's injected clock.
  */
 @Composable
 fun YearOverYearScreen(
@@ -53,9 +55,10 @@ fun YearOverYearScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    val entryToday = remember { viewModel.today() }
     var category by remember { mutableStateOf("annual") }
-    var month by remember { mutableStateOf(2) }
-    var day by remember { mutableStateOf(29) }
+    var month by remember { mutableStateOf(entryToday.monthValue) }
+    var day by remember { mutableStateOf(entryToday.dayOfMonth) }
     var categoryMenu by remember { mutableStateOf(false) }
     var monthMenu by remember { mutableStateOf(false) }
     var dayMenu by remember { mutableStateOf(false) }
@@ -106,7 +109,7 @@ fun YearOverYearScreen(
                                     categoryMenu = false
                                     if (candidate != category) {
                                         category = candidate
-                                        viewModel.load(month, day, candidate, LocalDate.now())
+                                        viewModel.select(month, day, candidate, LocalDate.now())
                                     }
                                 },
                             )
@@ -126,7 +129,7 @@ fun YearOverYearScreen(
                                     monthMenu = false
                                     if (candidate != month) {
                                         month = candidate
-                                        viewModel.load(month, day, category, LocalDate.now())
+                                        viewModel.select(month, day, category, LocalDate.now())
                                     }
                                 },
                             )
@@ -146,7 +149,7 @@ fun YearOverYearScreen(
                                     dayMenu = false
                                     if (candidate != day) {
                                         day = candidate
-                                        viewModel.load(month, day, category, LocalDate.now())
+                                        viewModel.select(month, day, category, LocalDate.now())
                                     }
                                 },
                             )

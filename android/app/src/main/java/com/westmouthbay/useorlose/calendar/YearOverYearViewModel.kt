@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreError
+import com.westmouthbay.useorlose.core.TimeSource
 import com.westmouthbay.useorlose.core.YearOverYearResult
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.StoreCoordinator
@@ -47,11 +48,14 @@ data class YearOverYearUiState(
 /**
  * The year-over-year comparison (T-REP-YOY-01): one day of year across all
  * stored leave years. The same month/day clamps to each year's calendar
- * (Feb 29 becomes Feb 28 in common years).
+ * (Feb 29 becomes Feb 28 in common years). The screen's default comparison
+ * day is always the injected clock's today (issue #57); selector changes
+ * honor the picked month, day and category.
  */
 class YearOverYearViewModel(
     private val bridge: com.westmouthbay.useorlose.core.CoreRead,
     private val store: StoreCoordinator,
+    private val timeSource: TimeSource,
     private val providedScope: CoroutineScope? = null,
 ) : ViewModel() {
 
@@ -83,7 +87,27 @@ class YearOverYearViewModel(
         }
     }
 
+    /**
+     * The navigation host's entry call. The screen's default comparison day
+     * is always the injected clock's today (issue #57), so the entry
+     * selection is re-derived from [TimeSource] and the month/day values the
+     * host still passes (the old Feb 29 defaults) are ignored. Selector
+     * changes go through [select].
+     */
     fun load(month: Int, day: Int, category: String, localDate: LocalDate) {
+        val today = timeSource.today()
+        loadInternal(today.monthValue, today.dayOfMonth, category, localDate)
+    }
+
+    /** A selector change: honor the picked month, day and category. */
+    fun select(month: Int, day: Int, category: String, localDate: LocalDate) {
+        loadInternal(month, day, category, localDate)
+    }
+
+    /** The injected clock's today, the screen's default selector values. */
+    fun today(): LocalDate = timeSource.today()
+
+    private fun loadInternal(month: Int, day: Int, category: String, localDate: LocalDate) {
         _state.update { it.copy(loading = true, error = null) }
         launchWork {
             val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
@@ -115,6 +139,7 @@ class YearOverYearViewModel(
                 YearOverYearViewModel(
                     bridge = dependencies.bridge,
                     store = dependencies.store,
+                    timeSource = dependencies.timeSource,
                 )
             }
         }
