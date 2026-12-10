@@ -573,7 +573,7 @@ private fun MonthGrid(
                             .weight(1f)
                             // Issue #34: the weighted share sets only the
                             // maximum; without the fill the row still sizes
-                            // to its own content, which made a row with two
+                            // to its own content, which made a row with
                             // activity lines taller than an empty row.
                             .fillMaxHeight(),
                     )
@@ -659,12 +659,15 @@ private fun GridWeekRow(
 /**
  * The uniform height of every grid row in the scroll branch (issue #34).
  * It must fit the bounded worst-case cell: the day-number row, the extra
- * marker row (only when a day carries more than two markers), two tile
- * lines, and the "+N" overflow line. The fill branch derives its row
- * height from the available space and is uniform by construction; this
- * constant also sets the fill-vs-scroll threshold.
+ * marker row (only when a day carries more than two markers), three tile
+ * lines, and the "+N" overflow line (issue #56 raised the tile from two
+ * lines to three). The day-number row is 20 sp tall with 1 dp of vertical
+ * padding, the marker row is 9 dp, the tile and overflow lines are 13 sp
+ * tall each: 22 + 9 + 3 x 13 + 13 = 83 dp, rounded up. The fill branch
+ * derives its row height from the available space and is uniform by
+ * construction; this constant also sets the fill-vs-scroll threshold.
  */
-private val MIN_ROW_HEIGHT = 72.dp
+private val MIN_ROW_HEIGHT = 84.dp
 
 @Composable
 private fun WeekdayHeader(weekStart: DayOfWeek) {
@@ -738,7 +741,7 @@ private fun DayCell(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(horizontal = 4.dp, vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -771,16 +774,16 @@ private fun DayCell(
                 }
             }
         }
-        lines.take(2).forEach { line ->
+        lines.take(3).forEach { line ->
             DayTileLine(
                 text = line,
                 modifier = Modifier.padding(horizontal = 2.dp),
             )
         }
-        if (lines.size > 2) {
+        if (lines.size > 3) {
             Text(
-                text = "+${lines.size - 2}",
-                style = MaterialTheme.typography.labelSmall,
+                text = "+${lines.size - 3}",
+                style = MaterialTheme.typography.labelSmall.copy(lineHeight = DAY_TILE_LINE_HEIGHT),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
@@ -797,6 +800,14 @@ private val DAY_TILE_LINE_FONT_SIZE = 10.sp
 private val DAY_TILE_LINE_MIN_FONT_SIZE = 8.sp
 
 /**
+ * The line height shared by the tile lines and the "+N" overflow line.
+ * Issue #56: the default small-label line height (16 sp) put roughly a
+ * third of a line of empty space between entries; 13 sp keeps the same
+ * 10 sp font with tight, legible spacing so three entries fit the tile.
+ */
+private val DAY_TILE_LINE_HEIGHT = 13.sp
+
+/**
  * One leave-entry line inside a day tile. The line is measured before it
  * draws: it starts at [DAY_TILE_LINE_FONT_SIZE] and steps down half a
  * point until it fits the cell width, so the abbreviation and the hours
@@ -811,6 +822,7 @@ private fun DayTileLine(
     modifier: Modifier = Modifier,
 ) {
     val baseStyle = MaterialTheme.typography.labelSmall
+        .copy(lineHeight = DAY_TILE_LINE_HEIGHT)
     val textMeasurer = rememberTextMeasurer()
     BoxWithConstraints(modifier = modifier) {
         val maxWidth = constraints.maxWidth

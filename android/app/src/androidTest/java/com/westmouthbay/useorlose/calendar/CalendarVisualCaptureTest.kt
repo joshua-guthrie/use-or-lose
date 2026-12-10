@@ -143,6 +143,32 @@ class CalendarVisualCaptureTest : CalendarUiTestBase() {
         capture("calendar-main-dark")
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun captureCalendarThreeEntriesLight() {
+        // Issue #56: January 24 with the two accruals plus a seeded third
+        // entry renders all three tile lines.
+        seedExtraTransaction("2026-01-24", "20260124-090", "annual", "used", 1.25)
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithText("A \u22121.3").assertExists()
+        capture("calendar-three-entries")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun captureCalendarThreeEntriesDark() {
+        seedExtraTransaction("2026-01-24", "20260124-090", "annual", "used", 1.25)
+        composeRule.setContent {
+            UseOrLoseTheme(darkTheme = true) {
+                UseOrLoseApp(dependencies)
+            }
+        }
+        waitForBalanceCard()
+        composeRule.onNodeWithText("A \u22121.3").assertExists()
+        capture("calendar-three-entries-dark")
+    }
+
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
     @Test
     fun captureCalendarMainLargeText() {

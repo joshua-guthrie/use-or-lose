@@ -140,6 +140,66 @@ class CalendarScreenTest : CalendarUiTestBase() {
         assertUniformDayCellHeights()
     }
 
+    @Test
+    fun dayWithThreeEntriesShowsAllThreeTileLinesWithoutOverflowOrClipping() {
+        // Issue #56: January 24 already carries the two pay-period accruals;
+        // seed a third manual row as a test-only store generation so the
+        // pinned fixture files stay untouched.
+        seedExtraTransaction(
+            date = "2026-01-24",
+            id = "20260124-090",
+            category = "annual",
+            direction = "used",
+            hours = 1.25,
+        )
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithText("A +6.0").assertIsDisplayed()
+        composeRule.onNodeWithText("S +4.0").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22121.3").assertIsDisplayed()
+        // Exactly three entries: the overflow line stays hidden.
+        assertTrue(composeRule.onAllNodesWithText("+1").fetchSemanticsNodes().isEmpty())
+        // The third line sits fully inside its day cell (no clipping). The
+        // cell merges its descendants, so the line bounds come from the
+        // unmerged tree while the cell bounds come from the merged node.
+        val cell = composeRule.onNodeWithTag("calendar_day_2026-01-24")
+            .fetchSemanticsNode().boundsInRoot
+        val line = composeRule.onNodeWithText("A \u22121.3", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("third line clips below its cell: $line vs $cell", line.bottom <= cell.bottom)
+        // Tapping still opens the day route with every entry.
+        composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
+        composeRule.onNodeWithText("Edit day").assertIsDisplayed()
+        composeRule.onNodeWithText("6.00 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("4.00 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("1.25 h used").assertIsDisplayed()
+    }
+
+    @Test
+    fun dayWithFourEntriesKeepsTheOverflowCountAndTheDayRoute() {
+        seedExtraTransaction("2026-01-24", "20260124-090", "annual", "used", 1.25)
+        seedExtraTransaction("2026-01-24", "20260124-091", "annual", "used", 0.5)
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithText("A +6.0").assertIsDisplayed()
+        composeRule.onNodeWithText("S +4.0").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22121.3").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22120.5").assertIsDisplayed()
+        composeRule.onNodeWithText("+1").assertIsDisplayed()
+        // The overflow line fits inside its cell (unmerged bounds, as the
+        // cell merges its descendants).
+        val cell = composeRule.onNodeWithTag("calendar_day_2026-01-24")
+            .fetchSemanticsNode().boundsInRoot
+        val overflow = composeRule.onNodeWithText("+1", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("overflow line clips below its cell: $overflow vs $cell", overflow.bottom <= cell.bottom)
+        // The day route still reveals every entry, including the hidden one.
+        composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
+        composeRule.onNodeWithText("Edit day").assertIsDisplayed()
+        composeRule.onNodeWithText("1.25 h used").assertIsDisplayed()
+        composeRule.onNodeWithText("0.50 h used").assertIsDisplayed()
+    }
+
     private fun navigateToAugust() {
         composeRule.onNodeWithTag("calendar_month_selector").performClick()
         composeRule.onNodeWithText("August").performScrollTo().performClick()

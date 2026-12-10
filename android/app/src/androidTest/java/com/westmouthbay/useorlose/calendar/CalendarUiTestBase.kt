@@ -135,6 +135,47 @@ abstract class CalendarUiTestBase {
     }
 
     /**
+     * Seed one extra manual transaction into the imported fixture store as
+     * a test-only generation (the pinned fixture files stay untouched).
+     * Used by the issue #56 three-per-day cases: a third entry proves all
+     * three tile lines render, a fourth proves the "+N" overflow line.
+     */
+    protected fun seedExtraTransaction(
+        date: String,
+        id: String,
+        category: String,
+        direction: String,
+        hours: Double,
+    ) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        runBlocking {
+            val snapshot =
+                (coordinator.open() as com.westmouthbay.useorlose.storage.OpenResult.Ready).snapshot
+            val ledger = org.json.JSONObject(snapshot.files.getValue("leave_years/2026.json"))
+            val rows = ledger.getJSONArray("transactions")
+            rows.put(
+                org.json.JSONObject()
+                    .put("id", id).put("date", date).put("category", category)
+                    .put("direction", direction).put("hours", hours).put("description", "")
+                    .put("status", "approved").put("source", "manual")
+                    .put("created_at", "${date}T00:00:00").put("updated_at", "${date}T00:00:00")
+                    .put("earned_transaction_id", org.json.JSONObject.NULL)
+                    .put("expiration_date", org.json.JSONObject.NULL)
+                    .put("expiration_extended_at", org.json.JSONObject.NULL)
+                    .put("expiration_extension_reason", org.json.JSONObject.NULL)
+                    .put("expiration_pay_period", org.json.JSONObject.NULL),
+            )
+            val candidate = com.westmouthbay.useorlose.storage.StoreCandidate(snapshot.files)
+                .put("leave_years/2026.json", ledger.toString())
+            val published = coordinator.publish(candidate, snapshot.generationId, "issue-56-seed")
+            check(published is com.westmouthbay.useorlose.storage.PublishResult.Published) {
+                "Seeding the issue #56 transaction failed: $published"
+            }
+        }
+    }
+
+    /**
      * A real window-level tap at raw screen coordinates. Injected touches
      * from the compose test framework do not cross into popup windows, so
      * outside-tap dismissal of dropdowns needs UiAutomation input.

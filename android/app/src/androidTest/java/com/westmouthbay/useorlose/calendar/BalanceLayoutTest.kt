@@ -20,14 +20,15 @@ import com.westmouthbay.useorlose.core.PayPeriodDetailResult
 import com.westmouthbay.useorlose.storage.StorageSnapshot
 import com.westmouthbay.useorlose.storage.StoreCoordinator
 import com.westmouthbay.useorlose.storage.StorePaths
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
 /**
  * Layout and failure states with a fake bridge: the ten-balance card
  * preview and hint (T-CAL-BAL-08), the exactly-eight and unavailable-value
- * cases, the unavailable state with Retry, and the grid's "+N" overflow
- * line for a day with three entries.
+ * cases, the unavailable state with Retry, the grid's three tile lines
+ * (issue #56), and its "+N" overflow line for a day with four entries.
  */
 open class BalanceLayoutTest : CalendarUiTestBase() {
 
@@ -148,6 +149,7 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         var failCount = 0
         val balanceByDate = mutableMapOf<LocalDate, DatedBalanceResult>()
         var compEntry = false
+        var fourthEntry = false
 
         private fun dated(asOf: LocalDate): DatedBalanceResult {
             if (failBalances) {
@@ -190,11 +192,14 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
             val days = (1..start.lengthOfMonth()).map { dayNumber ->
                 val date = start.withDayOfMonth(dayNumber)
                 val entries = if (compEntry && date == LocalDate.parse("2026-01-24")) {
-                    listOf(
-                        DayEntry("x1", "annual", "earned", 6.0, "reconciled", "auto_accrual", ""),
-                        DayEntry("x2", "sick", "earned", 4.0, "reconciled", "auto_accrual", ""),
-                        DayEntry("x3", "comp", "earned", 1.0, "reconciled", "manual", ""),
-                    )
+                    buildList {
+                        add(DayEntry("x1", "annual", "earned", 6.0, "reconciled", "auto_accrual", ""))
+                        add(DayEntry("x2", "sick", "earned", 4.0, "reconciled", "auto_accrual", ""))
+                        add(DayEntry("x3", "comp", "earned", 1.0, "reconciled", "manual", ""))
+                        if (fourthEntry) {
+                            add(DayEntry("x4", "comp", "used", 1.0, "reconciled", "manual", ""))
+                        }
+                    }
                 } else {
                     emptyList()
                 }
@@ -299,15 +304,41 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
     }
 
     @Test
-    fun gridShowsOverflowCountForThreeEntriesAndDayRouteRevealsThem() {
+    fun gridShowsThreeTileLinesForThreeEntriesWithoutOverflow() {
         bridge.compEntry = true
         setAppContent()
         waitForBalanceCard()
+        // Issue #56: all three entries sit on their own tile lines and the
+        // "+N" overflow line is gone at exactly three.
+        composeRule.onNodeWithText("A +6.0").assertIsDisplayed()
+        composeRule.onNodeWithText("A +4.0").assertIsDisplayed()
+        composeRule.onNodeWithText("A +1.0").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("+1").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
+        composeRule.onNodeWithText("Edit day").assertIsDisplayed()
+        composeRule.onNodeWithText("6.00 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("4.00 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("1.00 h earned").assertIsDisplayed()
+    }
+
+    @Test
+    fun gridShowsOverflowCountForFourEntriesAndDayRouteRevealsThem() {
+        bridge.compEntry = true
+        bridge.fourthEntry = true
+        setAppContent()
+        waitForBalanceCard()
+        // Three lines plus "+1" for the fourth entry; tapping still opens
+        // the day route with every entry.
+        composeRule.onNodeWithText("A +6.0").assertIsDisplayed()
+        composeRule.onNodeWithText("A +4.0").assertIsDisplayed()
+        composeRule.onNodeWithText("A +1.0").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22121.0").assertIsDisplayed()
         composeRule.onNodeWithText("+1").assertIsDisplayed()
         composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
         composeRule.onNodeWithText("Edit day").assertIsDisplayed()
         composeRule.onNodeWithText("6.00 h earned").assertIsDisplayed()
         composeRule.onNodeWithText("4.00 h earned").assertIsDisplayed()
         composeRule.onNodeWithText("1.00 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("1.00 h used").assertIsDisplayed()
     }
 }
