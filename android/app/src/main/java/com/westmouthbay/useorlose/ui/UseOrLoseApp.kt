@@ -91,7 +91,6 @@ import com.westmouthbay.useorlose.calendar.RepairScreen
 import com.westmouthbay.useorlose.calendar.RepairViewModel
 import com.westmouthbay.useorlose.calendar.RestoreViewModel
 import com.westmouthbay.useorlose.calendar.ReportsViewModel
-import com.westmouthbay.useorlose.calendar.ShareBackupViewModel
 import com.westmouthbay.useorlose.calendar.ShareLeaveYearScreen
 import com.westmouthbay.useorlose.calendar.ShareLeaveYearViewModel
 import com.westmouthbay.useorlose.share.ReportExporter
@@ -205,18 +204,13 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
         viewModelStoreOwner = activity,
         factory = YearOverYearViewModel.factory(dependencies),
     )
-    val shareBackupViewModel: ShareBackupViewModel = viewModel(
-        viewModelStoreOwner = activity,
-        factory = ShareBackupViewModel.factory(dependencies),
-    )
-    val shareBackupState by shareBackupViewModel.state.collectAsState()
-    val restoreViewModel: RestoreViewModel = viewModel(
-        viewModelStoreOwner = activity,
-        factory = RestoreViewModel.factory(dependencies),
-    )
     val shareLeaveYearViewModel: ShareLeaveYearViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = ShareLeaveYearViewModel.factory(dependencies),
+    )
+    val restoreViewModel: RestoreViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = RestoreViewModel.factory(dependencies),
     )
     val dataViewModel: DataViewModel = viewModel(
         viewModelStoreOwner = activity,
@@ -293,7 +287,6 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     when (navController.currentDestination?.route) {
                         AppRoutes.RESTORE_REVIEW -> restoreViewModel.cancel()
                         AppRoutes.HISTORY -> historyViewModel.onBackToList()
-                        AppRoutes.SETTINGS -> if (route != AppRoutes.SETTINGS) shareBackupViewModel.cancel()
                     }
                     navController.navigateToTab(route)
                 }
@@ -902,10 +895,6 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onHelp = { navController.navigate(AppRoutes.HELP) },
                     onRestoreBackup = openRestorePicker,
                     onShareLeaveYear = { navController.navigate(AppRoutes.SHARE_LEAVE_YEAR) },
-                    shareBackupState = shareBackupState,
-                    onConfirmShareBackup = { shareBackupViewModel.share(dependencies.timeSource.today()) },
-                    onCancelShareBackup = shareBackupViewModel::cancel,
-                    onCompleteShareHandoff = shareBackupViewModel::completeHandoff,
                 )
             }
         }
