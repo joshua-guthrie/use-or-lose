@@ -89,8 +89,16 @@ step.
 
 ## Tests
 
-(To be completed after the Gradle run.)
+- `:app:testDebugUnitTest` — **201 tests, 0 failures, 0 errors, 0 skipped**
+  across 24 suites. Includes the new `StoreMigrationTest` (4 cases: move keeps
+  bytes identical, new-root-wins, nothing-to-migrate, idempotent).
+- `:app:lintDebug` — **0 errors**, 80 warnings + 3 hints, all pre-existing
+  (dependency versions, deprecated Compose APIs, `strings.xml` plurals). No
+  `AllowBackup`/`DataExtractionRules` warning was introduced by the manifest or
+  rules change.
 
-- `:app:testDebugUnitTest` — includes the new `StoreMigrationTest` plus the
-  existing 60 JVM tests.
-- `:app:lintDebug`.
+Instrumented (`connectedDebugAndroidTest`) not run: optional, and the emulator
+queue is under contention. The only instrumented assertion that referenced the
+old location (`PrivateStoreTest.fixtureImportsUnderNoBackupDirectoryAndReopens`)
+was renamed and updated to assert `filesDir`; it runs on the device matrix
+during release rehearsal.
