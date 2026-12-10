@@ -213,7 +213,7 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
                     entries = entries,
                     displayLines = entries.map {
                         val signed = if (it.direction == "earned") "+" else "-"
-                        "A $signed${it.hours}.0"
+                        String.format(java.util.Locale.US, "A %s%.2f", signed, it.hours)
                     },
                 )
             }
@@ -310,9 +310,9 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         waitForBalanceCard()
         // Issue #56: all three entries sit on their own tile lines and the
         // "+N" overflow line is gone at exactly three.
-        composeRule.onNodeWithText("A +6.0").assertIsDisplayed()
-        composeRule.onNodeWithText("A +4.0").assertIsDisplayed()
-        composeRule.onNodeWithText("A +1.0").assertIsDisplayed()
+        assertTileLineDisplayed("A +6.0")
+        assertTileLineDisplayed("A +4.0")
+        assertTileLineDisplayed("A +1.0")
         assertTrue(composeRule.onAllNodesWithText("+1").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
         composeRule.onNodeWithText("Edit day").assertIsDisplayed()
@@ -327,13 +327,13 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         bridge.fourthEntry = true
         setAppContent()
         waitForBalanceCard()
-        // Three lines plus "+1" for the fourth entry; tapping still opens
-        // the day route with every entry.
-        composeRule.onNodeWithText("A +6.0").assertIsDisplayed()
-        composeRule.onNodeWithText("A +4.0").assertIsDisplayed()
-        composeRule.onNodeWithText("A +1.0").assertIsDisplayed()
-        composeRule.onNodeWithText("A \u22121.0").assertIsDisplayed()
-        composeRule.onNodeWithText("+1").assertIsDisplayed()
+        // Three lines plus "+1" for the fourth entry; the fourth line
+        // itself stays hidden on the tile and tapping still opens the day
+        // route with every entry.
+        assertTileLineDisplayed("A +6.0")
+        assertTileLineDisplayed("A +4.0")
+        assertTileLineDisplayed("A +1.0")
+        assertTileLineDisplayed("+1")
         composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
         composeRule.onNodeWithText("Edit day").assertIsDisplayed()
         composeRule.onNodeWithText("6.00 h earned").assertIsDisplayed()

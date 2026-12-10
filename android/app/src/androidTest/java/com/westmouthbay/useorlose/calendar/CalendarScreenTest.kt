@@ -154,9 +154,9 @@ class CalendarScreenTest : CalendarUiTestBase() {
         )
         setAppContent()
         waitForBalanceCard()
-        composeRule.onNodeWithText("A +6.0").assertIsDisplayed()
-        composeRule.onNodeWithText("S +4.0").assertIsDisplayed()
-        composeRule.onNodeWithText("A \u22121.3").assertIsDisplayed()
+        assertTileLineDisplayed("A +6.0")
+        assertTileLineDisplayed("S +4.0")
+        assertTileLineDisplayed("A \u22121.3")
         // Exactly three entries: the overflow line stays hidden.
         assertTrue(composeRule.onAllNodesWithText("+1").fetchSemanticsNodes().isEmpty())
         // The third line sits fully inside its day cell (no clipping). The
@@ -181,11 +181,12 @@ class CalendarScreenTest : CalendarUiTestBase() {
         seedExtraTransaction("2026-01-24", "20260124-091", "annual", "used", 0.5)
         setAppContent()
         waitForBalanceCard()
-        composeRule.onNodeWithText("A +6.0").assertIsDisplayed()
-        composeRule.onNodeWithText("S +4.0").assertIsDisplayed()
-        composeRule.onNodeWithText("A \u22121.3").assertIsDisplayed()
-        composeRule.onNodeWithText("A \u22120.5").assertIsDisplayed()
-        composeRule.onNodeWithText("+1").assertIsDisplayed()
+        // Three lines plus "+1" for the fourth entry; the fourth line
+        // itself stays hidden on the tile.
+        assertTileLineDisplayed("A +6.0")
+        assertTileLineDisplayed("S +4.0")
+        assertTileLineDisplayed("A \u22121.3")
+        assertTileLineDisplayed("+1")
         // The overflow line fits inside its cell (unmerged bounds, as the
         // cell merges its descendants).
         val cell = composeRule.onNodeWithTag("calendar_day_2026-01-24")
@@ -217,14 +218,15 @@ class CalendarScreenTest : CalendarUiTestBase() {
         assertTrue("no day cells found", nodes.isNotEmpty())
         val heights = nodes.map { it.boundsInRoot.height }
         val uniform = heights.max()
-        // One trailing row may straddle the scroll fold; its cells report a
-        // clipped (shorter) height, so at most one row's worth of cells may
-        // sit below the uniform height. Every other cell must be exactly
-        // uniform, and no cell may be taller - the bug this pins is rows
-        // growing with their content (issue #34).
+        // Trailing rows may straddle the scroll fold; their cells report a
+        // clipped (shorter or zero) height. Issue #56 raised the row height
+        // from 72 dp to 84 dp, so up to two rows can now sit at the fold:
+        // allow two rows' worth of cells below the uniform height. Every
+        // other cell must be exactly uniform, and no cell may be taller -
+        // the bug this pins is rows growing with their content (issue #34).
         assertTrue(
             "most cells must share the uniform height, got $heights",
-            heights.count { it == uniform } >= heights.size - 7,
+            heights.count { it == uniform } >= heights.size - 14,
         )
         assertTrue(
             "no cell may exceed the uniform height, got $heights",

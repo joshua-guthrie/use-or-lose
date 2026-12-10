@@ -3,8 +3,10 @@ package com.westmouthbay.useorlose.calendar
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.platform.app.InstrumentationRegistry
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -191,9 +193,22 @@ abstract class CalendarUiTestBase {
         up.recycle()
     }
 
+    /**
+     * Wait for a day-tile line text to exist in the unmerged tree and be
+     * displayed. The tile's cell merges its descendants, so the unmerged
+     * lookup checks the line itself (not the whole cell), and the wait
+     * absorbs the slow RAM-constrained emulator's layout churn.
+     */
+    protected fun assertTileLineDisplayed(text: String) {
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText(text, useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+    }
+
     /** A real KEYCODE_BACK at the window level (dismisses popups first). */
-    protected fun pressBack() {
-        val now = android.os.SystemClock.uptimeMillis()
+    protected fun pressBack() {        val now = android.os.SystemClock.uptimeMillis()
         val down = android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BACK, 0)
         val up = android.view.KeyEvent(now, now + 16, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK, 0)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
