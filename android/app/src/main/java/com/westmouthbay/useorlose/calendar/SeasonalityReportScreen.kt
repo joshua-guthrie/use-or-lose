@@ -120,6 +120,11 @@ private fun SeasonalityTable(result: JSONObject) {
     val series = result.getJSONArray("series")
     val rows = result.getJSONArray("rows")
     val columns = result.getJSONArray("columns")
+    // The row's own label field follows the grouping (month / weekday /
+    // pay_period) - the typed result names it in label_key. Reading the
+    // fixed "month" field crashed the app on the weekday and pay-period
+    // groupings (issue #62).
+    val labelKey = result.getString("label_key")
     val seriesKeys = (0 until series.length()).map { series.getJSONArray(it).getString(0) }
     val seriesLabels = (0 until series.length()).map { series.getJSONArray(it).getString(1) }
     val header = buildString {
@@ -140,7 +145,7 @@ private fun SeasonalityTable(result: JSONObject) {
             }
             append(" h")
         }
-        ReportRow(context, row.getString("month"), values, "seasonality_row_$index")
+        ReportRow(context, row.getString(labelKey), values, "seasonality_row_$index")
     }
 }
 
