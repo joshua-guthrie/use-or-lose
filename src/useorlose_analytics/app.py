@@ -45,9 +45,10 @@ from .analytics import analyze_leave_year
 from .charts import (
     AnalyticsChartWindow,
     ResponsivePixmapLabel,
-    render_heatmap,
-    render_horizontal_bar_chart,
-    render_monthly_heatmap,
+    pixmap_from_png,
+    render_heatmap_bytes,
+    render_horizontal_bar_chart_bytes,
+    render_monthly_heatmap_bytes,
     table_widget,
 )
 from .comparison_view import ComparisonWidget
@@ -332,6 +333,11 @@ class AnalyticsWindow(QMainWindow):
         self._seasonality_rows: list[dict] = []
         self._seasonality_columns = MONTH_COLUMNS
         self._seasonality_title = ""
+        self._seasonality_png_bytes: bytes | None = None
+        self._heatmap_png_bytes: bytes | None = None
+        self._overtime_comp_png_bytes: bytes | None = None
+        self._comp_month_png_bytes: bytes | None = None
+        self._credit_month_png_bytes: bytes | None = None
         self._default_notice_text = "No data loaded yet."
         self._closing = False
 
@@ -769,8 +775,9 @@ class AnalyticsWindow(QMainWindow):
         self.seasonality_splitter.insertWidget(table_index, new_table)
         self.seasonality_table.deleteLater()
         self.seasonality_table = new_table
-        chart = render_horizontal_bar_chart(title, rows, label_key, series)
-        self.seasonality_chart_image.set_source_pixmap(chart)
+        chart = render_horizontal_bar_chart_bytes(title, rows, label_key, series)
+        self.seasonality_chart_image.set_source_pixmap(pixmap_from_png(chart))
+        self._seasonality_png_bytes = chart
         self.seasonality_chart_scroll.show()
         self.seasonality_splitter.setSizes([600, 300])
         self._schedule_default_chart_ratio(self.seasonality_splitter)
@@ -803,13 +810,14 @@ class AnalyticsWindow(QMainWindow):
                 f"Each day cell represents hours {activity} on that date in separate monthly calendars; "
                 "darker cells contain more hours."
             )
-            pixmap = render_monthly_heatmap(f"{title} Heatmap — {self.data['year']}", rows)
+            data = render_monthly_heatmap_bytes(f"{title} Heatmap — {self.data['year']}", rows)
         else:
             self.heatmap_description.setText(
                 f"Each cell represents hours {activity} on that date. Darker cells contain more hours."
             )
-            pixmap = render_heatmap(f"{title} Heatmap — {self.data['year']}", rows)
-        self.heatmap_image.set_source_pixmap(pixmap)
+            data = render_heatmap_bytes(f"{title} Heatmap — {self.data['year']}", rows)
+        self.heatmap_image.set_source_pixmap(pixmap_from_png(data))
+        self._heatmap_png_bytes = data
         self._schedule_default_chart_ratio(self.heatmap_splitter)
         table_rows = self._nonzero_heatmap_rows(rows)
         new_table = table_widget(table_rows, HEATMAP_COLUMNS)
@@ -838,6 +846,7 @@ class AnalyticsWindow(QMainWindow):
                     ("comp_earned", "Comp Earned"),
                     ("credit_earned", "Credit Earned or Worked"),
                 ],
+                "_overtime_comp_png_bytes",
             ),
             (
                 self.comp_month_image,
@@ -850,17 +859,20 @@ class AnalyticsWindow(QMainWindow):
                     ("forfeited", "Forfeited"),
                     ("expired", "Expired"),
                 ],
+                "_comp_month_png_bytes",
             ),
             (
                 self.credit_month_image,
                 "Monthly Credit Lifecycle",
                 lifecycle["monthly_credit"],
                 [("earned", "Earned"), ("used", "Used"), ("forfeited", "Forfeited"), ("expired", "Expired")],
+                "_credit_month_png_bytes",
             ),
         )
-        for image, title, rows, series in chart_specs:
-            chart = render_horizontal_bar_chart(f"{title} — {self.data['year']}", rows, "month", series)
-            image.set_source_pixmap(chart)
+        for image, title, rows, series, bytes_attr in chart_specs:
+            data = render_horizontal_bar_chart_bytes(f"{title} — {self.data['year']}", rows, "month", series)
+            image.set_source_pixmap(pixmap_from_png(data))
+            setattr(self, bytes_attr, data)
 
     def _year_changed(self) -> None:
         selected = self.year_combo.currentData()
@@ -922,7 +934,9 @@ class AnalyticsWindow(QMainWindow):
             pixmap = self.heatmap_image.source_pixmap()
             rows = self._nonzero_heatmap_rows(rows)
             suffix = "monthly-heatmap" if monthly else "heatmap"
-            self._show_chart(title, pixmap, rows, columns, f"{selected_key}-{suffix}")
+            self._show_chart(
+                title, pixmap, rows, columns, f"{selected_key}-{suffix}", png_bytes=self._heatmap_png_bytes
+            )
             return
         elif page == 3:
             index = self.lifecycle_tabs.currentIndex()
@@ -949,13 +963,17 @@ class AnalyticsWindow(QMainWindow):
             return
         if page == 1:
             pixmap = self.seasonality_chart_image.source_pixmap()
+            png_bytes = self._seasonality_png_bytes
         elif self.lifecycle_tabs.currentIndex() == 4:
             pixmap = self.overtime_comp_image.source_pixmap()
+            png_bytes = self._overtime_comp_png_bytes
         elif self.lifecycle_tabs.currentIndex() == 5:
             pixmap = self.comp_month_image.source_pixmap()
+            png_bytes = self._comp_month_png_bytes
         else:
             pixmap = self.credit_month_image.source_pixmap()
-        self._show_chart(title, pixmap, rows, columns, title.lower().replace(" ", "-"))
+            png_bytes = self._credit_month_png_bytes
+        self._show_chart(title, pixmap, rows, columns, title.lower().replace(" ", "-"), png_bytes=png_bytes)
 
     def _show_chart(
         self,
@@ -964,6 +982,8 @@ class AnalyticsWindow(QMainWindow):
         rows: list[dict[str, Any]],
         columns: list[tuple[str, str]],
         slug: str,
+        *,
+        png_bytes: bytes | None = None,
     ) -> None:
         clean_slug = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")
         base_name = f"use-or-lose-{clean_slug}-{self.data['year'] if self.data else self.year}"
@@ -976,6 +996,7 @@ class AnalyticsWindow(QMainWindow):
             self.pdf_folder,
             base_name,
             export_target=lambda path: export_file(path, data_dir),
+            png_bytes=png_bytes,
         )
         self._chart_windows.append(window)
         window.destroyed.connect(lambda: self._chart_windows.remove(window) if window in self._chart_windows else None)

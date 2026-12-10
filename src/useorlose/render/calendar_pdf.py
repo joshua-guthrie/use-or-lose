@@ -279,8 +279,16 @@ def render_calendar_pdf(
     local_date: str,
     first_weekday: int = 6,
     profile: str = "calendar-usletter",
+    calendar_year: int | None = None,
 ) -> bytes:
-    """Render one calendar month to a US Letter landscape PDF."""
+    """Render one calendar month to a US Letter landscape PDF.
+
+    ``year`` is the leave year (which ledger's balances feed the report);
+    ``calendar_year`` is the displayed calendar year when it differs from the
+    leave year — the trailing January of a cross-calendar-year leave year
+    belongs to the *next* calendar year even though the leave year number is
+    the previous one. When omitted, the displayed year falls back to ``year``.
+    """
     from ..report_data import CalendarResult, ReportRequest, build_report, result_to_dict
 
     result = build_report(
@@ -289,6 +297,7 @@ def render_calendar_pdf(
             family="calendar",
             year=year,
             month=month,
+            calendar_year=calendar_year,
             cutoff=local_date,
             first_weekday=first_weekday,
             profile=profile,

@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 from useorlose.exporting import export_file
 from useorlose.usage_comparison import ABSENCE_CATEGORIES, cumulative_usage
 
-from .charts import AnalyticsChartWindow, ResponsivePixmapLabel, render_cumulative_usage
+from .charts import AnalyticsChartWindow, ResponsivePixmapLabel, pixmap_from_png, render_cumulative_usage_bytes
 from .comparison_model import cumulative_tables
 from .planning_view import _Task
 from .seasonality import LABELS
@@ -40,6 +40,7 @@ class ComparisonWidget(QWidget):
         self.backend, self.data_dir, self.year = backend, data_dir, year
         self.pdf_folder, self.today = pdf_folder, today or date.today()
         self.snapshot, self.result = None, None
+        self._cumulative_png_bytes: bytes | None = None
         self._revision, self._closed, self._loading, self._updating = 0, False, False, False
         self._tasks, self._charts = {}, []
         self._cancel_event = Event()
@@ -229,7 +230,9 @@ class ComparisonWidget(QWidget):
             self.status_label.setText("Cumulative usage unavailable: " + message)
 
     def _render_result(self):
-        self.chart_image.set_source_pixmap(render_cumulative_usage(self.result))
+        data = render_cumulative_usage_bytes(self.result)
+        self.chart_image.set_source_pixmap(pixmap_from_png(data))
+        self._cumulative_png_bytes = data
         summary = self.result.summary
         categories = ", ".join(self.result.parameters.categories)
         total = summary["total_hours"]
@@ -254,6 +257,7 @@ class ComparisonWidget(QWidget):
             self.pdf_folder,
             f"use-or-lose-cumulative-usage-{self.year}",
             export_target=lambda path: export_file(path, data_store),
+            png_bytes=self._cumulative_png_bytes,
         )
         self._charts.append(chart)
         chart.destroyed.connect(lambda: self._charts.remove(chart) if chart in self._charts else None)

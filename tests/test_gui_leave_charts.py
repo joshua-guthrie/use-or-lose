@@ -9,7 +9,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
-from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from useorlose_gui.chart_windows import LeaveChartDialog
@@ -148,21 +147,21 @@ def test_render_balance_png_matches_shared_renderer_golden(monkeypatch):
     assert hashlib.sha256(data).hexdigest() == _golden_sha256("balance-annual")
 
 
-def test_leave_chart_dialog_prints_landscape_pdf(tmp_path):
+def test_leave_chart_dialog_print_hands_shared_png_to_os(monkeypatch):
+    import useorlose_gui.chart_windows as module
+
     _application()
     pixmap = QPixmap(320, 180)
     pixmap.fill(Qt.white)
-    dialog = LeaveChartDialog("Credit Hours Balance", pixmap)
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"shared-renderer-bytes"
+    dialog = LeaveChartDialog("Credit Hours Balance", pixmap, png_bytes=png_bytes)
 
-    output = tmp_path / "chart.pdf"
-    printer = QPrinter(QPrinter.HighResolution)
-    printer.setOutputFormat(QPrinter.PdfFormat)
-    printer.setOutputFileName(str(output))
+    handed = []
+    monkeypatch.setattr(module, "print_file_to_os", lambda path: handed.append(Path(path).read_bytes()))
 
-    dialog._print_document(printer)
+    dialog.print_chart()
 
-    assert output.exists()
-    assert output.stat().st_size > 0
+    assert handed == [png_bytes]
 
 
 def test_leave_chart_dialog_rescales_to_fit_resize():

@@ -172,14 +172,12 @@ def test_chart_contains_daily_data_and_retains_graphic_export_actions(comparison
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(path), ""))
     chart.save_png()
     assert QPixmap(str(path)).width() == 1610
-    path = tmp_path / "chart.pdf"
-    chart.save_pdf()
-    assert path.read_bytes().startswith(b"%PDF-")
+    assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert path.read_bytes() == chart._png_bytes
     file_action = chart.menuBar().actions()[0]
     file_menu = file_action.menu()
     assert [action.text() for action in file_menu.actions() if not action.isSeparator()] == [
         "Save Graphic as PNG...",
-        "Save Graphic as PDF...",
         "Print...",
         "Close",
     ]

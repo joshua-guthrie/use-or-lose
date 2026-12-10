@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPixmap
-from PySide6.QtPrintSupport import QPrintDialog, QPrinter
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from useorlose.exporting import export_file, render_print_job
+from useorlose.exporting import export_file, print_file_to_os
 
 
 class LeaveChartDialog(QDialog):
@@ -55,9 +55,6 @@ class LeaveChartDialog(QDialog):
         self.save_png_button = QPushButton("Save PNG...")
         self.save_png_button.clicked.connect(self.save_png)
         button_row.addWidget(self.save_png_button)
-        self.save_pdf_button = QPushButton("Save PDF...")
-        self.save_pdf_button.clicked.connect(self.save_pdf)
-        button_row.addWidget(self.save_pdf_button)
         self.print_button = QPushButton("Print...")
         self.print_button.clicked.connect(self.print_chart)
         button_row.addWidget(self.print_button)
@@ -101,44 +98,17 @@ class LeaveChartDialog(QDialog):
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Save Chart", str(exc))
 
-    def save_pdf(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Save Chart as PDF",
-            f"{self._base_name}.pdf",
-            "PDF files (*.pdf)",
-        )
-        if not path:
-            return
-        try:
-            with export_file(Path(path), self._data_dir) as destination:
-                printer = QPrinter(QPrinter.HighResolution)
-                printer.setOutputFormat(QPrinter.PdfFormat)
-                printer.setOutputFileName(str(destination))
-                try:
-                    self._print_document(printer)
-                finally:
-                    del printer
-        except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, "Save Chart", str(exc))
-
     def print_chart(self) -> None:
-        printer = QPrinter(QPrinter.HighResolution)
-        dialog = QPrintDialog(printer, self)
-        if dialog.exec() == QDialog.Accepted:
-            try:
-                render_print_job(printer, self._print_document, self._data_dir)
-            except (OSError, ValueError) as exc:
-                QMessageBox.warning(self, "Print Chart", str(exc))
-
-    def _print_document(self, printer: QPrinter) -> None:
-        painter = QPainter(printer)
+        data = self._png_bytes
+        if data is None:
+            QMessageBox.warning(self, "Print Chart", "This chart has no shared renderer output to print.")
+            return
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as handle:
+            handle.write(data)
+            path = Path(handle.name)
         try:
-            painter.fillRect(printer.pageLayout().paintRectPixels(printer.resolution()), QColor("white"))
-            target = printer.pageLayout().paintRectPixels(printer.resolution())
-            scaled = self._pixmap.scaled(target.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            x = target.x() + max(0, (target.width() - scaled.width()) // 2)
-            y = target.y() + max(0, (target.height() - scaled.height()) // 2)
-            painter.drawPixmap(x, y, scaled)
+            print_file_to_os(path)
+        except OSError as exc:
+            QMessageBox.warning(self, "Print Chart", f"Could not send the chart to the printer: {exc}")
         finally:
-            painter.end()
+            path.unlink(missing_ok=True)
