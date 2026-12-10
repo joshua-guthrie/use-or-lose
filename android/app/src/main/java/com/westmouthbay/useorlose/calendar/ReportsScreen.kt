@@ -31,9 +31,10 @@ import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 
 /**
- * The Reports tab's eight-row list (8B). The Leave year selector at the top
- * is the single year source; every year-scoped row opens its sub-screen with
- * the selected year captured as the route argument.
+ * The Reports tab's eight-row list (8B). Issue #59 puts **Balance charts**
+ * first; [ReportListRow.entries] pins the display order. The Leave year
+ * selector at the top is the single year source; every year-scoped row opens
+ * its sub-screen with the selected year captured as the route argument.
  */
 @Composable
 fun ReportsScreen(
@@ -93,26 +94,32 @@ fun ReportsScreen(
             }
         }
         val selectedYear = state.selectedYear
-        ReportOpenRow(R.string.report_summary_open, "reports_summary") {
-            selectedYear?.let(onOpenSummary)
+        for (row in ReportListRow.entries) {
+            when (row) {
+                ReportListRow.BALANCE -> ReportOpenRow(row.labelRes, row.tag) {
+                    selectedYear?.let(onOpenBalance)
+                }
+                ReportListRow.SUMMARY -> ReportOpenRow(row.labelRes, row.tag) {
+                    selectedYear?.let(onOpenSummary)
+                }
+                ReportListRow.SEASONALITY -> ReportOpenRow(row.labelRes, row.tag) {
+                    selectedYear?.let(onOpenSeasonality)
+                }
+                ReportListRow.HEATMAP -> ReportOpenRow(row.labelRes, row.tag) {
+                    selectedYear?.let(onOpenHeatmap)
+                }
+                ReportListRow.LIFECYCLE -> ReportOpenRow(row.labelRes, row.tag) {
+                    selectedYear?.let(onOpenLifecycle)
+                }
+                ReportListRow.CUMULATIVE -> ReportOpenRow(row.labelRes, row.tag) {
+                    selectedYear?.let(onOpenCumulative)
+                }
+                ReportListRow.YEARLY_COMPARISON ->
+                    ReportOpenRow(row.labelRes, row.tag, onClick = onOpenYearOverYear)
+                ReportListRow.MONTH_REPORT ->
+                    ReportOpenRow(row.labelRes, row.tag, onClick = onOpenMonthReport)
+            }
         }
-        ReportOpenRow(R.string.report_seasonality_open, "reports_seasonality") {
-            selectedYear?.let(onOpenSeasonality)
-        }
-        ReportOpenRow(R.string.report_heatmap_open, "reports_heatmap") {
-            selectedYear?.let(onOpenHeatmap)
-        }
-        ReportOpenRow(R.string.report_lifecycle_open, "reports_lifecycle") {
-            selectedYear?.let(onOpenLifecycle)
-        }
-        ReportOpenRow(R.string.report_cumulative_open, "reports_cumulative") {
-            selectedYear?.let(onOpenCumulative)
-        }
-        ReportOpenRow(R.string.report_balance_open, "reports_balance") {
-            selectedYear?.let(onOpenBalance)
-        }
-        ReportOpenRow(R.string.report_yoy_open, "reports_yoy", onClick = onOpenYearOverYear)
-        ReportOpenRow(R.string.report_month_report_open, "reports_month_report", onClick = onOpenMonthReport)
     }
 }
 
