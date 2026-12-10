@@ -6,6 +6,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -141,6 +142,88 @@ class CalendarVisualCaptureTest : CalendarUiTestBase() {
         }
         waitForBalanceCard()
         capture("calendar-main-dark")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun captureCalendarThreeEntriesLight() {
+        // Issue #56: January 24 with the two accruals plus a seeded third
+        // entry renders all three tile lines.
+        seedExtraTransaction("2026-01-24", "20260124-090", "annual", "used", 1.25)
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithText("A \u22121.3").assertExists()
+        capture("calendar-three-entries")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun captureCalendarThreeEntriesDark() {
+        seedExtraTransaction("2026-01-24", "20260124-090", "annual", "used", 1.25)
+        composeRule.setContent {
+            UseOrLoseTheme(darkTheme = true) {
+                UseOrLoseApp(dependencies)
+            }
+        }
+        waitForBalanceCard()
+        composeRule.onNodeWithText("A \u22121.3").assertExists()
+        capture("calendar-three-entries-dark")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun captureCalendarThreeEntriesSystemLight() {
+        // The coordinator's visual loop: the system palette (the capture
+        // harness forces light mode) with three seeded entries on
+        // January 24.
+        seedExtraTransaction("2026-01-24", "20260124-090", "annual", "used", 1.25)
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithText("A \u22121.3").assertExists()
+        runCatching {
+            composeRule.onNodeWithTag("calendar_day_2026-01-24").performScrollTo()
+        }
+        composeRule.waitForIdle()
+        capture("calendar-three-entries-system-light")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun captureCalendarFourEntriesSystemLight() {
+        // Four entries in the system (light) palette: three tile lines
+        // plus the "+1" overflow at the issue #56 threshold.
+        seedExtraTransaction("2026-01-24", "20260124-090", "annual", "used", 1.25)
+        seedExtraTransaction("2026-01-24", "20260124-091", "annual", "used", 0.5)
+        setAppContent()
+        waitForBalanceCard()
+        runCatching {
+            composeRule.onNodeWithTag("calendar_day_2026-01-24").performScrollTo()
+        }
+        composeRule.waitForIdle()
+        assertTileLineDisplayed("+1")
+        capture("calendar-four-entries-system-light")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun captureCalendarLargeTextThreeEntries() {
+        // The system font scale (raised by the capture harness) grows the
+        // surrounding UI; the grid locks its own font scale and scrolls
+        // instead of clipping. Scroll January 24 into view and capture.
+        seedExtraTransaction("2026-01-24", "20260124-090", "annual", "used", 1.25)
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithTag("calendar_day_2026-01-24")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        // No-op when the grid still fills the space; otherwise scrolls the
+        // cell into view.
+        runCatching {
+            composeRule.onNodeWithTag("calendar_day_2026-01-24").performScrollTo()
+        }
+        composeRule.waitForIdle()
+        capture("calendar-large-text-three-entries")
     }
 
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)

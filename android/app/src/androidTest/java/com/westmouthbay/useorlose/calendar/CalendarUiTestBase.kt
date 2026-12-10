@@ -3,8 +3,10 @@ package com.westmouthbay.useorlose.calendar
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.platform.app.InstrumentationRegistry
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -135,6 +137,47 @@ abstract class CalendarUiTestBase {
     }
 
     /**
+     * Seed one extra manual transaction into the imported fixture store as
+     * a test-only generation (the pinned fixture files stay untouched).
+     * Used by the issue #56 three-per-day cases: a third entry proves all
+     * three tile lines render, a fourth proves the "+N" overflow line.
+     */
+    protected fun seedExtraTransaction(
+        date: String,
+        id: String,
+        category: String,
+        direction: String,
+        hours: Double,
+    ) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        runBlocking {
+            val snapshot =
+                (coordinator.open() as com.westmouthbay.useorlose.storage.OpenResult.Ready).snapshot
+            val ledger = org.json.JSONObject(snapshot.files.getValue("leave_years/2026.json"))
+            val rows = ledger.getJSONArray("transactions")
+            rows.put(
+                org.json.JSONObject()
+                    .put("id", id).put("date", date).put("category", category)
+                    .put("direction", direction).put("hours", hours).put("description", "")
+                    .put("status", "approved").put("source", "manual")
+                    .put("created_at", "${date}T00:00:00").put("updated_at", "${date}T00:00:00")
+                    .put("earned_transaction_id", org.json.JSONObject.NULL)
+                    .put("expiration_date", org.json.JSONObject.NULL)
+                    .put("expiration_extended_at", org.json.JSONObject.NULL)
+                    .put("expiration_extension_reason", org.json.JSONObject.NULL)
+                    .put("expiration_pay_period", org.json.JSONObject.NULL),
+            )
+            val candidate = com.westmouthbay.useorlose.storage.StoreCandidate(snapshot.files)
+                .put("leave_years/2026.json", ledger.toString())
+            val published = coordinator.publish(candidate, snapshot.generationId, "issue-56-seed")
+            check(published is com.westmouthbay.useorlose.storage.PublishResult.Published) {
+                "Seeding the issue #56 transaction failed: $published"
+            }
+        }
+    }
+
+    /**
      * A real window-level tap at raw screen coordinates. Injected touches
      * from the compose test framework do not cross into popup windows, so
      * outside-tap dismissal of dropdowns needs UiAutomation input.
@@ -150,9 +193,22 @@ abstract class CalendarUiTestBase {
         up.recycle()
     }
 
+    /**
+     * Wait for a day-tile line text to exist in the unmerged tree and be
+     * displayed. The tile's cell merges its descendants, so the unmerged
+     * lookup checks the line itself (not the whole cell), and the wait
+     * absorbs the slow RAM-constrained emulator's layout churn.
+     */
+    protected fun assertTileLineDisplayed(text: String) {
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText(text, useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+    }
+
     /** A real KEYCODE_BACK at the window level (dismisses popups first). */
-    protected fun pressBack() {
-        val now = android.os.SystemClock.uptimeMillis()
+    protected fun pressBack() {        val now = android.os.SystemClock.uptimeMillis()
         val down = android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BACK, 0)
         val up = android.view.KeyEvent(now, now + 16, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK, 0)
         val instrumentation = InstrumentationRegistry.getInstrumentation()

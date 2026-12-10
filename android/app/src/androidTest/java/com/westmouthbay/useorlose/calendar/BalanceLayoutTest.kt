@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.CoreRead
@@ -20,14 +21,15 @@ import com.westmouthbay.useorlose.core.PayPeriodDetailResult
 import com.westmouthbay.useorlose.storage.StorageSnapshot
 import com.westmouthbay.useorlose.storage.StoreCoordinator
 import com.westmouthbay.useorlose.storage.StorePaths
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
 /**
  * Layout and failure states with a fake bridge: the ten-balance card
  * preview and hint (T-CAL-BAL-08), the exactly-eight and unavailable-value
- * cases, the unavailable state with Retry, and the grid's "+N" overflow
- * line for a day with three entries.
+ * cases, the unavailable state with Retry, the grid's three tile lines
+ * (issue #56), and its "+N" overflow line for a day with four entries.
  */
 open class BalanceLayoutTest : CalendarUiTestBase() {
 
@@ -148,6 +150,7 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         var failCount = 0
         val balanceByDate = mutableMapOf<LocalDate, DatedBalanceResult>()
         var compEntry = false
+        var fourthEntry = false
 
         private fun dated(asOf: LocalDate): DatedBalanceResult {
             if (failBalances) {
@@ -190,11 +193,14 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
             val days = (1..start.lengthOfMonth()).map { dayNumber ->
                 val date = start.withDayOfMonth(dayNumber)
                 val entries = if (compEntry && date == LocalDate.parse("2026-01-24")) {
-                    listOf(
-                        DayEntry("x1", "annual", "earned", 6.0, "reconciled", "auto_accrual", ""),
-                        DayEntry("x2", "sick", "earned", 4.0, "reconciled", "auto_accrual", ""),
-                        DayEntry("x3", "comp", "earned", 1.0, "reconciled", "manual", ""),
-                    )
+                    buildList {
+                        add(DayEntry("x1", "annual", "earned", 6.0, "reconciled", "auto_accrual", ""))
+                        add(DayEntry("x2", "sick", "earned", 4.0, "reconciled", "auto_accrual", ""))
+                        add(DayEntry("x3", "comp", "earned", 1.0, "reconciled", "manual", ""))
+                        if (fourthEntry) {
+                            add(DayEntry("x4", "comp", "used", 1.0, "reconciled", "manual", ""))
+                        }
+                    }
                 } else {
                     emptyList()
                 }
@@ -208,7 +214,7 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
                     entries = entries,
                     displayLines = entries.map {
                         val signed = if (it.direction == "earned") "+" else "-"
-                        "A $signed${it.hours}.0"
+                        String.format(java.util.Locale.US, "A %s%.2f", signed, it.hours)
                     },
                 )
             }
@@ -299,15 +305,54 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
     }
 
     @Test
-    fun gridShowsOverflowCountForThreeEntriesAndDayRouteRevealsThem() {
+    fun gridShowsThreeTileLinesForThreeEntriesWithoutOverflow() {
         bridge.compEntry = true
         setAppContent()
         waitForBalanceCard()
-        composeRule.onNodeWithText("+1").assertIsDisplayed()
+        // Issue #56: all three entries sit on their own tile lines and the
+        // "+N" overflow line is gone at exactly three. With the 88 dp rows
+        // the fake's tall balance card can push January 24 near the scroll
+        // fold; scroll the cell into view when the grid scrolls.
+        scrollJanuary24IntoView()
+        assertTileLineDisplayed("A +6.0")
+        assertTileLineDisplayed("A +4.0")
+        assertTileLineDisplayed("A +1.0")
+        assertTrue(composeRule.onAllNodesWithText("+1").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
         composeRule.onNodeWithText("Edit day").assertIsDisplayed()
         composeRule.onNodeWithText("6.00 h earned").assertIsDisplayed()
         composeRule.onNodeWithText("4.00 h earned").assertIsDisplayed()
         composeRule.onNodeWithText("1.00 h earned").assertIsDisplayed()
+    }
+
+    @Test
+    fun gridShowsOverflowCountForFourEntriesAndDayRouteRevealsThem() {
+        bridge.compEntry = true
+        bridge.fourthEntry = true
+        setAppContent()
+        waitForBalanceCard()
+        scrollJanuary24IntoView()
+        // Three lines plus "+1" for the fourth entry; the fourth line
+        // itself stays hidden on the tile and tapping still opens the day
+        // route with every entry.
+        assertTileLineDisplayed("A +6.0")
+        assertTileLineDisplayed("A +4.0")
+        assertTileLineDisplayed("A +1.0")
+        assertTileLineDisplayed("+1")
+        composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
+        composeRule.onNodeWithText("Edit day").assertIsDisplayed()
+        composeRule.onNodeWithText("6.00 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("4.00 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("1.00 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("1.00 h used").assertIsDisplayed()
+    }
+
+    /** Bring the January 24 cell into view when the grid scrolls; a no-op
+     * when the grid still fills the space (the fill branch has no
+     * scrollable parent). */
+    private fun scrollJanuary24IntoView() {
+        runCatching {
+            composeRule.onNodeWithTag("calendar_day_2026-01-24").performScrollTo()
+        }
     }
 }

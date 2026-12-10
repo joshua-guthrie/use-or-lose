@@ -140,6 +140,74 @@ class CalendarScreenTest : CalendarUiTestBase() {
         assertUniformDayCellHeights()
     }
 
+    @Test
+    fun dayWithThreeEntriesShowsAllThreeTileLinesWithoutOverflowOrClipping() {
+        // Issue #56: January 24 already carries the two pay-period accruals;
+        // seed a third manual row as a test-only store generation so the
+        // pinned fixture files stay untouched.
+        seedExtraTransaction(
+            date = "2026-01-24",
+            id = "20260124-090",
+            category = "annual",
+            direction = "used",
+            hours = 1.25,
+        )
+        setAppContent()
+        waitForBalanceCard()
+        assertTileLineDisplayed("A +6.0")
+        assertTileLineDisplayed("S +4.0")
+        assertTileLineDisplayed("A \u22121.3")
+        // Exactly three entries: the overflow line stays hidden.
+        assertTrue(composeRule.onAllNodesWithText("+1").fetchSemanticsNodes().isEmpty())
+        // The third line sits fully inside its day cell (no clipping). The
+        // cell merges its descendants, so the line bounds come from the
+        // unmerged tree while the cell bounds come from the merged node.
+        val cell = composeRule.onNodeWithTag("calendar_day_2026-01-24")
+            .fetchSemanticsNode().boundsInRoot
+        val line = composeRule.onNodeWithText("A \u22121.3", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("third line clips below its cell: $line vs $cell", line.bottom <= cell.bottom)
+        // Tapping still opens the day route with every entry.
+        composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
+        composeRule.onNodeWithText("Edit day").assertIsDisplayed()
+        composeRule.onNodeWithText("6.00 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("4.00 h earned").assertIsDisplayed()
+        composeRule.onNodeWithText("1.25 h used").assertIsDisplayed()
+    }
+
+    @Test
+    fun dayWithFourEntriesKeepsTheOverflowCountAndTheDayRoute() {
+        seedExtraTransaction("2026-01-24", "20260124-090", "annual", "used", 1.25)
+        seedExtraTransaction("2026-01-24", "20260124-091", "annual", "used", 0.5)
+        setAppContent()
+        waitForBalanceCard()
+        // Three lines plus "+1" for the fourth entry; the fourth line
+        // itself stays hidden on the tile.
+        assertTileLineDisplayed("A +6.0")
+        assertTileLineDisplayed("S +4.0")
+        assertTileLineDisplayed("A \u22121.3")
+        assertTileLineDisplayed("+1")
+        // The overflow line fits inside its cell (unmerged bounds, as the
+        // cell merges its descendants), and keeps the issue #56 polish
+        // bottom clearance below it instead of sitting flush on the edge.
+        val cell = composeRule.onNodeWithTag("calendar_day_2026-01-24")
+            .fetchSemanticsNode().boundsInRoot
+        val overflow = composeRule.onNodeWithText("+1", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("overflow line clips below its cell: $overflow vs $cell", overflow.bottom <= cell.bottom)
+        val clearancePx = cell.bottom - overflow.bottom
+        val minClearancePx = with(composeRule.density) { 4.dp.toPx() }
+        assertTrue(
+            "overflow line lacks bottom clearance: $overflow vs $cell ($clearancePx px)",
+            clearancePx >= minClearancePx - 0.5f,
+        )
+        // The day route still reveals every entry, including the hidden one.
+        composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
+        composeRule.onNodeWithText("Edit day").assertIsDisplayed()
+        composeRule.onNodeWithText("1.25 h used").assertIsDisplayed()
+        composeRule.onNodeWithText("0.50 h used").assertIsDisplayed()
+    }
+
     private fun navigateToAugust() {
         composeRule.onNodeWithTag("calendar_month_selector").performClick()
         composeRule.onNodeWithText("August").performScrollTo().performClick()
@@ -157,14 +225,15 @@ class CalendarScreenTest : CalendarUiTestBase() {
         assertTrue("no day cells found", nodes.isNotEmpty())
         val heights = nodes.map { it.boundsInRoot.height }
         val uniform = heights.max()
-        // One trailing row may straddle the scroll fold; its cells report a
-        // clipped (shorter) height, so at most one row's worth of cells may
-        // sit below the uniform height. Every other cell must be exactly
-        // uniform, and no cell may be taller - the bug this pins is rows
-        // growing with their content (issue #34).
+        // Trailing rows may straddle the scroll fold; their cells report a
+        // clipped (shorter or zero) height. Issue #56 raised the row height
+        // from 72 dp to 88 dp, so up to two rows can now sit at the fold:
+        // allow two rows' worth of cells below the uniform height. Every
+        // other cell must be exactly uniform, and no cell may be taller -
+        // the bug this pins is rows growing with their content (issue #34).
         assertTrue(
             "most cells must share the uniform height, got $heights",
-            heights.count { it == uniform } >= heights.size - 7,
+            heights.count { it == uniform } >= heights.size - 14,
         )
         assertTrue(
             "no cell may exceed the uniform height, got $heights",
