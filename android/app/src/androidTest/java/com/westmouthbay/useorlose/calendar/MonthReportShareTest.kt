@@ -1,12 +1,16 @@
 package com.westmouthbay.useorlose.calendar
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
@@ -73,6 +77,48 @@ class MonthReportShareTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("month_report_today").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
         composeRule.onNodeWithText("20.00 h").assertIsDisplayed()
+    }
+
+    @Test
+    fun monthReportCategoryLabelsStayHorizontalWithoutOverlap() {
+        // Issue #32: the period totals string used to squeeze the weighted
+        // category label to a zero-width column, stacking "Annual leave"
+        // one letter per line underneath the totals text. The category rows
+        // now stack label above totals, so the label must be a wide single
+        // line and the totals line must start below it, never on top of it.
+        setAppContent()
+        openMonthReport()
+        val inPeriodOne = hasAnyAncestor(hasTestTag("month_report_period_1"))
+        val label = composeRule.onNode(
+            hasText("Annual leave") and inPeriodOne,
+        )
+        val totals = composeRule.onNode(
+            hasText("6.00 earned \u00b7 14.00 used \u00b7 92.00 at close", substring = true) and
+                inPeriodOne,
+        )
+        label.assertIsDisplayed()
+        totals.assertIsDisplayed()
+        // Window evidence for the visual review of the fixed rows.
+        capture("issue32-month-report-period-rows")
+        val labelBounds = label.fetchSemanticsNode().boundsInRoot
+        val totalsBounds = totals.fetchSemanticsNode().boundsInRoot
+        with(composeRule.density) {
+            assertTrue(
+                "The category label collapsed to a character stack " +
+                    "(width=${labelBounds.width.toDp()}, height=${labelBounds.height.toDp()}).",
+                labelBounds.width >= 80.dp.toPx(),
+            )
+            assertTrue(
+                "The category label wrapped vertically " +
+                    "(height=${labelBounds.height.toDp()}).",
+                labelBounds.height <= 32.dp.toPx(),
+            )
+        }
+        assertTrue(
+            "The totals line overlaps the category label " +
+                "(totals top=${totalsBounds.top}, label bottom=${labelBounds.bottom}).",
+            totalsBounds.top >= labelBounds.bottom,
+        )
     }
 
     @Test
