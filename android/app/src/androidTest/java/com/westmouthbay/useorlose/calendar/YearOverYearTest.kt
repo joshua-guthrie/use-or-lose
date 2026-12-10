@@ -21,7 +21,9 @@ import org.junit.Test
 
 /**
  * I15 acceptance for the year-over-year comparison (T-REP-YOY-01): 19 h on
- * Feb 29 2024 and 28 h on Feb 28 2025, with the day clamped per year.
+ * Feb 29 2024 and 28 h on Feb 28 2025, with the day clamped per year. The
+ * screen's default day is the clock's today (issue #57), which the frozen
+ * fixture clock pins to 2026-01-16.
  */
 class YearOverYearTest : CalendarUiTestBase() {
 
@@ -71,10 +73,21 @@ class YearOverYearTest : CalendarUiTestBase() {
         }
         composeRule.onNodeWithText("Month report").assertIsDisplayed()
         composeRule.onNodeWithTag("reports_yoy").performClick()
-        // The default comparison is Feb 29 on annual.
+        // The default comparison is the fixture clock's today (2026-01-16);
+        // drive the selectors to Feb 29 for the clamped 19 h / 28 h pin.
         composeRule.waitUntil(15_000) {
             composeRule.onAllNodesWithTag("yoy_row_2024").fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onNodeWithTag("yoy_month").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("February").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("February").performClick()
+        composeRule.onNodeWithTag("yoy_day").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("29").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText("29").onFirst().performClick()
         composeRule.onNodeWithTag("yoy_row_2024").performScrollTo()
         composeRule.waitUntil(30_000) {
             composeRule.onAllNodesWithText("19.00 h", substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -85,6 +98,38 @@ class YearOverYearTest : CalendarUiTestBase() {
             composeRule.onAllNodesWithText("28.00 h", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("28.00 h", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun defaultComparisonIsTheFixtureClockToday() {
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("tab_reports").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Month report").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Month report").assertIsDisplayed()
+        composeRule.onNodeWithTag("reports_yoy").performClick()
+        // The default is today's date (issue #57): the frozen fixture clock
+        // pins Jan 16, 2026, so annual shows 20 h in 2024 and 30 h in 2025.
+        composeRule.waitUntil(15_000) {
+            composeRule.onAllNodesWithTag("yoy_row_2024").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("yoy_row_2024").performScrollTo()
+        composeRule.waitUntil(30_000) {
+            composeRule.onAllNodesWithText("2024 \u00b7 2024-01-16 \u00b7 20.00 h", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("2024 \u00b7 2024-01-16 \u00b7 20.00 h", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("yoy_row_2025").performScrollTo()
+        composeRule.waitUntil(30_000) {
+            composeRule.onAllNodesWithText("2025 \u00b7 2025-01-16 \u00b7 30.00 h", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("2025 \u00b7 2025-01-16 \u00b7 30.00 h", substring = true).assertIsDisplayed()
+        // The month and day selectors show today, not the old Feb 29.
+        composeRule.onNodeWithText("January").assertIsDisplayed()
+        composeRule.onNodeWithText("16").assertIsDisplayed()
     }
 
     @Test
@@ -106,12 +151,13 @@ class YearOverYearTest : CalendarUiTestBase() {
             composeRule.onAllNodesWithText("Sick leave").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Sick leave").performClick()
-        // Sick has zero opening and zero use in both years: 0 h rows.
+        // Sick has zero opening and zero use in both years: 0 h rows on the
+        // default day (the fixture clock's today, Jan 16).
         composeRule.waitUntil(30_000) {
-            composeRule.onAllNodesWithText("2024 \u00b7 2024-02-29 \u00b7 0.00 h", substring = true)
+            composeRule.onAllNodesWithText("2024 \u00b7 2024-01-16 \u00b7 0.00 h", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("2024 \u00b7 2024-02-29 \u00b7 0.00 h", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("2024 \u00b7 2024-01-16 \u00b7 0.00 h", substring = true).assertIsDisplayed()
     }
 
     @Test
