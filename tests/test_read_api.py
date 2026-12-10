@@ -15,6 +15,7 @@ from useorlose.read_api import (
     month_view,
     pay_period,
     read,
+    reports,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -207,3 +208,91 @@ def test_year_over_year_clamps_the_day_and_matches(files: dict[str, dict]) -> No
     assert rows[2024]["date"] == "2024-02-29" and rows[2024]["hours"] == 19.0
     assert rows[2025]["date"] == "2025-02-28" and rows[2025]["hours"] == 28.0
     _assert_unchanged(files)
+
+
+def _overtime_ledger() -> dict:
+    """A minimal 2026 ledger exercising every Summary-report total (issue #60)."""
+    return {
+        "leave_year_start": "2026-01-11",
+        "leave_year_end": "2027-01-09",
+        "transactions": [
+            {
+                "id": "t1",
+                "date": "2026-02-05",
+                "category": "overtime",
+                "direction": "worked",
+                "hours": 3.0,
+                "status": "approved",
+            },
+            {
+                "id": "t2",
+                "date": "2026-02-06",
+                "category": "overtime",
+                "direction": "worked",
+                "hours": 4.0,
+                "status": "worked",
+            },
+            {
+                "id": "t3",
+                "date": "2026-02-10",
+                "category": "comp",
+                "direction": "earned",
+                "hours": 3.0,
+                "status": "approved",
+            },
+            {
+                "id": "t4",
+                "date": "2026-02-11",
+                "category": "comp",
+                "direction": "used",
+                "hours": 2.0,
+                "status": "approved",
+            },
+            {
+                "id": "t5",
+                "date": "2026-02-12",
+                "category": "credit",
+                "direction": "earned",
+                "hours": 1.0,
+                "status": "approved",
+            },
+            {
+                "id": "t6",
+                "date": "2026-02-13",
+                "category": "credit",
+                "direction": "used",
+                "hours": 0.5,
+                "status": "approved",
+            },
+            {
+                "id": "t7",
+                "date": "2026-02-14",
+                "category": "annual",
+                "direction": "used",
+                "hours": 8.0,
+                "status": "approved",
+            },
+        ],
+    }
+
+
+def test_reports_totals_count_worked_overtime() -> None:
+    """Issue #60: overtime is recorded as ``worked``, so the Summary total
+    must sum that direction, not ``used`` (which overtime never uses)."""
+    files = {"leave_years/2026.json": _overtime_ledger()}
+    result = reports(files, {"year": 2026}, local_date="2026-01-16")
+    totals = result["totals"]
+    assert totals["overtime_hours"] == 7.0  # 3.0 worked + 4.0 worked
+    assert totals["comp_hours"] == 2.0  # comp used
+    assert totals["credit_hours"] == 1.5  # credit earned + used
+    assert totals["physical_absence_hours"] == 8.0  # annual used
+    # The per-category bucket keeps the raw worked hours intact as well.
+    assert result["categories"]["overtime"]["worked"] == 7.0
+
+
+def test_reports_overtime_total_is_zero_without_worked_overtime() -> None:
+    """A ledger with no worked overtime reports a zero overtime total."""
+    ledger = _overtime_ledger()
+    ledger["transactions"] = [row for row in ledger["transactions"] if row["category"] != "overtime"]
+    result = reports({"leave_years/2026.json": ledger}, {"year": 2026}, local_date="2026-01-16")
+    assert result["totals"]["overtime_hours"] == 0.0

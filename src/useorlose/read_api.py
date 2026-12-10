@@ -793,7 +793,7 @@ def reports(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date:
         bucket = categories.setdefault(category, {"earned": 0.0, "used": 0.0, "worked": 0.0})
         if direction in bucket:
             bucket[direction] += hours
-        if direction == "used" and category == "overtime":
+        if direction == "worked" and category == "overtime":
             overtime += hours
         elif direction == "used" and category == "comp":
             comp += hours
