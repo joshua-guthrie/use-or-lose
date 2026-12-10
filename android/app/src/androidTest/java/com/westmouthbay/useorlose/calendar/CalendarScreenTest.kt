@@ -250,10 +250,14 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("2.00 h used").assertIsDisplayed()
         capture("issue61-03-day-route-admin")
         composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
-        // The full list reads both days as empty.
+        // The full list reads both days as empty. The RAM-constrained
+        // emulator intermittently overlays ANR dialogs that swallow taps:
+        // dismiss one first, then toggle and wait for the day list itself.
+        dismissAnrDialogs()
         composeRule.onNodeWithTag("calendar_full_list_toggle").performClick()
-        composeRule.waitUntil(timeoutMillis = 20_000) {
-            composeRule.onAllNodesWithText("Friday, January 9").fetchSemanticsNodes().isNotEmpty()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithTag("calendar_day_list").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Friday, January 9").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule
             .onNodeWithTag("calendar_day_list")
