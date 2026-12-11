@@ -131,9 +131,12 @@ class DayEditFlowTest : CalendarUiTestBase() {
             composeRule.onAllNodes(hasTestTag("day_add_type") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // No category yet: there is nothing to pick, the prompt is plain text.
-        composeRule.onNodeWithTag("day_add_direction").assertIsDisplayed()
-        composeRule.onNodeWithText("Choose a direction").assertIsDisplayed()
+        // Issue #90: no category yet means no direction UI at all — no
+        // heading, no prompt, no radios — so the user steps through the
+        // category pick first.
+        composeRule.onNodeWithTag("day_add_direction").assertDoesNotExist()
+        composeRule.onNodeWithText("Direction").assertDoesNotExist()
+        composeRule.onNodeWithText("Choose a direction").assertDoesNotExist()
 
         composeRule.onNodeWithTag("day_add_type").performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
@@ -180,6 +183,56 @@ class DayEditFlowTest : CalendarUiTestBase() {
         }
         assertEquals("used", added.getString("direction"))
         assertEquals(1.0, added.getDouble("hours"), 0.001)
+    }
+
+    @Test
+    fun addEntrySkipsTheDirectionSelectorForUseOnlyCategoriesAndSavesUse() {
+        setAppContent()
+        waitForBalance("89.00 h")
+        openDay(LocalDate.parse("2026-01-24"))
+        composeRule.onNodeWithTag("day_add_entry").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_type") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // No category picked yet: the whole Direction section is absent,
+        // so the user steps through the category first (issue #90).
+        composeRule.onNodeWithTag("day_add_direction").assertDoesNotExist()
+        composeRule.onNodeWithText("Direction").assertDoesNotExist()
+        composeRule.onNodeWithText("Choose a direction").assertDoesNotExist()
+
+        // Holiday is use-only per the registry: picking it never shows a
+        // direction selector (no heading, no radios).
+        composeRule.onNodeWithTag("day_add_type").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Holiday").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Holiday").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_submit")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_add_direction").assertDoesNotExist()
+        composeRule.onNodeWithTag("day_add_direction_used").assertDoesNotExist()
+        composeRule.onNodeWithTag("day_add_direction_earned").assertDoesNotExist()
+        composeRule.onNodeWithText("Direction").assertDoesNotExist()
+
+        // The hidden direction still reaches the saved ledger row as Use.
+        composeRule.onNodeWithTag("day_add_hours").performTextInput("8")
+        composeRule.onNodeWithTag("day_add_submit").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_save")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_edit_save").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("calendar_day_2026-01-24")).fetchSemanticsNodes().isNotEmpty()
+        }
+        val files = runBlocking { (dependencies.store.open() as OpenResult.Ready).snapshot.files }
+        val rows = JSONObject(files.getValue("leave_years/2026.json")).getJSONArray("transactions")
+        val added = (0 until rows.length()).map { rows.getJSONObject(it) }.single {
+            it.getString("date") == "2026-01-24" && it.getString("category") == "holiday"
+        }
+        assertEquals("used", added.getString("direction"))
+        assertEquals(8.0, added.getDouble("hours"), 0.001)
     }
 
     @Test
@@ -417,8 +470,10 @@ class DayEditVisualCaptureTest : CalendarUiTestBase() {
             composeRule.onAllNodes(hasTestTag("day_add_entry")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("day_add_entry").performClick()
-        // The empty prompts use the frozen Leave Category copy.
+        // Issue #90: before a category is picked the form shows only the
+        // Leave Category card — no Direction heading, prompt or radios.
         composeRule.onAllNodesWithText("Choose a leave category").onFirst().assertIsDisplayed()
+        composeRule.onNodeWithTag("day_add_direction").assertDoesNotExist()
         composeRule.waitForIdle()
         composeRule.mainClock.advanceTimeBy(300)
         capture("day-add-entry-fresh")
@@ -438,5 +493,18 @@ class DayEditVisualCaptureTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("day_add_submit").performScrollTo()
         composeRule.mainClock.advanceTimeBy(300)
         capture("day-add-entry")
+        // A use-only category (Holiday) removes the whole Direction
+        // section; the filled form records Use without any selector
+        // (issue #90 evidence capture).
+        composeRule.onNodeWithTag("day_add_type").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Holiday").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Holiday").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_direction_used")).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.mainClock.advanceTimeBy(300)
+        capture("day-add-entry-use-only")
     }
 }

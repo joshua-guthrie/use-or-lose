@@ -133,7 +133,13 @@ class DayEditViewModelTest {
                     val effective = status !in setOf("denied", "cancelled") && !row.optBoolean("void") && direction != "voided"
                     DayEditorRow(row.getString("category"), direction, row.getDouble("hours"), status, effective, effective)
                 }
-            val choices = mapOf("annual" to listOf("used", "earned"), "sick" to listOf("used", "earned"), "fmla" to listOf("used"))
+            val choices = mapOf(
+                "annual" to listOf("used", "earned"),
+                "sick" to listOf("used", "earned"),
+                "fmla" to listOf("used"),
+                "holiday" to listOf("used"),
+                "admin" to listOf("used"),
+            )
             return DayEditorOptions(choices, rows)
         }
 
@@ -536,6 +542,54 @@ class DayEditViewModelTest {
         vm.onSelectGroup("fmla", "earned")
         assertEquals("fmla", vm.state.value.selectedCategory)
         assertEquals("used", vm.state.value.selectedDirection)
+    }
+
+    @Test
+    fun addEntryUseOnlyCategoryDefaultsToUseAndRecordsUsed() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val editing = FakeEditing()
+        val vm = viewModel(coordinator, editing)
+        vm.begin(LocalDate.parse("2026-01-18"), mode = EditMode.ADD)
+        vm.awaitIdle()
+
+        // Use-only categories (holiday, admin, ...) offer exactly one
+        // direction (issue #90): the registry marks them usage-tracking.
+        assertEquals(listOf("used"), vm.state.value.addDirections["holiday"])
+        assertEquals(listOf("used"), vm.state.value.addDirections["admin"])
+
+        // Picking the category fixes the direction to Use; there is no
+        // selector to confuse.
+        vm.onSelectCategory("holiday")
+        assertEquals("holiday", vm.state.value.selectedCategory)
+        assertEquals("used", vm.state.value.selectedDirection)
+
+        // A direction outside the category's single choice is rejected and
+        // never replaces the fixed Use direction.
+        vm.onSelectGroup("holiday", "earned")
+        assertEquals("holiday", vm.state.value.selectedCategory)
+        assertEquals("used", vm.state.value.selectedDirection)
+
+        // The reviewed add and the saved ledger row carry "used".
+        vm.onHoursChanged("8")
+        vm.onPreview()
+        vm.awaitIdle()
+        val preview = vm.state.value.preview as EditPreview.Add
+        assertEquals("holiday", preview.value.category)
+        assertEquals("used", preview.value.direction)
+        assertTrue(editing.requests.contains("add:holiday/used=8.0"))
+        vm.onConfirm()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.published)
+        val files = (coordinator.open() as OpenResult.Ready).snapshot.files
+        val ledger = JSONObject(files.getValue("leave_years/2026.json"))
+        val rows = ledger.getJSONArray("transactions")
+        val holiday = (0 until rows.length()).map { rows.getJSONObject(it) }.single {
+            it.optString("category") == "holiday"
+        }
+        assertEquals("2026-01-18", holiday.optString("date"))
+        assertEquals("used", holiday.optString("direction"))
+        assertEquals(8.0, holiday.getDouble("hours"), 0.0001)
     }
 
     @Test

@@ -3,6 +3,7 @@ from pathlib import Path
 from runpy import run_path
 
 from leave_year_support import tx
+from useorlose.categories import CATEGORY_POLICIES
 from useorlose.cli import set_day
 from useorlose.config import init_config
 from useorlose.cross_year import manual_ledger
@@ -51,8 +52,20 @@ def test_android_add_choices_and_edit_groups_use_day_eligibility():
     assert empty["ok"], empty
     options = empty["result"]["preview"]
     assert options["rows"] == []
+    # Issue #90: the add-form directions come from the registry policy.
+    # Carryover categories take Use and Earn; usage-tracking categories
+    # (FMLA, holiday, admin, overtime, ...) record Use only, so the add
+    # form can hide the direction selector for them.
+    expected_choices = {
+        category: ["used"] if policy.mode == "usage_tracking" else ["used", "earned"]
+        for category, policy in CATEGORY_POLICIES.items()
+    }
+    assert options["choices"] == expected_choices
     assert options["choices"]["sick"] == ["used", "earned"]
     assert options["choices"]["fmla"] == ["used"]
+    assert options["choices"]["holiday"] == ["used"]
+    assert options["choices"]["admin"] == ["used"]
+    assert options["choices"]["ppl"] == ["used", "earned"]
     populated = call("day_options")["result"]["preview"]
     assert populated["choices"] == options["choices"]
     assert [row["hours"] for row in populated["rows"] if row["editable"]] == [3]

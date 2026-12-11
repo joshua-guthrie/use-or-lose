@@ -339,7 +339,8 @@ private fun AddTypeDirectionRows(viewModel: DayEditViewModel, state: DayEditUiSt
     val context = LocalContext.current
     var typeExpanded by remember { mutableStateOf(false) }
     val categories = state.addDirections.keys.sortedBy { BalancePresentation.fullLabel(context, it) }
-    val directions = state.selectedCategory?.let { state.addDirections[it] }.orEmpty()
+    val selectedCategory = state.selectedCategory
+    val directions = selectedCategory?.let { state.addDirections[it] }.orEmpty()
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(8.dp),
@@ -375,21 +376,17 @@ private fun AddTypeDirectionRows(viewModel: DayEditViewModel, state: DayEditUiSt
                     )
                 }
             }
-            Text(
-                text = stringResource(R.string.day_add_direction_label),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (directions.isEmpty()) {
+            // Issue #90: the Direction section is a second step. It stays
+            // hidden until a leave category is picked, and even then it
+            // only appears when the category offers more than one
+            // direction. Use-only categories (holiday, admin, ...) record
+            // Use without any selector, so there is nothing to confuse.
+            if (selectedCategory != null && directions.size > 1) {
                 Text(
-                    text = stringResource(R.string.day_add_direction_choose),
-                    style = MaterialTheme.typography.bodyLarge,
+                    text = stringResource(R.string.day_add_direction_label),
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(vertical = 8.dp)
-                        .testTag("day_add_direction"),
                 )
-            } else {
                 // Issue #78: both directions are on screen at once as a
                 // radio row, so the user never opens a dropdown. Selecting
                 // one deselects the other; the default is Use. The options

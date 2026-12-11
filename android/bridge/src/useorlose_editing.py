@@ -16,6 +16,7 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 
+from useorlose.categories import CATEGORY_POLICIES
 from useorlose.cross_year import AccountingError, read_explicit_ancestors, read_snapshot_year
 from useorlose.editing import (
     append_entry,
@@ -30,7 +31,7 @@ from useorlose.editing import (
 from useorlose.parental import check_parental_write
 from useorlose.read_api import dated_balance
 from useorlose.storage import dump_store_json
-from useorlose.transaction_model import TRANSACTION_CATEGORIES, TRANSACTION_DIRECTIONS
+from useorlose.transaction_model import TRANSACTION_DIRECTIONS
 from useorlose.validation import sanitize_text
 
 SCHEMA_VERSION = 1
@@ -163,7 +164,15 @@ def _review_output(inputs: ReviewInputs, ledger: dict, preview: dict) -> tuple[d
 def _day_options(body: dict) -> tuple[dict, dict]:
     _, ledger = _parse_ledger(body)
     date = _require_str(body, "date")
-    choices = {category: ["used"] if category == "fmla" else ["used", "earned"] for category in TRANSACTION_CATEGORIES}
+    # Issue #90: the registry policy decides which categories can be
+    # earned. Carryover categories (balance or lot) take Use and Earn;
+    # usage-tracking categories (FMLA, holiday, admin, overtime, ...) record
+    # usage only, so the add form offers Use alone and hides the direction
+    # selector entirely for them.
+    choices = {
+        category: ["used"] if policy.mode == "usage_tracking" else ["used", "earned"]
+        for category, policy in CATEGORY_POLICIES.items()
+    }
     rows = [
         {
             "category": row.get("category", ""),
