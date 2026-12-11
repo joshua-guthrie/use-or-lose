@@ -54,6 +54,8 @@ The [ledger requirements](../chapters/02-ledger/02-01-ledger-and-leave-years.md)
 
 ## Reports
 
+Every plotted report keeps its chart fixed and renders its data as a real table in a separate pane that scrolls on its own (vertically for long tables, horizontally for wide ones), so reading the data never moves the chart (issue #82).
+
 | Function ID | Desktop entry point and observed behavior | Android disposition | Screen or flow ID | Acceptance test ID | Open decision |
 | --- | --- | --- | --- | --- | --- |
 | `REP-SUM-01` | Analytics **Summary** and global year, refresh and data-quality notices. | Reports home and year summary with totals by date range. | [REPORTS-HOME](../artwork/mockups/reports-home.png), [REPORT-SUMMARY](../artwork/mockups/reports-home.png) | [T-REP-SUM-01](acceptance-tests.md#reports-acceptance) | — |

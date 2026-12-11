@@ -129,13 +129,19 @@ abstract class CalendarUiTestBase {
             null
         }
         checkNotNull(bitmap) { "UiAutomation screenshot unavailable" }
+        // The headless emulator hands back a hardware-backed bitmap whose
+        // `compress(PNG)` silently returns false (a 0-byte file); copy it to
+        // a software ARGB_8888 bitmap first so the evidence PNG is real.
+        val software = bitmap.copy(Bitmap.Config.ARGB_8888, false)
         val directory = File(
             InstrumentationRegistry.getInstrumentation().targetContext.filesDir,
             captureDirectory(),
         )
         directory.mkdirs()
         FileOutputStream(File(directory, "$name.png")).use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            check(software.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                "Screenshot PNG compression failed"
+            }
         }
     }
 

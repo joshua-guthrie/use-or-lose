@@ -51,9 +51,11 @@ import org.json.JSONObject
 
 /**
  * The shared 8B report-chart viewer shell: back arrow + title, the family's
- * selector row, the shared-renderer PNG (static until the hit-region seam
- * lands), and the family's exact table. A valid empty result renders its
- * explicit zero/empty rows, never "unavailable".
+ * selector row, the shared-renderer PNG (with the Row 8 tap layer), and the
+ * family's exact table. The chart is fixed above a scrollable table sub-panel
+ * (issue #82), so a long or wide table scrolls without moving the image. A
+ * valid empty result renders its explicit zero/empty rows, never
+ * "unavailable".
  */
 @Composable
 fun ReportChartScreen(
@@ -122,15 +124,24 @@ fun ReportChartScreen(
                     .testTag("share_retry"),
             )
         }
+        // The selector and the chart are fixed (issue #82): the selector row
+        // and the shared-renderer image stay put while the data table scrolls
+        // in its own sub-panel below, so reading a long table never moves the
+        // chart off screen.
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .fillMaxWidth()
                 .padding(horizontal = 16.dp),
         ) {
             selector()
-            val envelope = state.envelope
-            if (envelope == null) {
+        }
+        val envelope = state.envelope
+        if (envelope == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
                 when {
                     state.loading -> CircularProgressIndicator(
                         modifier = Modifier
@@ -145,18 +156,32 @@ fun ReportChartScreen(
                     )
                 }
                 Spacer(Modifier.height(24.dp))
-                return@Column
             }
+        } else {
             state.pngBytes?.let { bytes ->
-                ReportPng(
-                    bytes = bytes,
-                    regions = state.regions,
-                    selectedKey = state.selectedKey,
-                    onRegionTap = onRegionTapped,
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    ReportPng(
+                        bytes = bytes,
+                        regions = state.regions,
+                        selectedKey = state.selectedKey,
+                        onRegionTap = onRegionTapped,
+                    )
+                }
             }
-            table(envelope.result)
-            Spacer(Modifier.height(24.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+            ) {
+                table(envelope.result)
+                Spacer(Modifier.height(24.dp))
+            }
         }
     }
 }

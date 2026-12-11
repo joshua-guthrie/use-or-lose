@@ -114,7 +114,7 @@ For reference arithmetic and failure cases, use the desktop tests linked from ea
 
 ## Reports acceptance
 
-Use the fixed-date Calendar and accrual fixtures for balance views. Use the reference [Analytics tests](../../../tests/test_analytics.py), [interactive report tests](../../../tests/test_analytics_gui.py), and [usage tests](../../../tests/test_usage_comparison.py) for feature-specific fixtures. Compare each report's chart, table, contributing entries and shared graphic from the same selected snapshot. Hash the ledger before and after every report test.
+Use the fixed-date Calendar and accrual fixtures for balance views. Use the reference [Analytics tests](../../../tests/test_analytics.py), [interactive report tests](../../../tests/test_analytics_gui.py), and [usage tests](../../../tests/test_usage_comparison.py) for feature-specific fixtures. Compare each report's chart, table, contributing entries and shared graphic from the same selected snapshot. Hash the ledger before and after every report test. On every plotted report, the chart stays fixed while the data table scrolls in its own pane (vertically and, when the columns overrun the window, horizontally); column headers stay aligned over their data.
 
 | Test ID | Procedure | Pass condition |
 | --- | --- | --- |

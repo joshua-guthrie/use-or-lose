@@ -39,6 +39,13 @@ private fun categoryName(category: String): String = when (category) {
     else -> "Time-Off Award"
 }
 
+// Column headers for the balance period-end table (issue #82). Hardcoded
+// pending string resources the coordinator adds at wrap-up:
+//   report_balance_column_period_end = "Period end"
+//   report_balance_column_balance    = "Balance"
+private const val PERIOD_END_HEADER = "Period end"
+private const val BALANCE_HEADER = "Balance"
+
 /**
  * 8B Balance charts (`T-REP-CHART-01`): the fixed per-category y-axis series
  * from the shared balance result, the shared renderer's PNG, and the exact
@@ -113,15 +120,15 @@ private fun BalanceTable(result: JSONObject) {
     Text(
         text = "${result.getString("title")} \u00b7 ${result.getInt("year")}",
         style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(top = 8.dp),
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
     )
     val points = result.getJSONArray("points")
-    for (index in 0 until points.length()) {
+    val rows = (0 until points.length()).map { index ->
         val point = points.getJSONArray(index)
-        ReportRow(
-            context = androidx.compose.ui.platform.LocalContext.current,
-            label = point.getString(0),
-            value = point.getString(1) + " h",
-        )
+        listOf(point.getString(0), point.getString(1) + " h")
     }
+    ReportTable(
+        headers = listOf(PERIOD_END_HEADER, BALANCE_HEADER),
+        rows = rows,
+    )
 }

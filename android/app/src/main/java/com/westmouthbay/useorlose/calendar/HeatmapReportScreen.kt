@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import java.time.LocalDate
@@ -82,19 +81,19 @@ fun HeatmapReportScreen(
 
 @Composable
 private fun HeatmapTable(result: JSONObject) {
-    val context = LocalContext.current
     Text(
         text = result.getString("title"),
         style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(top = 8.dp),
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
     )
     val rows = result.getJSONArray("rows")
     val active = (0 until rows.length()).count { rows.getJSONObject(it).getDouble("full_day_total") > 0.0 }
-    ReportRow(
-        context,
-        "Dated cells",
-        "${rows.length()} (${active} with activity)",
-        "heatmap_cell_count",
+    ReportTable(
+        headers = emptyList(),
+        rows = listOf(
+            listOf("Dated cells", "${rows.length()} (${active} with activity)"),
+            listOf("Maximum cell", BalancePresentation.formatHours(result.getDouble("maximum")) + " h"),
+        ),
+        rowTestTags = listOf("heatmap_cell_count", "heatmap_maximum"),
     )
-    ReportRow(context, "Maximum cell", "${result.getDouble("maximum")} h", "heatmap_maximum")
 }
