@@ -280,7 +280,6 @@
     <string name="report_summary_open">Summary</string>
     <string name="report_seasonality_open">Seasonality</string>
     <string name="report_heatmap_open">Calendar heatmap</string>
-    <string name="report_lifecycle_open">Overtime, comp and credit</string>
     <string name="report_cumulative_open">Cumulative usage</string>
     <string name="report_balance_open">Balance charts</string>
     <string name="report_month_report_open">Month report</string>
