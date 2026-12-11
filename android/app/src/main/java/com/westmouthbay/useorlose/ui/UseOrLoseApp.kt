@@ -75,6 +75,7 @@ import com.westmouthbay.useorlose.calendar.PreferencesScreen
 import com.westmouthbay.useorlose.calendar.PreferencesViewModel
 import com.westmouthbay.useorlose.calendar.ReportsScreen
 import com.westmouthbay.useorlose.calendar.SummaryReportScreen
+import com.westmouthbay.useorlose.calendar.SummaryCategoriesScreen
 import com.westmouthbay.useorlose.calendar.ReportChartViewModel
 import com.westmouthbay.useorlose.calendar.BalanceReportScreen
 import com.westmouthbay.useorlose.calendar.SeasonalityReportScreen
@@ -572,6 +573,13 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onBack = { navController.popBackStack() },
                 )
             }
+            composable(AppRoutes.SUMMARY_CATEGORIES) {
+                SummaryCategoriesScreen(
+                    displayPrefs = dependencies.displayPrefs,
+                    onDisplaySettingsChanged = calendarViewModel::onDisplaySettingsChanged,
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(AppRoutes.HISTORY) {
                 HistoryScreen(
                     viewModel = historyViewModel,
@@ -889,6 +897,9 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     },
                     onPreferences = {
                         navController.navigate(AppRoutes.PREFERENCES)
+                    },
+                    onSummaryCategories = {
+                        navController.navigate(AppRoutes.SUMMARY_CATEGORIES)
                     },
                     onDataCheck = { navController.navigate(AppRoutes.DATA_CHECK) },
                     onRepair = { navController.navigate(AppRoutes.REPAIR) },
