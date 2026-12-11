@@ -327,4 +327,37 @@ class CoreModelsTest {
         val regions = RenderedHitRegions.fromJson(JSONObject())
         assertTrue(regions.regions.isEmpty())
     }
+
+    @Test
+    fun monthReportParsesYearPayPeriodNumbers() {
+        // Issue #58: each period carries the ledger's pay-period-of-year
+        // number so the report heading shows it instead of the position
+        // inside the month. A store without a number parses as null.
+        val json = JSONObject(
+            """
+            {
+              "year": 2026, "month": 2, "today": {"annual": 90.0},
+              "periods": [
+                {
+                  "number": 3, "start": "2026-02-08", "end": "2026-02-21",
+                  "payday": "2026-02-27",
+                  "earned": {"annual": 6.0}, "used": {"annual": 0.0},
+                  "close": {"annual": 98.0}
+                },
+                {
+                  "number": null, "start": "2026-02-22", "end": "2026-03-07",
+                  "payday": "2026-03-13",
+                  "earned": {}, "used": {}, "close": {}
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        val result = MonthReportResult.fromJson(json)
+        assertEquals(2, result.periods.size)
+        assertEquals(3, result.periods[0].number)
+        assertEquals(LocalDate.parse("2026-02-08"), result.periods[0].start)
+        assertNull(result.periods[1].number)
+        assertEquals(90.0, result.today["annual"]!!, 0.0)
+    }
 }

@@ -193,8 +193,11 @@ private fun ReportBody(result: MonthReportResult) {
                 .testTag("month_report_period_${index + 1}"),
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
+                // The pay period of the year number (issue #58): the ledger's
+                // pay_period_number, not the period's position inside this
+                // month. Stores without a number fall back to that position.
                 Text(
-                    text = stringResource(R.string.report_month_period_heading, index + 1),
+                    text = stringResource(R.string.share_period_heading, period.number ?: (index + 1)),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 ReportRow(

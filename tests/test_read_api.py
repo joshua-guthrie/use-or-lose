@@ -162,6 +162,7 @@ def test_month_report_matches_reference_figures(files: dict[str, dict]) -> None:
     assert result["year"] == 2026 and result["month"] == 1
     assert len(result["periods"]) == 2
     period1 = result["periods"][0]
+    assert period1["number"] == 1
     assert period1["start"] == "2026-01-11"
     assert period1["end"] == "2026-01-24"
     assert period1["payday"] == "2026-01-30"
@@ -169,6 +170,7 @@ def test_month_report_matches_reference_figures(files: dict[str, dict]) -> None:
     assert period1["used"]["annual"] == 14.0
     assert period1["close"]["annual"] == 92.0
     assert period1["close"]["sick"] == 24.0
+    assert result["periods"][1]["number"] == 2
     assert result["today"]["annual"] == 90.0
     assert result["today"]["sick"] == 20.0
     _assert_unchanged(files)

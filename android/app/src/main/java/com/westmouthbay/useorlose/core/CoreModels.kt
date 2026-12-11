@@ -405,6 +405,8 @@ data class CumulativeUsageResult(
 }
 
 data class MonthPeriod(
+    /** The pay period of the year number (1-26), absent in stores without it. */
+    val number: Int?,
     val start: LocalDate,
     val end: LocalDate,
     val payday: LocalDate?,
@@ -414,6 +416,7 @@ data class MonthPeriod(
 ) {
     companion object {
         fun fromJson(json: JSONObject): MonthPeriod = MonthPeriod(
+            number = json.nullableInt("number"),
             start = LocalDate.parse(json.getString("start")),
             end = LocalDate.parse(json.getString("end")),
             payday = json.optString("payday", "").takeIf { it.isNotBlank() }?.let(LocalDate::parse),

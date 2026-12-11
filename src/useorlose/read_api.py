@@ -687,6 +687,7 @@ def month_report(files: Mapping[str, Any], request: Mapping[str, Any], *, local_
         )
         periods.append(
             {
+                "number": period.get("pay_period_number"),
                 "start": start.isoformat(),
                 "end": end.isoformat(),
                 "payday": str(period.get("pay_date", "")),
