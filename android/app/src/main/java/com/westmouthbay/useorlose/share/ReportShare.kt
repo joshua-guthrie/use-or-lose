@@ -91,6 +91,23 @@ fun reportShareIntent(context: Context, file: File, visibleName: String, mimeTyp
     }
 }
 
+/** Build the read-only Sharesheet intent for several shared files (issue #85). */
+fun reportShareIntentMultiple(
+    context: Context,
+    files: List<File>,
+    visibleNames: List<String>,
+    mimeType: String,
+): Intent {
+    val uris = files.map { FileProvider.getUriForFile(context, "${context.packageName}.share", it) }
+    return Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+        type = mimeType
+        putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        clipData = ClipData.newRawUri(visibleNames.firstOrNull() ?: "", uris.firstOrNull())
+        uris.drop(1).forEach { clipData?.addItem(ClipData.Item(it)) }
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+}
+
 /** Wrap a send intent in the system chooser. */
 fun shareChooser(context: Context, sendIntent: Intent, titleRes: Int): Intent =
     Intent.createChooser(sendIntent, context.getString(titleRes))

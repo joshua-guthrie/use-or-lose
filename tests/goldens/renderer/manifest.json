@@ -335,6 +335,24 @@
       "assets_version": "1",
       "dimensions": [
         1610,
+        2566
+      ],
+      "family": "heatmap",
+      "id": "heatmap-monthly",
+      "profile": "analytics-1610",
+      "renderer_version": "1",
+      "request": {
+        "selection": "all-used",
+        "view": "monthly"
+      },
+      "sha256": "3eedf7e0e9d004d9d3f211d7e38da71ebf4c24cb294d1712535902e67eb0ee23",
+      "size": 4134296,
+      "typed_result_sha256": "5a898da61fccc39431e87b39d01488f8842c6ff5f2fa066c1b6e7cda76163cdd"
+    },
+    {
+      "assets_version": "1",
+      "dimensions": [
+        1610,
         1000
       ],
       "family": "cumulative",

@@ -9,6 +9,7 @@ import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.CoreRead
 import com.westmouthbay.useorlose.core.HitRegion
+import com.westmouthbay.useorlose.core.RenderedArtifact
 import com.westmouthbay.useorlose.core.ReportResultEnvelope
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.StoreCoordinator
@@ -37,6 +38,8 @@ data class ReportChartUiState(
     val envelope: ReportResultEnvelope? = null,
     val pngBytes: ByteArray? = null,
     val pngSha256: String? = null,
+    /** The issue #85 monthly-calendar grid PNG, rendered below the year strip. */
+    val monthlyPngBytes: ByteArray? = null,
     val regions: List<HitRegion> = emptyList(),
     val selectedKey: String? = null,
     val entries: List<ReportEntry> = emptyList(),
@@ -96,6 +99,7 @@ class ReportChartViewModel(
                 selectedKey = null,
                 entries = emptyList(),
                 entriesVisible = false,
+                monthlyPngBytes = null,
             )
         }
         launchRead {
@@ -121,19 +125,35 @@ class ReportChartViewModel(
                     .put("result", envelope.result)
                 val artifact = bridge.renderArtifact(JSONObject().put("format", "png").put("payload", payload))
                 val hitRegions = bridge.renderHitRegions(JSONObject().put("payload", payload))
-                Triple(envelope, artifact, hitRegions.regions)
+                // Issue #85: the year heatmap also renders the 3x4 monthly
+                // grid below it (a second PNG).
+                val monthly = if (family == "heatmap" && request.optString("view", "year") == "year") {
+                    val monthlyRequest = JSONObject(request.toString()).put("view", "monthly")
+                    val monthlyEnvelope = bridge.reportResult(snapshot, monthlyRequest, localDate)
+                    val monthlyPayload = JSONObject()
+                        .put("family", monthlyEnvelope.family)
+                        .put("profile", monthlyEnvelope.profile)
+                        .put("renderer_version", monthlyEnvelope.rendererVersion)
+                        .put("assets_version", monthlyEnvelope.assetsVersion)
+                        .put("result", monthlyEnvelope.result)
+                    bridge.renderArtifact(JSONObject().put("format", "png").put("payload", monthlyPayload)).bytes
+                } else {
+                    null
+                }
+                HeatmapArtifacts(envelope, artifact, hitRegions.regions, monthly)
             }
             if (generation != latestRequest) {
                 return@launchRead
             }
             outcome.fold(
-                onSuccess = { (envelope, artifact, regions) ->
+                onSuccess = { artifacts ->
                     _state.update {
                         it.copy(
-                            envelope = envelope,
-                            pngBytes = artifact.bytes,
-                            pngSha256 = artifact.sha256,
-                            regions = regions,
+                            envelope = artifacts.envelope,
+                            pngBytes = artifacts.artifact.bytes,
+                            pngSha256 = artifacts.artifact.sha256,
+                            regions = artifacts.regions,
+                            monthlyPngBytes = artifacts.monthly,
                             loading = false,
                             error = null,
                         )
@@ -141,12 +161,19 @@ class ReportChartViewModel(
                 },
                 onFailure = { error ->
                     _state.update {
-                        it.copy(envelope = null, pngBytes = null, pngSha256 = null, loading = false, error = error.toCoreError())
+                        it.copy(envelope = null, pngBytes = null, pngSha256 = null, monthlyPngBytes = null, loading = false, error = error.toCoreError())
                     }
                 },
             )
         }
     }
+
+    private data class HeatmapArtifacts(
+        val envelope: ReportResultEnvelope,
+        val artifact: RenderedArtifact,
+        val regions: List<HitRegion>,
+        val monthly: ByteArray?,
+    )
 
     private fun Throwable.toCoreError(): CoreError = when (this) {
         is CoreError -> this
@@ -162,19 +189,40 @@ class ReportChartViewModel(
      */
     fun sharePng() {
         val application = this.application ?: return
-        val bytes = _state.value.pngBytes ?: return
         val state = _state.value
-        val visibleName = "use-or-lose-${state.family}-${state.year}.png"
+        val bytes = state.pngBytes ?: return
+        val monthly = state.monthlyPngBytes
         _state.update { it.copy(shareError = false, shareIntent = null) }
         launchRead {
             val outcome = runCatching {
                 val cache = com.westmouthbay.useorlose.share.ReportShareCache(application)
-                val file = cache.write(bytes, "png")
-                com.westmouthbay.useorlose.share.shareChooser(
-                    application,
-                    com.westmouthbay.useorlose.share.reportShareIntent(application, file, visibleName, "image/png"),
-                    com.westmouthbay.useorlose.R.string.share_chooser_title,
-                )
+                if (monthly != null) {
+                    // Issue #85: share the year strip and the monthly grid
+                    // together as two attachments.
+                    val yearFile = cache.write(bytes, "png")
+                    val monthlyFile = cache.write(monthly, "png")
+                    com.westmouthbay.useorlose.share.shareChooser(
+                        application,
+                        com.westmouthbay.useorlose.share.reportShareIntentMultiple(
+                            application,
+                            listOf(yearFile, monthlyFile),
+                            listOf(
+                                "use-or-lose-${state.family}-${state.year}.png",
+                                "use-or-lose-${state.family}-monthly-${state.year}.png",
+                            ),
+                            "image/png",
+                        ),
+                        com.westmouthbay.useorlose.R.string.share_chooser_title,
+                    )
+                } else {
+                    val visibleName = "use-or-lose-${state.family}-${state.year}.png"
+                    val file = cache.write(bytes, "png")
+                    com.westmouthbay.useorlose.share.shareChooser(
+                        application,
+                        com.westmouthbay.useorlose.share.reportShareIntent(application, file, visibleName, "image/png"),
+                        com.westmouthbay.useorlose.R.string.share_chooser_title,
+                    )
+                }
             }
             _state.update {
                 it.copy(

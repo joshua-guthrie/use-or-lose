@@ -117,7 +117,7 @@ def capture(manifest: dict) -> None:
         _record(manifest, entry, data, _dimensions("seasonality", data))
 
     # Heatmaps.
-    for view in ("year", "month"):
+    for view in ("year", "month", "monthly"):
         result = build_report(
             calendar, ReportRequest(family="heatmap", year=2026, view=view, cutoff=FROZEN_DATE), local_date=FROZEN_DATE
         )

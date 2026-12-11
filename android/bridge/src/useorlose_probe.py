@@ -114,6 +114,7 @@ def _report_result(body: dict) -> str:
         grouping=request.get("grouping"),
         activity=request.get("activity"),
         filter_key=request.get("filter_key"),
+        view=request.get("view"),
         first_weekday=request.get("first_weekday", 6),
         profile=request.get("profile") or "balance-1610",
     )

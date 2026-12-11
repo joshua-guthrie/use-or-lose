@@ -144,6 +144,113 @@ def heatmap_month_height(rows: list[dict]) -> int:
     return top + grid_rows * month_height + max(0, grid_rows - 1) * gap_y + 50
 
 
+def heatmap_monthly_height(rows: list[dict]) -> int:
+    """Height of the 3x4 monthly-calendar heatmap (issue #85): title + summary
+    + 3 columns x 4 rows of month panels + the 4-swatch legend."""
+    parsed = sorted((_date.fromisoformat(str(row["date"])), row) for row in rows)
+    months = {(day.year, day.month) for day, _row in parsed}
+    if not months:
+        return 340
+    columns = 3
+    grid_rows = max(1, ceil(len(months) / columns))
+    left, top, right = 60, 150, WIDTH - 60
+    gap_x, gap_y = 30, 34
+    slot_width = (right - left - (columns - 1) * gap_x) / columns
+    cell = max(20, int((slot_width - 16) / 7))
+    month_height = 32 + 20 + 6 * cell
+    return top + grid_rows * month_height + max(0, grid_rows - 1) * gap_y + 70
+
+
+def draw_heatmap_monthly(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[HitRegion, ...]:
+    """The issue #85 monthly-calendar heatmap: twelve month panels in a 3 x 4
+    grid with visible day numbers, pastel fills, a summary line and a 4-swatch
+    legend. Rendered below the year strip."""
+    rows = list(result["rows"])
+    _heatmap_title(fb, atlas, result["title"])
+    maximum = float(result["maximum"]) or 1.0
+    parsed = sorted((_date.fromisoformat(str(row["date"])), row) for row in rows)
+    if not parsed:
+        atlas.draw_text(fb, WIDTH // 2, 200, "No heatmap data", 13, "regular", TEXT, anchor="ct")
+        return ()
+
+    active = sum(1 for _day, row in parsed if _float(row, "full_day_total") > 0)
+    summary = f"Dated cells: {len(parsed)} ({active} with activity) \u2022 Maximum cell: {_display(maximum)} h"
+    atlas.draw_text(fb, WIDTH // 2, 65, summary, 13, "regular", TEXT, anchor="ct")
+
+    months: dict[tuple[int, int], dict[_date, dict]] = {}
+    for day, row in parsed:
+        months.setdefault((day.year, day.month), {})[day] = row
+    month_order = sorted(months)
+
+    columns = 3
+    left, top, right = 60, 150, WIDTH - 60
+    gap_x, gap_y = 30, 34
+    slot_width = (right - left - (columns - 1) * gap_x) / columns
+    cell = max(20, int((slot_width - 16) / 7))
+    month_width = cell * 7
+    month_title_height = 32
+    weekday_height = 20
+    month_height = month_title_height + weekday_height + 6 * cell
+
+    hit_regions: list[HitRegion] = []
+    for index, (year, month) in enumerate(month_order):
+        column, row_index = index % columns, index // columns
+        block_x = left + column * (slot_width + gap_x) + (slot_width - month_width) / 2
+        block_y = top + row_index * (month_height + gap_y)
+        month_start = _date(year, month, 1)
+        next_month = _date(year + (month == 12), month % 12 + 1, 1)
+        month_end = next_month - _timedelta(days=1)
+        grid_start = month_start - _timedelta(days=month_start.weekday())
+
+        atlas.draw_text(fb, int(block_x), int(block_y), month_start.strftime("%B %Y"), 15, "bold", TEXT, anchor="lt")
+        for weekday_index, weekday in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
+            atlas.draw_text(
+                fb,
+                int(block_x + weekday_index * cell + cell / 2),
+                int(block_y + month_title_height - 2 + weekday_height / 2),
+                weekday,
+                9,
+                "regular",
+                TEXT,
+                anchor="mm",
+            )
+
+        day_rows = months[(year, month)]
+        for day_in_month in range(1, month_end.day + 1):
+            day = _date(year, month, day_in_month)
+            data = day_rows.get(day, {})
+            week = (day - grid_start).days // 7
+            x = int(block_x + day.weekday() * cell)
+            y = int(block_y + month_title_height + weekday_height + week * cell)
+            value = _float(data, "full_day_total")
+            color = heatmap_color(value, maximum)
+            fb.fill_rect(x, y, x + cell - 2, y + cell - 2, color)
+            future = _float(data, "future_scheduled") > 0
+            fb.frame_rect(x, y, x + cell - 2, y + cell - 2, RED if future else BORDER, 2 if future else 1)
+            dark = value > 0 and value / maximum > 0.55
+            atlas.draw_text(
+                fb, int(x + cell / 2), int(y + cell / 2), str(day_in_month), 9, "regular",
+                BACKGROUND if dark else TEXT, anchor="mm",
+            )
+            if future:
+                atlas.draw_text(fb, x + cell - 5, y + cell - 6, "F", 8, "regular", BACKGROUND if dark else RED, anchor="rb")
+            hit_regions.append(HitRegion(f"date={day.isoformat()}", (x, y, x + cell - 2, y + cell - 2)))
+
+    # 4-swatch legend (0 h ... max h).
+    legend_y = top + ceil(len(month_order) / columns) * (month_height + gap_y)
+    swatches = [0.15, 0.4, 0.65, 1.0]
+    swatch_w = 22
+    total_w = 4 * (swatch_w + 8)
+    legend_x = WIDTH // 2 - total_w // 2
+    atlas.draw_text(fb, legend_x - 8, legend_y + 4, "0 h", 10, "regular", TEXT, anchor="rt")
+    for i, frac in enumerate(swatches):
+        x = legend_x + i * (swatch_w + 8)
+        fb.fill_rect(x, legend_y, x + swatch_w, legend_y + 14, heatmap_color(maximum * frac, maximum))
+    atlas.draw_text(fb, legend_x + total_w + 8, legend_y + 4, f"{_display(maximum)} h", 10, "regular", TEXT, anchor="lt")
+
+    return tuple(hit_regions)
+
+
 def draw_heatmap_year(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[HitRegion, ...]:
     rows = list(result["rows"])
     _heatmap_title(fb, atlas, result["title"])

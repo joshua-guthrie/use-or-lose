@@ -13,9 +13,11 @@ from .calendar_pdf import build_calendar_pdf, render_calendar_pdf
 from .layouts.analytics import (
     draw_cumulative,
     draw_heatmap_month,
+    draw_heatmap_monthly,
     draw_heatmap_year,
     draw_seasonality,
     heatmap_month_height,
+    heatmap_monthly_height,
     heatmap_year_height,
 )
 from .layouts.balance import draw_balance, draw_comparison
@@ -67,6 +69,8 @@ def _dimensions(family: str, profile_name: str, result: dict) -> tuple[int, int]
         rows = list(result.get("rows", []))
         if result.get("view") == "month":
             return profile.width, heatmap_month_height(rows)
+        if result.get("view") == "monthly":
+            return profile.width, heatmap_monthly_height(rows)
         return profile.width, heatmap_year_height(rows)
     if family == "seasonality":
         return profile.width, 700
@@ -92,6 +96,8 @@ def _draw(payload: dict) -> tuple[Framebuffer, tuple[HitRegion, ...]]:
     if family == "heatmap":
         if result.get("view") == "month":
             regions = draw_heatmap_month(fb, result, profile, atlas)
+        elif result.get("view") == "monthly":
+            regions = draw_heatmap_monthly(fb, result, profile, atlas)
         else:
             regions = draw_heatmap_year(fb, result, profile, atlas)
     else:
