@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.CoreError
+import com.westmouthbay.useorlose.core.DayEntry
 import com.westmouthbay.useorlose.core.MonthDay
 import com.westmouthbay.useorlose.core.MonthViewResult
 import java.time.DayOfWeek
@@ -268,6 +269,8 @@ private fun BalanceCard(
         else -> state.balanceDate.format(CARD_DATE_FORMAT)
     }
     val rows = state.balance?.let {
+        // The balance card keeps every tracked category; its future shape
+        // belongs to issue #75's card redesign.
         BalancePresentation.visibleBalances(it.balances, it.parental)
     } ?: emptyList()
     val columns = BalancePresentation.previewColumns(
@@ -610,6 +613,29 @@ private fun MonthGrid(
     }
 }
 
+/**
+ * The leave entries the Calendar page shows (issue #61). Holiday and
+ * admin leave stay off the calendar page — its tiles, the full list and
+ * the balance card — but remain fully visible on the day route, the
+ * Balances screen, history and reports. The tiles, the list and the
+ * card all go through this filter so a day that only carries holiday or
+ * admin leave reads as an empty day on this page.
+ */
+private fun calendarEntries(day: MonthDay): List<DayEntry> =
+    day.entries.filter { entry -> !BalancePresentation.isHiddenOnCalendarPage(entry.category) }
+
+/**
+ * The core sends one display line per entry in the same order; keep the
+ * lines whose entries survive [calendarEntries] (issue #61). The guard
+ * `index >= entries.size` keeps every line if the payloads ever diverge
+ * in size, so a mismatch degrades to the old behavior instead of hiding
+ * an unknown line.
+ */
+private fun calendarDisplayLines(day: MonthDay): List<String> =
+    day.displayLines.filterIndexed { index, _ ->
+        index >= day.entries.size || !BalancePresentation.isHiddenOnCalendarPage(day.entries[index].category)
+    }
+
 /** One grid week: seven equal-width cells, content top-anchored. */
 @Composable
 private fun GridWeekRow(
@@ -716,11 +742,11 @@ private fun DayCell(
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val lines = day.displayLines.map { BalancePresentation.formatDayTileLine(it) }
+    val lines = calendarDisplayLines(day).map { BalancePresentation.formatDayTileLine(it) }
     val spoken = buildList {
         add(day.date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.getDefault())))
         markers.forEach { add(it.spoken) }
-        day.entries.forEach { entry ->
+        calendarEntries(day).forEach { entry ->
             val direction = entry.direction ?: ""
             add(
                 "${BalancePresentation.formatHours(entry.hours)} hours " +
@@ -969,22 +995,24 @@ private fun DayList(
             val spoken = buildList {
                 add(day.date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.getDefault())))
                 markers.forEach { add(it.spoken) }
-                day.entries.forEach { entry ->
+                calendarEntries(day).forEach { entry ->
                     add(
                         "${BalancePresentation.entryValueText(context, entry)} " +
                             BalancePresentation.fullLabel(context, entry.category),
                     )
                 }
-                if (day.entries.isEmpty()) {
+                if (calendarEntries(day).isEmpty()) {
                     add(context.getString(R.string.day_no_entries))
                 }
             }.joinToString(". ")
 
             val bodyParts = buildList {
                 // Each row spells out its schedule events and day activity,
-                // as the CALENDAR-DAY-LIST board requires.
+                // as the CALENDAR-DAY-LIST board requires. Issue #61: the
+                // activity lines are the same filtered entries the tiles
+                // show, so holiday and admin leave stay off this list too.
                 markers.forEach { add(it.spoken) }
-                day.entries.forEach { entry ->
+                calendarEntries(day).forEach { entry ->
                     val direction = entry.direction ?: ""
                     add(
                         "${BalancePresentation.shortLabel(context, entry.category)} " +

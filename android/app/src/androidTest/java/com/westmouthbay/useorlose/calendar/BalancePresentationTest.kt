@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.westmouthbay.useorlose.core.ParentalSummary
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -108,6 +110,19 @@ class BalancePresentationTest {
         val (preview, hidden) = BalancePresentation.preview(rows, 4)
         assertEquals(rows.size, preview.size)
         assertEquals(0, hidden)
+    }
+
+    @Test
+    fun calendarPageHidesOnlyHolidayAndAdminCategories() {
+        // Issue #61: the Calendar page never shows holiday or admin leave.
+        // The filter names exactly those two categories so the day route,
+        // the Balances screen, history and reports keep them all.
+        assertTrue(BalancePresentation.isHiddenOnCalendarPage("holiday"))
+        assertTrue(BalancePresentation.isHiddenOnCalendarPage("admin"))
+        assertFalse(BalancePresentation.isHiddenOnCalendarPage("annual"))
+        assertFalse(BalancePresentation.isHiddenOnCalendarPage("sick"))
+        assertFalse(BalancePresentation.isHiddenOnCalendarPage("overtime"))
+        assertEquals(setOf("holiday", "admin"), BalancePresentation.CALENDAR_HIDDEN_CATEGORIES)
     }
 
     @Test

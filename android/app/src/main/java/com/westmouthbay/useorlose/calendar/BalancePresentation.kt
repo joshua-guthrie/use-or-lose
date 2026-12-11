@@ -26,6 +26,18 @@ object BalancePresentation {
         data object Unavailable : BalanceValue
     }
 
+    /**
+     * The leave categories the Calendar page never shows (issue #61).
+     * Holiday and admin leave stay tracked everywhere else — the day
+     * route, the Balances screen, history and reports — but they are not
+     * part of the use-or-lose summary on the calendar page.
+     */
+    val CALENDAR_HIDDEN_CATEGORIES = setOf("holiday", "admin")
+
+    /** True when a category stays off the Calendar page (issue #61). */
+    fun isHiddenOnCalendarPage(category: String): Boolean =
+        category in CALENDAR_HIDDEN_CATEGORIES
+
     data class BalanceRow(val category: String, val value: BalanceValue)
 
     /**
