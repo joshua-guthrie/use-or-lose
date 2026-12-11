@@ -229,11 +229,19 @@ def draw_heatmap_monthly(fb: Framebuffer, result: dict, profile, atlas: Atlas) -
             fb.frame_rect(x, y, x + cell - 2, y + cell - 2, RED if future else BORDER, 2 if future else 1)
             dark = value > 0 and value / maximum > 0.55
             atlas.draw_text(
-                fb, int(x + cell / 2), int(y + cell / 2), str(day_in_month), 9, "regular",
-                BACKGROUND if dark else TEXT, anchor="mm",
+                fb,
+                int(x + cell / 2),
+                int(y + cell / 2),
+                str(day_in_month),
+                9,
+                "regular",
+                BACKGROUND if dark else TEXT,
+                anchor="mm",
             )
             if future:
-                atlas.draw_text(fb, x + cell - 5, y + cell - 6, "F", 8, "regular", BACKGROUND if dark else RED, anchor="rb")
+                atlas.draw_text(
+                    fb, x + cell - 5, y + cell - 6, "F", 8, "regular", BACKGROUND if dark else RED, anchor="rb"
+                )
             hit_regions.append(HitRegion(f"date={day.isoformat()}", (x, y, x + cell - 2, y + cell - 2)))
 
     # 4-swatch legend (0 h ... max h).
@@ -246,7 +254,9 @@ def draw_heatmap_monthly(fb: Framebuffer, result: dict, profile, atlas: Atlas) -
     for i, frac in enumerate(swatches):
         x = legend_x + i * (swatch_w + 8)
         fb.fill_rect(x, legend_y, x + swatch_w, legend_y + 14, heatmap_color(maximum * frac, maximum))
-    atlas.draw_text(fb, legend_x + total_w + 8, legend_y + 4, f"{_display(maximum)} h", 10, "regular", TEXT, anchor="lt")
+    atlas.draw_text(
+        fb, legend_x + total_w + 8, legend_y + 4, f"{_display(maximum)} h", 10, "regular", TEXT, anchor="lt"
+    )
 
     return tuple(hit_regions)
 

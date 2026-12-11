@@ -540,9 +540,7 @@ def _calendar_result(files: Mapping[str, Any], request: ReportRequest, local_dat
 # earned (balance or lot carryover), in registry order. Usage-tracking
 # categories have no Earned column and are excluded (issue #83).
 _PAY_PERIOD_REPORT_CATEGORIES = tuple(
-    category
-    for category, policy in CATEGORY_POLICIES.items()
-    if policy.mode in ("balance_carryover", "lot_carryover")
+    category for category, policy in CATEGORY_POLICIES.items() if policy.mode in ("balance_carryover", "lot_carryover")
 )
 
 

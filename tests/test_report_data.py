@@ -138,8 +138,15 @@ def test_pay_period_report_one_row_per_period_with_earned_used_balance():
 
     assert result.title == "Pay Period Report — 2026"
     assert result.categories == (
-        "annual", "sick", "credit", "comp", "travel_comp",
-        "restored_annual", "time_off_award", "ppl", "religious_comp",
+        "annual",
+        "sick",
+        "credit",
+        "comp",
+        "travel_comp",
+        "restored_annual",
+        "time_off_award",
+        "ppl",
+        "religious_comp",
     )
     assert len(result.periods) == 26
     first = result.periods[0]

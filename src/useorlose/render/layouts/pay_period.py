@@ -9,11 +9,9 @@ landscape orientation for this screen.
 from __future__ import annotations
 
 from ...report_labels import full_label
-
 from ..atlas import Atlas
 from ..primitives import Framebuffer, HitRegion
 from ..profiles import (
-    PAY_PERIOD_BACKGROUND,
     PAY_PERIOD_CREAM,
     PAY_PERIOD_GRID,
     PAY_PERIOD_NAVY,
@@ -61,17 +59,26 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
     periods = list(result["periods"])
     totals = result["totals"]
     subcolumn_width = _subcolumn_width(len(categories))
-    grid_left = MARGIN + NUM_COL + DATES_COL
-    grid_right = WIDTH - MARGIN
     bottom = HEADER_HEIGHT + len(periods) * ROW_HEIGHT + TOTALS_HEIGHT
 
     # --- Header band -----------------------------------------------------
     fb.fill_rect(0, 0, WIDTH - 1, HEADER_HEIGHT - 1, PAY_PERIOD_NAVY)
     # Row 1: "Pay Periods" over the #/Dates columns; group names centered.
-    atlas.draw_text(fb, MARGIN + (NUM_COL + DATES_COL) // 2, 14, result["title"], TITLE_FONT, "bold", PAY_PERIOD_TEXT_ON_NAVY, anchor="ct")
+    atlas.draw_text(
+        fb,
+        MARGIN + (NUM_COL + DATES_COL) // 2,
+        14,
+        result["title"],
+        TITLE_FONT,
+        "bold",
+        PAY_PERIOD_TEXT_ON_NAVY,
+        anchor="ct",
+    )
     for index, category in enumerate(categories):
         group_center = _group_left(index, subcolumn_width) + 1.5 * subcolumn_width
-        atlas.draw_text(fb, int(group_center), 14, full_label(category), HEADER_FONT, "bold", PAY_PERIOD_TEXT_ON_NAVY, anchor="ct")
+        atlas.draw_text(
+            fb, int(group_center), 14, full_label(category), HEADER_FONT, "bold", PAY_PERIOD_TEXT_ON_NAVY, anchor="ct"
+        )
     # Row 2: the leave-year label repeated, left-aligned at each group start.
     year_label = f"{result['year']} Leave Balance"
     for index in range(len(categories)):
@@ -96,10 +103,21 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
         center_y = int(y0 + ROW_HEIGHT / 2)
         # # column.
         number = period.get("number")
-        atlas.draw_text(fb, MARGIN + NUM_COL // 2, center_y, str(number if number is not None else row_index + 1), FONT, "regular", PAY_PERIOD_TEXT, anchor="cm")
+        atlas.draw_text(
+            fb,
+            MARGIN + NUM_COL // 2,
+            center_y,
+            str(number if number is not None else row_index + 1),
+            FONT,
+            "regular",
+            PAY_PERIOD_TEXT,
+            anchor="cm",
+        )
         # Dates column.
         dates = _dates_label(period)
-        atlas.draw_text(fb, MARGIN + NUM_COL + DATES_COL // 2, center_y, dates, FONT, "regular", PAY_PERIOD_TEXT, anchor="cm")
+        atlas.draw_text(
+            fb, MARGIN + NUM_COL + DATES_COL // 2, center_y, dates, FONT, "regular", PAY_PERIOD_TEXT, anchor="cm"
+        )
         # Per leave type.
         for group_index, category in enumerate(categories):
             group_left = _group_left(group_index, subcolumn_width)
@@ -124,7 +142,9 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
     ty1 = ty0 + TOTALS_HEIGHT
     center_y = int(ty0 + TOTALS_HEIGHT / 2)
     fb.hline(MARGIN, WIDTH - MARGIN, ty0, PAY_PERIOD_GRID)
-    atlas.draw_text(fb, MARGIN + (NUM_COL + DATES_COL) // 2, center_y, "Totals", HEADER_FONT, "bold", PAY_PERIOD_TEXT, anchor="cm")
+    atlas.draw_text(
+        fb, MARGIN + (NUM_COL + DATES_COL) // 2, center_y, "Totals", HEADER_FONT, "bold", PAY_PERIOD_TEXT, anchor="cm"
+    )
     for group_index, category in enumerate(categories):
         group_left = _group_left(group_index, subcolumn_width)
         earned = float(totals["earned"].get(category, 0.0))
@@ -177,30 +197,61 @@ def _short_date(iso: str) -> str:
 def build_pay_period_pdf(result: dict) -> bytes:
     """A vector PDF of the pay-period sheet (US-custom landscape page)."""
     from ..pdf_writer import FONT_HELVETICA, FONT_HELVETICA_BOLD, PdfCanvas, write_pdf
-    from ..profiles import PAY_PERIOD_BACKGROUND, PAY_PERIOD_CREAM, PAY_PERIOD_PALE_BLUE
+    from ..profiles import PAY_PERIOD_CREAM, PAY_PERIOD_PALE_BLUE
 
     categories = list(result["categories"])
     periods = list(result["periods"])
     totals = result["totals"]
     subcolumn_width = _subcolumn_width(len(categories))
-    grid_left = MARGIN + NUM_COL + DATES_COL
     bottom = HEADER_HEIGHT + len(periods) * ROW_HEIGHT + TOTALS_HEIGHT
     page_height = bottom + MARGIN
     canvas = PdfCanvas(WIDTH, page_height)
 
     # Navy header band.
     canvas.rect_fill(0, 0, WIDTH, HEADER_HEIGHT, color=PAY_PERIOD_NAVY)
-    canvas.text(MARGIN + (NUM_COL + DATES_COL) / 2, 14, result["title"], TITLE_FONT, FONT_HELVETICA_BOLD, anchor="ct", color=PAY_PERIOD_TEXT_ON_NAVY)
+    canvas.text(
+        MARGIN + (NUM_COL + DATES_COL) / 2,
+        14,
+        result["title"],
+        TITLE_FONT,
+        FONT_HELVETICA_BOLD,
+        anchor="ct",
+        color=PAY_PERIOD_TEXT_ON_NAVY,
+    )
     for index, category in enumerate(categories):
         center = _group_left(index, subcolumn_width) + 1.5 * subcolumn_width
-        canvas.text(center, 14, full_label(category), HEADER_FONT, FONT_HELVETICA_BOLD, anchor="ct", color=PAY_PERIOD_TEXT_ON_NAVY)
+        canvas.text(
+            center,
+            14,
+            full_label(category),
+            HEADER_FONT,
+            FONT_HELVETICA_BOLD,
+            anchor="ct",
+            color=PAY_PERIOD_TEXT_ON_NAVY,
+        )
     year_label = f"{result['year']} Leave Balance"
     for index in range(len(categories)):
-        canvas.text(_group_left(index, subcolumn_width), 44, year_label, FONT, FONT_HELVETICA, anchor="lt", color=PAY_PERIOD_TEXT_ON_NAVY)
+        canvas.text(
+            _group_left(index, subcolumn_width),
+            44,
+            year_label,
+            FONT,
+            FONT_HELVETICA,
+            anchor="lt",
+            color=PAY_PERIOD_TEXT_ON_NAVY,
+        )
     for index in range(len(categories)):
         left = _group_left(index, subcolumn_width)
         for sub in range(3):
-            canvas.text(left + sub * subcolumn_width + subcolumn_width / 2, 70, ("Earned", "Used", "Bal")[sub], HEADER_FONT, FONT_HELVETICA_BOLD, anchor="ct", color=PAY_PERIOD_TEXT_ON_NAVY)
+            canvas.text(
+                left + sub * subcolumn_width + subcolumn_width / 2,
+                70,
+                ("Earned", "Used", "Bal")[sub],
+                HEADER_FONT,
+                FONT_HELVETICA_BOLD,
+                anchor="ct",
+                color=PAY_PERIOD_TEXT_ON_NAVY,
+            )
 
     def cell_fill(x0, x1, y0, y1, sub):
         canvas.rect_fill(x0, y0, x1 - x0, y1 - y0, color=PAY_PERIOD_PALE_BLUE if sub == 2 else PAY_PERIOD_CREAM)
@@ -208,8 +259,22 @@ def build_pay_period_pdf(result: dict) -> bytes:
     for row_index, period in enumerate(periods):
         y0 = HEADER_HEIGHT + row_index * ROW_HEIGHT
         y1 = y0 + ROW_HEIGHT
-        canvas.text(MARGIN + NUM_COL / 2, y0 + ROW_HEIGHT / 2, str(period.get("number") or row_index + 1), FONT, FONT_HELVETICA, anchor="ct")
-        canvas.text(MARGIN + NUM_COL + DATES_COL / 2, y0 + ROW_HEIGHT / 2, _dates_label(period), FONT, FONT_HELVETICA, anchor="ct")
+        canvas.text(
+            MARGIN + NUM_COL / 2,
+            y0 + ROW_HEIGHT / 2,
+            str(period.get("number") or row_index + 1),
+            FONT,
+            FONT_HELVETICA,
+            anchor="ct",
+        )
+        canvas.text(
+            MARGIN + NUM_COL + DATES_COL / 2,
+            y0 + ROW_HEIGHT / 2,
+            _dates_label(period),
+            FONT,
+            FONT_HELVETICA,
+            anchor="ct",
+        )
         for group_index, category in enumerate(categories):
             left = _group_left(group_index, subcolumn_width)
             earned = float(period["earned"].get(category, 0.0))
@@ -224,7 +289,14 @@ def build_pay_period_pdf(result: dict) -> bytes:
                 canvas.text(x0 + subcolumn_width / 2, y0 + ROW_HEIGHT / 2, text, FONT, FONT_HELVETICA, anchor="ct")
 
     ty0 = HEADER_HEIGHT + len(periods) * ROW_HEIGHT
-    canvas.text(MARGIN + (NUM_COL + DATES_COL) / 2, ty0 + TOTALS_HEIGHT / 2, "Totals", HEADER_FONT, FONT_HELVETICA_BOLD, anchor="ct")
+    canvas.text(
+        MARGIN + (NUM_COL + DATES_COL) / 2,
+        ty0 + TOTALS_HEIGHT / 2,
+        "Totals",
+        HEADER_FONT,
+        FONT_HELVETICA_BOLD,
+        anchor="ct",
+    )
     for group_index, category in enumerate(categories):
         left = _group_left(group_index, subcolumn_width)
         earned = float(totals["earned"].get(category, 0.0))
@@ -248,6 +320,8 @@ def build_pay_period_pdf(result: dict) -> bytes:
     for group_index in range(len(categories)):
         left = _group_left(group_index, subcolumn_width)
         for sub in range(1, 3):
-            canvas.line(left + sub * subcolumn_width, HEADER_HEIGHT, left + sub * subcolumn_width, bottom, color=PAY_PERIOD_GRID)
+            canvas.line(
+                left + sub * subcolumn_width, HEADER_HEIGHT, left + sub * subcolumn_width, bottom, color=PAY_PERIOD_GRID
+            )
 
     return write_pdf(WIDTH, page_height, canvas.content(), producer="use-or-lose", creation_date="")
