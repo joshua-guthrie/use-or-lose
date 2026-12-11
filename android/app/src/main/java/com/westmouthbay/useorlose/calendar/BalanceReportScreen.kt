@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 import org.json.JSONObject
@@ -39,12 +40,7 @@ private fun categoryName(category: String): String = when (category) {
     else -> "Time-Off Award"
 }
 
-// Column headers for the balance period-end table (issue #82). Hardcoded
-// pending string resources the coordinator adds at wrap-up:
-//   report_balance_column_period_end = "Period end"
-//   report_balance_column_balance    = "Balance"
-private const val PERIOD_END_HEADER = "Period end"
-private const val BALANCE_HEADER = "Balance"
+// Column headers for the balance period-end table (issue #82).
 
 /**
  * 8B Balance charts (`T-REP-CHART-01`): the fixed per-category y-axis series
@@ -128,7 +124,10 @@ private fun BalanceTable(result: JSONObject) {
         listOf(point.getString(0), point.getString(1) + " h")
     }
     ReportTable(
-        headers = listOf(PERIOD_END_HEADER, BALANCE_HEADER),
+        headers = listOf(
+            stringResource(R.string.report_balance_column_period_end),
+            stringResource(R.string.report_balance_column_balance),
+        ),
         rows = rows,
     )
 }
