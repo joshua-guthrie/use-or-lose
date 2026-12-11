@@ -16,7 +16,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import java.time.LocalDate
@@ -95,22 +94,26 @@ fun CumulativeReportScreen(
 
 @Composable
 private fun CumulativeTable(result: JSONObject) {
-    val context = LocalContext.current
     Text(
         text = result.getString("title"),
         style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(top = 8.dp),
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
     )
     val summary = result.getJSONObject("summary")
-    ReportRow(context, "Total hours", "${summary.getDouble("total_hours")} h", "cumulative_total")
-    ReportRow(context, "Transactions", summary.getInt("transaction_count").toString(), "cumulative_count")
-    ReportRow(
-        context,
-        "Range",
-        "${summary.getString("start")} \u2013 ${summary.getString("end")}",
-        "cumulative_range",
-    )
     val points = result.getJSONArray("points")
     val last = points.getJSONObject(points.length() - 1)
-    ReportRow(context, "Final point", "${last.getString("date")} \u00b7 ${last.getDouble("hours")} h", "cumulative_final")
+    ReportTable(
+        headers = emptyList(),
+        rows = listOf(
+            listOf("Total hours", BalancePresentation.formatHours(summary.getDouble("total_hours")) + " h"),
+            listOf("Transactions", summary.getInt("transaction_count").toString()),
+            listOf("Range", "${summary.getString("start")} \u2013 ${summary.getString("end")}"),
+            listOf(
+                "Final point",
+                "${last.getString("date")} \u00b7 ${BalancePresentation.formatHours(last.getDouble("hours"))} h",
+            ),
+        ),
+        labelSizedToContent = true,
+        rowTestTags = listOf("cumulative_total", "cumulative_count", "cumulative_range", "cumulative_final"),
+    )
 }

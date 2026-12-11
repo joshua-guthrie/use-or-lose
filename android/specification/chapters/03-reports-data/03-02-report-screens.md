@@ -2,6 +2,10 @@
 
 From Calendar, tap **Reports** in the bottom bar and choose a view from the report list. This is the entry point for every analytics screen. Keep interactive chart controls beside the result they affect. Use the upper-right Share icon when the report has a shareable result. Open long tables and supporting entries as details. Read aloud the chart title, units, timeframe and selected value. Pair colors with labels or visual marks. System picker and Sharesheet UIs vary by phone. [Menu structure and all report paths](../01-calendar/01-07-menu-structure.md#reports-and-analytics)
 
+## Data tables under a fixed chart
+
+Each plotted report (Seasonality, Calendar heatmap, Cumulative usage, Balance charts) keeps its chart image fixed and shows its data below as a real table with column headers aligned over their columns. The table lives in its own sub-panel that scrolls independently of the image: vertically when there are many rows, and horizontally when the columns are too wide for the window. The chart, the selector row, and the Share control stay put while the data scrolls. The row label is the leftmost column and the hour values sit right-aligned under their headers. Seasonality renders every column the shared result declares (the month, weekday, or pay-period label columns, then the recorded-through-cutoff, future, and full-leave-year hour columns); the wider pay-period layout scrolls horizontally.
+
 [Report requirements](03-01-reports-data-and-preferences.md#reports) · [Acceptance cases](../../verification/acceptance-tests.md#reports-acceptance)
 
 ## Reports list and summary

@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 import org.json.JSONObject
@@ -38,6 +39,8 @@ private fun categoryName(category: String): String = when (category) {
     "travel_comp" -> "Travel Comp"
     else -> "Time-Off Award"
 }
+
+// Column headers for the balance period-end table (issue #82).
 
 /**
  * 8B Balance charts (`T-REP-CHART-01`): the fixed per-category y-axis series
@@ -113,15 +116,18 @@ private fun BalanceTable(result: JSONObject) {
     Text(
         text = "${result.getString("title")} \u00b7 ${result.getInt("year")}",
         style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(top = 8.dp),
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
     )
     val points = result.getJSONArray("points")
-    for (index in 0 until points.length()) {
+    val rows = (0 until points.length()).map { index ->
         val point = points.getJSONArray(index)
-        ReportRow(
-            context = androidx.compose.ui.platform.LocalContext.current,
-            label = point.getString(0),
-            value = point.getString(1) + " h",
-        )
+        listOf(point.getString(0), point.getString(1) + " h")
     }
+    ReportTable(
+        headers = listOf(
+            stringResource(R.string.report_balance_column_period_end),
+            stringResource(R.string.report_balance_column_balance),
+        ),
+        rows = rows,
+    )
 }

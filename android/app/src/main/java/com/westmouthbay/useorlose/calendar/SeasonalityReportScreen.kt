@@ -20,7 +20,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
@@ -28,6 +27,9 @@ import java.time.LocalDate
 
 private val GROUPINGS = listOf("month" to "Month", "weekday" to "Weekday", "pay_period" to "Pay period")
 private val ACTIVITIES = listOf("used" to "Used", "earned" to "Earned")
+
+/** The seasonality value columns that carry hours (formatted on the phone). */
+private val SEASONALITY_HOUR_KEYS = setOf("through_today", "future_scheduled", "full_leave_year")
 private val SEASONALITY_CATEGORIES = listOf(
     null to "All leave",
     "annual" to "Annual",
@@ -111,42 +113,46 @@ fun SeasonalityReportScreen(
 
 @Composable
 private fun SeasonalityTable(result: JSONObject) {
-    val context = LocalContext.current
     Text(
         text = result.getString("title"),
         style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(top = 8.dp),
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
     )
-    val series = result.getJSONArray("series")
-    val rows = result.getJSONArray("rows")
+    // The typed result's `columns` array is the authoritative column list for
+    // the selected grouping: the row label column(s) first (month / weekday /
+    // pay period, including the pay-period dates), then the hour columns. The
+    // old code read a fixed "month" label and crashed on the weekday and
+    // pay-period groupings (issue #62); reading `columns` keeps every grouping
+    // aligned without that field.
     val columns = result.getJSONArray("columns")
-    // The row's own label field follows the grouping (month / weekday /
-    // pay_period) - the typed result names it in label_key. Reading the
-    // fixed "month" field crashed the app on the weekday and pay-period
-    // groupings (issue #62).
-    val labelKey = result.getString("label_key")
-    val seriesKeys = (0 until series.length()).map { series.getJSONArray(it).getString(0) }
-    val seriesLabels = (0 until series.length()).map { series.getJSONArray(it).getString(1) }
-    val header = buildString {
-        append(columns.getJSONArray(0).getString(1))
-        seriesLabels.forEach { append("  \u00b7  ").append(it) }
-    }
-    Text(
-        text = header,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    for (index in 0 until rows.length()) {
+    val rows = result.getJSONArray("rows")
+    val keys = (0 until columns.length()).map { columns.getJSONArray(it).getString(0) }
+    val headers = (0 until columns.length()).map { columns.getJSONArray(it).getString(1) }
+    val dataRows = (0 until rows.length()).map { index ->
         val row = rows.getJSONObject(index)
-        val values = buildString {
-            seriesKeys.forEachIndexed { position, key ->
-                if (position > 0) append("  \u00b7  ")
-                append(row.getDouble(key))
+        keys.map { key ->
+            if (key in SEASONALITY_HOUR_KEYS) {
+                BalancePresentation.formatHours(row.getDouble(key)) + " h"
+            } else {
+                row.optString(key)
             }
-            append(" h")
         }
-        ReportRow(context, row.getString(labelKey), values, "seasonality_row_$index")
     }
+    // Month and Weekday have one label column plus the three hour columns and
+    // fit the card at the reference size (issue #82); Pay period adds the
+    // start/end date columns and scrolls horizontally with a visible bar. In
+    // scroll mode the fixed widths are wide enough for ISO dates and hour
+    // values so the cells stay on a single line.
+    val tooWide = columns.length() > 4
+    ReportTable(
+        headers = headers,
+        rows = dataRows,
+        horizontalScroll = tooWide,
+        labelColumnCount = keys.count { it !in SEASONALITY_HOUR_KEYS },
+        labelColumnWidth = if (tooWide) 100.dp else 80.dp,
+        valueColumnWidth = 120.dp,
+        rowTestTags = (0 until rows.length()).map { "seasonality_row_$it" },
+    )
 }
 
 private fun groupingName(grouping: String): String =
