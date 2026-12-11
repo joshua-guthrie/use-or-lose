@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -45,6 +46,29 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
         composeRule.onNodeWithText("Sick").assertIsDisplayed()
         composeRule.onNodeWithText("20.00 h").assertIsDisplayed()
+    }
+
+    @Test
+    fun topBarShowsCalendarTitleWithoutDuplicateHeading() {
+        // Issue #72: the top bar reads "Calendar" (the screen-title pattern
+        // the other top bars use) and the redundant "Calendar" heading row
+        // below it is gone. The bottom nav tab is also labeled "Calendar",
+        // so the title is pinned by its tag and the heading removal by the
+        // two-node count plus the title sitting directly above the card.
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("calendar_top_bar_title")
+            .assertIsDisplayed()
+            .assertTextEquals("Calendar")
+        val titleBounds = composeRule.onNodeWithTag("calendar_top_bar_title")
+            .fetchSemanticsNode().boundsInRoot
+        val cardBounds = composeRule.onNodeWithTag("calendar_balance_card")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(titleBounds.bottom <= cardBounds.top)
+        assertEquals(
+            2,
+            composeRule.onAllNodesWithText("Calendar").fetchSemanticsNodes().size,
+        )
     }
 
     @Test
