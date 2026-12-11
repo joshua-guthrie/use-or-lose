@@ -92,62 +92,6 @@ NET_COLUMNS = [
     ("expired", "Expired"),
     ("net_change", "Net Change"),
 ]
-LIFECYCLE_COLUMNS = [("metric", "Metric"), *TIME_COLUMNS, ("units", "Units")]
-LOT_COLUMNS = [
-    ("earned_date", "Earned Date"),
-    ("original", "Original"),
-    ("used", "Used"),
-    ("paid_out", "Paid Out"),
-    ("forfeited", "Forfeited"),
-    ("expired", "Expired"),
-    ("remaining_today", "Remaining Today"),
-    ("projected_remaining", "Projected Remaining"),
-    ("expiration", "Expiration"),
-    ("age", "Age"),
-    ("status", "Status"),
-    ("description", "Description"),
-    ("source", "Source"),
-]
-ALLOCATION_COLUMNS = [
-    ("event_date", "Event Date"),
-    ("event_type", "Event Type"),
-    ("hours", "Hours"),
-    ("earned_lot_date", "Earned Lot Date"),
-    ("expiration_date", "Expiration Date"),
-    ("allocation_method", "Allocation Method"),
-    ("transaction_id", "Transaction ID"),
-]
-MATURED_COLUMNS = [
-    ("matured_lots", "Matured Lots"),
-    ("earned_hours", "Earned Hours"),
-    ("used_before_expiration", "Used Before Expiration"),
-    ("paid_out", "Paid Out"),
-    ("forfeited", "Forfeited"),
-    ("expired", "Expired"),
-    ("percentage_consumed", "Percentage Consumed"),
-]
-OVERTIME_COMP_COLUMNS = [
-    ("month", "Month"),
-    ("overtime_worked", "Overtime Worked"),
-    ("comp_earned", "Comp Earned"),
-    ("credit_earned", "Credit Earned or Worked"),
-    ("combined_additional_work", "Combined Additional Work"),
-]
-COMP_MONTH_COLUMNS = [
-    ("month", "Month"),
-    ("earned", "Comp Earned"),
-    ("used", "Comp Used"),
-    ("paid_out", "Comp Paid Out"),
-    ("forfeited", "Comp Forfeited"),
-    ("expired", "Comp Expired"),
-]
-CREDIT_MONTH_COLUMNS = [
-    ("month", "Month"),
-    ("earned", "Credit Earned"),
-    ("used", "Credit Used"),
-    ("forfeited", "Credit Forfeited"),
-    ("expired", "Credit Expired"),
-]
 WARNING_COLUMNS = [
     ("severity", "Severity"),
     ("area", "Area"),
@@ -328,16 +272,12 @@ class AnalyticsWindow(QMainWindow):
         self._loader: AnalyticsLoader | None = None
         self._chart_windows: list[AnalyticsChartWindow] = []
         self._defaulted_splitters: set[int] = set()
-        self._monthly_splitters: list[QSplitter] = []
         self._seasonality_result: dict | None = None
         self._seasonality_rows: list[dict] = []
         self._seasonality_columns = MONTH_COLUMNS
         self._seasonality_title = ""
         self._seasonality_png_bytes: bytes | None = None
         self._heatmap_png_bytes: bytes | None = None
-        self._overtime_comp_png_bytes: bytes | None = None
-        self._comp_month_png_bytes: bytes | None = None
-        self._credit_month_png_bytes: bytes | None = None
         self._default_notice_text = "No data loaded yet."
         self._closing = False
 
@@ -391,11 +331,9 @@ class AnalyticsWindow(QMainWindow):
         self.summary_page = QWidget()
         self.seasonality_page = QWidget()
         self.heatmap_page = QWidget()
-        self.lifecycle_page = QWidget()
         self.pages.addTab(self.summary_page, "Summary")
         self.pages.addTab(self.seasonality_page, "Seasonality")
         self.pages.addTab(self.heatmap_page, "Calendar Heatmap")
-        self.pages.addTab(self.lifecycle_page, "Overtime, Comp, and Credit")
         layout.addWidget(self.pages, 1)
         self.setCentralWidget(root)
 
@@ -405,7 +343,6 @@ class AnalyticsWindow(QMainWindow):
         self._build_summary_page()
         self._build_seasonality_page()
         self._build_heatmap_page()
-        self._build_lifecycle_page()
         self.pages.currentChanged.connect(self._page_changed)
 
         file_menu = self.menuBar().addMenu("File")
@@ -523,55 +460,6 @@ class AnalyticsWindow(QMainWindow):
         self.heatmap_splitter.setStretchFactor(1, 1)
         self.heatmap_splitter.setSizes([600, 300])
         layout.addWidget(self.heatmap_splitter)
-
-    def _build_lifecycle_page(self) -> None:
-        layout = QVBoxLayout(self.lifecycle_page)
-        self.lifecycle_tabs = QTabWidget()
-        self.lifecycle_tabs.currentChanged.connect(self._page_changed)
-        layout.addWidget(self.lifecycle_tabs)
-        self.lifecycle_table = table_widget([], LIFECYCLE_COLUMNS)
-        self.lot_table = table_widget([], LOT_COLUMNS)
-        self.allocation_table = table_widget([], ALLOCATION_COLUMNS)
-        self.matured_table = table_widget([], MATURED_COLUMNS)
-        for table, title in (
-            (self.lifecycle_table, "Lifecycle Summary"),
-            (self.lot_table, "Comp Lots"),
-            (self.allocation_table, "Allocation Detail"),
-            (self.matured_table, "Expiration Performance"),
-        ):
-            self.lifecycle_tabs.addTab(table, title)
-        self.overtime_comp_page, self.overtime_comp_image, self.overtime_comp_table = self._monthly_lifecycle_page(
-            OVERTIME_COMP_COLUMNS
-        )
-        self.comp_month_page, self.comp_month_image, self.comp_month_table = self._monthly_lifecycle_page(
-            COMP_MONTH_COLUMNS
-        )
-        self.credit_month_page, self.credit_month_image, self.credit_month_table = self._monthly_lifecycle_page(
-            CREDIT_MONTH_COLUMNS
-        )
-        self.lifecycle_tabs.addTab(self.overtime_comp_page, "Overtime, Comp, and Credit by Month")
-        self.lifecycle_tabs.addTab(self.comp_month_page, "Monthly Comp Lifecycle")
-        self.lifecycle_tabs.addTab(self.credit_month_page, "Monthly Credit Lifecycle")
-
-    def _monthly_lifecycle_page(
-        self, columns: list[tuple[str, str]]
-    ) -> tuple[QWidget, ResponsivePixmapLabel, QTableWidget]:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        splitter = QSplitter(Qt.Vertical)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        image = ResponsivePixmapLabel()
-        scroll.setWidget(image)
-        splitter.addWidget(scroll)
-        table = table_widget([], columns)
-        splitter.addWidget(table)
-        splitter.setStretchFactor(0, 2)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([600, 300])
-        self._monthly_splitters.append(splitter)
-        layout.addWidget(splitter)
-        return page, image, table
 
     def _schedule_default_chart_ratio(self, splitter: QSplitter) -> None:
         if id(splitter) in self._defaulted_splitters:
@@ -700,37 +588,6 @@ class AnalyticsWindow(QMainWindow):
         self.leave_type_selector.blockSignals(False)
         self._render_seasonality()
         self._render_heatmap()
-        lifecycle = self.data["lifecycle"]
-        replacements = (
-            ("lifecycle_table", lifecycle["summary"], LIFECYCLE_COLUMNS),
-            ("lot_table", lifecycle["lots"], LOT_COLUMNS),
-            ("allocation_table", lifecycle["allocations"], ALLOCATION_COLUMNS),
-            ("matured_table", lifecycle["matured_lots"], MATURED_COLUMNS),
-        )
-        for attribute, rows, columns in replacements:
-            old = getattr(self, attribute)
-            index = self.lifecycle_tabs.indexOf(old)
-            title = self.lifecycle_tabs.tabText(index)
-            new = table_widget(rows, columns)
-            self.lifecycle_tabs.removeTab(index)
-            self.lifecycle_tabs.insertTab(index, new, title)
-            setattr(self, attribute, new)
-        self.overtime_comp_table = self._replace_table(
-            self.overtime_comp_table, lifecycle["monthly_overtime_vs_comp"], OVERTIME_COMP_COLUMNS
-        )
-        self.comp_month_table = self._replace_table(
-            self.comp_month_table, lifecycle["monthly_comp"], COMP_MONTH_COLUMNS
-        )
-        self.credit_month_table = self._replace_table(
-            self.credit_month_table, lifecycle["monthly_credit"], CREDIT_MONTH_COLUMNS
-        )
-        self._render_monthly_lifecycle_charts()
-        self.lifecycle_table.cellDoubleClicked.connect(self._lifecycle_drilldown)
-        self.lot_table.cellDoubleClicked.connect(self._lot_drilldown)
-        self.allocation_table.cellDoubleClicked.connect(self._allocation_drilldown)
-        self.overtime_comp_table.cellDoubleClicked.connect(self._monthly_lifecycle_drilldown)
-        self.comp_month_table.cellDoubleClicked.connect(self._monthly_lifecycle_drilldown)
-        self.credit_month_table.cellDoubleClicked.connect(self._monthly_lifecycle_drilldown)
         self._page_changed()
 
     def _render_seasonality(self) -> None:
@@ -832,48 +689,6 @@ class AnalyticsWindow(QMainWindow):
         self.heatmap_table.deleteLater()
         self.heatmap_table = new_table
 
-    def _render_monthly_lifecycle_charts(self) -> None:
-        if not self.data:
-            return
-        lifecycle = self.data["lifecycle"]
-        chart_specs = (
-            (
-                self.overtime_comp_image,
-                "Overtime, Comp, and Credit by Month",
-                lifecycle["monthly_overtime_vs_comp"],
-                [
-                    ("overtime_worked", "Overtime Worked"),
-                    ("comp_earned", "Comp Earned"),
-                    ("credit_earned", "Credit Earned or Worked"),
-                ],
-                "_overtime_comp_png_bytes",
-            ),
-            (
-                self.comp_month_image,
-                "Monthly Comp Lifecycle",
-                lifecycle["monthly_comp"],
-                [
-                    ("earned", "Earned"),
-                    ("used", "Used"),
-                    ("paid_out", "Paid Out"),
-                    ("forfeited", "Forfeited"),
-                    ("expired", "Expired"),
-                ],
-                "_comp_month_png_bytes",
-            ),
-            (
-                self.credit_month_image,
-                "Monthly Credit Lifecycle",
-                lifecycle["monthly_credit"],
-                [("earned", "Earned"), ("used", "Used"), ("forfeited", "Forfeited"), ("expired", "Expired")],
-                "_credit_month_png_bytes",
-            ),
-        )
-        for image, title, rows, series, bytes_attr in chart_specs:
-            data = render_horizontal_bar_chart_bytes(f"{title} — {self.data['year']}", rows, "month", series)
-            image.set_source_pixmap(pixmap_from_png(data))
-            setattr(self, bytes_attr, data)
-
     def _year_changed(self) -> None:
         selected = self.year_combo.currentData()
         if selected is None or int(selected) == self.year:
@@ -905,10 +720,6 @@ class AnalyticsWindow(QMainWindow):
         self.open_chart_button.setEnabled(page != 0)
         if page == 2:
             self._schedule_default_chart_ratio(self.heatmap_splitter)
-        elif page == 3 and self.data:
-            index = self.lifecycle_tabs.currentIndex()
-            if index >= 4:
-                self._schedule_default_chart_ratio(self._monthly_splitters[index - 4])
         self.notice_label.setText(
             "Seasonality shows recorded hours through the cutoff and future dated entries; unresolved statuses do not confirm attendance."
             if page == 1 and self._seasonality_result
@@ -938,41 +749,10 @@ class AnalyticsWindow(QMainWindow):
                 title, pixmap, rows, columns, f"{selected_key}-{suffix}", png_bytes=self._heatmap_png_bytes
             )
             return
-        elif page == 3:
-            index = self.lifecycle_tabs.currentIndex()
-            if index == 4:
-                rows = self.data["lifecycle"]["monthly_overtime_vs_comp"]
-                columns = OVERTIME_COMP_COLUMNS
-                title = f"Overtime, Comp, and Credit by Month — {self.data['year']}"
-            elif index == 5:
-                rows = self.data["lifecycle"]["monthly_comp"]
-                columns = COMP_MONTH_COLUMNS
-                title = f"Monthly Comp Lifecycle — {self.data['year']}"
-            elif index == 6:
-                rows = self.data["lifecycle"]["monthly_credit"]
-                columns = CREDIT_MONTH_COLUMNS
-                title = f"Monthly Credit Lifecycle — {self.data['year']}"
-            else:
-                QMessageBox.information(
-                    self,
-                    "Open Chart",
-                    "Select one of the monthly lifecycle tabs to open a chart. The other tabs are structured tables.",
-                )
-                return
         else:
             return
-        if page == 1:
-            pixmap = self.seasonality_chart_image.source_pixmap()
-            png_bytes = self._seasonality_png_bytes
-        elif self.lifecycle_tabs.currentIndex() == 4:
-            pixmap = self.overtime_comp_image.source_pixmap()
-            png_bytes = self._overtime_comp_png_bytes
-        elif self.lifecycle_tabs.currentIndex() == 5:
-            pixmap = self.comp_month_image.source_pixmap()
-            png_bytes = self._comp_month_png_bytes
-        else:
-            pixmap = self.credit_month_image.source_pixmap()
-            png_bytes = self._credit_month_png_bytes
+        pixmap = self.seasonality_chart_image.source_pixmap()
+        png_bytes = self._seasonality_png_bytes
         self._show_chart(title, pixmap, rows, columns, title.lower().replace(" ", "-"), png_bytes=png_bytes)
 
     def _show_chart(
@@ -1063,89 +843,6 @@ class AnalyticsWindow(QMainWindow):
         source_index = item.data(Qt.UserRole + 1) if item else None
         return int(source_index) if isinstance(source_index, int) else displayed_row
 
-    def _lifecycle_drilldown(self, row_index: int, _column: int) -> None:
-        if not self.data:
-            return
-        rows = self.data["lifecycle"]["summary"]
-        row_index = self._source_row_index(self.lifecycle_table, row_index)
-        if not 0 <= row_index < len(rows):
-            return
-        metric = rows[row_index]["metric"]
-        mapping = {
-            "Overtime Worked": ("overtime", "worked"),
-            "Comp Earned": ("comp", "earned"),
-            "Comp Used": ("comp", "used"),
-            "Comp Paid Out": ("comp", "paid_out"),
-            "Comp Forfeited": ("comp", "forfeited"),
-            "Comp Expired": ("comp", "expired"),
-            "Credit Hours Earned": ("credit", "earned"),
-            "Credit Hours Worked": ("credit", "worked"),
-            "Credit Hours Used": ("credit", "used"),
-            "Credit Hours Forfeited": ("credit", "forfeited"),
-            "Credit Hours Expired": ("credit", "expired"),
-        }
-        category_direction = mapping.get(metric)
-        transactions = self.data["transactions"]
-        if category_direction:
-            category, direction = category_direction
-            transactions = [
-                row for row in transactions if row["category"] == category and row["direction"] == direction
-            ]
-        else:
-            transactions = [row for row in transactions if row["category"] == "comp"]
-        TransactionDialog(transactions, self).exec()
-
-    def _lot_drilldown(self, row_index: int, _column: int) -> None:
-        if not self.data:
-            return
-        lots = self.data["lifecycle"]["lots"]
-        row_index = self._source_row_index(self.lot_table, row_index)
-        if not 0 <= row_index < len(lots):
-            return
-        lot_id = lots[row_index]["lot_id"]
-        rows = [
-            row
-            for row in self.data["transactions"]
-            if row["transaction_id"] == lot_id or row["earned_transaction_id"] == lot_id
-        ]
-        TransactionDialog(rows, self).exec()
-
-    def _allocation_drilldown(self, row_index: int, _column: int) -> None:
-        if not self.data:
-            return
-        allocations = self.data["lifecycle"]["allocations"]
-        row_index = self._source_row_index(self.allocation_table, row_index)
-        if not 0 <= row_index < len(allocations):
-            return
-        transaction_id = allocations[row_index]["transaction_id"]
-        rows = [row for row in self.data["transactions"] if row["transaction_id"] == transaction_id]
-        TransactionDialog(rows, self).exec()
-
-    def _monthly_lifecycle_drilldown(self, row_index: int, _column: int) -> None:
-        if not self.data:
-            return
-        table = self.sender()
-        if table is self.overtime_comp_table:
-            rows = self.data["lifecycle"]["monthly_overtime_vs_comp"]
-            categories = {"overtime", "comp", "credit"}
-        elif table is self.credit_month_table:
-            rows = self.data["lifecycle"]["monthly_credit"]
-            categories = {"credit"}
-        else:
-            rows = self.data["lifecycle"]["monthly_comp"]
-            categories = {"comp"}
-        row_index = self._source_row_index(table, row_index)
-        if not 0 <= row_index < len(rows):
-            return
-        month_label = rows[row_index]["month"]
-        month_key = datetime.strptime(month_label, "%b %Y").strftime("%Y-%m")
-        transactions = [
-            row
-            for row in self.data["transactions"]
-            if row["date"].startswith(month_key) and row["category"] in categories
-        ]
-        TransactionDialog(transactions, self).exec()
-
     def closeEvent(self, event) -> None:
         self._closing = True
         self.comparer.shutdown()
@@ -1169,7 +866,7 @@ class AnalyticsWindow(QMainWindow):
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Read-only Use or Lose seasonality and lifecycle analytics.",
+        description="Read-only Use or Lose seasonality analytics.",
         epilog=HELP_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

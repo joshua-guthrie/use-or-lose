@@ -56,7 +56,6 @@ def main() -> int:
     RESULTS.mkdir(parents=True, exist_ok=True)
     calendar = load_fixture("calendar-2026")
     yoy = load_fixture("yoy-fixture/yoy-comparison")
-    lifecycle = load_fixture("lifecycle-fixture/comp-lifecycle")
 
     cases: list[tuple[str, dict]] = [
         (
@@ -101,12 +100,6 @@ def main() -> int:
                 calendar,
                 ReportRequest(family="heatmap", year=2026, view="year", cutoff=FROZEN_DATE),
                 local_date=FROZEN_DATE,
-            ),
-        ),
-        (
-            "lifecycle",
-            build_report(
-                lifecycle, ReportRequest(family="lifecycle", year=2026, cutoff="2026-07-15"), local_date="2026-07-15"
             ),
         ),
         (

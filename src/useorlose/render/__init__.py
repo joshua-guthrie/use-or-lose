@@ -14,7 +14,6 @@ from .layouts.analytics import (
     draw_cumulative,
     draw_heatmap_month,
     draw_heatmap_year,
-    draw_lifecycle,
     draw_seasonality,
     heatmap_month_height,
     heatmap_year_height,
@@ -44,7 +43,6 @@ _HEIGHT_POLICY = {
     "comparison": ("balance-1610", "fixed"),
     "month": ("month-1920", "fixed"),
     "seasonality": ("analytics-1610", "bars"),
-    "lifecycle": ("analytics-1610", "bars"),
     "heatmap": ("analytics-1610", "heatmap"),
     "cumulative": ("analytics-1610", "fixed"),
 }
@@ -54,7 +52,6 @@ _DRAWERS = {
     "comparison": draw_comparison,
     "month": draw_month,
     "seasonality": draw_seasonality,
-    "lifecycle": draw_lifecycle,
     "heatmap": draw_heatmap_year,
     "cumulative": draw_cumulative,
 }
@@ -67,7 +64,7 @@ def _dimensions(family: str, profile_name: str, result: dict) -> tuple[int, int]
         if result.get("view") == "month":
             return profile.width, heatmap_month_height(rows)
         return profile.width, heatmap_year_height(rows)
-    if family == "seasonality" or family == "lifecycle":
+    if family == "seasonality":
         return profile.width, 700
     return profile.width, profile_height(profile)
 

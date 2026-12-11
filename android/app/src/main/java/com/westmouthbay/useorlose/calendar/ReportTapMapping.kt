@@ -29,22 +29,12 @@ data class ReportEntry(
  */
 object ReportTapMapping {
 
-    /** The comp metrics whose allocations carry lot detail (§2.2). */
-    private val COMP_ALLOCATION_METRICS = setOf(
-        "Comp Earned",
-        "Comp Used",
-        "Comp Paid Out",
-        "Comp Forfeited",
-        "Comp Expired",
-    )
-
     /** Whether [key] names a real identity in [result] for [family]. */
     fun hasIdentity(family: String, key: String, result: JSONObject): Boolean =
         when (family) {
             "balance" -> periodEndPoint(key.removePrefix("period_end="), result) != null
             "seasonality" -> seasonalityRow(key, result) != null
             "heatmap" -> result.optJSONArray("rows")?.hasDate(key.removePrefix("date=")) == true
-            "lifecycle" -> summaryRow(key.removePrefix("metric="), result) != null
             "cumulative" -> result.optJSONArray("points")?.hasDate(key.removePrefix("date=")) == true
             else -> false
         }
@@ -72,7 +62,6 @@ object ReportTapMapping {
                 .map { ReportEntry(it.date, it.toDayEntry()) }
         }
 
-        "lifecycle" -> lifecycleEntries(key.removePrefix("metric="), result)
         "cumulative" -> {
             val iso = key.removePrefix("date=")
             if (!result.optJSONArray("points").hasDate(iso)) emptyList()
@@ -120,29 +109,6 @@ object ReportTapMapping {
         }
         return selected.map { tx -> ReportEntry(LocalDate.parse(tx.getString("date")), DayEntry.fromJson(tx)) }
     }
-
-    private fun lifecycleEntries(metric: String, result: JSONObject): List<ReportEntry> {
-        if (metric !in COMP_ALLOCATION_METRICS) return emptyList()
-        return result.optJSONArray("allocations").toList()
-            .sortedWith(compareBy({ it.optString("event_date") }, { it.optString("transaction_id") }))
-            .map { allocation ->
-                ReportEntry(
-                    date = LocalDate.parse(allocation.getString("event_date")),
-                    entry = DayEntry(
-                        id = allocation.optString("transaction_id").ifEmpty { null },
-                        category = "comp",
-                        direction = allocation.optString("event_type").ifEmpty { null },
-                        hours = allocation.getDouble("hours"),
-                        status = null,
-                        source = null,
-                        description = allocation.optString("allocation_method", ""),
-                    ),
-                )
-            }
-    }
-
-    private fun summaryRow(metric: String, result: JSONObject): JSONObject? =
-        result.optJSONArray("summary").toList().firstOrNull { it.optString("metric") == metric }
 
     private fun seasonalityRow(key: String, result: JSONObject): JSONObject? {
         val labelKey = result.optString("label_key")

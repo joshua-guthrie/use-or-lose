@@ -28,7 +28,7 @@ import java.security.MessageDigest
  *
  * The end-to-end walk uses the two families whose committed hit-region
  * goldens give a deterministic tap target (balance and heatmap-year). The
- * seasonality, lifecycle, and cumulative mappings are pinned by the JVM
+ * seasonality and cumulative mappings are pinned by the JVM
  * ReportTapMappingTest; every family shares the same tap layer here.
  */
 class ReportTapTest : CalendarUiTestBase() {

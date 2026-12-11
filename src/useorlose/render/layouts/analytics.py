@@ -1,4 +1,4 @@
-"""Analytics layouts: seasonality/lifecycle bars, heatmaps, cumulative (8A2)."""
+"""Analytics layouts: seasonality bars, heatmaps, cumulative (8A2)."""
 
 from __future__ import annotations
 
@@ -110,15 +110,6 @@ def draw_horizontal_bars(
 def draw_seasonality(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[HitRegion, ...]:
     series = [tuple(item) for item in result["series"]]
     return draw_horizontal_bars(fb, result["title"], list(result["rows"]), result["label_key"], series, 700, atlas)
-
-
-def draw_lifecycle(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[HitRegion, ...]:
-    series = [
-        ("through_today", "Through Today"),
-        ("future_scheduled", "Future Scheduled"),
-        ("full_leave_year", "Leave Year"),
-    ]
-    return draw_horizontal_bars(fb, result["title"], list(result["summary"]), "metric", series, 700, atlas)
 
 
 def _heatmap_title(fb: Framebuffer, atlas: Atlas, title: str) -> None:

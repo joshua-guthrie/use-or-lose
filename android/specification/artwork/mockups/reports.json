@@ -13,7 +13,6 @@
           {"type": "row", "text": "Summary", "value": "›", "note": 2},
           {"type": "row", "text": "Seasonality", "value": "›"},
           {"type": "row", "text": "Calendar heatmap", "value": "›"},
-          {"type": "row", "text": "Overtime, comp and credit", "value": "›"},
           {"type": "row", "text": "Cumulative usage", "value": "›"},
           {"type": "row", "text": "Balance charts", "value": "›"},
           {"type": "row", "text": "Yearly comparison", "value": "›"},
@@ -87,18 +86,6 @@
           {"type": "row", "text": "Jan 22", "value": "4 h"},
           {"type": "row", "text": "Jan 25", "value": "3 h"},
           {"type": "action", "text": "Back to report", "emphasis": false}
-        ]
-      },
-      {
-        "id": "REPORT-LIFECYCLE",
-        "title": "Overtime, comp and credit",
-        "subtitle": "2026 leave year",
-        "toolbar": ["back", "share"],
-        "items": [
-          {"type": "row", "text": "View", "value": "Monthly comp lifecycle", "note": 5},
-          {"type": "chart", "expandable": true, "text": "Comp time earned by month", "values": [6, 8, 4, 16], "start_label": "Jan", "end_label": "Apr"},
-          {"type": "card", "text": "April · 16 h earned", "body": "8 h used · 8 h outstanding.", "note": 6},
-          {"type": "action", "text": "View entries", "emphasis": false}
         ]
       }
     ]

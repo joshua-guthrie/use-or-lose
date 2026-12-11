@@ -79,7 +79,6 @@ import com.westmouthbay.useorlose.calendar.ReportChartViewModel
 import com.westmouthbay.useorlose.calendar.BalanceReportScreen
 import com.westmouthbay.useorlose.calendar.SeasonalityReportScreen
 import com.westmouthbay.useorlose.calendar.HeatmapReportScreen
-import com.westmouthbay.useorlose.calendar.LifecycleReportScreen
 import com.westmouthbay.useorlose.calendar.CumulativeReportScreen
 import com.westmouthbay.useorlose.calendar.MonthReportScreen
 import com.westmouthbay.useorlose.calendar.MonthReportViewModel
@@ -633,7 +632,6 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onOpenSummary = { year -> navController.navigate(AppRoutes.reportSummary(year)) },
                     onOpenSeasonality = { year -> navController.navigate(AppRoutes.reportSeasonality(year)) },
                     onOpenHeatmap = { year -> navController.navigate(AppRoutes.reportHeatmap(year)) },
-                    onOpenLifecycle = { year -> navController.navigate(AppRoutes.reportLifecycle(year)) },
                     onOpenCumulative = { year -> navController.navigate(AppRoutes.reportCumulative(year)) },
                     onOpenBalance = { year -> navController.navigate(AppRoutes.reportBalance(year)) },
                     onOpenMonthReport = {
@@ -701,21 +699,6 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     factory = ReportChartViewModel.factory(dependencies),
                 )
                 HeatmapReportScreen(
-                    viewModel = reportChartViewModel,
-                    year = year,
-                    onBack = { navController.popBackStack() },
-                    today = calendarViewModel.state.value.today ?: LocalDate.now(),
-                )
-            }
-            composable(
-                route = AppRoutes.REPORT_LIFECYCLE,
-                arguments = listOf(navArgument("year") { type = NavType.IntType }),
-            ) { entry ->
-                val year = entry.arguments?.getInt("year") ?: 0
-                val reportChartViewModel: ReportChartViewModel = viewModel(
-                    factory = ReportChartViewModel.factory(dependencies),
-                )
-                LifecycleReportScreen(
                     viewModel = reportChartViewModel,
                     year = year,
                     onBack = { navController.popBackStack() },

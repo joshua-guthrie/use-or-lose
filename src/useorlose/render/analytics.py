@@ -59,7 +59,7 @@ def render_horizontal_bars_png(
     *,
     height: int = 700,
 ) -> bytes:
-    """Render one grouped horizontal-bar chart (seasonality / monthly lifecycle)."""
+    """Render one grouped horizontal-bar chart (seasonality)."""
     profile = PROFILE_BY_NAME["analytics-1610"]
     fb = Framebuffer(profile.width, height, profile.palette)
     atlas = Atlas()

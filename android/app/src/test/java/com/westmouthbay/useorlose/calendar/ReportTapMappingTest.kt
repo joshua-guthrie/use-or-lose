@@ -205,48 +205,6 @@ class ReportTapMappingTest {
         assertTrue(monthRegions.any { it.key == "date=2026-02-15" })
     }
 
-    // --- lifecycle -------------------------------------------------------
-
-    @Test
-    fun lifecycleCompMetricOpensItsAllocations() = runBlocking {
-        val result = JSONObject()
-            .put("summary", JSONArray().put(JSONObject().put("metric", "Comp Used")))
-            .put(
-                "allocations",
-                JSONArray()
-                    .put(
-                        JSONObject()
-                            .put("event_date", "2026-01-15")
-                            .put("event_type", "used")
-                            .put("hours", 2.0)
-                            .put("transaction_id", "al1")
-                            .put("allocation_method", "FIFO"),
-                    )
-                    .put(
-                        JSONObject()
-                            .put("event_date", "2026-01-10")
-                            .put("event_type", "used")
-                            .put("hours", 1.0)
-                            .put("transaction_id", "al2")
-                            .put("allocation_method", "FIFO"),
-                    ),
-            )
-        val entries = ReportTapMapping.entriesFor("lifecycle", "metric=Comp Used", result) { _, _ -> emptyList() }
-        // Sorted by (event_date, transaction_id).
-        assertEquals(listOf("al2", "al1"), entries.map { it.entry.id })
-        assertEquals(LocalDate.parse("2026-01-10"), entries[0].date)
-    }
-
-    @Test
-    fun lifecycleNonCompMetricSelectsWithNoEntries() = runBlocking {
-        val result = JSONObject()
-            .put("summary", JSONArray().put(JSONObject().put("metric", "Net Comp Change")))
-            .put("allocations", JSONArray())
-        assertTrue(ReportTapMapping.hasIdentity("lifecycle", "metric=Net Comp Change", result))
-        val entries = ReportTapMapping.entriesFor("lifecycle", "metric=Net Comp Change", result) { _, _ -> emptyList() }
-        assertTrue(entries.isEmpty())
-    }
-
     // --- cumulative ------------------------------------------------------
 
     @Test
