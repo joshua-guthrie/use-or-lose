@@ -286,6 +286,9 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
         bottomBar = {
             if (showBottomBar) {
                 UseOrLoseBottomBar(currentRoute) { route ->
+                    // Issue #81: a tab tap always lands on that section's
+                    // main page; see navigateToTab for the pop/guard
+                    // semantics and why restoreState is gone.
                     when (navController.currentDestination?.route) {
                         AppRoutes.RESTORE_REVIEW -> restoreViewModel.cancel()
                         AppRoutes.HISTORY -> historyViewModel.onBackToList()
@@ -335,9 +338,10 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         // Issue #80: Settings is reached from the Calendar
                         // hamburger now. It keeps the old bottom-tab
                         // navigation semantics (pop up to Calendar with
-                        // saveState, single top, restore state) so the
-                        // Calendar state restore and Back behavior stay
-                        // exactly as they were when Settings was a tab.
+                        // saveState, single top) so the Calendar state
+                        // restore and Back behavior stay exactly as they
+                        // were when Settings was a tab. (Issue #81 dropped
+                        // the restoreState option from tab navigation.)
                         navController.navigateToTab(AppRoutes.SETTINGS)
                     },
                 )
@@ -938,10 +942,19 @@ private fun openUserManual(activity: ComponentActivity): Boolean {
 }
 
 private fun NavHostController.navigateToTab(route: String) {
+    // Issue #81: a bottom-tab tap always takes the user back to that
+    // section's main page. When the main page is already on top the tap
+    // is a true no-op (the screen's list and scroll state stay put).
+    // Otherwise popUpTo(CALENDAR) clears every sub-screen and the other
+    // tab's stack above the Calendar root, and launchSingleTop reuses the
+    // Calendar entry when it ends up on top. There is deliberately no
+    // restoreState: restoring a previously saved tab stack bounces the
+    // tap right back onto the sub-screen it just left, which read as the
+    // button "doing nothing" (issue #81).
+    if (currentDestination?.route == route) return
     navigate(route) {
         popUpTo(AppRoutes.CALENDAR) { saveState = true }
         launchSingleTop = true
-        restoreState = true
     }
 }
 
