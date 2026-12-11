@@ -505,6 +505,40 @@ class DayEditViewModelTest {
     }
 
     @Test
+    fun addCategoryDefaultsToUseAndKeepsOneDirectionSelected() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val vm = viewModel(coordinator, FakeEditing())
+        vm.begin(LocalDate.parse("2026-01-18"), mode = EditMode.ADD)
+        vm.awaitIdle()
+
+        // Picking a category selects Use by default (issue #78).
+        vm.onSelectCategory("sick")
+        assertEquals("sick", vm.state.value.selectedCategory)
+        assertEquals("used", vm.state.value.selectedDirection)
+
+        // One direction at a time: Earn replaces Use, never both.
+        vm.onSelectGroup("sick", "earned")
+        assertEquals("earned", vm.state.value.selectedDirection)
+
+        // Use again replaces Earn.
+        vm.onSelectGroup("sick", "used")
+        assertEquals("used", vm.state.value.selectedDirection)
+
+        // A category without Earn falls back to Use, keeping single-select.
+        vm.onSelectGroup("sick", "earned")
+        vm.onSelectCategory("fmla")
+        assertEquals("fmla", vm.state.value.selectedCategory)
+        assertEquals("used", vm.state.value.selectedDirection)
+
+        // Selecting a category with a rejected direction clears nothing.
+        vm.onSelectCategory("fmla")
+        vm.onSelectGroup("fmla", "earned")
+        assertEquals("fmla", vm.state.value.selectedCategory)
+        assertEquals("used", vm.state.value.selectedDirection)
+    }
+
+    @Test
     fun mixedReviewHasNoPublishableFilesAndPreservesDraftOnReturn() = runBlocking {
         val root = tmp.newFolder("store")
         val coordinator = seededStore(root)

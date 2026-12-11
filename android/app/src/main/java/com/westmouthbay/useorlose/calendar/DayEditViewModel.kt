@@ -227,6 +227,21 @@ class DayEditViewModel(
         }
     }
 
+    /**
+     * Pick the leave category on the add form. The direction defaults to
+     * Use when the current selection is not allowed for the category
+     * (issue #78: one direction at a time, Use by default).
+     */
+    fun onSelectCategory(category: String) {
+        val state = _state.value
+        val allowed = state.addDirections[category].orEmpty()
+        if (allowed.isEmpty()) return
+        val direction = state.selectedDirection?.takeIf { it in allowed }
+            ?: allowed.firstOrNull { it == "used" }
+            ?: allowed.first()
+        onSelectGroup(category, direction)
+    }
+
     fun onHoursChanged(value: String) = _state.update {
         val updated = it.copy(hoursText = value)
         if (it.reviewId == null) updated
