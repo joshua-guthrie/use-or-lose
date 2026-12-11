@@ -392,19 +392,22 @@ private fun AddTypeDirectionRows(viewModel: DayEditViewModel, state: DayEditUiSt
             } else {
                 // Issue #78: both directions are on screen at once as a
                 // radio row, so the user never opens a dropdown. Selecting
-                // one deselects the other; the default is Use.
+                // one deselects the other; the default is Use. The options
+                // sit adjacent and left-aligned with the standard 32dp
+                // radio-group gap, and the row's top padding matches the
+                // heading-to-content gap of the other rows in this card.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(top = 16.dp)
                         .selectableGroup()
                         .testTag("day_add_direction"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(32.dp),
                 ) {
                     directions.forEach { direction ->
                         val selected = state.selectedDirection == direction
                         Row(
                             modifier = Modifier
-                                .weight(1f)
                                 .selectable(
                                     selected = selected,
                                     enabled = true,
