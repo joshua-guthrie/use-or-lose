@@ -172,18 +172,6 @@ fun ReportChartScreen(
                     )
                 }
             }
-            // Issue #85: the heatmap also renders the 3x4 monthly-calendar
-            // grid below the year strip, with a small visual separation.
-            state.monthlyPngBytes?.let { bytes ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                ) {
-                    Spacer(Modifier.height(8.dp))
-                    MonthlyHeatmapPng(bytes)
-                }
-            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -191,6 +179,12 @@ fun ReportChartScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
             ) {
+                // Issue #85: the heatmap also renders the 3x4 monthly-calendar
+                // grid below the year strip, with a small visual separation.
+                state.monthlyPngBytes?.let { bytes ->
+                    Spacer(Modifier.height(8.dp))
+                    MonthlyHeatmapPng(bytes)
+                }
                 table(envelope.result)
                 Spacer(Modifier.height(24.dp))
             }
@@ -270,7 +264,8 @@ fun MonthlyHeatmapPng(bytes: ByteArray) {
             contentDescription = null,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp),
+                .padding(vertical = 8.dp)
+                .testTag("report_monthly_png"),
             contentScale = ContentScale.FillWidth,
         )
     }

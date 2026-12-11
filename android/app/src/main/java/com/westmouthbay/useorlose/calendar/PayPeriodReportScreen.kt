@@ -171,7 +171,10 @@ private fun PayPeriodPng(bytes: ByteArray) {
         Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = null,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+                .testTag("pay_period_png"),
             contentScale = ContentScale.FillWidth,
         )
     }
