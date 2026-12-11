@@ -63,12 +63,12 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
 
     # --- Header band -----------------------------------------------------
     fb.fill_rect(0, 0, WIDTH - 1, HEADER_HEIGHT - 1, PAY_PERIOD_NAVY)
-    # Row 1: "Pay Periods" over the #/Dates columns; group names centered.
+    # Row 1: "Pay period" over the #/Dates columns; group names centered.
     atlas.draw_text(
         fb,
         MARGIN + (NUM_COL + DATES_COL) // 2,
         14,
-        result["title"],
+        "Pay period",
         TITLE_FONT,
         "bold",
         PAY_PERIOD_TEXT_ON_NAVY,
@@ -179,7 +179,7 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
 def _dates_label(period: dict) -> str:
     start = _short_date(period.get("start_date") or "")
     end = _short_date(period.get("end_date") or "")
-    return f"{start}\u2013{end}"
+    return f"{start} - {end}"
 
 
 def _short_date(iso: str) -> str:
@@ -212,7 +212,7 @@ def build_pay_period_pdf(result: dict) -> bytes:
     canvas.text(
         MARGIN + (NUM_COL + DATES_COL) / 2,
         14,
-        result["title"],
+        "Pay period",
         TITLE_FONT,
         FONT_HELVETICA_BOLD,
         anchor="ct",

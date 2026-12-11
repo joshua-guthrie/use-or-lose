@@ -11,6 +11,7 @@ from .atlas import Atlas
 from .atlas_data import ATLAS_VERSION
 from .calendar_pdf import build_calendar_pdf, render_calendar_pdf
 from .layouts.analytics import (
+    MONTHLY_WIDTH,
     draw_cumulative,
     draw_heatmap_month,
     draw_heatmap_monthly,
@@ -70,7 +71,7 @@ def _dimensions(family: str, profile_name: str, result: dict) -> tuple[int, int]
         if result.get("view") == "month":
             return profile.width, heatmap_month_height(rows)
         if result.get("view") == "monthly":
-            return profile.width, heatmap_monthly_height(rows)
+            return MONTHLY_WIDTH, heatmap_monthly_height(rows)
         return profile.width, heatmap_year_height(rows)
     if family == "seasonality":
         return profile.width, 700

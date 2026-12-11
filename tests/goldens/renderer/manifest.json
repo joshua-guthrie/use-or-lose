@@ -309,7 +309,7 @@
         "selection": "all-used",
         "view": "year"
       },
-      "sha256": "5a2c3fea5c0ebb13621f53166f60ce73011e7cb11c658d7f64d1b5623260c95c",
+      "sha256": "09a629016c5f0d89ec6444785ec1f8508d2cdfb1fd1806d5017726c256d8f5a1",
       "size": 520543,
       "typed_result_sha256": "08c6b3daf40f7d9653958c0297c3b254dfbba03bcf1b6ed42e21b0aa00120c85"
     },
@@ -334,8 +334,8 @@
     {
       "assets_version": "1",
       "dimensions": [
-        1610,
-        2566
+        864,
+        1516
       ],
       "family": "heatmap",
       "id": "heatmap-monthly",
@@ -345,8 +345,8 @@
         "selection": "all-used",
         "view": "monthly"
       },
-      "sha256": "ade33c5873c043f473ac6e0de280bb1121d462ea52dff073ec06c3f8c783638f",
-      "size": 4134296,
+      "sha256": "e4325938b9e8c8bd882ffe862d4f8bcbd2b8fafd09cf3232044bf90e2d9c52ad",
+      "size": 1311595,
       "typed_result_sha256": "5a898da61fccc39431e87b39d01488f8842c6ff5f2fa066c1b6e7cda76163cdd"
     },
     {
@@ -421,7 +421,7 @@
         "local_date": "2026-01-16",
         "year": 2026
       },
-      "sha256": "bf18636fc1837894352f8cd5a9defb06de068f4608cc4a345bb88e8e8336178b",
+      "sha256": "93084238238428ba1924fcdacb4ba3a578ac95e41525c034f94950af97077901",
       "size": 1567322,
       "typed_result_sha256": "625b71ebb19790585ed3de8aba35f5f57a9bbaa8e51d7483bc5d2af8328888ef"
     },

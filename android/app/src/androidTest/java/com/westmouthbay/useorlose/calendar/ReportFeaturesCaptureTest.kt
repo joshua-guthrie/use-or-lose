@@ -6,6 +6,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import org.junit.Test
 
 /**
@@ -42,7 +44,19 @@ class ReportFeaturesCaptureTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("pay_period_back").assertIsDisplayed()
         composeRule.onNodeWithTag("pay_period_share").assertIsDisplayed()
         composeRule.waitForIdle()
+        // The RAM-constrained emulator composites the Python-rendered sheet a
+        // beat after the semantics node exists; give it time before the first
+        // screenshot so the top of the sheet is not captured blank.
+        Thread.sleep(2_000)
         capture("pay-period-report")
+        // Scroll the sheet to its bottom so the totals row is evidenced too
+        // (the whole year + the Totals row live in the one landscape sheet).
+        composeRule.onNodeWithTag("pay_period_png").performTouchInput {
+            repeat(12) { swipeUp() }
+        }
+        composeRule.waitForIdle()
+        Thread.sleep(1_000)
+        capture("pay-period-report-totals")
     }
 
     @Test
@@ -56,9 +70,17 @@ class ReportFeaturesCaptureTest : CalendarUiTestBase() {
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("report_monthly_png").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("report_monthly_png").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("report_share").assertIsDisplayed()
+        composeRule.onNodeWithTag("report_monthly_png").performScrollTo()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("report_share").assertIsDisplayed()
         capture("heatmap-monthly")
+        // Scroll the grid down to its bottom so the 4-swatch 0-12 h legend is
+        // captured too. The monthly grid is one tall image, so instead of
+        // swiping inside it (its center is off-screen), scroll to the table
+        // row that sits right below it — that lands the viewport on the legend.
+        composeRule.onNodeWithTag("heatmap_maximum").performScrollTo().assertIsDisplayed()
+        composeRule.waitForIdle()
+        Thread.sleep(1_000)
+        capture("heatmap-monthly-legend")
     }
 }

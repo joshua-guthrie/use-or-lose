@@ -26,6 +26,10 @@ WIDTH = 1610
 # ("everyone works 8 h days", so 12 h gives headroom), not the year's data max.
 MONTHLY_SCALE_MAX = 12.0
 
+# The monthly-calendar heatmap is a portrait 3x4 grid (like the 864x1152
+# sample), so it renders at a narrower width than the year strip.
+MONTHLY_WIDTH = 864
+
 
 def _float(row: dict, key: str) -> float:
     try:
@@ -117,7 +121,22 @@ def draw_seasonality(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tu
 
 
 def _heatmap_title(fb: Framebuffer, atlas: Atlas, title: str) -> None:
-    atlas.draw_text(fb, WIDTH // 2, 30, title, 24, "bold", TEXT, anchor="ct")
+    atlas.draw_text(fb, fb.width // 2, 30, title, 24, "bold", TEXT, anchor="ct")
+
+
+def _year_grid_layout(weeks: int) -> tuple[int, int]:
+    """Cell size and the left x of the year strip's week grid.
+
+    The day-of-week labels sit in a 15 px gutter just left of the grid; the
+    grid itself is centered under the title (WIDTH // 2), so a year whose weeks
+    do not fill the full band still sits flush under the heading instead of
+    hugging the left margin.
+    """
+    band = WIDTH - 2 * 88
+    cell = min(24, max(10, int(band / weeks)))
+    grid_width = weeks * cell
+    left = (WIDTH - grid_width) // 2
+    return cell, left
 
 
 def heatmap_year_height(rows: list[dict]) -> int:
@@ -128,8 +147,8 @@ def heatmap_year_height(rows: list[dict]) -> int:
     last = parsed[-1][0]
     grid_start = first - _timedelta(days=first.weekday())
     weeks = ((last - grid_start).days // 7) + 1
-    left, top, right = 120, 125, WIDTH - 55
-    cell = min(24, max(10, int((right - left) / weeks)))
+    top = 125
+    cell, _left = _year_grid_layout(weeks)
     return top + 7 * cell + 30
 
 
@@ -157,7 +176,7 @@ def heatmap_monthly_height(rows: list[dict]) -> int:
         return 340
     columns = 3
     grid_rows = max(1, ceil(len(months) / columns))
-    left, top, right = 60, 150, WIDTH - 60
+    left, top, right = 60, 150, MONTHLY_WIDTH - 60
     gap_x, gap_y = 30, 34
     slot_width = (right - left - (columns - 1) * gap_x) / columns
     cell = max(20, int((slot_width - 16) / 7))
@@ -174,12 +193,12 @@ def draw_heatmap_monthly(fb: Framebuffer, result: dict, profile, atlas: Atlas) -
     maximum = float(result["maximum"]) or 1.0
     parsed = sorted((_date.fromisoformat(str(row["date"])), row) for row in rows)
     if not parsed:
-        atlas.draw_text(fb, WIDTH // 2, 200, "No heatmap data", 13, "regular", TEXT, anchor="ct")
+        atlas.draw_text(fb, fb.width // 2, 200, "No heatmap data", 13, "regular", TEXT, anchor="ct")
         return ()
 
     active = sum(1 for _day, row in parsed if _float(row, "full_day_total") > 0)
     summary = f"Dated cells: {len(parsed)} ({active} with activity) \u2022 Maximum cell: {_display(maximum)} h"
-    atlas.draw_text(fb, WIDTH // 2, 65, summary, 13, "regular", TEXT, anchor="ct")
+    atlas.draw_text(fb, fb.width // 2, 65, summary, 13, "regular", TEXT, anchor="ct")
 
     months: dict[tuple[int, int], dict[_date, dict]] = {}
     for day, row in parsed:
@@ -187,7 +206,7 @@ def draw_heatmap_monthly(fb: Framebuffer, result: dict, profile, atlas: Atlas) -
     month_order = sorted(months)
 
     columns = 3
-    left, top, right = 60, 150, WIDTH - 60
+    left, top, right = 60, 150, fb.width - 60
     gap_x, gap_y = 30, 34
     slot_width = (right - left - (columns - 1) * gap_x) / columns
     cell = max(20, int((slot_width - 16) / 7))
@@ -249,7 +268,7 @@ def draw_heatmap_monthly(fb: Framebuffer, result: dict, profile, atlas: Atlas) -
     swatches = [0.15, 0.4, 0.65, 1.0]
     swatch_w = 22
     total_w = 4 * (swatch_w + 8)
-    legend_x = WIDTH // 2 - total_w // 2
+    legend_x = fb.width // 2 - total_w // 2
     atlas.draw_text(fb, legend_x - 8, legend_y + 4, "0 h", 10, "regular", TEXT, anchor="rt")
     for i, frac in enumerate(swatches):
         x = legend_x + i * (swatch_w + 8)
@@ -275,8 +294,8 @@ def draw_heatmap_year(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> t
     grid_start = first - _timedelta(days=first.weekday())
     last = parsed[-1][0]
     weeks = ((last - grid_start).days // 7) + 1
-    left, top, right = 120, 125, WIDTH - 55
-    cell = min(24, max(10, int((right - left) / weeks)))
+    top = 125
+    cell, left = _year_grid_layout(weeks)
     for weekday_index, weekday in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
         atlas.draw_text(fb, left - 15, top + weekday_index * cell + cell // 2, weekday, 9, "regular", TEXT, anchor="rm")
 
