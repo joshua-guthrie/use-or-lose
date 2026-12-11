@@ -28,12 +28,14 @@ import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 
 /**
- * The Settings tab's leave-year maintenance entries (I10): Force Balance,
+ * The Settings screen's leave-year maintenance entries (I10): Force Balance,
  * Change accrual, Correct starting balance and the carryover review. The
- * remaining settings arrive in I18.
+ * remaining settings arrive in I18. Issue #80 opens this screen from the
+ * Calendar hamburger, so its top-bar arrow returns to the Calendar.
  */
 @Composable
 fun MaintenanceSettingsScreen(
+    onBack: () -> Unit = {},
     onExpirations: () -> Unit = {},
     onParental: () -> Unit = {},
     onPreferences: () -> Unit = {},
@@ -57,7 +59,13 @@ fun MaintenanceSettingsScreen(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = {}) {
+            // Issue #80: with the bottom Settings tab gone, Settings is a
+            // pushed screen; the arrow returns to the Calendar. It was a
+            // placeholder no-op since I05-02.
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("settings_back"),
+            ) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = context.getString(R.string.back_to_calendar),
@@ -77,7 +85,12 @@ fun MaintenanceSettingsScreen(
                         androidx.compose.foundation.ScrollState(0)
                     },
                 )
-                .padding(horizontal = 16.dp),
+                // Issue #80 follow-up: the 24dp bottom clearance (the
+                // DayList PaddingValues(bottom = 24.dp) pattern) keeps the
+                // last row above the bottom bar with a visible gap; the
+                // image agent flagged the flush edge on the scrolled
+                // Settings screen.
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
         ) {
             Text(
                 text = stringResource(R.string.settings_title),

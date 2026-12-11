@@ -59,7 +59,7 @@ class ExpirationsTerminologyTest : CalendarUiTestBase() {
         setAppContent()
         waitForBalanceCard()
 
-        composeRule.onNodeWithTag("tab_settings").performClick()
+        openSettingsFromMenu()
         composeRule.onNodeWithTag("settings_expirations").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("expiring_lot_ppl")).fetchSemanticsNodes().isNotEmpty()

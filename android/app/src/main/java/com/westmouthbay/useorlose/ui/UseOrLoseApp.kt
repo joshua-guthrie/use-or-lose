@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -113,10 +115,10 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * The app root: bottom bar with the three destinations from the mockups
- * (Calendar, Reports, Settings — Reports and Settings are placeholder
- * destinations until I13/I18), the navigation host, and the activity-scoped
- * Calendar ViewModel that owns state across rotation and route return.
+ * The app root: the bottom bar with the Calendar and Reports destinations
+ * (Settings moved into the Calendar hamburger, issue #80), the navigation
+ * host, and the activity-scoped Calendar ViewModel that owns state across
+ * rotation and route return.
  */
 @Composable
 fun UseOrLoseApp(dependencies: AppDependencies) {
@@ -328,6 +330,15 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         val year = calendarViewModel.state.value.displayMonth?.year
                             ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
                         navController.navigate(AppRoutes.maintenance("force", year))
+                    },
+                    onOpenSettings = {
+                        // Issue #80: Settings is reached from the Calendar
+                        // hamburger now. It keeps the old bottom-tab
+                        // navigation semantics (pop up to Calendar with
+                        // saveState, single top, restore state) so the
+                        // Calendar state restore and Back behavior stay
+                        // exactly as they were when Settings was a tab.
+                        navController.navigateToTab(AppRoutes.SETTINGS)
                     },
                 )
             }
@@ -847,6 +858,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
             }
             composable(AppRoutes.SETTINGS) {
                 MaintenanceSettingsScreen(
+                    onBack = { navController.popBackStack() },
                     onForceBalance = {
                         val year = calendarViewModel.state.value.displayMonth?.year
                             ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
@@ -941,6 +953,9 @@ private fun UseOrLoseBottomBar(
     Surface(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
+        // The tag lets tests measure the bar's top edge and assert that
+        // scrolled content clears it (issue #80 capture assertion).
+        modifier = Modifier.testTag("bottom_bar"),
     ) {
         Row(
             modifier = Modifier
@@ -950,6 +965,10 @@ private fun UseOrLoseBottomBar(
         ) {
             // The day, editor, setup and picker routes belong to the
             // Calendar tab: the tab stays selected while they are open.
+            // Issue #80 follow-up: Settings opens from the Calendar
+            // hamburger, so the Settings screen and its sub-screens
+            // (including Preferences) keep the Calendar tab highlighted
+            // as their parent — the bar never shows no selection.
             val onCalendar = currentRoute == AppRoutes.CALENDAR ||
                 (currentRoute != null && (
                     currentRoute.startsWith(AppRoutes.DAY) ||
@@ -961,7 +980,9 @@ private fun UseOrLoseBottomBar(
                         currentRoute == AppRoutes.WELCOME ||
                         currentRoute == AppRoutes.BALANCES ||
                         currentRoute == AppRoutes.BALANCE_DATE_PICKER ||
-                        currentRoute == AppRoutes.MONTH_PICKER
+                        currentRoute == AppRoutes.MONTH_PICKER ||
+                        currentRoute.startsWith(AppRoutes.SETTINGS) ||
+                        currentRoute == AppRoutes.PREFERENCES
                     ))
             BottomTab(
                 label = stringResource(R.string.tab_calendar),
@@ -977,13 +998,10 @@ private fun UseOrLoseBottomBar(
                 onClick = { onSelect(AppRoutes.REPORTS) },
                 modifier = Modifier.weight(1f),
             )
-            BottomTab(
-                label = stringResource(R.string.tab_settings),
-                selected = currentRoute == AppRoutes.SETTINGS,
-                tag = "tab_settings",
-                onClick = { onSelect(AppRoutes.SETTINGS) },
-                modifier = Modifier.weight(1f),
-            )
+            // Issue #80: the Settings tab is gone. Settings lives in the
+            // Calendar hamburger; the Calendar tab stays highlighted on
+            // the Settings screen and its sub-screens (see onCalendar
+            // above), so the bar always shows the owning tab.
         }
     }
 }
@@ -1002,14 +1020,24 @@ private fun BottomTab(
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .background(
                 color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
+                    // Issue #80 follow-up: the selected pill uses the
+                    // primary color in both themes. The earlier
+                    // primaryContainer fill was a pale blue (#EAF1FB)
+                    // in the light theme — nearly invisible against the
+                    // white bar, so the light capture read as text-only
+                    // tint. Solid primary + onPrimary makes the filled
+                    // pill consistent in light and dark.
+                    MaterialTheme.colorScheme.primary
                 } else {
                     androidx.compose.ui.graphics.Color.Transparent
                 },
                 shape = RoundedCornerShape(20.dp),
             )
             .clickable(onClick = onClick)
-            .testTag(tag),
+            .testTag(tag)
+            // The selected state is exposed so TalkBack announces it and
+            // tests can assert the parent-highlight selection.
+            .semantics { this.selected = selected },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1017,7 +1045,7 @@ private fun BottomTab(
             style = MaterialTheme.typography.labelLarge,
             textAlign = TextAlign.Center,
             color = if (selected) {
-                MaterialTheme.colorScheme.primary
+                MaterialTheme.colorScheme.onPrimary
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },

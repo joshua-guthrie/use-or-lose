@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.view.WindowInsetsCompat
@@ -56,7 +57,7 @@ class BottomControlsStayAboveSystemNavTest : CalendarUiTestBase() {
         }
 
         // The tab bar itself must sit fully above the nav controls.
-        listOf("tab_calendar", "tab_reports", "tab_settings").forEach { tag ->
+        listOf("tab_calendar", "tab_reports").forEach { tag ->
             composeRule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().forEach { node ->
                 val bottom = node.boundsInRoot.bottom
                 assertTrue(
@@ -154,8 +155,17 @@ class BottomControlsStayAboveSystemNavTest : CalendarUiTestBase() {
         setAppContent()
         waitForBalanceCard()
 
-        // Settings tab and every maintenance route.
-        click("tab_settings")
+        // Issue #80: Settings opens from the Calendar hamburger, not a
+        // bottom tab. The open menu itself must also stay above the system
+        // navigation area: wait for the popup to compose, sweep, then pick
+        // Settings by its label (the reliable menu-item pattern).
+        click("calendar_menu_button")
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("calendar_menu_settings")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertControlsAboveSystemNavigation()
+        composeRule.onNodeWithText("Settings").performClick()
         waitForText("Leave-year maintenance")
         // Scroll the settings list to its end so the last rows render.
         composeRule.onNodeWithTag("settings_help").performScrollTo().assertIsDisplayed()
