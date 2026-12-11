@@ -22,6 +22,10 @@ from . import x_positions
 
 WIDTH = 1610
 
+# Issue #85: the monthly-calendar heatmap uses a fixed 12 h intensity maximum
+# ("everyone works 8 h days", so 12 h gives headroom), not the year's data max.
+MONTHLY_SCALE_MAX = 12.0
+
 
 def _float(row: dict, key: str) -> float:
     try:
@@ -223,11 +227,11 @@ def draw_heatmap_monthly(fb: Framebuffer, result: dict, profile, atlas: Atlas) -
             x = int(block_x + day.weekday() * cell)
             y = int(block_y + month_title_height + weekday_height + week * cell)
             value = _float(data, "full_day_total")
-            color = heatmap_color(value, maximum)
+            color = heatmap_color(value, MONTHLY_SCALE_MAX)
             fb.fill_rect(x, y, x + cell - 2, y + cell - 2, color)
             future = _float(data, "future_scheduled") > 0
             fb.frame_rect(x, y, x + cell - 2, y + cell - 2, RED if future else BORDER, 2 if future else 1)
-            dark = value > 0 and value / maximum > 0.55
+            dark = value > 0 and value / MONTHLY_SCALE_MAX > 0.55
             atlas.draw_text(
                 fb,
                 int(x + cell / 2),
@@ -238,13 +242,9 @@ def draw_heatmap_monthly(fb: Framebuffer, result: dict, profile, atlas: Atlas) -
                 BACKGROUND if dark else TEXT,
                 anchor="mm",
             )
-            if future:
-                atlas.draw_text(
-                    fb, x + cell - 5, y + cell - 6, "F", 8, "regular", BACKGROUND if dark else RED, anchor="rb"
-                )
             hit_regions.append(HitRegion(f"date={day.isoformat()}", (x, y, x + cell - 2, y + cell - 2)))
 
-    # 4-swatch legend (0 h ... max h).
+    # 4-swatch legend (0 h ... 12 h, a fixed scale per issue #85).
     legend_y = top + ceil(len(month_order) / columns) * (month_height + gap_y)
     swatches = [0.15, 0.4, 0.65, 1.0]
     swatch_w = 22
@@ -253,9 +253,11 @@ def draw_heatmap_monthly(fb: Framebuffer, result: dict, profile, atlas: Atlas) -
     atlas.draw_text(fb, legend_x - 8, legend_y + 4, "0 h", 10, "regular", TEXT, anchor="rt")
     for i, frac in enumerate(swatches):
         x = legend_x + i * (swatch_w + 8)
-        fb.fill_rect(x, legend_y, x + swatch_w, legend_y + 14, heatmap_color(maximum * frac, maximum))
+        fb.fill_rect(
+            x, legend_y, x + swatch_w, legend_y + 14, heatmap_color(MONTHLY_SCALE_MAX * frac, MONTHLY_SCALE_MAX)
+        )
     atlas.draw_text(
-        fb, legend_x + total_w + 8, legend_y + 4, f"{_display(maximum)} h", 10, "regular", TEXT, anchor="lt"
+        fb, legend_x + total_w + 8, legend_y + 4, f"{_display(MONTHLY_SCALE_MAX)} h", 10, "regular", TEXT, anchor="lt"
     )
 
     return tuple(hit_regions)

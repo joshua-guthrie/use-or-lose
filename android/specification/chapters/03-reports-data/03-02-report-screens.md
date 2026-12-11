@@ -125,4 +125,4 @@ Rebuild the images with `python android/specification/artwork/mockups/render.py 
 
 ## Monthly heatmap under the year strip
 
-The Calendar heatmap's year view also renders a 3×4 monthly-calendar grid below the year strip (a small separation), with Monday-start weekday headers, rounded date cells showing day numbers, pastel fills on the same 0-to-maximum intensity scale, a four-swatch legend, and the red-outline + "F" future-scheduled marker. Share sends both graphics as two PNG attachments.
+The Calendar heatmap's year view also renders a 3×4 monthly-calendar grid below the year strip (a small separation), with Monday-start weekday headers, rounded date cells showing day numbers, pastel fills on a fixed 0–12 h intensity scale, a four-swatch `0 h … 12 h` legend, and the red-outline future-scheduled marker (no "F"). Share sends both graphics as two PNG attachments.
