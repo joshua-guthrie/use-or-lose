@@ -60,7 +60,9 @@ def test_android_add_choices_and_edit_groups_use_day_eligibility():
         category: (
             ["worked"]
             if category == "overtime"
-            else ["used"] if policy.mode == "usage_tracking" else ["used", "earned"]
+            else ["used"]
+            if policy.mode == "usage_tracking"
+            else ["used", "earned"]
         )
         for category, policy in CATEGORY_POLICIES.items()
     }

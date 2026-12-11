@@ -175,7 +175,9 @@ def _day_options(body: dict) -> tuple[dict, dict]:
         category: (
             ["worked"]
             if category == "overtime"
-            else ["used"] if policy.mode == "usage_tracking" else ["used", "earned"]
+            else ["used"]
+            if policy.mode == "usage_tracking"
+            else ["used", "earned"]
         )
         for category, policy in CATEGORY_POLICIES.items()
     }
