@@ -72,6 +72,21 @@ class CalendarVisualCaptureTest : CalendarUiTestBase() {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
+    fun captureSettingsScrolledToBottom() {
+        // Issue #80 follow-up: the Settings screen scrolled to its last
+        // row proves the content clears the navigation bar and the
+        // Calendar tab stays highlighted as the parent.
+        setAppContent()
+        waitForBalanceCard()
+        openSettingsFromMenu()
+        composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_help").performScrollTo().assertIsDisplayed()
+        composeRule.waitForIdle()
+        capture("settings-scrolled-to-bottom")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
     fun captureCalendarMonthPicker() {
         setAppContent()
         waitForBalanceCard()

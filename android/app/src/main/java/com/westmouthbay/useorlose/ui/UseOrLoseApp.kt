@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -960,6 +962,10 @@ private fun UseOrLoseBottomBar(
         ) {
             // The day, editor, setup and picker routes belong to the
             // Calendar tab: the tab stays selected while they are open.
+            // Issue #80 follow-up: Settings opens from the Calendar
+            // hamburger, so the Settings screen and its sub-screens
+            // (including Preferences) keep the Calendar tab highlighted
+            // as their parent — the bar never shows no selection.
             val onCalendar = currentRoute == AppRoutes.CALENDAR ||
                 (currentRoute != null && (
                     currentRoute.startsWith(AppRoutes.DAY) ||
@@ -971,7 +977,9 @@ private fun UseOrLoseBottomBar(
                         currentRoute == AppRoutes.WELCOME ||
                         currentRoute == AppRoutes.BALANCES ||
                         currentRoute == AppRoutes.BALANCE_DATE_PICKER ||
-                        currentRoute == AppRoutes.MONTH_PICKER
+                        currentRoute == AppRoutes.MONTH_PICKER ||
+                        currentRoute.startsWith(AppRoutes.SETTINGS) ||
+                        currentRoute == AppRoutes.PREFERENCES
                     ))
             BottomTab(
                 label = stringResource(R.string.tab_calendar),
@@ -988,8 +996,9 @@ private fun UseOrLoseBottomBar(
                 modifier = Modifier.weight(1f),
             )
             // Issue #80: the Settings tab is gone. Settings lives in the
-            // Calendar hamburger; the Settings screen and its sub-screens
-            // show no selected tab, like the other detail routes.
+            // Calendar hamburger; the Calendar tab stays highlighted on
+            // the Settings screen and its sub-screens (see onCalendar
+            // above), so the bar always shows the owning tab.
         }
     }
 }
@@ -1008,14 +1017,24 @@ private fun BottomTab(
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .background(
                 color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
+                    // Issue #80 follow-up: the selected pill uses the
+                    // primary color in both themes. The earlier
+                    // primaryContainer fill was a pale blue (#EAF1FB)
+                    // in the light theme — nearly invisible against the
+                    // white bar, so the light capture read as text-only
+                    // tint. Solid primary + onPrimary makes the filled
+                    // pill consistent in light and dark.
+                    MaterialTheme.colorScheme.primary
                 } else {
                     androidx.compose.ui.graphics.Color.Transparent
                 },
                 shape = RoundedCornerShape(20.dp),
             )
             .clickable(onClick = onClick)
-            .testTag(tag),
+            .testTag(tag)
+            // The selected state is exposed so TalkBack announces it and
+            // tests can assert the parent-highlight selection.
+            .semantics { this.selected = selected },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1023,7 +1042,7 @@ private fun BottomTab(
             style = MaterialTheme.typography.labelLarge,
             textAlign = TextAlign.Center,
             color = if (selected) {
-                MaterialTheme.colorScheme.primary
+                MaterialTheme.colorScheme.onPrimary
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
