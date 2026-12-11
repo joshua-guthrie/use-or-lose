@@ -16,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,7 +54,7 @@ import kotlin.math.abs
 private val ROW_HEIGHT = 60.dp
 
 /** The fixed height of the divider + caption block after item 4. */
-private val DIVIDER_BLOCK_HEIGHT = 44.dp
+private val CAPTION_BLOCK_HEIGHT = 44.dp
 
 /** The first four slots are the Calendar card, left to right. */
 private const val TOP_ROW_COUNT = 4
@@ -258,17 +257,15 @@ fun SummaryCategoriesScreen(
                     )
                 }
                 if (index == TOP_ROW_COUNT - 1) {
+                    // Owner decision (Dec 10): the top-4 highlight alone
+                    // separates the card slots from the rest, so there is no
+                    // divider line - only the caption below row 4.
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(DIVIDER_BLOCK_HEIGHT)
-                            .testTag("summary_categories_divider"),
+                            .height(CAPTION_BLOCK_HEIGHT)
+                            .testTag("summary_categories_caption"),
                     ) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(top = 6.dp),
-                            thickness = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                        )
                         Text(
                             text = stringResource(R.string.summary_categories_not_shown),
                             style = MaterialTheme.typography.bodySmall,

@@ -45,10 +45,14 @@ class SummaryCategoriesTest : CalendarUiTestBase() {
 
     private fun openSummaryCategories() {
         composeRule.onNodeWithTag("tab_settings").performClick()
-        capture("settings-entry-row")
+        composeRule.waitForIdle()
+        // The entry row sits below the fold on the Settings screen; scroll
+        // it into view before capturing so the evidence shows the row.
         composeRule.onNodeWithTag("settings_summary_categories")
             .performScrollTo()
-            .performClick()
+            .assertIsDisplayed()
+        capture("settings-entry-row")
+        composeRule.onNodeWithTag("settings_summary_categories").performClick()
         composeRule.onNodeWithTag("summary_categories_screen").assertExists()
     }
 
@@ -108,14 +112,22 @@ class SummaryCategoriesTest : CalendarUiTestBase() {
         assertShown("comp", shown = true)
         assertShown("admin", shown = false)
         assertShown("holiday", shown = false)
-        // The divider and the muted caption sit after item 4.
-        composeRule.onNodeWithTag("summary_categories_divider").assertExists()
+        // The muted caption sits right after item 4 (no divider line - the
+        // top-4 highlight alone marks the card slots; owner decision).
+        composeRule.onNodeWithTag("summary_categories_caption").assertExists()
         composeRule.onNodeWithText(
             "Not shown on the card — these still appear in Balances & date.",
         ).assertExists()
         // Every drag handle announces itself for the screen reader.
         composeRule.onAllNodesWithContentDescription("Reorder").assertCountEquals(19)
         capture("summary-categories-default")
+        // Evidence for the full 19-row list: scroll to the last row so the
+        // A-Z remainder (rows 5-19, incl. the LWOP spelling) is captured.
+        composeRule.onNodeWithTag("summary_category_row_travel_comp")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("summary_category_row_lwop").assertExists()
+        capture("summary-categories-default-bottom")
     }
 
     @Test
