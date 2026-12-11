@@ -953,6 +953,9 @@ private fun UseOrLoseBottomBar(
     Surface(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
+        // The tag lets tests measure the bar's top edge and assert that
+        // scrolled content clears it (issue #80 capture assertion).
+        modifier = Modifier.testTag("bottom_bar"),
     ) {
         Row(
             modifier = Modifier

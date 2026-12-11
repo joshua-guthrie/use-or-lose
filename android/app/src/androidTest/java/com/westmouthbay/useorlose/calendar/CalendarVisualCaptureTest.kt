@@ -12,9 +12,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.ui.UseOrLoseApp
 import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -74,14 +78,35 @@ class CalendarVisualCaptureTest : CalendarUiTestBase() {
     @Test
     fun captureSettingsScrolledToBottom() {
         // Issue #80 follow-up: the Settings screen scrolled to its last
-        // row proves the content clears the navigation bar and the
-        // Calendar tab stays highlighted as the parent.
+        // row proves the content clears the bottom bar with a visible
+        // gap, and the Calendar tab stays highlighted as the parent.
         setAppContent()
         waitForBalanceCard()
         openSettingsFromMenu()
         composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_help").performScrollTo().assertIsDisplayed()
+        // performScrollTo stops as soon as the row is visible, leaving the
+        // content's bottom clearance unscrolled; a swipe takes the scroll
+        // to its real end, where the clearance shows.
+        composeRule.onNodeWithTag("settings_help").performTouchInput {
+            swipeUp()
+            swipeUp()
+        }
         composeRule.waitForIdle()
+        // The Help row's bottom corners must sit clearly above the bottom
+        // bar's top edge: the scroll content's 24dp bottom clearance plus
+        // the row's own vertical margins. The image agent flagged the
+        // flush edge; the assertion pins the fix.
+        val helpBottom = composeRule.onNodeWithTag("settings_help")
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val barTop = composeRule.onNodeWithTag("bottom_bar")
+            .fetchSemanticsNode().boundsInRoot.top
+        val minimumGap = with(composeRule.density) { 20.dp.toPx() }
+        assertTrue(
+            "The last Settings row must clear the bottom bar with a visible gap " +
+                "(help bottom ${helpBottom}px vs bar top ${barTop}px, minimum ${minimumGap}px)",
+            helpBottom <= barTop - minimumGap,
+        )
         capture("settings-scrolled-to-bottom")
     }
 

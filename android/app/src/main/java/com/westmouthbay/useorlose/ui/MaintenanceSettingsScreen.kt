@@ -85,7 +85,12 @@ fun MaintenanceSettingsScreen(
                         androidx.compose.foundation.ScrollState(0)
                     },
                 )
-                .padding(horizontal = 16.dp),
+                // Issue #80 follow-up: the 24dp bottom clearance (the
+                // DayList PaddingValues(bottom = 24.dp) pattern) keeps the
+                // last row above the bottom bar with a visible gap; the
+                // image agent flagged the flush edge on the scrolled
+                // Settings screen.
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
         ) {
             Text(
                 text = stringResource(R.string.settings_title),
