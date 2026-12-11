@@ -885,7 +885,7 @@ def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_d
     as_of_date = _parse_date(as_of, "as_of", local_date) if as_of else None
     report = expiration_report(ledger, config, as_of=as_of_date)
     rows = []
-    for row in report.get("rows", []):
+    for row in report.get("lots", []):
         rows.append(
             {
                 "year": year,

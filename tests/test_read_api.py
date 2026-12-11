@@ -12,6 +12,7 @@ from useorlose.read_api import (
     ReadApiError,
     dated_balance,
     day_activity,
+    expirations,
     month_view,
     pay_period,
     read,
@@ -298,3 +299,34 @@ def test_reports_overtime_total_is_zero_without_worked_overtime() -> None:
     ledger["transactions"] = [row for row in ledger["transactions"] if row["category"] != "overtime"]
     result = reports({"leave_years/2026.json": ledger}, {"year": 2026}, local_date="2026-01-16")
     assert result["totals"]["overtime_hours"] == 0.0
+
+
+def test_expirations_read_returns_the_lots(files) -> None:
+    """Issue #80 follow-up: ``read_api.expirations`` must read the key the
+    report actually returns. ``expiration_report`` returns its data under
+    ``lots``; the facade used to read ``rows`` and therefore always returned
+    an empty list. A PPL grant yields one expiring lot and the facade must
+    surface it (the Android Expirations screen consumes this list)."""
+    ledger = files["leave_years/2026.json"]
+    ledger["transactions"] = [
+        *ledger.get("transactions", []),
+        {
+            "id": "20260111-900",
+            "date": "2026-01-11",
+            "category": "ppl",
+            "direction": "earned",
+            "hours": 480.0,
+            "description": "",
+            "status": "approved",
+            "source": "manual",
+            "scheduled_weekly_hours": 40.0,
+        },
+    ]
+    result = expirations(files, {"year": 2026}, local_date="2026-01-16")
+    lots = result["rows"]
+    assert [lot["category"] for lot in lots] == ["ppl"], lots
+    ppl = lots[0]
+    assert ppl["remaining_hours"] == 480.0
+    assert ppl["expiration_date"] == "2027-01-10"
+    assert ppl["pay_periods_remaining"] == 3
+    assert ppl["allow_extension"] is False
