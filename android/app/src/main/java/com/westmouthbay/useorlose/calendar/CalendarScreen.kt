@@ -116,8 +116,8 @@ fun CalendarScreen(
             .fillMaxSize()
             .testTag("calendar_screen"),
     ) {
-        // Top bar: Menu (dropdown with Today), the Use or Lose wordmark and
-        // the Share action (T-CAL-SHARE-01).
+        // Top bar: Menu (dropdown with Today), the Calendar screen title
+        // (issue #72) and the Share action (T-CAL-SHARE-01).
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -166,11 +166,12 @@ fun CalendarScreen(
                 }
             }
             Text(
-                text = stringResource(R.string.app_name),
+                text = stringResource(R.string.calendar_title),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 4.dp),
+                    .padding(start = 4.dp)
+                    .testTag("calendar_top_bar_title"),
             )
             IconButton(
                 onClick = viewModel::shareMonth,
@@ -192,11 +193,6 @@ fun CalendarScreen(
                     .testTag("share_retry"),
             )
         }
-        Text(
-            text = stringResource(R.string.calendar_title),
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
         BalanceCard(state, onOpenBalances)
         state.carryoverWarning?.let { row ->
             CarryoverWarningCard(
