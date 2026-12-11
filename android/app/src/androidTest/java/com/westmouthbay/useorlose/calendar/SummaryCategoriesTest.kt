@@ -44,6 +44,7 @@ class SummaryCategoriesTest : CalendarUiTestBase() {
 
     private fun openSummaryCategories() {
         composeRule.onNodeWithTag("tab_settings").performClick()
+        capture("settings-entry-row")
         composeRule.onNodeWithTag("settings_summary_categories")
             .performScrollTo()
             .performClick()
@@ -93,7 +94,11 @@ class SummaryCategoriesTest : CalendarUiTestBase() {
         defaults.forEach { key ->
             composeRule.onNodeWithTag("summary_category_row_$key").assertExists()
         }
-        assertRowOrder(defaults)
+        // Rows scrolled beyond the viewport report no bounds, so the order
+        // assertion covers the visible prefix; the persisted list covers
+        // the full 19 (the sub-screen persists the reconciled order on load).
+        assertRowOrder(defaults.take(7))
+        assertEquals(defaults, storedOrder())
         assertShown("annual", shown = true)
         assertShown("comp", shown = true)
         assertShown("admin", shown = false)
@@ -136,9 +141,11 @@ class SummaryCategoriesTest : CalendarUiTestBase() {
         assertShown("court", shown = true)
         assertShown("comp", shown = false)
         assertEquals(expected, storedOrder())
-        // Back on the Calendar, the card shows the new top four left to
+        // Back lands on Settings (the previous destination); return to the
+        // Calendar tab, where the card shows the new top four left to
         // right: Annual, Sick, Court (0.00 h), Credit.
         composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
+        composeRule.onNodeWithTag("tab_calendar").performClick()
         waitForBalanceCard()
         capture("calendar-after-reorder")
         val annual = cardTextBounds("Annual")
