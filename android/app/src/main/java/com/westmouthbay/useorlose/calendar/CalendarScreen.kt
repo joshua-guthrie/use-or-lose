@@ -269,10 +269,9 @@ private fun BalanceCard(
         else -> state.balanceDate.format(CARD_DATE_FORMAT)
     }
     val rows = state.balance?.let {
-        // Issue #61: holiday and admin leave stay off the Calendar page,
-        // balance card included. The Balances screen still shows them.
+        // The balance card keeps every tracked category; its future shape
+        // belongs to issue #75's card redesign.
         BalancePresentation.visibleBalances(it.balances, it.parental)
-            .filter { row -> !BalancePresentation.isHiddenOnCalendarPage(row.category) }
     } ?: emptyList()
     val columns = BalancePresentation.previewColumns(
         maxWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp,

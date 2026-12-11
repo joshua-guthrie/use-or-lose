@@ -231,12 +231,10 @@ class CalendarScreenTest : CalendarUiTestBase() {
             composeRule.onAllNodesWithText("Admin \u22122.0", useUnmergedTree = true)
                 .fetchSemanticsNodes().isEmpty(),
         )
-        // The balance card keeps the tracked categories and drops the two
-        // hidden rows.
+        // The balance card keeps the tracked categories (its future shape
+        // belongs to issue #75); the day route still shows every entry.
         composeRule.onNodeWithText("Annual").assertIsDisplayed()
         composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
-        assertTrue(composeRule.onAllNodesWithText("Holiday").fetchSemanticsNodes().isEmpty())
-        assertTrue(composeRule.onAllNodesWithText("Admin").fetchSemanticsNodes().isEmpty())
         // The day route still shows every entry, holiday and admin included:
         // nothing is deleted, the page just does not summarize it.
         composeRule.onNodeWithTag("calendar_day_2026-01-09").performClick()
