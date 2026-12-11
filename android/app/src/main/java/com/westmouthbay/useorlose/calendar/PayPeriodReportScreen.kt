@@ -98,7 +98,7 @@ fun PayPeriodReportScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
             }
             Text(
-                text = PAY_PERIOD_REPORT_TITLE,
+                text = stringResource(R.string.report_pay_period_open),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f).padding(top = 14.dp),
             )
@@ -160,9 +160,6 @@ fun PayPeriodReportScreen(
         }
     }
 }
-
-/** The pay-period sheet title; hardcoded pending a coordinator string entry. */
-private const val PAY_PERIOD_REPORT_TITLE = "Pay period report"
 
 @Composable
 private fun PayPeriodPng(bytes: ByteArray) {

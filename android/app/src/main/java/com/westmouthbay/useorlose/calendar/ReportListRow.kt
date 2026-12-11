@@ -22,8 +22,6 @@ enum class ReportListRow(
     CUMULATIVE("reports_cumulative", R.string.report_cumulative_open),
     YEARLY_COMPARISON("reports_yoy", R.string.report_yoy_open),
     MONTH_REPORT("reports_month_report", R.string.report_month_report_open),
-    // Issue #83: the landscape pay-period report. The label is hardcoded
-    // pending a string resource the coordinator adds at wrap-up:
-    //   report_pay_period_open = "Pay period report"
-    PAY_PERIOD("reports_pay_period", 0),
+    // Issue #83: the landscape pay-period report.
+    PAY_PERIOD("reports_pay_period", R.string.report_pay_period_open),
 }
