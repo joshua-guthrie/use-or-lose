@@ -20,6 +20,7 @@ from .layouts.analytics import (
 )
 from .layouts.balance import draw_balance, draw_comparison
 from .layouts.month import draw_month
+from .layouts.pay_period import draw_pay_period, pay_period_height
 from .png_writer import write_png
 from .primitives import Framebuffer, HitRegion
 from .profiles import PROFILE_BY_NAME, profile_height
@@ -36,6 +37,7 @@ __all__ = [
     "render_png_hit_regions",
     "render_calendar_pdf",
     "build_calendar_pdf",
+    "render_pay_period_pdf",
 ]
 
 _HEIGHT_POLICY = {
@@ -45,6 +47,7 @@ _HEIGHT_POLICY = {
     "seasonality": ("analytics-1610", "bars"),
     "heatmap": ("analytics-1610", "heatmap"),
     "cumulative": ("analytics-1610", "fixed"),
+    "pay_period": ("pay-period-2200", "fixed"),
 }
 
 _DRAWERS = {
@@ -54,6 +57,7 @@ _DRAWERS = {
     "seasonality": draw_seasonality,
     "heatmap": draw_heatmap_year,
     "cumulative": draw_cumulative,
+    "pay_period": draw_pay_period,
 }
 
 
@@ -66,6 +70,8 @@ def _dimensions(family: str, profile_name: str, result: dict) -> tuple[int, int]
         return profile.width, heatmap_year_height(rows)
     if family == "seasonality":
         return profile.width, 700
+    if family == "pay_period":
+        return profile.width, pay_period_height(len(result.get("periods", [])))
     return profile.width, profile_height(profile)
 
 
@@ -102,6 +108,17 @@ def render_png(payload: dict) -> bytes:
     """
     fb, _regions = _draw(payload)
     return write_png(fb.width, fb.height, fb.palette, fb.index_rows)
+
+
+def render_pay_period_pdf(payload: dict) -> bytes:
+    """Render the pay-period report to a vector PDF (issue #83).
+
+    ``payload`` is the ``report_data.result_payload`` envelope; the family must
+    be ``pay_period``.
+    """
+    from .layouts.pay_period import build_pay_period_pdf
+
+    return build_pay_period_pdf(payload["result"])
 
 
 def render_png_hit_regions(payload: dict) -> list[dict]:

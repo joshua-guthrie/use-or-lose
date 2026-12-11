@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 
 /**
- * The Reports tab's seven-row list (8B). Issue #59 puts **Balance charts**
+ * The Reports tab's eight-row list (8B). Issue #59 puts **Balance charts**
  * first; [ReportListRow.entries] pins the display order. The Leave year
  * selector at the top is the single year source; every year-scoped row opens
  * its sub-screen with the selected year captured as the route argument.
@@ -46,6 +46,7 @@ fun ReportsScreen(
     onOpenBalance: (Int) -> Unit,
     onOpenMonthReport: () -> Unit,
     onOpenYearOverYear: () -> Unit,
+    onOpenPayPeriod: (Int) -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
 
@@ -95,34 +96,42 @@ fun ReportsScreen(
         val selectedYear = state.selectedYear
         for (row in ReportListRow.entries) {
             when (row) {
-                ReportListRow.BALANCE -> ReportOpenRow(row.labelRes, row.tag) {
+                ReportListRow.BALANCE -> ReportOpenRow(stringResource(row.labelRes), row.tag) {
                     selectedYear?.let(onOpenBalance)
                 }
-                ReportListRow.SUMMARY -> ReportOpenRow(row.labelRes, row.tag) {
+                ReportListRow.SUMMARY -> ReportOpenRow(stringResource(row.labelRes), row.tag) {
                     selectedYear?.let(onOpenSummary)
                 }
-                ReportListRow.SEASONALITY -> ReportOpenRow(row.labelRes, row.tag) {
+                ReportListRow.SEASONALITY -> ReportOpenRow(stringResource(row.labelRes), row.tag) {
                     selectedYear?.let(onOpenSeasonality)
                 }
-                ReportListRow.HEATMAP -> ReportOpenRow(row.labelRes, row.tag) {
+                ReportListRow.HEATMAP -> ReportOpenRow(stringResource(row.labelRes), row.tag) {
                     selectedYear?.let(onOpenHeatmap)
                 }
-                ReportListRow.CUMULATIVE -> ReportOpenRow(row.labelRes, row.tag) {
+                ReportListRow.CUMULATIVE -> ReportOpenRow(stringResource(row.labelRes), row.tag) {
                     selectedYear?.let(onOpenCumulative)
                 }
                 ReportListRow.YEARLY_COMPARISON ->
-                    ReportOpenRow(row.labelRes, row.tag, onClick = onOpenYearOverYear)
+                    ReportOpenRow(stringResource(row.labelRes), row.tag, onClick = onOpenYearOverYear)
                 ReportListRow.MONTH_REPORT ->
-                    ReportOpenRow(row.labelRes, row.tag, onClick = onOpenMonthReport)
+                    ReportOpenRow(stringResource(row.labelRes), row.tag, onClick = onOpenMonthReport)
+                ReportListRow.PAY_PERIOD ->
+                    ReportOpenRow(PAY_PERIOD_REPORT_LABEL, row.tag) {
+                        selectedYear?.let(onOpenPayPeriod)
+                    }
             }
         }
     }
 }
 
+// Issue #83: hardcoded pending a string resource the coordinator adds at
+// wrap-up: report_pay_period_open = "Pay period report".
+private const val PAY_PERIOD_REPORT_LABEL = "Pay period report"
+
 @Composable
-private fun ReportOpenRow(labelRes: Int, tag: String, onClick: () -> Unit) {
+private fun ReportOpenRow(label: String, tag: String, onClick: () -> Unit) {
     Text(
-        text = stringResource(labelRes),
+        text = label,
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier

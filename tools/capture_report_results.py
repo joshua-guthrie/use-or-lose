@@ -126,6 +126,14 @@ def main() -> int:
                 local_date=FROZEN_DATE,
             ),
         ),
+        (
+            "pay-period-2026",
+            build_report(
+                calendar,
+                ReportRequest(family="pay_period", year=2026),
+                local_date=FROZEN_DATE,
+            ),
+        ),
     ]
 
     index = {"schema_version": 1, "generator": "tools/capture_report_results.py", "entries": []}

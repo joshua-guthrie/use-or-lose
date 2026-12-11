@@ -99,7 +99,7 @@ def _report_result(body: dict) -> str:
     if not isinstance(request, dict):
         return _error("INVALID_REQUEST", "request", "request must be an object.")
     family = request.get("family")
-    if family not in ("balance", "comparison", "month", "seasonality", "heatmap", "cumulative"):
+    if family not in ("balance", "comparison", "month", "seasonality", "heatmap", "cumulative", "pay_period"):
         return _error("UNKNOWN_FAMILY", "family", f"Unknown report family: {family!r}.")
     categories = request.get("categories")
     if categories is not None and not isinstance(categories, list):
@@ -134,7 +134,7 @@ def _render_artifact(body: dict) -> str:
     import base64
     import hashlib
 
-    from useorlose.render import render_calendar_pdf, render_png, render_png_hit_regions
+    from useorlose.render import render_calendar_pdf, render_pay_period_pdf, render_png, render_png_hit_regions
 
     request = body.get("request")
     if request is None:
@@ -186,6 +186,14 @@ def _render_artifact(body: dict) -> str:
             return _error(exc.code, exc.field, str(exc))
         except (KeyError, TypeError, ValueError) as exc:
             return _error("INVALID_REQUEST", "request", f"render failed: {exc!r}")
+    elif fmt == "pay_period_pdf":
+        payload = request.get("payload")
+        if not isinstance(payload, dict):
+            return _error("INVALID_REQUEST", "payload", "payload must be the result_payload object.")
+        try:
+            data = render_pay_period_pdf(payload)
+        except (KeyError, TypeError, ValueError) as exc:
+            return _error("INVALID_REQUEST", "payload", f"render failed: {exc!r}")
     else:
         return _error("INVALID_REQUEST", "format", f"Unknown artifact format: {fmt!r}.")
     return json.dumps(

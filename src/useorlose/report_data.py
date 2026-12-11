@@ -15,7 +15,8 @@ from datetime import timedelta as _timedelta
 from decimal import Decimal
 from typing import Any, Mapping
 
-from .ledger import calculate_balances
+from .categories import CATEGORY_POLICIES
+from .ledger import calculate_balances, calculate_pay_period_activity
 from .read_api import ReadApiError
 from .report_format import (
     comparison_date_for_year,
@@ -40,6 +41,7 @@ __all__ = [
     "HeatmapResult",
     "CumulativeResult",
     "CalendarResult",
+    "PayPeriodReportResult",
     "build_report",
     "format_hours_signed",
 ]
@@ -150,7 +152,20 @@ class CalendarResult:
     generated_at: str = ""
 
 
-_FAMILIES = ("balance", "comparison", "month", "seasonality", "heatmap", "cumulative", "calendar")
+@dataclass(frozen=True)
+class PayPeriodReportResult:
+    """The Excel-style pay-period report (issue #83): one row per pay period for
+    the whole selected year, with Earned/Used/balance per earnable category and
+    a totals row."""
+
+    title: str
+    year: int
+    categories: tuple[str, ...]
+    periods: tuple[dict, ...]
+    totals: dict
+
+
+_FAMILIES = ("balance", "comparison", "month", "seasonality", "heatmap", "cumulative", "calendar", "pay_period")
 
 # Balance axis policy (the only per-category logic that survives).
 _BALANCE_PROFILES = {
@@ -521,6 +536,65 @@ def _calendar_result(files: Mapping[str, Any], request: ReportRequest, local_dat
     )
 
 
+# The leave types the pay-period report shows: every category that can be
+# earned (balance or lot carryover), in registry order. Usage-tracking
+# categories have no Earned column and are excluded (issue #83).
+_PAY_PERIOD_REPORT_CATEGORIES = tuple(
+    category
+    for category, policy in CATEGORY_POLICIES.items()
+    if policy.mode in ("balance_carryover", "lot_carryover")
+)
+
+
+def _pay_period_report_result(
+    files: Mapping[str, Any], request: ReportRequest, local_date: str
+) -> PayPeriodReportResult:
+    snapshot = _snapshot_for(files, request, local_date)
+    year = _year_for(request, snapshot, local_date)
+    categories = _PAY_PERIOD_REPORT_CATEGORIES
+    periods: list[dict] = []
+    total_earned = {category: 0.0 for category in categories}
+    total_used = {category: 0.0 for category in categories}
+    for period in snapshot.get("pay_periods", []):
+        end = str(period.get("end_date") or period.get("end") or "")
+        start = str(period.get("start_date") or period.get("start") or "")
+        activity = calculate_pay_period_activity(snapshot, end)
+        balances = calculate_balances(snapshot, until_date=end)
+        earned = {category: float(activity["earned"].get(category, 0.0)) for category in categories}
+        used = {category: float(activity["used"].get(category, 0.0)) for category in categories}
+        balance = {category: float(balances.get(category, 0.0)) for category in categories}
+        for category in categories:
+            total_earned[category] += earned[category]
+            total_used[category] += used[category]
+        periods.append(
+            {
+                "number": period.get("pay_period_number"),
+                "start_date": start,
+                "end_date": end,
+                "pay_date": period.get("pay_date") or "",
+                "earned": earned,
+                "used": used,
+                "balance": balance,
+            }
+        )
+    # The totals row's balance is each category's ending balance (the final
+    # period's running balance = starting balance + earned - used, already
+    # including expirations/forfeitures). It is not a column sum.
+    ending_balances = periods[-1]["balance"] if periods else {category: 0.0 for category in categories}
+    totals = {
+        "earned": total_earned,
+        "used": total_used,
+        "balance": dict(ending_balances),
+    }
+    return PayPeriodReportResult(
+        title=f"Pay Period Report — {year}",
+        year=year,
+        categories=categories,
+        periods=tuple(periods),
+        totals=totals,
+    )
+
+
 def _jsonable(value: Any) -> Any:
     import dataclasses as _dc
 
@@ -543,6 +617,7 @@ _FAMILY_BY_TYPE = {
     HeatmapResult: "heatmap",
     CumulativeResult: "cumulative",
     CalendarResult: "calendar",
+    PayPeriodReportResult: "pay_period",
 }
 
 
@@ -586,6 +661,7 @@ _BUILDERS = {
     "heatmap": _heatmap_result,
     "cumulative": _cumulative_result,
     "calendar": _calendar_result,
+    "pay_period": _pay_period_report_result,
 }
 
 

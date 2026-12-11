@@ -185,10 +185,49 @@ class ReportChartViewModel(
         }
     }
 
+    /**
+     * Issue #83: render the pay-period report to its vector PDF and hand the
+     * Sharesheet intent to the UI. The filename is
+     * `use-or-lose-pay-period-{year}.pdf`. The payload is rebuilt from the
+     * stored envelope (the same envelope the PNG render used).
+     */
+    fun sharePdf() {
+        val application = this.application ?: return
+        val state = _state.value
+        val envelope = state.envelope ?: return
+        val visibleName = "use-or-lose-pay-period-${state.year}.pdf"
+        _state.update { it.copy(shareError = false, shareIntent = null) }
+        launchRead {
+            val outcome = runCatching {
+                val payload = JSONObject()
+                    .put("family", envelope.family)
+                    .put("profile", envelope.profile)
+                    .put("renderer_version", envelope.rendererVersion)
+                    .put("assets_version", envelope.assetsVersion)
+                    .put("result", envelope.result)
+                val artifact = bridge.renderArtifact(
+                    JSONObject().put("format", "pay_period_pdf").put("payload", payload),
+                )
+                val cache = com.westmouthbay.useorlose.share.ReportShareCache(application)
+                val file = cache.write(artifact.bytes, "pdf")
+                com.westmouthbay.useorlose.share.shareChooser(
+                    application,
+                    com.westmouthbay.useorlose.share.reportShareIntent(application, file, visibleName, "application/pdf"),
+                    com.westmouthbay.useorlose.R.string.share_chooser_title,
+                )
+            }
+            _state.update {
+                it.copy(
+                    shareIntent = outcome.getOrNull(),
+                    shareError = outcome.isFailure,
+                )
+            }
+        }
+    }
+
     /** Clears the one-shot Sharesheet handoff after the UI launches it. */
     fun consumeShareIntent() {
-        _state.update { it.copy(shareIntent = null) }
-    }
+        _state.update { it.copy(shareIntent = null) }    }
 
     /**
      * Row 8 tap wiring: resolve the tapped region key to its contributor

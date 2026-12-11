@@ -147,6 +147,12 @@ def capture(manifest: dict) -> None:
     entry = _entry("month", "month-1920", {"year": 2026, "month": 1, "local_date": FROZEN_DATE}, result)
     _record(manifest, entry, data, _dimensions("month", data))
 
+    # Pay-period report (issue #83).
+    result = build_report(calendar, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
+    data = render_png(result_payload(result, profile="pay-period-2200"))
+    entry = _entry("pay_period", "pay-period-2200", {"year": 2026, "local_date": FROZEN_DATE}, result)
+    _record(manifest, entry, data, _dimensions("pay_period", data))
+
     # Calendar PDF.
     pdf = render_calendar_pdf(calendar, 2026, 1, local_date=FROZEN_DATE)
     entry = {

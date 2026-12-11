@@ -29,6 +29,7 @@ object AppRoutes {
     const val REPORT_HEATMAP = "reports/heatmap/{year}"
     const val REPORT_CUMULATIVE = "reports/cumulative/{year}"
     const val REPORT_BALANCE = "reports/balance/{year}"
+    const val REPORT_PAY_PERIOD = "reports/pay-period/{year}"
     const val REPORT_EXPAND = "reports/expand/{family}/{year}"
     const val RESTORE_REVIEW = "restore/review"
     const val DATA_CHECK = "settings/data-check"
@@ -69,6 +70,8 @@ object AppRoutes {
     fun reportCumulative(year: Int): String = "reports/cumulative/$year"
 
     fun reportBalance(year: Int): String = "reports/balance/$year"
+
+    fun reportPayPeriod(year: Int): String = "reports/pay-period/$year"
 
     fun reportExpand(family: String, year: Int): String = "reports/expand/$family/$year"
 

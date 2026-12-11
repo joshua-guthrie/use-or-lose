@@ -130,3 +130,31 @@ def test_cumulative_annual_and_annual_plus_sick():
         local_date=FROZEN_DATE,
     )
     assert combined.summary["total_hours"] == 19.0
+
+
+def test_pay_period_report_one_row_per_period_with_earned_used_balance():
+    files = load_fixture("calendar-2026")
+    result = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
+
+    assert result.title == "Pay Period Report — 2026"
+    assert result.categories == (
+        "annual", "sick", "credit", "comp", "travel_comp",
+        "restored_annual", "time_off_award", "ppl", "religious_comp",
+    )
+    assert len(result.periods) == 26
+    first = result.periods[0]
+    assert first["number"] == 1
+    assert first["start_date"] == "2026-01-11"
+    assert first["end_date"] == "2026-01-24"
+    # T-REP-MONTH-01 figures: annual 6 earned, 14 used, 92 close; sick 24 close.
+    assert first["earned"]["annual"] == 6.0
+    assert first["used"]["annual"] == 14.0
+    assert first["balance"]["annual"] == 92.0
+    assert first["earned"]["sick"] == 4.0
+    assert first["balance"]["sick"] == 24.0
+
+    # The totals row: Earned/Used sum over the year, Bal is the ending balance.
+    assert result.totals["earned"]["annual"] == 156.0
+    assert result.totals["used"]["annual"] == 17.0
+    assert result.totals["balance"]["annual"] == 239.0  # 100 + 156 - 17
+    assert result.totals["balance"]["sick"] == 124.0  # 20 + 104 - 0

@@ -85,6 +85,7 @@ import com.westmouthbay.useorlose.calendar.HeatmapReportScreen
 import com.westmouthbay.useorlose.calendar.CumulativeReportScreen
 import com.westmouthbay.useorlose.calendar.MonthReportScreen
 import com.westmouthbay.useorlose.calendar.MonthReportViewModel
+import com.westmouthbay.useorlose.calendar.PayPeriodReportScreen
 import com.westmouthbay.useorlose.calendar.RestoreReviewScreen
 import com.westmouthbay.useorlose.calendar.RestoreArchive
 import com.westmouthbay.useorlose.calendar.DataScreen
@@ -663,6 +664,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         navController.navigate(AppRoutes.monthReport(month.year, month.monthValue))
                     },
                     onOpenYearOverYear = { navController.navigate(AppRoutes.YEAR_OVER_YEAR) },
+                    onOpenPayPeriod = { year -> navController.navigate(AppRoutes.reportPayPeriod(year)) },
                 )
             }
             composable(
@@ -737,6 +739,21 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     factory = ReportChartViewModel.factory(dependencies),
                 )
                 CumulativeReportScreen(
+                    viewModel = reportChartViewModel,
+                    year = year,
+                    onBack = { navController.popBackStack() },
+                    today = calendarViewModel.state.value.today ?: LocalDate.now(),
+                )
+            }
+            composable(
+                route = AppRoutes.REPORT_PAY_PERIOD,
+                arguments = listOf(navArgument("year") { type = NavType.IntType }),
+            ) { entry ->
+                val year = entry.arguments?.getInt("year") ?: 0
+                val reportChartViewModel: ReportChartViewModel = viewModel(
+                    factory = ReportChartViewModel.factory(dependencies),
+                )
+                PayPeriodReportScreen(
                     viewModel = reportChartViewModel,
                     year = year,
                     onBack = { navController.popBackStack() },

@@ -392,6 +392,24 @@
     {
       "assets_version": "1",
       "dimensions": [
+        2200,
+        712
+      ],
+      "family": "pay_period",
+      "id": "pay_period",
+      "profile": "pay-period-2200",
+      "renderer_version": "1",
+      "request": {
+        "local_date": "2026-01-16",
+        "year": 2026
+      },
+      "sha256": "bf18636fc1837894352f8cd5a9defb06de068f4608cc4a345bb88e8e8336178b",
+      "size": 1567322,
+      "typed_result_sha256": "625b71ebb19790585ed3de8aba35f5f57a9bbaa8e51d7483bc5d2af8328888ef"
+    },
+    {
+      "assets_version": "1",
+      "dimensions": [
         612,
         792
       ],
