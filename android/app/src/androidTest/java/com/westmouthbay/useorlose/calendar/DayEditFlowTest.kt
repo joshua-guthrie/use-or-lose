@@ -236,6 +236,48 @@ class DayEditFlowTest : CalendarUiTestBase() {
     }
 
     @Test
+    fun addEntryOvertimeSavesWorked() {
+        setAppContent()
+        waitForBalance("89.00 h")
+        openDay(LocalDate.parse("2026-01-24"))
+        composeRule.onNodeWithTag("day_add_entry").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_type") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Overtime is usage-tracking, so no direction selector appears, but
+        // the hidden direction is "worked" (issue #60), not "used".
+        composeRule.onNodeWithTag("day_add_type").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Overtime").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Overtime").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_submit")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_add_direction").assertDoesNotExist()
+        composeRule.onNodeWithTag("day_add_direction_used").assertDoesNotExist()
+        composeRule.onNodeWithTag("day_add_direction_earned").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("day_add_hours").performTextInput("8")
+        composeRule.onNodeWithTag("day_add_submit").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_save")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_edit_save").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("calendar_day_2026-01-24")).fetchSemanticsNodes().isNotEmpty()
+        }
+        val files = runBlocking { (dependencies.store.open() as OpenResult.Ready).snapshot.files }
+        val rows = JSONObject(files.getValue("leave_years/2026.json")).getJSONArray("transactions")
+        val added = (0 until rows.length()).map { rows.getJSONObject(it) }.single {
+            it.getString("date") == "2026-01-24" && it.getString("category") == "overtime"
+        }
+        assertEquals("worked", added.getString("direction"))
+        assertEquals(8.0, added.getDouble("hours"), 0.001)
+    }
+
+    @Test
     fun editDayReplacesOnlyTheReviewedGroupAndSaves() {
         setAppContent()
         waitForBalance("89.00 h")

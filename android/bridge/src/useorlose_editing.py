@@ -166,11 +166,17 @@ def _day_options(body: dict) -> tuple[dict, dict]:
     date = _require_str(body, "date")
     # Issue #90: the registry policy decides which categories can be
     # earned. Carryover categories (balance or lot) take Use and Earn;
-    # usage-tracking categories (FMLA, holiday, admin, overtime, ...) record
-    # usage only, so the add form offers Use alone and hides the direction
-    # selector entirely for them.
+    # usage-tracking categories record usage only, so the add form hides the
+    # direction selector for them. Overtime is the one usage-tracking
+    # exception: the established convention (issue #60, the desktop set-day
+    # mapping, and the Summary aggregation) records overtime as direction
+    # "worked", never "used".
     choices = {
-        category: ["used"] if policy.mode == "usage_tracking" else ["used", "earned"]
+        category: (
+            ["worked"]
+            if category == "overtime"
+            else ["used"] if policy.mode == "usage_tracking" else ["used", "earned"]
+        )
         for category, policy in CATEGORY_POLICIES.items()
     }
     rows = [
