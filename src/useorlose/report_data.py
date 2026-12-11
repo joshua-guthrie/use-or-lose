@@ -126,6 +126,7 @@ class HeatmapResult:
     view: str
     rows: tuple[dict, ...]
     maximum: float
+    first_weekday: int = 6
 
 
 @dataclass(frozen=True)
@@ -482,7 +483,7 @@ def _heatmap_result(files: Mapping[str, Any], request: ReportRequest, local_date
     selection = (request.filter_key or "all-used").split(":", 1)[0]
     label = _HEATMAP_SELECTION_LABELS.get(selection, selection)
     title = f"{label} Heatmap — {year}"
-    return HeatmapResult(title=title, view=view, rows=tuple(rows), maximum=maximum)
+    return HeatmapResult(title=title, view=view, rows=tuple(rows), maximum=maximum, first_weekday=request.first_weekday)
 
 
 def _cumulative_result(files: Mapping[str, Any], request: ReportRequest, local_date: str) -> CumulativeResult:

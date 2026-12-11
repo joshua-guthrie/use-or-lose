@@ -124,6 +124,9 @@ def _heatmap_title(fb: Framebuffer, atlas: Atlas, title: str) -> None:
     atlas.draw_text(fb, fb.width // 2, 30, title, 24, "bold", TEXT, anchor="ct")
 
 
+_WEEKDAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
 def _year_grid_layout(weeks: int) -> tuple[int, int]:
     """Cell size and the left x of the year strip's week grid.
 
@@ -139,14 +142,25 @@ def _year_grid_layout(weeks: int) -> tuple[int, int]:
     return cell, left
 
 
-def heatmap_year_height(rows: list[dict]) -> int:
-    if not rows:
-        return 340
-    parsed = [(_date.fromisoformat(str(row["date"])), row) for row in rows]
+def _heatmap_grid_bounds(rows: list[dict], first_weekday: int) -> tuple[_date, int]:
+    """The Monday grid start and week count for the year strip.
+
+    Weeks start on ``first_weekday`` (0=Monday .. 6=Sunday), so a leave year
+    that opens on the configured first weekday has no leading partial column;
+    the bounds are computed from the stored inclusive start/end dates.
+    """
+    parsed = sorted((_date.fromisoformat(str(row["date"])), row) for row in rows)
     first = parsed[0][0]
     last = parsed[-1][0]
-    grid_start = first - _timedelta(days=first.weekday())
+    grid_start = first - _timedelta(days=(first.weekday() - first_weekday) % 7)
     weeks = ((last - grid_start).days // 7) + 1
+    return grid_start, weeks
+
+
+def heatmap_year_height(rows: list[dict], first_weekday: int = 6) -> int:
+    if not rows:
+        return 340
+    _grid_start, weeks = _heatmap_grid_bounds(rows, first_weekday)
     top = 125
     cell, _left = _year_grid_layout(weeks)
     return top + 7 * cell + 30
@@ -289,34 +303,40 @@ def draw_heatmap_year(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> t
     if not rows:
         atlas.draw_text(fb, WIDTH // 2, 200, "No heatmap data", 13, "regular", TEXT, anchor="ct")
         return ()
-    parsed = [(_date.fromisoformat(str(row["date"])), row) for row in rows]
-    first = parsed[0][0]
-    grid_start = first - _timedelta(days=first.weekday())
-    last = parsed[-1][0]
-    weeks = ((last - grid_start).days // 7) + 1
+    first_weekday = int(result.get("first_weekday", 6))
+    parsed = sorted((_date.fromisoformat(str(row["date"])), row) for row in rows)
+    grid_start, weeks = _heatmap_grid_bounds(rows, first_weekday)
     top = 125
     cell, left = _year_grid_layout(weeks)
-    for weekday_index, weekday in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
-        atlas.draw_text(fb, left - 15, top + weekday_index * cell + cell // 2, weekday, 9, "regular", TEXT, anchor="rm")
 
+    # Day-of-week labels follow the configured first weekday (Sun-first by
+    # default, so a Sunday-opening leave year starts flush at column 0).
+    for row_index in range(7):
+        weekday = _WEEKDAY_NAMES[(first_weekday + row_index) % 7]
+        atlas.draw_text(fb, left - 15, top + row_index * cell + cell // 2, weekday, 9, "regular", TEXT, anchor="rm")
+
+    # Draw the full rectangular grid: every (week, weekday) slot gets a cell,
+    # with padding before the first / after the last date left blank so the
+    # seven rows share one left and right edge (issue #85 image review).
+    data_by_date: dict[_date, dict] = {day: row for day, row in parsed}
     hit_regions: list[HitRegion] = []
     last_month = None
-    for day, row in parsed:
-        week = (day - grid_start).days // 7
-        weekday = day.weekday()
-        x, y = left + week * cell, top + weekday * cell
-        value = _float(row, "full_day_total")
-        color = heatmap_color(value, maximum)
-        fb.fill_rect(x, y, x + cell - 2, y + cell - 2, color)
-        future = _float(row, "future_scheduled") > 0
-        fb.frame_rect(x, y, x + cell - 2, y + cell - 2, RED if future else BORDER, 2 if future else 1)
-        if future:
-            atlas.draw_text(fb, x, y, "F", 9, "regular", RED, anchor="ct")
-        month_key = day.strftime("%Y-%m")
-        if month_key != last_month and day.day <= 7:
-            atlas.draw_text(fb, x, top - 26, day.strftime("%b %Y"), 9, "regular", TEXT, anchor="lt")
-            last_month = month_key
-        hit_regions.append(HitRegion(f"date={day.isoformat()}", (x, y, x + cell - 2, y + cell - 2)))
+    for week in range(weeks):
+        for row_index in range(7):
+            day = grid_start + _timedelta(days=week * 7 + row_index)
+            data = data_by_date.get(day)
+            x, y = left + week * cell, top + row_index * cell
+            value = _float(data, "full_day_total") if data is not None else 0.0
+            future = data is not None and _float(data, "future_scheduled") > 0
+            fb.fill_rect(x, y, x + cell - 2, y + cell - 2, heatmap_color(value, maximum))
+            fb.frame_rect(x, y, x + cell - 2, y + cell - 2, RED if future else BORDER, 2 if future else 1)
+            if data is None:
+                continue
+            month_key = day.strftime("%Y-%m")
+            if month_key != last_month and day.day <= 7:
+                atlas.draw_text(fb, x, top - 26, day.strftime("%b %Y"), 9, "regular", TEXT, anchor="lt")
+                last_month = month_key
+            hit_regions.append(HitRegion(f"date={day.isoformat()}", (x, y, x + cell - 2, y + cell - 2)))
     return tuple(hit_regions)
 
 

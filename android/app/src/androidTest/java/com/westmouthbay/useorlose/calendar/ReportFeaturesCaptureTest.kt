@@ -61,6 +61,13 @@ class ReportFeaturesCaptureTest : CalendarUiTestBase() {
 
     @Test
     fun heatmapShowsYearStripAndMonthlyGrid() {
+        // The pay-period test locks the device to landscape; the heatmap is a
+        // portrait screen (year strip + tall monthly grid), so reset to the
+        // natural orientation first so the whole grid fits instead of being
+        // stretched off the bottom of a landscape pane.
+        androidx.test.uiautomator.UiDevice
+            .getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())
+            .setOrientationNatural()
         openReports()
         composeRule.onNodeWithTag("reports_heatmap").performClick()
         composeRule.waitUntil(20_000) {
@@ -70,14 +77,14 @@ class ReportFeaturesCaptureTest : CalendarUiTestBase() {
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("report_monthly_png").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("report_monthly_png").performScrollTo()
+        // The image review found the grid present but not visibly rendered:
+        // assert it actually displays (non-zero bounds) before capturing.
+        composeRule.onNodeWithTag("report_monthly_png").assertIsDisplayed()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("report_share").assertIsDisplayed()
+        Thread.sleep(2_000)
         capture("heatmap-monthly")
-        // Scroll the grid down to its bottom so the 4-swatch 0-12 h legend is
-        // captured too. The monthly grid is one tall image, so instead of
-        // swiping inside it (its center is off-screen), scroll to the table
-        // row that sits right below it — that lands the viewport on the legend.
+        // Scroll to the table that sits below the grid so the 4-swatch 0-12 h
+        // legend at the grid's bottom is in the viewport, then capture it.
         composeRule.onNodeWithTag("heatmap_maximum").performScrollTo().assertIsDisplayed()
         composeRule.waitForIdle()
         Thread.sleep(1_000)

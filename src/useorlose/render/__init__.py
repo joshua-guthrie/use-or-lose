@@ -72,7 +72,7 @@ def _dimensions(family: str, profile_name: str, result: dict) -> tuple[int, int]
             return profile.width, heatmap_month_height(rows)
         if result.get("view") == "monthly":
             return MONTHLY_WIDTH, heatmap_monthly_height(rows)
-        return profile.width, heatmap_year_height(rows)
+        return profile.width, heatmap_year_height(rows, int(result.get("first_weekday", 6)))
     if family == "seasonality":
         return profile.width, 700
     if family == "pay_period":

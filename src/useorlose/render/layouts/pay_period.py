@@ -29,7 +29,7 @@ ROW_HEIGHT = 22
 TOTALS_HEIGHT = 24
 FONT = 10
 HEADER_FONT = 11
-TITLE_FONT = 12
+TITLE_FONT = 13
 
 
 def pay_period_height(period_count: int) -> int:
@@ -63,12 +63,12 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
 
     # --- Header band -----------------------------------------------------
     fb.fill_rect(0, 0, WIDTH - 1, HEADER_HEIGHT - 1, PAY_PERIOD_NAVY)
-    # Row 1: "Pay period" over the #/Dates columns; group names centered.
+    # Row 1: "Pay Periods" over the #/Dates columns; group names centered.
     atlas.draw_text(
         fb,
         MARGIN + (NUM_COL + DATES_COL) // 2,
         14,
-        "Pay period",
+        "Pay Periods",
         TITLE_FONT,
         "bold",
         PAY_PERIOD_TEXT_ON_NAVY,
@@ -212,7 +212,7 @@ def build_pay_period_pdf(result: dict) -> bytes:
     canvas.text(
         MARGIN + (NUM_COL + DATES_COL) / 2,
         14,
-        "Pay period",
+        "Pay Periods",
         TITLE_FONT,
         FONT_HELVETICA_BOLD,
         anchor="ct",
