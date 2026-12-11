@@ -51,25 +51,6 @@ import androidx.compose.ui.zIndex
 import com.westmouthbay.useorlose.R
 import kotlin.math.abs
 
-// Issue #75: pinned UI copy. strings.xml is out of scope for this brief; the
-// coordinator adds these resources and swaps the usages:
-//   <string name="settings_summary_categories">Calendar summary categories</string>
-//   <string name="summary_categories_helper">Drag to reorder. The first four show on the Calendar card, left to right.</string>
-//   <string name="summary_categories_shown">Shown on the Calendar card</string>
-//   <string name="summary_categories_not_shown">Not shown on the card — these still appear in Balances &amp; date.</string>
-//   <string name="summary_categories_move_up">Move up</string>
-//   <string name="summary_categories_move_down">Move down</string>
-//   <string name="summary_categories_reorder">Reorder</string>
-internal const val SUMMARY_CATEGORIES_TITLE = "Calendar summary categories"
-internal const val SUMMARY_CATEGORIES_HELPER =
-    "Drag to reorder. The first four show on the Calendar card, left to right."
-internal const val SUMMARY_CATEGORIES_SHOWN = "Shown on the Calendar card"
-internal const val SUMMARY_CATEGORIES_NOT_SHOWN =
-    "Not shown on the card — these still appear in Balances & date."
-internal const val SUMMARY_CATEGORIES_MOVE_UP = "Move up"
-internal const val SUMMARY_CATEGORIES_MOVE_DOWN = "Move down"
-internal const val SUMMARY_CATEGORIES_REORDER = "Reorder"
-
 /** One reorder row's content height. */
 private val ROW_HEIGHT = 60.dp
 
@@ -188,12 +169,12 @@ fun SummaryCategoriesScreen(
                 .padding(horizontal = 16.dp),
         ) {
             Text(
-                text = SUMMARY_CATEGORIES_TITLE,
+                text = stringResource(R.string.summary_categories_title),
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.padding(vertical = 12.dp),
             )
             Text(
-                text = SUMMARY_CATEGORIES_HELPER,
+                text = stringResource(R.string.summary_categories_helper),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 8.dp),
@@ -289,7 +270,7 @@ fun SummaryCategoriesScreen(
                             color = MaterialTheme.colorScheme.outlineVariant,
                         )
                         Text(
-                            text = SUMMARY_CATEGORIES_NOT_SHOWN,
+                            text = stringResource(R.string.summary_categories_not_shown),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -316,6 +297,12 @@ private fun ReorderRow(
 ) {
     val context = LocalContext.current
     val highlighted = index < TOP_ROW_COUNT
+    // Resolved once per row: the semantics builder below is not a
+    // @Composable context, so it cannot call stringResource itself.
+    val moveUpLabel = stringResource(R.string.summary_categories_move_up)
+    val moveDownLabel = stringResource(R.string.summary_categories_move_down)
+    val shownLabel = stringResource(R.string.summary_categories_shown)
+    val notShownLabel = stringResource(R.string.summary_categories_not_shown)
     Surface(
         color = if (highlighted) {
             MaterialTheme.colorScheme.primaryContainer
@@ -330,20 +317,16 @@ private fun ReorderRow(
             .zIndex(if (dragging) 1f else 0f)
             .semantics {
                 customActions = listOf(
-                    CustomAccessibilityAction(SUMMARY_CATEGORIES_MOVE_UP) {
+                    CustomAccessibilityAction(moveUpLabel) {
                         onMoveUp()
                         true
                     },
-                    CustomAccessibilityAction(SUMMARY_CATEGORIES_MOVE_DOWN) {
+                    CustomAccessibilityAction(moveDownLabel) {
                         onMoveDown()
                         true
                     },
                 )
-                stateDescription = if (highlighted) {
-                    SUMMARY_CATEGORIES_SHOWN
-                } else {
-                    SUMMARY_CATEGORIES_NOT_SHOWN
-                }
+                stateDescription = if (highlighted) shownLabel else notShownLabel
             }
             .testTag("summary_category_row_$category"),
     ) {
@@ -366,7 +349,7 @@ private fun ReorderRow(
             ) {
                 Icon(
                     Icons.Filled.Menu,
-                    contentDescription = SUMMARY_CATEGORIES_REORDER,
+                    contentDescription = stringResource(R.string.summary_categories_reorder),
                     tint = if (highlighted) {
                         MaterialTheme.colorScheme.onPrimaryContainer
                     } else {

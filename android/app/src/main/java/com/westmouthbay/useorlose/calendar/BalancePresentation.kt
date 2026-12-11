@@ -128,19 +128,21 @@ object BalancePresentation {
             "religious_comp" -> R.string.cat_religious_comp_short
             "ppl" -> R.string.cat_ppl_short
             "fmla" -> R.string.cat_fmla_short
+            // Issue #75: pinned short labels for the usage-tracking
+            // categories so the card never falls back to title-cased keys
+            // ("lwop" would render "Lwop").
+            "overtime" -> R.string.cat_overtime_short
+            "admin" -> R.string.cat_admin_short
+            "lwop" -> R.string.cat_lwop_short
+            "military" -> R.string.cat_military_short
+            "court" -> R.string.cat_court_short
+            "excused" -> R.string.cat_excused_short
+            "holiday" -> R.string.cat_holiday_short
+            "flex" -> R.string.cat_flex_short
+            "other" -> R.string.cat_other_short
             else -> 0
         }
         if (res != 0) return context.getString(res)
-        // Issue #75: the brief pins nine new short labels so the card never
-        // falls back to title-cased keys ("lwop" would render "Lwop").
-        // strings.xml is out of scope for this brief; the coordinator adds
-        // these resources and swaps this map for context.getString(...):
-        //   cat_overtime_short "Overtime", cat_admin_short "Admin",
-        //   cat_lwop_short "LWOP", cat_military_short "Military",
-        //   cat_court_short "Court", cat_excused_short "Excused",
-        //   cat_holiday_short "Holiday", cat_flex_short "Flex",
-        //   cat_other_short "Other".
-        PENDING_SHORT_LABELS[category]?.let { return it }
         return fallbackLabel(category)
     }
 
@@ -180,18 +182,6 @@ object BalancePresentation {
      * strings.xml entries (see [shortLabel]). Kept as a plain map so the
      * card and day surfaces never fall back to title-cased keys.
      */
-    private val PENDING_SHORT_LABELS = mapOf(
-        "overtime" to "Overtime",
-        "admin" to "Admin",
-        "lwop" to "LWOP",
-        "military" to "Military",
-        "court" to "Court",
-        "excused" to "Excused",
-        "holiday" to "Holiday",
-        "flex" to "Flex",
-        "other" to "Other",
-    )
-
     /** "90.0" → "90", "2.25" → "2.25". */
     /** The full direction label for the editor ("Use", "Earn", "Worked"). */
     fun directionLabel(context: Context, direction: String): String = when (direction) {

@@ -259,6 +259,15 @@
     <string name="preferences_policy_line">Saved policy · %1$s</string>
     <string name="preferences_fmla_weekly">FMLA weekly hours · %1$s</string>
     <string name="settings_preferences">Accounting preferences</string>
+    <!-- Issue #75: the Calendar summary categories sub-screen. -->
+    <string name="settings_summary_categories">Calendar summary categories</string>
+    <string name="summary_categories_title">Calendar summary categories</string>
+    <string name="summary_categories_helper">Drag to reorder. The first four show on the Calendar card, left to right.</string>
+    <string name="summary_categories_shown">Shown on the Calendar card</string>
+    <string name="summary_categories_not_shown">Not shown on the card — these still appear in Balances &amp; date.</string>
+    <string name="summary_categories_move_up">Move up</string>
+    <string name="summary_categories_move_down">Move down</string>
+    <string name="summary_categories_reorder">Reorder</string>
     <string name="reports_title">Reports</string>
     <string name="reports_summary_title">%1$d summary</string>
     <string name="reports_absence">Physical absence</string>
@@ -485,6 +494,18 @@
     <string name="cat_religious_comp_short">Relig. comp</string>
     <string name="cat_ppl_short">PPL</string>
     <string name="cat_fmla_short">FMLA</string>
+    <!-- Issue #75: short labels for the usage-tracking categories on the
+         configurable summary card. The card never falls back to title-cased
+         keys, so "lwop" renders as "LWOP" and never as "Lwop". -->
+    <string name="cat_overtime_short">Overtime</string>
+    <string name="cat_admin_short">Admin</string>
+    <string name="cat_lwop_short">LWOP</string>
+    <string name="cat_military_short">Military</string>
+    <string name="cat_court_short">Court</string>
+    <string name="cat_excused_short">Excused</string>
+    <string name="cat_holiday_short">Holiday</string>
+    <string name="cat_flex_short">Flex</string>
+    <string name="cat_other_short">Other</string>
 
     <!-- Hours -->
     <string name="hours_value">%1$s h</string>

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.westmouthbay.useorlose.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -67,10 +68,14 @@ class SummaryCategoriesTest : CalendarUiTestBase() {
     }
 
     private fun assertShown(key: String, shown: Boolean) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val expected = context.getString(
+            if (shown) R.string.summary_categories_shown else R.string.summary_categories_not_shown,
+        )
         composeRule.onNodeWithTag("summary_category_row_$key").assert(
             SemanticsMatcher.expectValue(
                 SemanticsProperties.StateDescription,
-                if (shown) SUMMARY_CATEGORIES_SHOWN else SUMMARY_CATEGORIES_NOT_SHOWN,
+                expected,
             ),
         )
     }
@@ -166,10 +171,15 @@ class SummaryCategoriesTest : CalendarUiTestBase() {
         setAppContent()
         waitForBalanceCard()
         openSummaryCategories()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
         composeRule.onNodeWithTag("summary_category_row_holiday")
-            .performCustomAccessibilityActionWithLabel(SUMMARY_CATEGORIES_MOVE_UP)
+            .performCustomAccessibilityActionWithLabel(
+                context.getString(R.string.summary_categories_move_up),
+            )
         composeRule.onNodeWithTag("summary_category_row_comp")
-            .performCustomAccessibilityActionWithLabel(SUMMARY_CATEGORIES_MOVE_DOWN)
+            .performCustomAccessibilityActionWithLabel(
+                context.getString(R.string.summary_categories_move_down),
+            )
         composeRule.waitForIdle()
         // holiday moved 9 -> 8; comp moved 3 -> 4 (admin took slot 3).
         assertRowOrder(listOf("annual", "sick", "credit", "admin", "comp", "court"))

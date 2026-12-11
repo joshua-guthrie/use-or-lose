@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
-import com.westmouthbay.useorlose.calendar.SUMMARY_CATEGORIES_TITLE
 
 /**
  * The Settings tab's leave-year maintenance entries (I10): Force Balance,
@@ -97,8 +96,7 @@ fun MaintenanceSettingsScreen(
             MaintenanceRow(stringResource(R.string.settings_expirations), onExpirations, "settings_expirations")
             MaintenanceRow(stringResource(R.string.settings_parental), onParental, "settings_parental")
             MaintenanceRow(stringResource(R.string.settings_preferences), onPreferences, "settings_preferences")
-            // Issue #75: label pending strings.xml entry `settings_summary_categories`.
-            MaintenanceRow(SUMMARY_CATEGORIES_TITLE, onSummaryCategories, "settings_summary_categories")
+            MaintenanceRow(stringResource(R.string.settings_summary_categories), onSummaryCategories, "settings_summary_categories")
             Text(
                 text = stringResource(R.string.settings_data_heading),
                 style = MaterialTheme.typography.titleMedium,
