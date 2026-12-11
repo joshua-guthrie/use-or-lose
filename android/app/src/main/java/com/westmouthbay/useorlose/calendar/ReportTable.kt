@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -118,6 +119,7 @@ fun ReportTable(
                 // tall the table grows (a bottom bar would fall below the
                 // fold inside the vertical report pane).
                 ReportTableScrollbar(scrollState)
+                Spacer(Modifier.height(6.dp))
                 Column(modifier = Modifier.horizontalScroll(scrollState)) {
                     content()
                 }
@@ -133,37 +135,39 @@ fun ReportTable(
  * composable is absent from this Compose line, so this draws a 4 dp track with
  * a thumb whose width and offset follow the scroll fraction, so a wide table
  * visibly reads as scrollable.
+ *
+ * The track renders unconditionally (a stable affordance); the thumb appears
+ * once the scroll geometry is populated — `ScrollState.viewportSize` and
+ * `maxValue` are set on the first measure pass, so reading them here
+ * recomposes the thumb when they land.
  */
 @Composable
 private fun ReportTableScrollbar(scrollState: androidx.compose.foundation.ScrollState) {
+    val density = LocalDensity.current
     val viewportPx = scrollState.viewportSize
     val maxPx = scrollState.maxValue
-    if (viewportPx <= 0 || maxPx <= 0) {
-        return
-    }
-    val density = LocalDensity.current
-    val contentPx = viewportPx + maxPx
-    val thumbFraction = viewportPx.toFloat() / contentPx.toFloat()
-    val thumbWidthPx = (viewportPx * thumbFraction).coerceAtLeast(32f)
-    val maxOffsetPx = (viewportPx - thumbWidthPx).coerceAtLeast(0f)
-    val offsetPx = (scrollState.value.toFloat() / maxPx.toFloat()) * maxOffsetPx
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(4.dp)
-            .padding(top = 6.dp)
             .clip(RoundedCornerShape(2.dp))
             .background(MaterialTheme.colorScheme.outlineVariant)
             .testTag("report_table_scrollbar"),
     ) {
-        Box(
-            modifier = Modifier
-                .offset(x = with(density) { offsetPx.toDp() })
-                .width(with(density) { thumbWidthPx.toDp() })
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(2.dp))
-                .background(MaterialTheme.colorScheme.primary),
-        )
+        if (viewportPx > 0 && maxPx > 0 && maxPx != Int.MAX_VALUE) {
+            val contentPx = viewportPx + maxPx
+            val thumbWidthPx = (viewportPx.toFloat() * viewportPx / contentPx).coerceAtLeast(32f)
+            val maxOffsetPx = (viewportPx - thumbWidthPx).coerceAtLeast(0f)
+            val offsetPx = (scrollState.value.toFloat() / maxPx.toFloat()) * maxOffsetPx
+            Box(
+                modifier = Modifier
+                    .offset(x = with(density) { offsetPx.toDp() })
+                    .width(with(density) { thumbWidthPx.toDp() })
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
     }
 }
 

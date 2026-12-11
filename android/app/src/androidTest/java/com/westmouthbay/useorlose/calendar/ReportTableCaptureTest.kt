@@ -109,4 +109,24 @@ class ReportTableCaptureTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Full Leave Year").assertIsDisplayed()
         capture("reports-seasonality-pay-period-scrolled")
     }
+
+    @Test
+    fun captureSeasonalityPayPeriodMidScroll() {
+        openReports()
+        openAndWait("reports_seasonality")
+        composeRule.onNodeWithTag("seasonality_grouping").performClick()
+        composeRule.onNodeWithText("Pay period").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Start Date").fetchSemanticsNodes().isNotEmpty()
+        }
+        // A partial leftward swipe (about half the visible width, slow so the
+        // scroll stops where the finger stops) leaves the label/date columns
+        // clipped at the left edge but still single-line.
+        composeRule.onNodeWithTag("seasonality_row_0").performTouchInput {
+            val w = visibleSize.width
+            swipeLeft(startX = w * 0.85f, endX = w * 0.35f, durationMillis = 500)
+        }
+        composeRule.waitForIdle()
+        capture("reports-seasonality-pay-period-mid-scroll")
+    }
 }
