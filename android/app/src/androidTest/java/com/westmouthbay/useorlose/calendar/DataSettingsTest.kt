@@ -32,7 +32,7 @@ class DataSettingsTest : CalendarUiTestBase() {
         }
         setAppContent()
         waitForBalanceCard()
-        composeRule.onNodeWithTag("tab_settings").performClick()
+        openSettingsFromMenu()
         composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_data_check").performScrollTo().performClick()
         composeRule.onNodeWithTag("data_check_run").performScrollTo().performClick()
@@ -52,7 +52,7 @@ class DataSettingsTest : CalendarUiTestBase() {
     fun helpOffersTheOnlineUserManual() {
         setAppContent()
         waitForBalanceCard()
-        composeRule.onNodeWithTag("tab_settings").performClick()
+        openSettingsFromMenu()
         composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_help").performScrollTo().performClick()
         composeRule.waitUntil(20_000) {
@@ -71,7 +71,7 @@ class DataSettingsTest : CalendarUiTestBase() {
         prefsFile.delete()
         setAppContent()
         waitForBalanceCard()
-        composeRule.onNodeWithTag("tab_settings").performClick()
+        openSettingsFromMenu()
         composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_preferences").performScrollTo().performClick()
         // Toggle the holidays flag off, then review. The review action

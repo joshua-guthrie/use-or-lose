@@ -38,7 +38,7 @@ class ShareLeaveYearFlowTest : CalendarUiTestBase() {
     override fun fixtureBalanceText(): String = "100.00 h"
 
     private fun openSelector() {
-        composeRule.onNodeWithTag("tab_settings").performClick()
+        openSettingsFromMenu()
         composeRule.onNodeWithText("Data").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("settings_share_leave_year")).fetchSemanticsNodes().isNotEmpty()

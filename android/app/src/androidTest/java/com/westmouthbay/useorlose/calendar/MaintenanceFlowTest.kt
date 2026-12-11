@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -92,7 +93,9 @@ class MaintenanceFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("maintenance_apply")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Annual leave starting balance · 240 h to 240 h").performScrollTo().assertIsDisplayed()
+        // The two-decimal behavior (#29/#30) renders the openings as
+        // "240.00 h to 240.00 h"; this literal was stale since that change.
+        composeRule.onNodeWithText("Annual leave starting balance · 240.00 h to 240.00 h").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("maintenance_apply").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("January 2027").fetchSemanticsNodes().isNotEmpty() &&
@@ -239,17 +242,25 @@ class MaintenanceVisualCaptureTest : CalendarUiTestBase() {
     fun maintenanceFormsShowLeaveCategory() {
         setAppContent()
         waitForBalanceCard()
-        // Force Balance, Change accrual and Correct starting balance each
-        // show the frozen Leave Category field label.
-        composeRule.onNodeWithTag("tab_settings").performClick()
-        composeRule.onNodeWithTag("settings_maintenance").performScrollTo().performClick()
-        composeRule.onNodeWithTag("settings_force_balance").performScrollTo().performClick()
+        // Force Balance and Change accrual each show the frozen Leave
+        // Category field label. The #75/#86 Settings screen flattened the
+        // old "Leave-year maintenance" group; the rows are now direct
+        // (settings_force / settings_accrual), so the stale group tags
+        // (settings_maintenance / settings_force_balance /
+        // settings_accrual_change) are gone.
+        openSettingsFromMenu()
+        composeRule.onNodeWithTag("settings_force").performScrollTo().performClick()
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodes(hasTestTag("maintenance_category")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onAllNodesWithText("Leave Category").onFirst().assertIsDisplayed()
-        composeRule.onNodeWithTag("maintenance_back").performClick()
-        composeRule.onNodeWithTag("settings_accrual_change").performScrollTo().performClick()
+        // The maintenance back arrow carries only a content description
+        // (no test tag); the old maintenance_back tag never existed.
+        composeRule.onNodeWithContentDescription(
+            InstrumentationRegistry.getInstrumentation().targetContext
+                .getString(com.westmouthbay.useorlose.R.string.back_to_calendar),
+        ).performClick()
+        composeRule.onNodeWithTag("settings_accrual").performScrollTo().performClick()
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodes(hasTestTag("maintenance_category")).fetchSemanticsNodes().isNotEmpty()
         }

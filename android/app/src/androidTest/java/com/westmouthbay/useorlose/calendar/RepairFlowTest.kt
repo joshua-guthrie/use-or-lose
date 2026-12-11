@@ -51,7 +51,7 @@ class RepairFlowTest : CalendarUiTestBase() {
 
         setAppContent()
         waitForBalanceCard()
-        composeRule.onNodeWithTag("tab_settings").performClick()
+        openSettingsFromMenu()
         composeRule.onNodeWithTag("settings_repair").performScrollTo().performClick()
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("repair_apply").fetchSemanticsNodes().isNotEmpty()

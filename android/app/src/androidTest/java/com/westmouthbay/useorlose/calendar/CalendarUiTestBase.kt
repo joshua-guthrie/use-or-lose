@@ -6,7 +6,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -101,6 +103,21 @@ abstract class CalendarUiTestBase {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText(fixtureBalanceText()).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    /**
+     * Issue #80: the bottom Settings tab is gone; Settings lives in the
+     * Calendar hamburger. This opens the menu and picks Settings by its
+     * label — the same text-click pattern HistoryFlowTest uses for menu
+     * items, which is reliable where tag/display asserts on popup items
+     * race the popup's open animation. "Settings" is unambiguous now that
+     * the bottom Settings tab no longer exists. Leaves the test on the
+     * Settings screen; callers must be on the Calendar screen first.
+     */
+    protected fun openSettingsFromMenu() {
+        dismissAnrDialogs()
+        composeRule.onNodeWithTag("calendar_menu_button").performClick()
+        composeRule.onNodeWithText("Settings").performClick()
     }
 
     /** Wait until the balance date picker's month grid has rendered. */

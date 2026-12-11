@@ -40,7 +40,34 @@ class CalendarVisualCaptureTest : CalendarUiTestBase() {
         waitForBalanceCard()
         composeRule.onNodeWithTag("calendar_menu_button").performClick()
         composeRule.onNodeWithText("Today").assertExists()
+        composeRule.onNodeWithText("Settings").assertExists()
         capture("calendar-menu")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun captureSettingsViaHamburger() {
+        // Issue #80: the Settings screen opens from the Calendar hamburger
+        // and the bottom bar now shows only Calendar · Reports.
+        setAppContent()
+        waitForBalanceCard()
+        openSettingsFromMenu()
+        composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
+        capture("settings-via-hamburger")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun captureReportsWithTwoTabs() {
+        // Issue #80: Reports keeps its own top bar and shows the two-tab
+        // bottom bar (no Settings tab anywhere).
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("tab_reports").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Month report").fetchSemanticsNodes().isNotEmpty()
+        }
+        capture("reports-two-tabs")
     }
 
     @OptIn(ExperimentalTestApi::class)

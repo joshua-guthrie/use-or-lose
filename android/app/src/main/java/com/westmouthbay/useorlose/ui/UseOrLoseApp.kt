@@ -113,10 +113,10 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * The app root: bottom bar with the three destinations from the mockups
- * (Calendar, Reports, Settings — Reports and Settings are placeholder
- * destinations until I13/I18), the navigation host, and the activity-scoped
- * Calendar ViewModel that owns state across rotation and route return.
+ * The app root: the bottom bar with the Calendar and Reports destinations
+ * (Settings moved into the Calendar hamburger, issue #80), the navigation
+ * host, and the activity-scoped Calendar ViewModel that owns state across
+ * rotation and route return.
  */
 @Composable
 fun UseOrLoseApp(dependencies: AppDependencies) {
@@ -328,6 +328,15 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                         val year = calendarViewModel.state.value.displayMonth?.year
                             ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
                         navController.navigate(AppRoutes.maintenance("force", year))
+                    },
+                    onOpenSettings = {
+                        // Issue #80: Settings is reached from the Calendar
+                        // hamburger now. It keeps the old bottom-tab
+                        // navigation semantics (pop up to Calendar with
+                        // saveState, single top, restore state) so the
+                        // Calendar state restore and Back behavior stay
+                        // exactly as they were when Settings was a tab.
+                        navController.navigateToTab(AppRoutes.SETTINGS)
                     },
                 )
             }
@@ -847,6 +856,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
             }
             composable(AppRoutes.SETTINGS) {
                 MaintenanceSettingsScreen(
+                    onBack = { navController.popBackStack() },
                     onForceBalance = {
                         val year = calendarViewModel.state.value.displayMonth?.year
                             ?: calendarViewModel.state.value.today?.year ?: LocalDate.now().year
@@ -977,13 +987,9 @@ private fun UseOrLoseBottomBar(
                 onClick = { onSelect(AppRoutes.REPORTS) },
                 modifier = Modifier.weight(1f),
             )
-            BottomTab(
-                label = stringResource(R.string.tab_settings),
-                selected = currentRoute == AppRoutes.SETTINGS,
-                tag = "tab_settings",
-                onClick = { onSelect(AppRoutes.SETTINGS) },
-                modifier = Modifier.weight(1f),
-            )
+            // Issue #80: the Settings tab is gone. Settings lives in the
+            // Calendar hamburger; the Settings screen and its sub-screens
+            // show no selected tab, like the other detail routes.
         }
     }
 }

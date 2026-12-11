@@ -35,8 +35,13 @@ class NavMenuWalkthroughTest : CalendarUiTestBase() {
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("reports_year").fetchSemanticsNodes().isNotEmpty()
         }
-        // Settings: the Help path offers the online user manual.
-        composeRule.onNodeWithTag("tab_settings").performClick()
+        // Settings is no longer a bottom tab (issue #80): from Reports,
+        // return to Calendar and pick Settings from its hamburger.
+        composeRule.onNodeWithTag("tab_calendar").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("February 2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        openSettingsFromMenu()
         composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_help").performScrollTo().performClick()
         composeRule.waitUntil(20_000) {

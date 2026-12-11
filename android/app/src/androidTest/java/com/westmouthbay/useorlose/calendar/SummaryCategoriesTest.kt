@@ -44,7 +44,7 @@ class SummaryCategoriesTest : CalendarUiTestBase() {
     }
 
     private fun openSummaryCategories() {
-        composeRule.onNodeWithTag("tab_settings").performClick()
+        openSettingsFromMenu()
         composeRule.waitForIdle()
         // The entry row sits below the fold on the Settings screen; scroll
         // it into view before capturing so the evidence shows the row.

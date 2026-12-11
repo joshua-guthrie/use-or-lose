@@ -92,6 +92,7 @@ fun CalendarScreen(
     onOpenHistory: () -> Unit = {},
     onReviewCarryover: (Int) -> Unit = {},
     onOpenForceBalance: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
     var menuExpanded by remember { mutableStateOf(false) }
@@ -161,6 +162,19 @@ fun CalendarScreen(
                         onClick = {
                             menuExpanded = false
                             onOpenForceBalance()
+                        },
+                    )
+                    // Issue #80: Settings moved here from the bottom bar.
+                    // The label reuses R.string.settings_title ("Settings")
+                    // for now; the coordinator adds a dedicated
+                    // R.string.menu_settings ("Settings") at wrap-up and
+                    // this reference swaps to it.
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.settings_title)) },
+                        modifier = Modifier.testTag("calendar_menu_settings"),
+                        onClick = {
+                            menuExpanded = false
+                            onOpenSettings()
                         },
                     )
                 }

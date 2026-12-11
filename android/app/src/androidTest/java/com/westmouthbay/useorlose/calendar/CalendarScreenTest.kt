@@ -394,20 +394,41 @@ class CalendarScreenTest : CalendarUiTestBase() {
     }
 
     @Test
-    fun bottomTabsOpenPlaceholdersAndReturnToCalendar() {
+    fun reportsTabAndHamburgerSettingsReturnToCalendar() {
         setAppContent()
         waitForBalanceCard()
+        // Issue #80: the bottom Settings tab is gone.
+        composeRule.onNodeWithTag("tab_settings").assertDoesNotExist()
         composeRule.onNodeWithTag("tab_reports").performClick()
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithText("Month report").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Month report").assertIsDisplayed()
-        composeRule.onNodeWithTag("tab_settings").performClick()
+        // Issue #80: Settings moved from the bottom bar into the Calendar
+        // hamburger. There is no Settings tab anywhere anymore.
+        composeRule.onNodeWithTag("tab_calendar").performClick()
+        composeRule.onNodeWithText("As of today \u00b7 Jan 16, 2026").assertIsDisplayed()
+        openSettingsFromMenu()
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithText("Leave-year maintenance").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Leave-year maintenance").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_calendar").performClick()
+        composeRule.onNodeWithText("As of today \u00b7 Jan 16, 2026").assertIsDisplayed()
+    }
+
+    @Test
+    fun hamburgerSettingsBackArrowReturnsToCalendar() {
+        setAppContent()
+        waitForBalanceCard()
+        openSettingsFromMenu()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Leave-year maintenance").fetchSemanticsNodes().isNotEmpty()
+        }
+        // The Settings top-bar arrow (dead since the I05-02 placeholder)
+        // now returns to the Calendar because Settings is pushed from the
+        // hamburger.
+        composeRule.onNodeWithTag("settings_back").performClick()
         composeRule.onNodeWithText("As of today \u00b7 Jan 16, 2026").assertIsDisplayed()
     }
 
