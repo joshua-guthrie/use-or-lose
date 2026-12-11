@@ -6,8 +6,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import org.junit.Test
 
@@ -100,9 +100,13 @@ class ReportTableCaptureTest : CalendarUiTestBase() {
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithText("Start Date").fetchSemanticsNodes().isNotEmpty()
         }
-        // Reveal the last column so the capture shows the scrolled edge.
-        composeRule.onNodeWithText("Full Leave Year").performScrollTo()
+        // Swipe the table left to scroll it to the last column (header and
+        // body scroll together), then verify the last header is on screen.
+        composeRule.onNodeWithTag("seasonality_row_0").performTouchInput {
+            repeat(5) { swipeLeft() }
+        }
         composeRule.waitForIdle()
+        composeRule.onNodeWithText("Full Leave Year").assertIsDisplayed()
         capture("reports-seasonality-pay-period-scrolled")
     }
 }

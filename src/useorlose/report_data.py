@@ -159,6 +159,17 @@ _BALANCE_PROFILES = {
 }
 _BALANCE_GENERIC = ("round-ten",)
 
+# Heatmap selection -> display label, matching the desktop analytics companion
+# (`useorlose_analytics/analytics.py` heatmap_options): "all-used" reads
+# "All Leave Used", the category keys title-cased.
+_HEATMAP_SELECTION_LABELS = {
+    "all-used": "All Leave Used",
+    "annual": "Annual",
+    "sick": "Sick",
+    "comp": "Comp",
+    "credit": "Credit",
+}
+
 
 def _parse_date(value: str, field: str) -> _date:
     try:
@@ -454,7 +465,8 @@ def _heatmap_result(files: Mapping[str, Any], request: ReportRequest, local_date
     rows, maximum = _heatmap_rows(snapshot, cutoff, request.filter_key)
     year = int(snapshot.get("leave_year") or _date.fromisoformat(str(snapshot["leave_year_start"])).year)
     selection = (request.filter_key or "all-used").split(":", 1)[0]
-    title = f"{selection} leave heatmap — {year}"
+    label = _HEATMAP_SELECTION_LABELS.get(selection, selection)
+    title = f"{label} Heatmap — {year}"
     return HeatmapResult(title=title, view=view, rows=tuple(rows), maximum=maximum)
 
 

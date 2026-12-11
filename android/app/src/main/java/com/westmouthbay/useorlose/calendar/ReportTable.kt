@@ -113,10 +113,14 @@ fun ReportTable(
                 }
             }
             if (horizontalScroll) {
+                // The scrollbar sits at the top of the card, before the
+                // scrollable header + body, so it stays visible no matter how
+                // tall the table grows (a bottom bar would fall below the
+                // fold inside the vertical report pane).
+                ReportTableScrollbar(scrollState)
                 Column(modifier = Modifier.horizontalScroll(scrollState)) {
                     content()
                 }
-                ReportTableScrollbar(scrollState)
             } else {
                 content()
             }
@@ -201,7 +205,10 @@ private fun ReportTableRow(
                     MaterialTheme.colorScheme.onSurface
                 },
                 textAlign = if (isLabel) TextAlign.Start else TextAlign.End,
-                maxLines = if (isHeader) 3 else 2,
+                // Scroll mode uses fixed widths, so data cells stay on a single
+                // line (no row ballooning from wrapped dates); fill mode still
+                // lets cells wrap under large text.
+                maxLines = if (isHeader) 3 else if (horizontalScroll) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = cellModifier.padding(vertical = 3.dp),
             )

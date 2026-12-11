@@ -309,9 +309,9 @@
         "selection": "all-used",
         "view": "year"
       },
-      "sha256": "718cffec6e6361a1db611a42193559410ea32227ca1c3aa6cff7afc0114d20b5",
+      "sha256": "5a2c3fea5c0ebb13621f53166f60ce73011e7cb11c658d7f64d1b5623260c95c",
       "size": 520543,
-      "typed_result_sha256": "e3b05000f44f12ab1778736d8fb0e2d87935832016eaf4cf9ad6f1182b44a670"
+      "typed_result_sha256": "08c6b3daf40f7d9653958c0297c3b254dfbba03bcf1b6ed42e21b0aa00120c85"
     },
     {
       "assets_version": "1",
@@ -327,9 +327,9 @@
         "selection": "all-used",
         "view": "month"
       },
-      "sha256": "7ef5f8b97996152390e5fb964c1110831a16e420b6367014a35d70284e592d59",
+      "sha256": "d5392b9badd7de22e6444ef33beaab10c0db26cac39b334137890ae97ce26631",
       "size": 2597282,
-      "typed_result_sha256": "a96a6f47ba0156ddd58597219a2c296e0d1191d3aba64a0b98e576ac3fdcb530"
+      "typed_result_sha256": "c0d0839b249aee04e976bdccc56d6999b7191c6f373ba1c55db6bea877db99e6"
     },
     {
       "assets_version": "1",
