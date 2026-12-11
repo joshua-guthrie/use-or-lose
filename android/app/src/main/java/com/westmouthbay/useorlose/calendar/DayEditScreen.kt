@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -20,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.DayEditorRow
@@ -333,7 +338,6 @@ private fun UntouchedActivityRow(row: DayEditorRow) {
 private fun AddTypeDirectionRows(viewModel: DayEditViewModel, state: DayEditUiState) {
     val context = LocalContext.current
     var typeExpanded by remember { mutableStateOf(false) }
-    var directionExpanded by remember { mutableStateOf(false) }
     val categories = state.addDirections.keys.sortedBy { BalancePresentation.fullLabel(context, it) }
     val directions = state.selectedCategory?.let { state.addDirections[it] }.orEmpty()
     Surface(
@@ -366,9 +370,7 @@ private fun AddTypeDirectionRows(viewModel: DayEditViewModel, state: DayEditUiSt
                         text = { Text(BalancePresentation.fullLabel(context, category)) },
                         onClick = {
                             typeExpanded = false
-                            val allowed = state.addDirections.getValue(category)
-                            val direction = state.selectedDirection?.takeIf { it in allowed } ?: allowed.first()
-                            viewModel.onSelectGroup(category, direction)
+                            viewModel.onSelectCategory(category)
                         },
                     )
                 }
@@ -378,28 +380,54 @@ private fun AddTypeDirectionRows(viewModel: DayEditViewModel, state: DayEditUiSt
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            androidx.compose.material3.TextButton(
-                onClick = { directionExpanded = true },
-                enabled = directions.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().testTag("day_add_direction"),
-            ) {
+            if (directions.isEmpty()) {
                 Text(
-                    text = state.selectedDirection?.let { BalancePresentation.directionLabel(context, it) }
-                        ?: stringResource(R.string.day_add_direction_choose),
-                    modifier = Modifier.weight(1f),
+                    text = stringResource(R.string.day_add_direction_choose),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(vertical = 8.dp)
+                        .testTag("day_add_direction"),
                 )
-            }
-            DropdownMenu(expanded = directionExpanded, onDismissRequest = { directionExpanded = false }) {
-                directions.forEach { direction ->
-                    DropdownMenuItem(
-                        text = { Text(BalancePresentation.directionLabel(context, direction)) },
-                        onClick = {
-                            directionExpanded = false
-                            state.selectedCategory?.let { category ->
-                                viewModel.onSelectGroup(category, direction)
-                            }
-                        },
-                    )
+            } else {
+                // Issue #78: both directions are on screen at once as a
+                // radio row, so the user never opens a dropdown. Selecting
+                // one deselects the other; the default is Use. The options
+                // sit adjacent and left-aligned with the standard 32dp
+                // radio-group gap, and the row's top padding matches the
+                // heading-to-content gap of the other rows in this card.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp)
+                        .selectableGroup()
+                        .testTag("day_add_direction"),
+                    horizontalArrangement = Arrangement.spacedBy(32.dp),
+                ) {
+                    directions.forEach { direction ->
+                        val selected = state.selectedDirection == direction
+                        Row(
+                            modifier = Modifier
+                                .selectable(
+                                    selected = selected,
+                                    enabled = true,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        state.selectedCategory?.let { category ->
+                                            viewModel.onSelectGroup(category, direction)
+                                        }
+                                    },
+                                )
+                                .testTag("day_add_direction_$direction"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = selected, onClick = null)
+                            Text(
+                                text = BalancePresentation.directionLabel(context, direction),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                    }
                 }
             }
         }
