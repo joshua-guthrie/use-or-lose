@@ -315,35 +315,6 @@ def capture_analytics_families(manifest: dict) -> None:
             heatmap_png,
         )
 
-    # Lifecycle summary rendered as grouped horizontal bars.
-    lifecycle_png = out_dir / "lifecycle-summary-2026.png"
-    _save_pixmap(
-        analytics_charts.render_horizontal_bar_chart(
-            "Overtime, comp and credit",
-            data["lifecycle"]["summary"],
-            "metric",
-            [
-                ("through_today", "Through Today"),
-                ("future_scheduled", "Future Scheduled"),
-                ("full_leave_year", "Leave Year"),
-            ],
-        ),
-        lifecycle_png,
-    )
-    record(
-        manifest,
-        {
-            "id": "analytics-lifecycle",
-            "role": "characterization-reference",
-            "family": "analytics",
-            "generator": "useorlose_analytics.charts.render_horizontal_bar_chart",
-            "generator_version": "qt:charts.py@pre-migration",
-            "profile": "analytics-1610",
-            "request": {"view": "summary", "local_date": FROZEN_LOCAL_DATE},
-        },
-        lifecycle_png,
-    )
-
     # Cumulative usage: annual alone, from the frozen ledger payload.
     cumulative_png = out_dir / "cumulative-annual-2026.png"
     _save_pixmap(analytics_charts.render_cumulative_usage(cumulative_usage(payload, ("annual",))), cumulative_png)

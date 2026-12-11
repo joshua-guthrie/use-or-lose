@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 
 /**
- * The Reports tab's eight-row list (8B). Issue #59 puts **Balance charts**
+ * The Reports tab's seven-row list (8B). Issue #59 puts **Balance charts**
  * first; [ReportListRow.entries] pins the display order. The Leave year
  * selector at the top is the single year source; every year-scoped row opens
  * its sub-screen with the selected year captured as the route argument.
@@ -42,7 +42,6 @@ fun ReportsScreen(
     onOpenSummary: (Int) -> Unit,
     onOpenSeasonality: (Int) -> Unit,
     onOpenHeatmap: (Int) -> Unit,
-    onOpenLifecycle: (Int) -> Unit,
     onOpenCumulative: (Int) -> Unit,
     onOpenBalance: (Int) -> Unit,
     onOpenMonthReport: () -> Unit,
@@ -107,9 +106,6 @@ fun ReportsScreen(
                 }
                 ReportListRow.HEATMAP -> ReportOpenRow(row.labelRes, row.tag) {
                     selectedYear?.let(onOpenHeatmap)
-                }
-                ReportListRow.LIFECYCLE -> ReportOpenRow(row.labelRes, row.tag) {
-                    selectedYear?.let(onOpenLifecycle)
                 }
                 ReportListRow.CUMULATIVE -> ReportOpenRow(row.labelRes, row.tag) {
                     selectedYear?.let(onOpenCumulative)

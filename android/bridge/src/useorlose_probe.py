@@ -99,7 +99,7 @@ def _report_result(body: dict) -> str:
     if not isinstance(request, dict):
         return _error("INVALID_REQUEST", "request", "request must be an object.")
     family = request.get("family")
-    if family not in ("balance", "comparison", "month", "seasonality", "heatmap", "lifecycle", "cumulative"):
+    if family not in ("balance", "comparison", "month", "seasonality", "heatmap", "cumulative"):
         return _error("UNKNOWN_FAMILY", "family", f"Unknown report family: {family!r}.")
     categories = request.get("categories")
     if categories is not None and not isinstance(categories, list):

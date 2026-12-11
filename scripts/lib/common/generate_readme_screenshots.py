@@ -198,7 +198,7 @@ def _capture(widget: Any, path: Path, width: int, height: int, app: Any) -> None
 def _gui_screenshots(data_dir: Path) -> None:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import QDate
-    from PySide6.QtWidgets import QAbstractItemView, QApplication, QSplitter
+    from PySide6.QtWidgets import QAbstractItemView, QApplication
 
     import useorlose_gui.main_window as calendar_ui
     from useorlose.storage import load_json
@@ -331,13 +331,6 @@ def _gui_screenshots(data_dir: Path) -> None:
             analytics.heatmap_table.scrollToItem(item, QAbstractItemView.PositionAtTop)
             break
     _capture(analytics, EXAMPLES / "useorlose-analytics-calendar-heatmap.png", 1920, 1080, app)
-
-    analytics.pages.setCurrentIndex(3)
-    analytics.lifecycle_tabs.setCurrentIndex(4)
-    lifecycle_splitter = analytics.overtime_comp_page.findChild(QSplitter)
-    if lifecycle_splitter is not None:
-        lifecycle_splitter.setSizes([500, 300])
-    _capture(analytics, EXAMPLES / "useorlose-analytics-overtime-comp-credit.png", 1920, 1080, app)
 
     detail_rows = [
         row

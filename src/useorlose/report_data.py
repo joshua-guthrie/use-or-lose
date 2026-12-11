@@ -38,7 +38,6 @@ __all__ = [
     "MonthResult",
     "SeasonalityResult",
     "HeatmapResult",
-    "LifecycleResult",
     "CumulativeResult",
     "CalendarResult",
     "build_report",
@@ -128,18 +127,6 @@ class HeatmapResult:
 
 
 @dataclass(frozen=True)
-class LifecycleResult:
-    title: str
-    summary: tuple[dict, ...]
-    lots: tuple[dict, ...]
-    allocations: tuple[dict, ...]
-    matured_summary: tuple[dict, ...]
-    monthly_overtime_vs_comp: tuple[dict, ...]
-    monthly_comp: tuple[dict, ...]
-    monthly_credit: tuple[dict, ...]
-
-
-@dataclass(frozen=True)
 class CumulativeResult:
     title: str
     categories: tuple[str, ...]
@@ -163,7 +150,7 @@ class CalendarResult:
     generated_at: str = ""
 
 
-_FAMILIES = ("balance", "comparison", "month", "seasonality", "heatmap", "lifecycle", "cumulative", "calendar")
+_FAMILIES = ("balance", "comparison", "month", "seasonality", "heatmap", "cumulative", "calendar")
 
 # Balance axis policy (the only per-category logic that survives).
 _BALANCE_PROFILES = {
@@ -471,22 +458,6 @@ def _heatmap_result(files: Mapping[str, Any], request: ReportRequest, local_date
     return HeatmapResult(title=title, view=view, rows=tuple(rows), maximum=maximum)
 
 
-def _lifecycle_result(files: Mapping[str, Any], request: ReportRequest, local_date: str) -> LifecycleResult:
-    snapshot = _snapshot_for(files, request, local_date)
-    today = _parse_date(request.cutoff or local_date, "cutoff")
-    lifecycle = _compute_lifecycle(snapshot, today)
-    return LifecycleResult(
-        title="Overtime, comp and credit",
-        summary=tuple(lifecycle["summary"]),
-        lots=tuple(lifecycle["lots"]),
-        allocations=tuple(lifecycle["allocations"]),
-        matured_summary=tuple(lifecycle["matured_summary"]),
-        monthly_overtime_vs_comp=tuple(lifecycle["monthly_overtime_vs_comp"]),
-        monthly_comp=tuple(lifecycle["monthly_comp"]),
-        monthly_credit=tuple(lifecycle["monthly_credit"]),
-    )
-
-
 def _cumulative_result(files: Mapping[str, Any], request: ReportRequest, local_date: str) -> CumulativeResult:
     snapshot = _snapshot_for(files, request, local_date)
     categories = request.categories or ("annual",)
@@ -558,7 +529,6 @@ _FAMILY_BY_TYPE = {
     MonthResult: "month",
     SeasonalityResult: "seasonality",
     HeatmapResult: "heatmap",
-    LifecycleResult: "lifecycle",
     CumulativeResult: "cumulative",
     CalendarResult: "calendar",
 }
@@ -602,7 +572,6 @@ _BUILDERS = {
     "month": _month_result,
     "seasonality": _seasonality_result,
     "heatmap": _heatmap_result,
-    "lifecycle": _lifecycle_result,
     "cumulative": _cumulative_result,
     "calendar": _calendar_result,
 }
@@ -622,306 +591,3 @@ def build_report(files: Mapping[str, Any], request: ReportRequest, *, local_date
         raise ReadApiError("INVALID_SNAPSHOT", "files", "files must be a mapping of relative names to JSON objects.")
     _parse_date(local_date, "local_date")
     return _BUILDERS[request.family](files, request, local_date)
-
-
-# ---------------------------------------------------------------------------
-# Lifecycle reproduction (analyze_leave_year's lifecycle block, gate #2).
-# ---------------------------------------------------------------------------
-
-_COMP_DISPOSAL_DIRECTIONS = {"used", "paid_out", "forfeited", "expired"}
-_BALANCE_INCREASING_DIRECTIONS = {"earned", "restored", "adjusted", "corrected", "reconciled", "forced_increase"}
-_BALANCE_DECREASING_DIRECTIONS = {"used", "paid_out", "forfeited", "expired", "forced_decrease"}
-
-
-def _month_starts(start: _date, end: _date) -> list[_date]:
-    import calendar as _calendar
-
-    result: list[_date] = []
-    cursor = start.replace(day=1)
-    while cursor <= end:
-        result.append(cursor)
-        cursor = _date(cursor.year, cursor.month, _calendar.monthrange(cursor.year, cursor.month)[1]) + _timedelta(
-            days=1
-        )
-    return result
-
-
-def _month_label(month: _date) -> str:
-    return month.strftime("%b %Y")
-
-
-def _comp_lots(transactions: list[dict[str, Any]], today: _date) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    earned = [row for row in transactions if row.get("category") == "comp" and row.get("direction") == "earned"]
-    linked: dict[str, list[dict[str, Any]]] = {}
-    allocations: list[dict[str, Any]] = []
-    for row in transactions:
-        if row.get("category") != "comp" or row.get("direction") not in _COMP_DISPOSAL_DIRECTIONS:
-            continue
-        earned_id = str(row.get("earned_transaction_id") or "")
-        if earned_id:
-            linked.setdefault(earned_id, []).append(row)
-            earned_row = next((c for c in earned if str(c.get("id")) == earned_id), None)
-            allocations.append(
-                {
-                    "event_date": str(row.get("date", "")),
-                    "event_type": str(row.get("direction", "")),
-                    "hours": _hours(row),
-                    "earned_lot_date": str(earned_row.get("date", "")) if earned_row else "N/A",
-                    "expiration_date": str((earned_row or row).get("expiration_date") or "N/A"),
-                    "allocation_method": str(row.get("allocation_method") or "Explicit"),
-                    "transaction_id": str(row.get("id", "")),
-                }
-            )
-
-    lots: list[dict[str, Any]] = []
-    for lot in earned:
-        lot_id = str(lot.get("id", ""))
-        lot_date = _row_date(lot)
-        original = _hours(lot)
-        events = linked.get(lot_id, [])
-        totals = {
-            direction: sum(_hours(event) for event in events if event.get("direction") == direction)
-            for direction in _COMP_DISPOSAL_DIRECTIONS
-        }
-        today_events = [event for event in events if _row_date(event) <= today]
-        today_disposed = sum(_hours(event) for event in today_events)
-        projected_disposed = sum(totals.values())
-        remaining_today = max(0.0, original - today_disposed)
-        projected_remaining = max(0.0, original - projected_disposed)
-        expiration_text = str(lot.get("expiration_date") or "N/A")
-        expiration = None
-        if expiration_text != "N/A":
-            try:
-                expiration = _date.fromisoformat(expiration_text)
-            except ValueError:
-                expiration = None
-        if remaining_today <= 1e-9:
-            status = "Closed"
-        elif expiration:
-            days_remaining = (expiration - today).days
-            status = "Expired" if days_remaining < 0 else f"Expires in {days_remaining} days"
-        else:
-            status = "Open; expiration unavailable"
-        lots.append(
-            {
-                "earned_date": lot_date.isoformat() if lot_date != _date.min else "N/A",
-                "original": original,
-                "used": totals["used"],
-                "paid_out": totals["paid_out"],
-                "forfeited": totals["forfeited"],
-                "expired": totals["expired"],
-                "remaining_today": remaining_today,
-                "projected_remaining": projected_remaining,
-                "expiration": expiration_text,
-                "age": (today - lot_date).days if lot_date != _date.min and lot_date <= today else "N/A",
-                "status": status,
-                "description": str(lot.get("description", "")),
-                "source": str(lot.get("source", "")),
-                "lot_id": lot_id,
-            }
-        )
-    lots.sort(
-        key=lambda row: (
-            row["remaining_today"] <= 1e-9,
-            row["expiration"] == "N/A",
-            row["expiration"],
-            row["earned_date"],
-        )
-    )
-    allocations.sort(key=lambda row: (row["event_date"], row["transaction_id"]))
-    return lots, allocations
-
-
-def _compute_lifecycle(snapshot: Mapping[str, Any], today: _date) -> dict[str, Any]:
-    start = _date.fromisoformat(str(snapshot["leave_year_start"]))
-    end = _date.fromisoformat(str(snapshot["leave_year_end"]))
-    all_transactions = [
-        row for row in snapshot.get("transactions", []) if isinstance(row, Mapping) and transaction_is_effective(row)
-    ]
-    transactions = [row for row in all_transactions if start <= _row_date(row) <= end]
-    month_starts = _month_starts(start, end)
-
-    lifecycle_rows: list[dict[str, Any]] = []
-    lookup: dict[tuple[str, str], dict[str, float]] = {}
-    for category, direction, label in (
-        ("overtime", "worked", "Overtime Worked"),
-        ("comp", "earned", "Comp Earned"),
-        ("comp", "used", "Comp Used"),
-        ("comp", "paid_out", "Comp Paid Out"),
-        ("comp", "forfeited", "Comp Forfeited"),
-        ("comp", "expired", "Comp Expired"),
-    ):
-        values = _time_values(
-            [row for row in transactions if row.get("category") == category and row.get("direction") == direction],
-            today,
-        )
-        lookup[(category, direction)] = values
-        lifecycle_rows.append({"metric": label, **values, "units": "hours"})
-
-    starting_comp = float(snapshot.get("starting_balances", {}).get("comp", 0.0) or 0.0)
-    comp_increases = _time_values(
-        [
-            row
-            for row in transactions
-            if row.get("category") == "comp" and row.get("direction") in _BALANCE_INCREASING_DIRECTIONS
-        ],
-        today,
-    )
-    disposal_keys = (("comp", "used"), ("comp", "paid_out"), ("comp", "forfeited"), ("comp", "expired"))
-    disposed_today = sum(lookup[key]["through_today"] for key in disposal_keys)
-    net_today = comp_increases["through_today"] - disposed_today
-    net_future = comp_increases["future_scheduled"] - sum(lookup[key]["future_scheduled"] for key in disposal_keys)
-    lifecycle_rows.extend(
-        [
-            {
-                "metric": "Net Comp Change",
-                "through_today": net_today,
-                "future_scheduled": net_future,
-                "full_leave_year": net_today + net_future,
-                "units": "hours",
-            },
-            {
-                "metric": "Outstanding Comp",
-                "through_today": starting_comp + net_today,
-                "future_scheduled": net_future,
-                "full_leave_year": starting_comp + net_today + net_future,
-                "units": "hours",
-            },
-        ]
-    )
-
-    credit_starting = float(snapshot.get("starting_balances", {}).get("credit", 0.0) or 0.0)
-    credit_values: dict[str, dict[str, float]] = {}
-    for direction, label in (
-        ("earned", "Credit Hours Earned"),
-        ("worked", "Credit Hours Worked"),
-        ("used", "Credit Hours Used"),
-        ("forfeited", "Credit Hours Forfeited"),
-        ("expired", "Credit Hours Expired"),
-    ):
-        values = _time_values(
-            [row for row in transactions if row.get("category") == "credit" and row.get("direction") == direction],
-            today,
-        )
-        credit_values[direction] = values
-        lifecycle_rows.append({"metric": label, **values, "units": "hours"})
-    credit_added_today = credit_values["earned"]["through_today"] + credit_values["worked"]["through_today"]
-    credit_added_future = credit_values["earned"]["future_scheduled"] + credit_values["worked"]["future_scheduled"]
-    credit_removed_today = sum(credit_values[key]["through_today"] for key in ("used", "forfeited", "expired"))
-    credit_removed_future = sum(credit_values[key]["future_scheduled"] for key in ("used", "forfeited", "expired"))
-    credit_net_today = credit_added_today - credit_removed_today
-    credit_net_future = credit_added_future - credit_removed_future
-    lifecycle_rows.extend(
-        [
-            {
-                "metric": "Net Credit Hours Change",
-                "through_today": credit_net_today,
-                "future_scheduled": credit_net_future,
-                "full_leave_year": credit_net_today + credit_net_future,
-                "units": "hours",
-            },
-            {
-                "metric": "Outstanding Credit Hours",
-                "through_today": credit_starting + credit_net_today,
-                "future_scheduled": credit_net_future,
-                "full_leave_year": credit_starting + credit_net_today + credit_net_future,
-                "units": "hours",
-            },
-        ]
-    )
-
-    lots, allocations = _comp_lots(transactions, today)
-    matured_lots = []
-    for lot in lots:
-        try:
-            expiration = _date.fromisoformat(str(lot["expiration"]))
-        except ValueError:
-            continue
-        if expiration <= today:
-            matured_lots.append(lot)
-    matured_earned = sum(float(row["original"]) for row in matured_lots)
-    matured_lot_ids = {str(row["lot_id"]): _date.fromisoformat(str(row["expiration"])) for row in matured_lots}
-    matured_used = sum(
-        _hours(row)
-        for row in transactions
-        if row.get("category") == "comp"
-        and row.get("direction") == "used"
-        and str(row.get("earned_transaction_id") or "") in matured_lot_ids
-        and _row_date(row) <= matured_lot_ids[str(row.get("earned_transaction_id"))]
-    )
-    consumed_percentage = None if matured_earned <= 1e-9 else matured_used / matured_earned * 100
-    matured_summary = [
-        {
-            "matured_lots": len(matured_lots),
-            "earned_hours": matured_earned,
-            "used_before_expiration": matured_used,
-            "paid_out": sum(float(row["paid_out"]) for row in matured_lots),
-            "forfeited": sum(float(row["forfeited"]) for row in matured_lots),
-            "expired": sum(float(row["expired"]) for row in matured_lots),
-            "percentage_consumed": consumed_percentage,
-        }
-    ]
-
-    overtime_vs_comp: list[dict[str, Any]] = []
-    comp_monthly: list[dict[str, Any]] = []
-    credit_monthly: list[dict[str, Any]] = []
-    for month in month_starts:
-        month_key = month.isoformat()[:7]
-        month_rows = [row for row in transactions if _row_date(row).isoformat()[:7] == month_key]
-        overtime_rows = [
-            row for row in month_rows if row.get("category") == "overtime" and row.get("direction") == "worked"
-        ]
-        comp_earned_month = sum(
-            _hours(row) for row in month_rows if row.get("category") == "comp" and row.get("direction") == "earned"
-        )
-        credit_earned_month = sum(
-            _hours(row)
-            for row in month_rows
-            if row.get("category") == "credit" and row.get("direction") in {"earned", "worked"}
-        )
-        overtime_worked = sum(_hours(row) for row in overtime_rows)
-        overtime_vs_comp.append(
-            {
-                "month": _month_label(month),
-                "overtime_worked": overtime_worked,
-                "comp_earned": comp_earned_month,
-                "credit_earned": credit_earned_month,
-                "combined_additional_work": overtime_worked + comp_earned_month + credit_earned_month,
-            }
-        )
-        comp_monthly.append(
-            {
-                "month": _month_label(month),
-                **{
-                    direction: sum(
-                        _hours(row)
-                        for row in month_rows
-                        if row.get("category") == "comp" and row.get("direction") == direction
-                    )
-                    for direction in ("earned", "used", "paid_out", "forfeited", "expired")
-                },
-            }
-        )
-        credit_monthly.append(
-            {
-                "month": _month_label(month),
-                **{
-                    direction: sum(
-                        _hours(row)
-                        for row in month_rows
-                        if row.get("category") == "credit" and row.get("direction") == direction
-                    )
-                    for direction in ("earned", "worked", "used", "forfeited", "expired")
-                },
-            }
-        )
-
-    return {
-        "summary": lifecycle_rows,
-        "lots": lots,
-        "allocations": allocations,
-        "matured_summary": matured_summary,
-        "monthly_overtime_vs_comp": overtime_vs_comp,
-        "monthly_comp": comp_monthly,
-        "monthly_credit": credit_monthly,
-    }

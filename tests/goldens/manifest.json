@@ -321,21 +321,6 @@
       "size": 98324
     },
     {
-      "id": "analytics-lifecycle",
-      "role": "characterization-reference",
-      "family": "analytics",
-      "generator": "useorlose_analytics.charts.render_horizontal_bar_chart",
-      "generator_version": "qt:charts.py@pre-migration",
-      "profile": "analytics-1610",
-      "request": {
-        "view": "summary",
-        "local_date": "2026-01-16"
-      },
-      "path": "analytics/lifecycle-summary-2026.png",
-      "sha256": "5210c7c5f2170e703049db34a84d58b73070e288b844de72c1d315923c19d474",
-      "size": 44066
-    },
-    {
       "id": "analytics-cumulative",
       "role": "characterization-reference",
       "family": "analytics",

@@ -130,18 +130,3 @@ def test_cumulative_annual_and_annual_plus_sick():
         local_date=FROZEN_DATE,
     )
     assert combined.summary["total_hours"] == 19.0
-
-
-def test_lifecycle_matured_lot_math():
-    files = load_fixture("lifecycle-fixture/comp-lifecycle")
-    result = build_report(
-        files, ReportRequest(family="lifecycle", year=2026, cutoff="2026-07-15"), local_date="2026-07-15"
-    )
-    metrics = {row["metric"]: row for row in result.summary}
-    # 6 overtime/comp rows + 2 comp-net + 5 credit + 2 credit-net = 15.
-    assert len(result.summary) == 15
-    assert metrics["Outstanding Comp"]["full_leave_year"] == 2
-    assert result.lots[0]["projected_remaining"] == 0
-    matured = result.matured_summary[0]
-    assert matured["used_before_expiration"] == 4
-    assert matured["percentage_consumed"] == 40

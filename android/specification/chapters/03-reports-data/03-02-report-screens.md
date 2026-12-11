@@ -15,13 +15,12 @@ From Calendar, tap **Reports** in the bottom bar and choose a view from the repo
 
 ## Activity breakdowns and supporting entries
 
-![Seasonality with analysis and leave category, selector, contributing transactions, and one lifecycle report](../../artwork/mockups/reports-breakdowns.png)
+![Seasonality with analysis and leave category, selector, and contributing transactions](../../artwork/mockups/reports-breakdowns.png)
 
 | Callout | Interaction and states | Requirements |
 | --- | --- | --- |
 | 1–3 | **Analysis** and **Leave Category** drive the chart, exact table, and shared result. Filter sheets list supported leave category and activity choices. The disabled **Leave Category** control remains visible for overtime and net accumulation. Plot one total per group for the selected measure. | `REP-SEA-01`, `REP-SHARE-01` |
-| 4 | Open **View entries** with date, source and hours matching the selected report row or cell. Use the same layout for every effective entry. Back retains the original report filters and scroll position. | `REP-SEA-01`, `REP-HEAT-01`, `REP-LIFE-01`, `REP-CUM-01` |
-| 5–6 | Use this selector layout for the seven lifecycle views. Keep tables handy for the summary, lots, allocation and expiration performance. Empty or incomplete queries keep the view label and either explain the empty set or show unavailable values. | `REP-LIFE-01` |
+| 4 | Open **View entries** with date, source and hours matching the selected report row or cell. Use the same layout for every effective entry. Back retains the original report filters and scroll position. | `REP-SEA-01`, `REP-HEAT-01`, `REP-CUM-01` |
 
 ## Heatmap, usage, and balance charts
 
@@ -77,7 +76,7 @@ Rebuild the landscape year board with `python android/specification/artwork/mock
 | 2 | Redraw the chart across the landscape app window below the title. Keep the timeframe, units, labels, selected series and filters. The expanded chart replaces bottom navigation while open. | `REP-EXPAND-01` |
 | 3 | Select a bar, point, or heatmap cell in the expanded chart to read its exact value. **View entries** opens matching source rows where the report supports them. Back from the rows returns to the chart and its selected point. | `REP-EXPAND-01`, `REP-HEAT-01`, `REP-SEA-01` |
 
-Use the same expansion action for Seasonality, focused-month and leave-year Heatmaps, lifecycle plots, Cumulative Usage, balance charts and yearly comparison. A successful plotted result enables the action. Loading or unavailable states keep their existing message and recovery. Reuse the current result identity and selection in the expanded route. Rotation, Back and window resizing must keep the view's state and must not reset filters or issue duplicate computations. The chart is read-only.
+Use the same expansion action for Seasonality, focused-month and leave-year Heatmaps, Cumulative Usage, balance charts and yearly comparison. A successful plotted result enables the action. Loading or unavailable states keep their existing message and recovery. Reuse the current result identity and selection in the expanded route. Rotation, Back and window resizing must keep the view's state and must not reset filters or issue duplicate computations. The chart is read-only.
 
 The expanded route receives the initiating report's result key, selected chart and point key, and the return scroll anchor. Keep the result in the report state holder across configuration changes. The expanded route requests landscape by applying `SCREEN_ORIENTATION_SENSOR_LANDSCAPE` while it owns the chart screen. Save the prior requested orientation, then restore it when leaving for the report. Source entries opened from the chart keep the chart route and selection on the back stack.
 

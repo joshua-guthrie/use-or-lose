@@ -18,7 +18,6 @@ EXPECTED_SCREENSHOTS = {
     "examples/useorlose-analytics-main.png",
     "examples/useorlose-analytics-seasonality.png",
     "examples/useorlose-analytics-calendar-heatmap.png",
-    "examples/useorlose-analytics-overtime-comp-credit.png",
     "examples/useorlose-analytics-supporting-transactions.png",
     "examples/annual-leave-chart-sample.png",
     "examples/sick-leave-chart-sample.png",

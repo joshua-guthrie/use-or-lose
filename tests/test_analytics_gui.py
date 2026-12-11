@@ -75,7 +75,6 @@ def test_main_window_has_required_pages_controls_without_backend_diagnostics():
         "Summary",
         "Seasonality",
         "Calendar Heatmap",
-        "Overtime, Comp, and Credit",
         "Cumulative Usage",
     ]
     assert window.summary_table.rowCount() == 15
@@ -197,7 +196,7 @@ def test_table_headers_match_data_alignment_and_have_role_based_widths():
         assert long_headers.columnWidth(column) >= metrics.horizontalAdvance(label) + 64
 
 
-def test_dynamic_heatmaps_and_monthly_lifecycle_charts_are_populated():
+def test_dynamic_heatmaps_are_populated():
     _application()
     window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)
     window.set_data(_data())
@@ -224,15 +223,6 @@ def test_dynamic_heatmaps_and_monthly_lifecycle_charts_are_populated():
     window.pages.setCurrentIndex(2)
     assert window.heatmap_table.rowCount() == 2
     assert "future scheduled" not in window.heatmap_description.text().lower()
-    assert window.lifecycle_tabs.count() == 7
-    assert not window.overtime_comp_image.pixmap().isNull()
-    assert not window.comp_month_image.pixmap().isNull()
-    assert not window.credit_month_image.pixmap().isNull()
-    credit_headers = [
-        window.credit_month_table.horizontalHeaderItem(index).text()
-        for index in range(window.credit_month_table.columnCount())
-    ]
-    assert "Credit Worked" not in credit_headers
 
 
 def test_open_chart_creates_popup_with_graphic_and_data_table():
@@ -373,7 +363,7 @@ def test_seasonality_zero_data_earned_view_and_other_pages_remain_unchanged(qtbo
         window.leave_type_selector.setCurrentIndex(window.leave_type_selector.findData(key))
         assert not window.seasonality_chart_image.source_pixmap().isNull()
     assert "No matching transactions" in window.seasonality_description.text()
-    assert window.pages.count() == 5
+    assert window.pages.count() == 4
     assert window.heatmap_selector.currentData() == "comp:used"
     for key in (
         "summary",
