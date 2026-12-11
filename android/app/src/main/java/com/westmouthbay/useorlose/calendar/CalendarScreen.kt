@@ -268,19 +268,29 @@ private fun BalanceCard(
             stringResource(R.string.calendar_as_of_today, state.balanceDate.format(CARD_DATE_FORMAT))
         else -> state.balanceDate.format(CARD_DATE_FORMAT)
     }
-    val rows = state.balance?.let {
-        // The balance card keeps every tracked category; its future shape
-        // belongs to issue #75's card redesign.
-        BalancePresentation.visibleBalances(it.balances, it.parental)
+    // Issue #75: the card renders the configured top-4 summary categories,
+    // always four slots (a configured category with no reported value shows
+    // 0.00 h). The full Balances & date list keeps its own visibleBalances
+    // semantics unchanged; the card's hint counts against that same total.
+    val total = state.balance?.let {
+        BalancePresentation.visibleBalances(it.balances, it.parental).size
+    } ?: 0
+    val hidden = (total - 4).coerceAtLeast(0)
+    val slots = state.balance?.let { balance ->
+        state.displaySettings.summaryCategories.take(4).map { key ->
+            BalancePresentation.BalanceRow(
+                category = key,
+                value = BalancePresentation.summaryValue(key, balance.balances, balance.parental),
+            )
+        }
     } ?: emptyList()
     val columns = BalancePresentation.previewColumns(
         maxWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp,
         fontScale = LocalDensity.current.fontScale,
     )
-    val (previewRows, hidden) = BalancePresentation.preview(rows, columns)
     val spoken = buildString {
         append(header)
-        previewRows.forEach { row ->
+        slots.forEach { row ->
             append(". ")
             append(BalancePresentation.shortLabel(context, row.category))
             append(" ")
@@ -291,7 +301,7 @@ private fun BalanceCard(
             append(
                 context.getString(
                     R.string.calendar_view_all_balances,
-                    rows.size,
+                    total,
                     hidden,
                 ),
             )
@@ -350,7 +360,9 @@ private fun BalanceCard(
                     )
                 }
                 else -> {
-                    previewRows.chunked(columns).forEach { chunk ->
+                    // Four equal-width cells: one row at the reference width
+                    // and text scale, 2 x 2 on narrow screens or large text.
+                    slots.chunked(columns).forEach { chunk ->
                         Row(modifier = Modifier.fillMaxWidth()) {
                             chunk.forEach { row ->
                                 BalanceValueCell(context, row, Modifier.weight(1f))
@@ -365,7 +377,7 @@ private fun BalanceCard(
                         Text(
                             text = stringResource(
                                 R.string.calendar_view_all_balances,
-                                rows.size,
+                                total,
                                 hidden,
                             ),
                             style = MaterialTheme.typography.labelMedium,

@@ -112,6 +112,9 @@ abstract class CalendarUiTestBase {
         }
     }
 
+    /** The device-side directory evidence captures land in. */
+    protected open fun captureDirectory(): String = "qa/I05-02"
+
     /**
      * Save the full window (all windows, including open popups) as an
      * evidence PNG under the app's files dir; requires
@@ -128,7 +131,7 @@ abstract class CalendarUiTestBase {
         checkNotNull(bitmap) { "UiAutomation screenshot unavailable" }
         val directory = File(
             InstrumentationRegistry.getInstrumentation().targetContext.filesDir,
-            "qa/I05-02",
+            captureDirectory(),
         )
         directory.mkdirs()
         FileOutputStream(File(directory, "$name.png")).use { stream ->

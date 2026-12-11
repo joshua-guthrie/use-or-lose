@@ -41,6 +41,31 @@ object BalancePresentation {
     data class BalanceRow(val category: String, val value: BalanceValue)
 
     /**
+     * Issue #75: the Calendar card's four-slot value for one configured
+     * category. Balance-tracked keys read the dated balances; `ppl` and
+     * `fmla` read the parental summary; every other key (the
+     * usage-tracking categories) has no balance data and always shows
+     * zero. The card never renders [BalanceValue.Unavailable] — a
+     * configured category with no reported value shows 0.00 h.
+     */
+    fun summaryValue(
+        key: String,
+        balances: Map<String, Double>,
+        parental: ParentalSummary?,
+    ): BalanceValue = when (key) {
+        in SUMMARY_BALANCE_KEYS -> BalanceValue.Hours(balances[key] ?: 0.0)
+        "ppl" -> BalanceValue.Hours(parental?.pplAvailableHours ?: 0.0)
+        "fmla" -> BalanceValue.Hours(parental?.fmlaRemainingHours ?: 0.0)
+        else -> BalanceValue.Hours(0.0)
+    }
+
+    /** The balance-tracked categories that the summary card reads directly. */
+    private val SUMMARY_BALANCE_KEYS = setOf(
+        "annual", "sick", "credit", "comp", "travel_comp",
+        "restored_annual", "time_off_award", "religious_comp",
+    )
+
+    /**
      * The rows shown for a dated result: annual and sick are always reported
      * (even at zero); other supported categories appear when nonzero; PPL and
      * FMLA remaining come from the parental summary and stay when reported
@@ -115,9 +140,22 @@ object BalancePresentation {
             "religious_comp" -> R.string.cat_religious_comp_short
             "ppl" -> R.string.cat_ppl_short
             "fmla" -> R.string.cat_fmla_short
+            // Issue #75: pinned short labels for the usage-tracking
+            // categories so the card never falls back to title-cased keys
+            // ("lwop" would render "Lwop").
+            "overtime" -> R.string.cat_overtime_short
+            "admin" -> R.string.cat_admin_short
+            "lwop" -> R.string.cat_lwop_short
+            "military" -> R.string.cat_military_short
+            "court" -> R.string.cat_court_short
+            "excused" -> R.string.cat_excused_short
+            "holiday" -> R.string.cat_holiday_short
+            "flex" -> R.string.cat_flex_short
+            "other" -> R.string.cat_other_short
             else -> 0
         }
-        return if (res != 0) context.getString(res) else fallbackLabel(category)
+        if (res != 0) return context.getString(res)
+        return fallbackLabel(category)
     }
 
     fun fullLabel(context: Context, category: String): String {
@@ -151,6 +189,11 @@ object BalancePresentation {
             part.replaceFirstChar { it.uppercase() }
         }
 
+    /**
+     * Issue #75: the nine short labels the brief pins, pending their
+     * strings.xml entries (see [shortLabel]). Kept as a plain map so the
+     * card and day surfaces never fall back to title-cased keys.
+     */
     /** "90.0" → "90", "2.25" → "2.25". */
     /** The full direction label for the editor ("Use", "Earn", "Worked"). */
     fun directionLabel(context: Context, direction: String): String = when (direction) {

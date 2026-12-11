@@ -1,11 +1,15 @@
 package com.westmouthbay.useorlose.calendar
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.CoreRead
@@ -21,6 +25,8 @@ import com.westmouthbay.useorlose.core.PayPeriodDetailResult
 import com.westmouthbay.useorlose.storage.StorageSnapshot
 import com.westmouthbay.useorlose.storage.StoreCoordinator
 import com.westmouthbay.useorlose.storage.StorePaths
+import com.westmouthbay.useorlose.ui.UseOrLoseApp
+import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -151,6 +157,10 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         val balanceByDate = mutableMapOf<LocalDate, DatedBalanceResult>()
         var compEntry = false
         var fourthEntry = false
+        // Issue #75 overrides: a smaller balance set for the no-hint case.
+        var balancesOverride: Map<String, Double>? = null
+        var parentalOverride: ParentalSummary? = null
+        var hasParentalOverride = false
 
         private fun dated(asOf: LocalDate): DatedBalanceResult {
             if (failBalances) {
@@ -161,18 +171,23 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
                     "No leave year covers ${asOf}.",
                 )
             }
-            val balances = mutableMapOf(
+            val balances = balancesOverride ?: mutableMapOf(
                 "annual" to 90.0, "sick" to 20.0, "comp" to 8.0, "credit" to 4.0,
                 "travel_comp" to 6.0, "time_off_award" to 12.0,
                 "restored_annual" to 10.0, "religious_comp" to 2.0,
             )
+            val parental = if (hasParentalOverride) {
+                parentalOverride
+            } else {
+                ParentalSummary(pplAvailableHours = 60.0, fmlaRemainingHours = 120.0)
+            }
             return DatedBalanceResult(
                 year = 2026,
                 asOf = asOf,
                 projected = false,
                 projectTo = null,
                 balances = balances,
-                parental = ParentalSummary(pplAvailableHours = 60.0, fmlaRemainingHours = 120.0),
+                parental = parental,
                 warnings = emptyList(),
                 useOrLose = null,
             )
@@ -264,12 +279,17 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
     fun tenBalancesPreviewWithHintAndFullList() {
         setAppContent()
         waitForBalanceCard()
-        // Eight of ten preview values on the card plus the hint.
-        composeRule.onNodeWithText("View all 10 balances \u00b7 2 more").assertIsDisplayed()
+        // Issue #75: the card shows the configured top 4 (Annual, Sick,
+        // Credit, Comp) in one row, always four slots, plus the hidden hint.
+        composeRule.onNodeWithText("View all 10 balances \u00b7 6 more").assertIsDisplayed()
+        composeRule.onNodeWithText("Annual").assertIsDisplayed()
+        composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
+        composeRule.onNodeWithText("Sick").assertIsDisplayed()
+        composeRule.onNodeWithText("20.00 h").assertIsDisplayed()
+        composeRule.onNodeWithText("Credit").assertIsDisplayed()
+        composeRule.onNodeWithText("4.00 h").assertIsDisplayed()
         composeRule.onNodeWithText("Comp").assertIsDisplayed()
         composeRule.onNodeWithText("8.00 h").assertIsDisplayed()
-        composeRule.onNodeWithText("Relig. comp").assertIsDisplayed()
-        composeRule.onNodeWithText("2.00 h").assertIsDisplayed()
 
         composeRule.onNodeWithTag("calendar_balance_card").performClick()
         composeRule.onNodeWithText("10 balances").assertIsDisplayed()
@@ -278,6 +298,104 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("FMLA remaining").assertIsDisplayed()
         composeRule.onNodeWithText("120.00 h").assertIsDisplayed()
     }
+
+    @Test
+    fun cardShowsTheConfiguredTopFourInOneRowAtReferenceSize() {
+        setAppContent()
+        waitForBalanceCard()
+        // The four cells share one row: same vertical center, increasing x.
+        val annual = cardTextBounds("Annual")
+        val sick = cardTextBounds("Sick")
+        val credit = cardTextBounds("Credit")
+        val comp = cardTextBounds("Comp")
+        val centers = listOf(annual, sick, credit, comp).map { it.center.y }
+        assertTrue(
+            "the four labels must share one row: $centers",
+            centers.max() - centers.min() <= 1f,
+        )
+        assertTrue(annual.left < sick.left && sick.left < credit.left && credit.left < comp.left)
+    }
+
+    @Test
+    fun cardFallsBackToTwoByTwoAtLargeFontScale() {
+        composeRule.setContent {
+            val current = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(current.density, fontScale = 2f),
+            ) {
+                UseOrLoseTheme {
+                    UseOrLoseApp(dependencies)
+                }
+            }
+        }
+        waitForBalanceCard()
+        val annual = cardTextBounds("Annual")
+        val sick = cardTextBounds("Sick")
+        val credit = cardTextBounds("Credit")
+        val comp = cardTextBounds("Comp")
+        assertTrue(
+            "first row: Annual and Sick share a row at large text",
+            kotlin.math.abs(annual.center.y - sick.center.y) <= 1f,
+        )
+        assertTrue(
+            "second row: Credit and Comp share a row at large text",
+            kotlin.math.abs(credit.center.y - comp.center.y) <= 1f,
+        )
+        assertTrue("Credit must sit below Annual", credit.center.y > annual.center.y)
+        assertTrue(annual.left < sick.left)
+        assertTrue(credit.left < comp.left)
+    }
+
+    @Test
+    fun configuredUsageTrackingCategoriesShowZeroOnTheCard() {
+        val context = androidx.test.platform.app.InstrumentationRegistry
+            .getInstrumentation().targetContext
+        dependencies = AppDependencies(
+            bridge = bridge,
+            store = StoreCoordinator(StorePaths.forContext(context)),
+            timeSource = CalendarDeveloperConfig.fixtureTimeSource,
+            displaySettings = CalendarDisplaySettings(
+                summaryCategories = listOf("holiday", "overtime", "annual", "sick"),
+            ),
+            appContext = context,
+            displayPrefs = DisplayPrefsStore(context),
+        )
+        setAppContent()
+        waitForBalanceCard()
+        // Usage-tracking categories have no balance data: 0.00 h each,
+        // then the reported annual/sick values.
+        composeRule.onNodeWithText("Holiday").assertIsDisplayed()
+        composeRule.onNodeWithText("Overtime").assertIsDisplayed()
+        composeRule.onAllNodesWithText("0.00 h", useUnmergedTree = true).assertCountEquals(2)
+        composeRule.onNodeWithText("Annual").assertIsDisplayed()
+        composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
+        composeRule.onNodeWithText("Sick").assertIsDisplayed()
+        composeRule.onNodeWithText("20.00 h").assertIsDisplayed()
+    }
+
+    @Test
+    fun noHintWhenFourOrFewerBalancesReport() {
+        bridge.balancesOverride = mapOf("annual" to 90.0, "sick" to 20.0)
+        bridge.hasParentalOverride = true
+        bridge.parentalOverride = null
+        setAppContent()
+        waitForBalanceCard()
+        // Two reportable balances: all four slots still render (Credit and
+        // Comp at 0.00 h) and the "View all" hint stays hidden.
+        composeRule.onNodeWithText("Credit").assertIsDisplayed()
+        composeRule.onNodeWithText("Comp").assertIsDisplayed()
+        composeRule.onNodeWithText("0.00 h").assertIsDisplayed()
+        assertTrue(
+            "no hidden-balance hint with two reportable balances",
+            composeRule.onAllNodesWithText("View all", substring = true)
+                .fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    /** The unmerged Text node bounds for one card label/value. */
+    private fun cardTextBounds(text: String) =
+        composeRule.onNodeWithText(text, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
 
     @Test
     fun unavailableBalanceShowsRetryAndRecovers() {
