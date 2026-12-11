@@ -335,24 +335,6 @@
       "assets_version": "1",
       "dimensions": [
         1610,
-        700
-      ],
-      "family": "lifecycle",
-      "id": "lifecycle-summary",
-      "profile": "analytics-1610",
-      "renderer_version": "1",
-      "request": {
-        "local_date": "2026-07-15",
-        "view": "summary"
-      },
-      "sha256": "aa317d57b3452a4e737b41c85b23adafc9c8dd5e00fc581f2cffa68519aef1d6",
-      "size": 1127940,
-      "typed_result_sha256": "bd7e87167af6bc8cd9749ded782191d3ddb722800cf24f1a2fa5b205094c08f4"
-    },
-    {
-      "assets_version": "1",
-      "dimensions": [
-        1610,
         1000
       ],
       "family": "cumulative",

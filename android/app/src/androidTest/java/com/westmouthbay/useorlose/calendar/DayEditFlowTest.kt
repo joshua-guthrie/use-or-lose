@@ -1,6 +1,8 @@
 package com.westmouthbay.useorlose.calendar
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithText
@@ -76,7 +78,10 @@ class DayEditFlowTest : CalendarUiTestBase() {
             composeRule.waitUntil(timeoutMillis = 20_000) {
                 composeRule.onAllNodesWithText("Sick leave").fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithText("Sick leave").performClick()
+            // Sick leave sits below the dropdown's visible fold on this
+            // emulator; scroll it into view before the tap or the click
+            // lands off-screen (pre-existing flake, not an issue #78 bug).
+            composeRule.onNodeWithText("Sick leave").performScrollTo().performClick()
             var attempts = 0
             while (attempts < 3 && composeRule.onAllNodes(hasTestTag("day_add_submit")).fetchSemanticsNodes().isEmpty()) {
                 attempts++
@@ -89,7 +94,7 @@ class DayEditFlowTest : CalendarUiTestBase() {
                 composeRule.waitUntil(timeoutMillis = 20_000) {
                     composeRule.onAllNodesWithText("Sick leave").fetchSemanticsNodes().isNotEmpty()
                 }
-                composeRule.onNodeWithText("Sick leave").performClick()
+                composeRule.onNodeWithText("Sick leave").performScrollTo().performClick()
             }
             composeRule.waitUntil(timeoutMillis = 60_000) {
                 composeRule.onAllNodes(hasTestTag("day_add_submit")).fetchSemanticsNodes().isNotEmpty()
@@ -114,6 +119,67 @@ class DayEditFlowTest : CalendarUiTestBase() {
             assertEquals("planned", added.getString("status"))
             assertEquals(1.0, added.getDouble("hours"), 0.001)
         }
+    }
+
+    @Test
+    fun addEntryShowsBothDirectionsDefaultsToUseAndKeepsSingleSelect() {
+        setAppContent()
+        waitForBalance("89.00 h")
+        openDay(LocalDate.parse("2026-01-22"))
+        composeRule.onNodeWithTag("day_add_entry").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_type") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // No category yet: there is nothing to pick, the prompt is plain text.
+        composeRule.onNodeWithTag("day_add_direction").assertIsDisplayed()
+        composeRule.onNodeWithText("Choose a direction").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("day_add_type").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Annual leave").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Annual leave").performClick()
+
+        // Both options are on screen at once with no dropdown to open, and
+        // Use is the default (issue #78).
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_direction_used")).fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodes(hasTestTag("day_add_direction_earned")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_add_direction_used").assertIsDisplayed()
+        composeRule.onNodeWithTag("day_add_direction_earned").assertIsDisplayed()
+        composeRule.onNodeWithTag("day_add_direction_used").assertIsSelected()
+        composeRule.onNodeWithTag("day_add_direction_earned").assertIsNotSelected()
+
+        // Single select: Earn replaces Use, then Use replaces Earn.
+        composeRule.onNodeWithTag("day_add_direction_earned").performClick()
+        composeRule.onNodeWithTag("day_add_direction_earned").assertIsSelected()
+        composeRule.onNodeWithTag("day_add_direction_used").assertIsNotSelected()
+        composeRule.onNodeWithTag("day_add_direction_used").performClick()
+        composeRule.onNodeWithTag("day_add_direction_used").assertIsSelected()
+        composeRule.onNodeWithTag("day_add_direction_earned").assertIsNotSelected()
+
+        // The chosen Use direction reaches the saved ledger entry.
+        composeRule.onNodeWithTag("day_add_hours").performTextInput("1")
+        composeRule.onNodeWithTag("day_add_submit").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_save")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_edit_save").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("calendar_day_2026-01-22")).fetchSemanticsNodes().isNotEmpty()
+        }
+        val files = runBlocking { (dependencies.store.open() as OpenResult.Ready).snapshot.files }
+        val rows = JSONObject(files.getValue("leave_years/2026.json")).getJSONArray("transactions")
+        // The fixture already carries an annual 4.0 h row on Jan 22; the
+        // saved entry is the only 1.0 h annual row for that date.
+        val added = (0 until rows.length()).map { rows.getJSONObject(it) }.single {
+            it.getString("date") == "2026-01-22" && it.getString("category") == "annual" &&
+                it.getDouble("hours") == 1.0
+        }
+        assertEquals("used", added.getString("direction"))
+        assertEquals(1.0, added.getDouble("hours"), 0.001)
     }
 
     @Test
@@ -353,8 +419,18 @@ class DayEditVisualCaptureTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("day_add_entry").performClick()
         // The empty prompts use the frozen Leave Category copy.
         composeRule.onAllNodesWithText("Choose a leave category").onFirst().assertIsDisplayed()
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(300)
+        capture("day-add-entry-fresh")
         composeRule.onNodeWithTag("day_add_type").performClick()
         composeRule.onNodeWithText("Annual leave").performClick()
+        // The direction radio row replaces the dropdown: both options at
+        // once with Use selected (issue #78 evidence capture).
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_direction_used")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.mainClock.advanceTimeBy(300)
+        capture("day-add-entry-direction")
         composeRule.onNodeWithTag("day_add_hours").performTextClearance()
         composeRule.onNodeWithTag("day_add_hours").performTextInput("1")
         composeRule.onNodeWithTag("day_add_comment").performTextInput("Follow-up")

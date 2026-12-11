@@ -125,15 +125,6 @@ def capture(manifest: dict) -> None:
         entry = _entry("heatmap", "analytics-1610", {"view": view, "selection": "all-used"}, result)
         _record(manifest, entry, data, _dimensions("heatmap", data))
 
-    # Lifecycle (comp-lifecycle fixture).
-    lifecycle = load_files(FIXTURES / "lifecycle-fixture" / "comp-lifecycle")
-    result = build_report(
-        lifecycle, ReportRequest(family="lifecycle", year=2026, cutoff="2026-07-15"), local_date="2026-07-15"
-    )
-    data = render_png(result_payload(result, profile="analytics-1610"))
-    entry = _entry("lifecycle", "analytics-1610", {"view": "summary", "local_date": "2026-07-15"}, result)
-    _record(manifest, entry, data, _dimensions("lifecycle", data))
-
     # Cumulative (annual, and annual+sick with a synthetic 2 h sick use).
     for categories in (("annual",), ("annual", "sick")):
         files = calendar

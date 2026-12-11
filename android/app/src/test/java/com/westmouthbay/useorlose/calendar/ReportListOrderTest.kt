@@ -19,7 +19,6 @@ class ReportListOrderTest {
                 "reports_summary",
                 "reports_seasonality",
                 "reports_heatmap",
-                "reports_lifecycle",
                 "reports_cumulative",
                 "reports_yoy",
                 "reports_month_report",
@@ -31,8 +30,8 @@ class ReportListOrderTest {
     @Test
     fun everyRowCarriesAUniqueTagAndAStringLabel() {
         val rows = ReportListRow.entries
-        assertEquals(8, rows.size)
-        assertEquals(8, rows.map { it.tag }.toSet().size)
+        assertEquals(7, rows.size)
+        assertEquals(7, rows.map { it.tag }.toSet().size)
         assertTrue("every row needs a string resource label", rows.all { it.labelRes != 0 })
     }
 }

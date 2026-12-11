@@ -1,4 +1,4 @@
-"""Read-only seasonality, lifecycle, planning and historical usage analytics."""
+"""Read-only seasonality, planning and historical usage analytics."""
 
 from useorlose import __version__
 

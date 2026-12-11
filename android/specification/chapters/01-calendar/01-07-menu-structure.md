@@ -30,14 +30,13 @@ Tapping outside or pressing Back while the dropdown is open dismisses it and res
 
 ![Reports tab with the leave-year selector and all eight report choices](../../artwork/mockups/reports-home.png)
 
-Tap **Reports** from the Calendar bottom bar. **Leave year** selects a stored leave year and shows its actual dates. Tap any row below it to open that view in the selected leave year. The eight rows appear in the following order.
+Tap **Reports** from the Calendar bottom bar. **Leave year** selects a stored leave year and shows its actual dates. Tap any row below it to open that view in the selected leave year. The seven rows appear in the following order.
 
 | Tap after **Calendar → Reports** | What opens and where to go next |
 | --- | --- |
 | **Summary** | Overview of absence, overtime, comp, and credit. Open the relevant warning when a value depends on incomplete data. |
 | **Seasonality** | Usage or activity grouped by month, weekday, or pay period. Choose **Analysis** and **Leave Category**, then tap the chart to expand or open exact values and contributing entries. |
 | **Calendar heatmap** | The whole leave year. Choose the metric, switch to a focused **Month**, or expand the chart to inspect dates and open their entries. |
-| **Overtime, comp and credit** | A **View** selector for **Summary**, **Comp lots**, **Allocation details**, **Expiration performance**, **Monthly overtime, comp and credit**, **Monthly comp**, and **Monthly credit**. Select a row for its source or lot detail where available. |
 | **Cumulative usage** | Running hours used. Choose absence categories and open the daily values or tap the chart to expand. |
 | **Balance charts** | Pay-period ending balances. Choose **Annual leave**, **Sick leave**, **Credit hours**, **Comp time**, **Travel comp**, or **Time-off awards**. |
 | **Yearly comparison** | Compare the same date across leave years. Choose a month/day and one of the six balance categories above or overtime. View the exact dated results. |
@@ -51,7 +50,7 @@ For a plotted report, tap its chart to open the full-screen view. Back returns t
 
 | Tap after **Calendar → Settings** | What opens |
 | --- | --- |
-| **Calendar preferences** | Week start, displayed payday offset, automatic accrual visibility, and Calendar marker switches in one form. |
+| **Calendar preferences** | Week start, displayed payday offset, automatic accrual visibility, Calendar marker switches, and the **Calendar summary categories** card order. |
 | **Accounting and leave years** | **Leave years**, **Accounting settings**, **Leave-year maintenance**, **Expiring leave**, **Paid parental leave**, and **FMLA tracking**. |
 | **Holidays and reminders** | **Holidays** for the local holiday list and offline regeneration, and **Expiration reminders** for reminder thresholds. |
 | **Data and backups** | **Share backup**, **Share leave year**, **Restore backup**, and **Check data**, in that order. Check data links to carryover review and specific recovery or repair when applicable. |
@@ -61,6 +60,8 @@ For a plotted report, tap its chart to open the full-screen view. Back returns t
 
 **Leave years** opens the year chooser and setup. Choosing an existing year explicitly goes to Calendar in that year and keeps the balance cutoff. **Accounting settings** opens the work tour, increment, accrual defaults and rules. **Leave-year maintenance** has **Correct starting balance**, **Force Balance**, **Change accrual**, and **Annual use or lose**. **Expiring leave** links to lot details and approved extensions.
 
+**Calendar summary categories** opens a drag-to-reorder list of all 19 categories in the saved order. The first four are the Calendar card's slots, left to right; a highlight marks them and a muted caption below the fourth row reads "Not shown on the card — these still appear in Balances & date" (no divider line). Reorder by dragging a row's handle or with the TalkBack **Move up** / **Move down** actions; each change saves immediately. [Calendar summary categories](../03-reports-data/03-03-data-and-settings-screens.md#calendar-summary-categories)
+
 **Settings → Data → Share leave year** opens a separate picker for one JSON attachment. Cancel, Back, or return from Android Share restores the Data caller and focus on **Share leave year**. Calendar toolbar Share still shares the displayed month’s PDF. [Share leave year screens](../03-reports-data/03-03-data-and-settings-screens.md#share-leave-year)
 
 To look up a date symbol, tap **Calendar → Settings → Help and about → Calendar date markers**. The Help article shows each symbol beside its meaning. Back returns to Help, then to Settings. **About Use or Lose** shows the version and project website. [Settings screen details](../03-reports-data/03-03-data-and-settings-screens.md) · [Date markers Help mockup](../../artwork/mockups/settings-calendar-markers-help.png)
@@ -69,4 +70,4 @@ To look up a date symbol, tap **Calendar → Settings → Help and about → Cal
 
 - Keep the bottom bar on the three main screens. Detail screens show Back and preserve their opener. Back closes a dropdown or picker first, then returns one level. At Reports or Settings home, Back returns to Calendar. At Calendar home, Back uses Android’s normal root behavior.
 - Preserve Calendar month, confirmed balance date and scroll position when visiting Reports or Settings. Keep the Reports leave year and list position when returning to its home. Restore report filters, selected values, and scroll on Back from charts or supporting entries. Tapping a bottom tab opens its home.
-- Show only working destinations in interim builds. In release QA, start on Calendar and verify all dropdown commands, all eight Reports rows, and all five Settings rows. Include the Help path, focus return, large text without clipping, state retention, and exact visible and spoken labels. [Navigation acceptance](../../verification/acceptance-tests.md#calendar-acceptance-cases)
+- Show only working destinations in interim builds. In release QA, start on Calendar and verify all dropdown commands, all seven Reports rows, and all five Settings rows. Include the Help path, focus return, large text without clipping, state retention, and exact visible and spoken labels. [Navigation acceptance](../../verification/acceptance-tests.md#calendar-acceptance-cases)

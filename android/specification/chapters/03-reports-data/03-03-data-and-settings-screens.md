@@ -83,6 +83,16 @@ The example shows two separate annual leave entries on January 13. Entry `202601
 | 1–2 | Show actual year bounds in the chooser. Apply Calendar display choices without changing calculation dates. Respect larger system fonts and retain period-end labels in the balance picker. | `PREF-YEAR-01`, `PREF-CAL-01` |
 | 3–4 | List locally cached observed holiday dates and their source. Offer offline regeneration and preserve the readable cache if it fails. Keep nonnegative, distinct reminder thresholds in pay periods. | `PREF-HOL-01`, `PREF-REM-01` |
 
+## Calendar summary categories
+
+**Settings → Calendar summary categories** opens a drag-to-reorder list of all 19 categories in the saved order. Position is the selector: slots 1–4 are the Calendar card, left to right, and rows 5+ stay in **Balances & date** but not on the card. The first four rows are highlighted; a muted caption below the fourth row reads "Not shown on the card — these still appear in Balances & date", and there is no divider line — the top-4 highlight alone marks the card slots.
+
+Each row shows a drag handle and the full category name (**Leave without pay**, **Paid parental leave**, and so on). Reorder by long-pressing the handle and dragging (the list scrolls near the top and bottom edges), or with the TalkBack **Move up** / **Move down** actions on each row. There are no up/down buttons and no Save button: every drop saves the new order immediately, and the Calendar card reflects it on return. Dragging an item into the top four pushes the previous fourth item to slot five.
+
+The saved order lives in display preferences (`DisplayPrefsStore`, the `useorlose_prefs.json` app-private file) under the `calendar_summary_categories` key, outside the canonical store. First launch writes the default order — Annual, Sick, Credit, Comp, then the remaining 15 categories sorted A–Z. Every load reconciles the saved list: unknown keys are dropped, repeats are de-duplicated, and any missing category is appended in default order, so a future update that adds or removes a category settles cleanly behind the user's order.
+
+The card is user-configurable, so a user who drags Holiday or Admin into the top four sees them on the card; the issue-#61 day-square and full-day-list hiding is a separate surface and is unchanged. The card uses the short labels (**LWOP**, **PPL**, and so on); the sub-screen and the full **Balances & date** list use the full names. A configured category with no reported value shows `0.00 h` on the card, and usage-tracking categories (overtime, admin, leave without pay, holiday, and so on) always show `0.00 h`. [Card rules](../01-calendar/01-02-balances.md#preview-and-full-list) · [Acceptance cases](../../verification/acceptance-tests.md#data-and-preferences-acceptance)
+
 ## Accounting settings and help
 
 ![Accounting and FMLA-history settings, offline help index, and version page](../../artwork/mockups/settings-rules-help.png)

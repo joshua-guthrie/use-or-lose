@@ -1,4 +1,4 @@
-"""Derive read-only seasonality, balance, and leave-lifecycle analytics."""
+"""Derive read-only seasonality, balance, and usage analytics."""
 
 from __future__ import annotations
 
