@@ -1,6 +1,6 @@
 # Chapter 01.01 · Calendar main screen
 
-The owner selected this layout with daily leave inside the month grid. Calendar opens with today's balances. Tap the balance card to open **Balances & date**. Tap the displayed month to choose another month, or tap a day cell to open **Edit day** for that date. **Menu** is at upper left and **Share calendar PDF** at upper right. **Reports** on the bottom bar opens all analytics. [Menu structure and tap paths](01-07-menu-structure.md)
+The owner selected this layout with daily leave inside the month grid. Calendar opens with today's balances. Tap the balance card to open **Balances & date**. Tap the displayed month to choose another month, or tap a day cell to open **Edit day** for that date. **Menu** is at upper left and **Share calendar PDF** at upper right. **Reports** on the bottom bar opens all analytics; **Menu → Settings** opens preferences and Help. [Menu structure and tap paths](01-07-menu-structure.md)
 
 ![Calendar with the four-category balance summary card, the complete balance list and date controls, and the balance date picker](../../artwork/mockups/calendar-compact-main.png)
 

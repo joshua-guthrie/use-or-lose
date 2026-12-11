@@ -30,7 +30,7 @@ Use the pinned fixture source to resolve differences between the older documenta
 
 For a visual review, start with the [Calendar mockups](chapters/01-calendar/01-03-navigation-and-screens.md), [Reports mockups](chapters/03-reports-data/03-02-report-screens.md), or [Data and preferences mockups](chapters/03-reports-data/03-03-data-and-settings-screens.md).
 
-**Menu review.** From Calendar, tap **Reports** in the bottom bar to reach every analytics view. Tap **Settings** for preferences and Help. The [dedicated menu structure chapter](chapters/01-calendar/01-07-menu-structure.md) shows the complete lists, exact tap paths, and where Back returns.
+**Menu review.** From Calendar, tap **Reports** in the bottom bar to reach every analytics view. Open **Menu → Settings** for preferences and Help. The [dedicated menu structure chapter](chapters/01-calendar/01-07-menu-structure.md) shows the complete lists, exact tap paths, and where Back returns.
 
 **Calendar main screen selected.** Use a tappable balance card, a month selector and daily activity inside the day cells. [View the selected Calendar](chapters/01-calendar/01-01-main-screen.md)
 

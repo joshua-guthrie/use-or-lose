@@ -2,13 +2,14 @@
 
 Use these screens for the owner's navigation review. The Reports entry point and direct Calendar Share are decided. The owner approved these labels, routes, and Back behavior on November 23, 2026; see [checkpoint 29](../../passdowns/29-menu-review-approval.md).
 
-Open Use or Lose on **Calendar**. The bottom bar reads **Calendar · Reports · Settings** in that order. **Reports is where you go for all analytics.** Tap **Reports** at the bottom and choose the chart or report you want. Tap **Settings** at the bottom for preferences, leave-year maintenance, backups, and Help. The upper-left **Menu** is a short list of Calendar commands. The upper-right **Share calendar PDF** button acts on the month shown in Calendar.
+Open Use or Lose on **Calendar**. The bottom bar reads **Calendar · Reports** in that order. **Reports is where you go for all analytics.** Tap **Reports** at the bottom and choose the chart or report you want. **Settings** is no longer a bottom tab: open the upper-left **Menu** and choose **Settings** for preferences, leave-year maintenance, backups, and Help. The upper-left **Menu** is a short list of Calendar commands — **Today**, **Transactions**, **Force Balance**, and **Settings**, in that order. The upper-right **Share calendar PDF** button acts on the month shown in Calendar.
+
+> The checked-in mockups `calendar-menus.png` and `settings-navigation.png` are stale: they show the three-tab bottom bar and the old three-command hamburger. They need re-renders to reflect the two-tab bar and the **Settings** entry in the Menu; the artwork is updated separately.
 
 | From the Calendar main screen | What opens |
 | --- | --- |
-| Upper-left **Menu** | A dropdown over the calendar with **Today**, **Transactions**, and **Force Balance**, in that order. |
+| Upper-left **Menu** | A dropdown over the calendar with **Today**, **Transactions**, **Force Balance**, and **Settings**, in that order. |
 | Bottom **Reports** | The report list, with a **Leave year** selector first. |
-| Bottom **Settings** | Five labeled sections, with **Help and about** as the last row. |
 | Upper-right **Share calendar PDF** | Android’s Sharesheet with the PDF for the month on screen, after the PDF is generated. |
 | Any day cell or date row | **Edit day** for that exact date, with its entries and day events. |
 
@@ -16,13 +17,14 @@ Open Use or Lose on **Calendar**. The bottom bar reads **Calendar · Reports · 
 
 ## Calendar dropdown
 
-![Calendar with the upper-left dropdown open on Today, Transactions, and Force Balance](../../artwork/mockups/calendar-menus.png)
+![Calendar with the upper-left dropdown open on Today, Transactions, Force Balance, and Settings](../../artwork/mockups/calendar-menus.png)
 
 | Tap path | Result |
 | --- | --- |
 | **Calendar → Menu → Today** | Go to the current month and day and set the balance card to today. |
 | **Calendar → Menu → Transactions** | Open the transaction list. Start with the browsed month as the inclusive date range and let the user change or sort it. Choose a row for its details and available corrections. |
 | **Calendar → Menu → Force Balance** | Open the effective date picker, then select the leave category and enter the hours. The adjustment has its own review and confirmation. |
+| **Calendar → Menu → Settings** | Open the Settings screen (its five labeled sections, with **Help and about** last). The Calendar tab stays highlighted as the parent while Settings and its sub-screens are shown. |
 
 Tapping outside or pressing Back while the dropdown is open dismisses it and restores focus to Menu. Back from Transactions or a cancelled Force Balance returns to the prior displayed month and balance date. **View transactions** inside a pay-period detail opens the same list with that period's dates. [History screens](01-03-navigation-and-screens.md#history-and-corrections) · [Force Balance screens](01-06-force-balance.md)
 
@@ -46,9 +48,9 @@ For a plotted report, tap its chart to open the full-screen view. Back returns t
 
 ## Settings and Help
 
-![Settings tab showing its five sections and the Data and backups destination](../../artwork/mockups/settings-data.png)
+![Settings screen showing its five sections and the Data and backups destination](../../artwork/mockups/settings-data.png)
 
-| Tap after **Calendar → Settings** | What opens |
+| Tap after **Calendar → Menu → Settings** | What opens |
 | --- | --- |
 | **Calendar preferences** | Week start, displayed payday offset, automatic accrual visibility, Calendar marker switches, and the **Calendar summary categories** card order. |
 | **Accounting and leave years** | **Leave years**, **Accounting settings**, **Leave-year maintenance**, **Expiring leave**, **Paid parental leave**, and **FMLA tracking**. |
@@ -64,10 +66,10 @@ For a plotted report, tap its chart to open the full-screen view. Back returns t
 
 **Settings → Data → Share leave year** opens a separate picker for one JSON attachment. Cancel, Back, or return from Android Share restores the Data caller and focus on **Share leave year**. Calendar toolbar Share still shares the displayed month’s PDF. [Share leave year screens](../03-reports-data/03-03-data-and-settings-screens.md#share-leave-year)
 
-To look up a date symbol, tap **Calendar → Settings → Help and about → Calendar date markers**. The Help article shows each symbol beside its meaning. Back returns to Help, then to Settings. **About Use or Lose** shows the version and project website. [Settings screen details](../03-reports-data/03-03-data-and-settings-screens.md) · [Date markers Help mockup](../../artwork/mockups/settings-calendar-markers-help.png)
+To look up a date symbol, tap **Calendar → Menu → Settings → Help and about → Calendar date markers**. The Help article shows each symbol beside its meaning. Back returns to Help, then to Settings, then to Calendar. **About Use or Lose** shows the version and project website. [Settings screen details](../03-reports-data/03-03-data-and-settings-screens.md) · [Date markers Help mockup](../../artwork/mockups/settings-calendar-markers-help.png)
 
 ## Navigation behavior for review
 
-- Keep the bottom bar on the three main screens. Detail screens show Back and preserve their opener. Back closes a dropdown or picker first, then returns one level. At Reports or Settings home, Back returns to Calendar. At Calendar home, Back uses Android’s normal root behavior.
+- Keep the bottom bar on Calendar and Reports. Settings opens from the Calendar hamburger (**Menu → Settings**), and on Settings and its sub-screens the **Calendar** tab stays highlighted as the parent destination. Detail screens show Back and preserve their opener. Back closes a dropdown or picker first, then returns one level. At Reports or Settings, Back returns to Calendar. At Calendar home, Back uses Android’s normal root behavior.
 - Preserve Calendar month, confirmed balance date and scroll position when visiting Reports or Settings. Keep the Reports leave year and list position when returning to its home. Restore report filters, selected values, and scroll on Back from charts or supporting entries. Tapping a bottom tab opens its home.
-- Show only working destinations in interim builds. In release QA, start on Calendar and verify all dropdown commands, all seven Reports rows, and all five Settings rows. Include the Help path, focus return, large text without clipping, state retention, and exact visible and spoken labels. [Navigation acceptance](../../verification/acceptance-tests.md#calendar-acceptance-cases)
+- Show only working destinations in interim builds. In release QA, start on Calendar and verify all four dropdown commands (Today, Transactions, Force Balance, Settings), all seven Reports rows, and all five Settings rows. Include the Help path, focus return, large text without clipping, state retention, and exact visible and spoken labels. [Navigation acceptance](../../verification/acceptance-tests.md#calendar-acceptance-cases)
