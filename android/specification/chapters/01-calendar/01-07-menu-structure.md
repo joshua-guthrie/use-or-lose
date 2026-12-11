@@ -51,7 +51,7 @@ For a plotted report, tap its chart to open the full-screen view. Back returns t
 
 | Tap after **Calendar → Settings** | What opens |
 | --- | --- |
-| **Calendar preferences** | Week start, displayed payday offset, automatic accrual visibility, and Calendar marker switches in one form. |
+| **Calendar preferences** | Week start, displayed payday offset, automatic accrual visibility, Calendar marker switches, and the **Calendar summary categories** card order. |
 | **Accounting and leave years** | **Leave years**, **Accounting settings**, **Leave-year maintenance**, **Expiring leave**, **Paid parental leave**, and **FMLA tracking**. |
 | **Holidays and reminders** | **Holidays** for the local holiday list and offline regeneration, and **Expiration reminders** for reminder thresholds. |
 | **Data and backups** | **Share backup**, **Share leave year**, **Restore backup**, and **Check data**, in that order. Check data links to carryover review and specific recovery or repair when applicable. |
@@ -60,6 +60,8 @@ For a plotted report, tap its chart to open the full-screen view. Back returns t
 ![Expanded Settings sections showing the Accounting and leave years and Holidays and reminders lists](../../artwork/mockups/settings-navigation.png)
 
 **Leave years** opens the year chooser and setup. Choosing an existing year explicitly goes to Calendar in that year and keeps the balance cutoff. **Accounting settings** opens the work tour, increment, accrual defaults and rules. **Leave-year maintenance** has **Correct starting balance**, **Force Balance**, **Change accrual**, and **Annual use or lose**. **Expiring leave** links to lot details and approved extensions.
+
+**Calendar summary categories** opens a drag-to-reorder list of all 19 categories in the saved order. The first four are the Calendar card's slots, left to right; a highlight marks them and a muted caption below the fourth row reads "Not shown on the card — these still appear in Balances & date" (no divider line). Reorder by dragging a row's handle or with the TalkBack **Move up** / **Move down** actions; each change saves immediately. [Calendar summary categories](../03-reports-data/03-03-data-and-settings-screens.md#calendar-summary-categories)
 
 **Settings → Data → Share leave year** opens a separate picker for one JSON attachment. Cancel, Back, or return from Android Share restores the Data caller and focus on **Share leave year**. Calendar toolbar Share still shares the displayed month’s PDF. [Share leave year screens](../03-reports-data/03-03-data-and-settings-screens.md#share-leave-year)
 
