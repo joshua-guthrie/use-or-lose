@@ -94,6 +94,7 @@ private fun HeatmapTable(result: JSONObject) {
             listOf("Dated cells", "${rows.length()} (${active} with activity)"),
             listOf("Maximum cell", BalancePresentation.formatHours(result.getDouble("maximum")) + " h"),
         ),
+        labelSizedToContent = true,
         rowTestTags = listOf("heatmap_cell_count", "heatmap_maximum"),
     )
 }

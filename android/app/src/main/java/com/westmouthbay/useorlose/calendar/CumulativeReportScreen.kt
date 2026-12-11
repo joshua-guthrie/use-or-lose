@@ -113,6 +113,7 @@ private fun CumulativeTable(result: JSONObject) {
                 "${last.getString("date")} \u00b7 ${BalancePresentation.formatHours(last.getDouble("hours"))} h",
             ),
         ),
+        labelSizedToContent = true,
         rowTestTags = listOf("cumulative_total", "cumulative_count", "cumulative_range", "cumulative_final"),
     )
 }

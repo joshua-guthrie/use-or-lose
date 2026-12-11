@@ -138,10 +138,16 @@ private fun SeasonalityTable(result: JSONObject) {
             }
         }
     }
+    // Month and Weekday have one label column plus the three hour columns and
+    // fit the card at the reference size (issue #82); Pay period adds the
+    // start/end date columns and scrolls horizontally with a visible bar.
+    val tooWide = columns.length() > 4
     ReportTable(
         headers = headers,
         rows = dataRows,
-        horizontalScroll = true,
+        horizontalScroll = tooWide,
+        labelColumnCount = keys.count { it !in SEASONALITY_HOUR_KEYS },
+        labelColumnWidth = 80.dp,
         rowTestTags = (0 until rows.length()).map { "seasonality_row_$it" },
     )
 }

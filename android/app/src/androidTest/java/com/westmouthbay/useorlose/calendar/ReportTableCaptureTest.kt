@@ -1,9 +1,14 @@
 package com.westmouthbay.useorlose.calendar
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import org.junit.Test
 
 /**
@@ -64,5 +69,40 @@ class ReportTableCaptureTest : CalendarUiTestBase() {
         openReports()
         openAndWait("reports_cumulative")
         capture("reports-cumulative")
+    }
+
+    @Test
+    fun captureSeasonalityScrolledTableChartStaysFixed() {
+        openReports()
+        openAndWait("reports_seasonality")
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithTag("seasonality_row_0").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Scroll the table sub-panel up (down the rows); the chart above it
+        // must stay put, so it remains displayed afterward.
+        composeRule.onNodeWithTag("seasonality_row_0").performTouchInput {
+            swipeUp()
+            swipeUp()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("report_png").assertIsDisplayed()
+        capture("reports-seasonality-scrolled")
+    }
+
+    @Test
+    fun captureSeasonalityPayPeriodLastColumn() {
+        openReports()
+        openAndWait("reports_seasonality")
+        // Switch to Pay period grouping: six columns, the table scrolls
+        // horizontally and shows a scrollbar.
+        composeRule.onNodeWithTag("seasonality_grouping").performClick()
+        composeRule.onNodeWithText("Pay period").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Start Date").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Reveal the last column so the capture shows the scrolled edge.
+        composeRule.onNodeWithText("Full Leave Year").performScrollTo()
+        composeRule.waitForIdle()
+        capture("reports-seasonality-pay-period-scrolled")
     }
 }
