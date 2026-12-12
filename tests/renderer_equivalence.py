@@ -175,6 +175,24 @@ def test_calendar_pdf_renders_trailing_january_under_the_calendar_year():
     assert b"January 2026" not in pdf
 
 
+def test_pay_period_artifacts_state_the_covered_leave_types():
+    """Issue #105: the header line lists the shown types, derived from the
+    filter, identically in the PNG and the PDF."""
+    files = _calendar()
+    result = build_report(files, ReportRequest(family="pay_period", year=2026), local_date="2026-01-16")
+    payload = result_payload(result, profile="pay-period-2200")
+    from useorlose.render import render_pay_period_pdf
+
+    pdf = render_pay_period_pdf(payload)
+    assert b"Leave types shown: Annual, Sick" in pdf
+    # Always-zero types stay out of the header and the sheet.
+    assert b"Religious Comp" not in pdf
+    assert b"Travel Comp" not in pdf
+
+    png = render_png(payload)
+    assert png.startswith(b"\x89PNG")
+
+
 def test_month_png_dimensions():
     files = _calendar()
     result = build_report(

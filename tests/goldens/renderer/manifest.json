@@ -411,7 +411,7 @@
       "assets_version": "1",
       "dimensions": [
         2200,
-        712
+        736
       ],
       "family": "pay_period",
       "id": "pay_period",
@@ -421,8 +421,8 @@
         "local_date": "2026-01-16",
         "year": 2026
       },
-      "sha256": "5cdbe5e50b70a4577b42fc2b6bd4e3a8539ed66320aef57ef1587d057521609e",
-      "size": 1567322,
+      "sha256": "0405839e48f1975d1c0a7c4331ec6866a85d51c55455ba76403a56ecd282bdf9",
+      "size": 1620151,
       "typed_result_sha256": "89e295666220e5a6f656e749d4b18ca4e9055250f33707931dce43d471df1e20"
     },
     {
