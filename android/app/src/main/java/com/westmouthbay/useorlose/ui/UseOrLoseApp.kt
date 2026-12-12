@@ -7,6 +7,11 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.LocalActivity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -59,6 +64,7 @@ import kotlinx.coroutines.withContext
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.calendar.BalanceDatePicker
 import com.westmouthbay.useorlose.calendar.BalanceScreen
+import com.westmouthbay.useorlose.calendar.CalendarUiState
 import com.westmouthbay.useorlose.calendar.CalendarViewModel
 import com.westmouthbay.useorlose.calendar.DayEditScreen
 import com.westmouthbay.useorlose.calendar.HistoryOrigin
@@ -118,13 +124,23 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * The app root: the bottom bar with the Calendar and Reports destinations
+ * The app root: the brief issue #103 launch splash (when [showSplash] is
+ * set), the bottom bar with the Calendar and Reports destinations
  * (Settings moved into the Calendar hamburger, issue #80), the navigation
  * host, and the activity-scoped Calendar ViewModel that owns state across
  * rotation and route return.
+ *
+ * The splash is app content over the first frame of a fresh launch, not a
+ * second blocking load step: startup work starts immediately (the
+ * [CalendarViewModel.onLaunch] effect above the splash gate) and the
+ * existing startup destination reveals when the splash goes away. Only the
+ * splash composes while it occupies the screen, so touches and screen
+ * readers reach it alone; the exit fade reveals the themed surface beneath.
+ * MainActivity passes [showSplash] = true; the UI test harness keeps the
+ * default false so existing suites launch straight into the app.
  */
 @Composable
-fun UseOrLoseApp(dependencies: AppDependencies) {
+fun UseOrLoseApp(dependencies: AppDependencies, showSplash: Boolean = false) {
     val activity = checkNotNull(LocalActivity.current) as ComponentActivity
     val calendarViewModel: CalendarViewModel = viewModel(
         viewModelStoreOwner = activity,
@@ -133,6 +149,52 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     val calendarState by calendarViewModel.state.collectAsState()
     LaunchedEffect(calendarViewModel) { calendarViewModel.onLaunch() }
 
+    if (showSplash) {
+        val splashViewModel: SplashViewModel = viewModel(viewModelStoreOwner = activity)
+        val splashVisible by splashViewModel.visible.collectAsState()
+        // Seeded from the ViewModel so a rotation after dismissal does not
+        // replay the splash or its fade.
+        val splashTransition = remember {
+            MutableTransitionState(initialState = splashViewModel.visible.value)
+        }
+        LaunchedEffect(splashVisible) { splashTransition.targetState = splashVisible }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface),
+        ) {
+            AnimatedVisibility(
+                visibleState = splashTransition,
+                enter = EnterTransition.None,
+                exit = fadeOut(animationSpec = tween(durationMillis = SPLASH_EXIT_FADE_MILLIS)),
+            ) {
+                SplashScreen(
+                    viewModel = splashViewModel,
+                    onWebsiteLaunch = { openWebsite(activity) },
+                )
+            }
+        }
+        if (splashTransition.currentState || splashTransition.targetState) {
+            return
+        }
+    }
+
+    AppContent(activity, dependencies, calendarViewModel, calendarState)
+}
+
+/**
+ * The app content proper: store opening and recovery, the one-time restore
+ * acknowledgment, the bottom bar and the navigation host. This composes
+ * behind or after the launch splash; the startup effects above start the
+ * store work immediately regardless.
+ */
+@Composable
+private fun AppContent(
+    activity: ComponentActivity,
+    dependencies: AppDependencies,
+    calendarViewModel: CalendarViewModel,
+    calendarState: CalendarUiState,
+) {
     val recovery = calendarState.recovery
     if (calendarState.storeOpening || recovery != null) {
         var helpOpen by rememberSaveable { mutableStateOf(false) }
@@ -939,6 +1001,19 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
             }
         }
     }
+}
+
+/**
+ * Opens the issue #103 splash website link in the default browser.
+ * Returns true when an activity accepted the intent; the splash then
+ * dismisses so the return from the browser skips it.
+ */
+private fun openWebsite(activity: ComponentActivity): Boolean {
+    val intent = android.content.Intent(
+        android.content.Intent.ACTION_VIEW,
+        android.net.Uri.parse(SPLASH_WEBSITE_URL),
+    )
+    return runCatching { activity.startActivity(intent) }.isSuccess
 }
 
 private fun readRestoreArchive(context: Context, uri: Uri): RestoreArchive {
