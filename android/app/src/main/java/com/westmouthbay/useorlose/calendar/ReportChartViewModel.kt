@@ -283,6 +283,10 @@ class ReportChartViewModel(
      * Keys with no typed-result identity are ignored (the screen only
      * forwards keys from the returned [HitRegion] list). A selection change
      * mid-resolve discards the stale response.
+     *
+     * Issue #101: the chart tap layer that called this was replaced by the
+     * full-screen pinch-zoom viewer, so no report surface reaches it today.
+     * The resolver stays (JVM-tested) for any future data surface.
      */
     fun onRegionTapped(key: String) {
         val state = _state.value

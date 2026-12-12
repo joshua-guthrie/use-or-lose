@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -36,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,8 +61,9 @@ import java.time.LocalDate
 /**
  * The landscape pay-period report (issue #83): the shared renderer's Excel-style
  * sheet, one row per pay period for the whole selected year. The screen requests
- * landscape while it is open (the owner's landscape-only rule) and shares the
- * sheet as PNG or PDF.
+ * landscape while it is open (the owner's landscape-only rule), shares the
+ * sheet as PNG or PDF, and (issue #101) opens the sheet in the full-screen
+ * pinch-zoom viewer on touch.
  */
 @Composable
 fun PayPeriodReportScreen(
@@ -71,6 +74,15 @@ fun PayPeriodReportScreen(
 ) {
     val state by viewModel.state.collectAsState()
     var shareMenu by remember { mutableStateOf(false) }
+
+    // Issue #101: touching the sheet opens the full-screen pinch-zoom
+    // viewer; rememberSaveable keeps it open across rotation (the viewer
+    // re-fits the new screen itself).
+    var zoomOpen by rememberSaveable { mutableStateOf(false) }
+    val sheetBytes = state.pngBytes
+    if (zoomOpen && sheetBytes != null) {
+        ChartZoomViewer(bytes = sheetBytes, onDismiss = { zoomOpen = false })
+    }
 
     // Landscape-only (issue #83): request landscape for the lifetime of this
     // route and restore the prior orientation when it closes.
@@ -166,7 +178,7 @@ fun PayPeriodReportScreen(
                     )
                 }
             } else {
-                PayPeriodPng(bytes)
+                PayPeriodPng(bytes, onZoom = { zoomOpen = true })
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -174,7 +186,7 @@ fun PayPeriodReportScreen(
 }
 
 @Composable
-private fun PayPeriodPng(bytes: ByteArray) {
+private fun PayPeriodPng(bytes: ByteArray, onZoom: () -> Unit) {
     val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
     if (bitmap != null) {
         var scale by remember { mutableFloatStateOf(PayPeriodZoom.MIN_SCALE) }
@@ -199,45 +211,12 @@ private fun PayPeriodPng(bytes: ByteArray) {
                         onOffsetChange = { offset = it },
                         bitmap = bitmap,
                     )
+                    // Issue #101: a plain tap (not consumed by the pinch
+                    // gesture) opens the full-screen zoom viewer.
+                    .clickable(onClick = onZoom)
                     .testTag("pay_period_png"),
                 contentScale = ContentScale.FillWidth,
             )
         }
-    }
-}
-
-/**
- * Issue #105: pinch-zoom on the pay-period table. Two-finger gestures zoom
- * and pan; once zoomed, a one-finger drag pans. At fit-to-screen the
- * one-finger drag is left to the page's vertical scroll, and Back is
- * untouched (the top bar is outside this modifier).
- */
-private fun Modifier.payPeriodPinchZoom(
-    scaleState: () -> Float,
-    onScaleChange: (Float) -> Unit,
-    offsetState: () -> Offset,
-    onOffsetChange: (Offset) -> Unit,
-    bitmap: android.graphics.Bitmap,
-): Modifier = pointerInput(bitmap) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false)
-        do {
-            val event = awaitPointerEvent()
-            val pressed = event.changes.count { it.pressed }
-            val zoomChange = event.calculateZoom()
-            val panChange = event.calculatePan()
-            val zoomed = scaleState() > PayPeriodZoom.MIN_SCALE || pressed >= 2
-            if (zoomed && (zoomChange != 1f || panChange != Offset.Zero)) {
-                event.changes.forEach { if (it.positionChanged()) it.consume() }
-                val viewport = size.toSize()
-                val content = Size(
-                    viewport.width,
-                    viewport.width * bitmap.height / bitmap.width.toFloat(),
-                )
-                val nextScale = PayPeriodZoom.clampedScale(scaleState(), zoomChange)
-                onScaleChange(nextScale)
-                onOffsetChange(PayPeriodZoom.clampedOffset(offsetState() + panChange, nextScale, viewport, content))
-            }
-        } while (event.changes.any { it.pressed })
     }
 }
