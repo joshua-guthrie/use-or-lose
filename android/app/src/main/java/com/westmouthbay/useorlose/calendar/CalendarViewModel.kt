@@ -803,9 +803,9 @@ class CalendarViewModel(
                         .put("local_date", today.toString()),
                 )
                 val cache = com.westmouthbay.useorlose.share.ReportShareCache(application)
-                val file = cache.write(artifact.bytes, "pdf")
                 val visibleName = artifact.name
                     ?: "use-or-lose-${month.year}-${month.monthValue.toString().padStart(2, '0')}.pdf"
+                val file = cache.write(artifact.bytes, "pdf", visibleName)
                 com.westmouthbay.useorlose.share.shareChooser(
                     application,
                     com.westmouthbay.useorlose.share.reportShareIntent(application, file, visibleName, "application/pdf"),
