@@ -298,11 +298,20 @@ private fun EditDayForm(
     }
     state.entryDetails.forEach { detail ->
         Text(
-            text = detail,
+            text = "${detail.hours} h \u00b7 ${detail.status}",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 2.dp),
         )
+        // Issue #100: the stored comment shows under the entry, smaller.
+        if (detail.description.isNotBlank()) {
+            Text(
+                text = entryCommentText(detail.description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp, bottom = 2.dp),
+            )
+        }
     }
     state.untouchedRows.forEach { row -> UntouchedActivityRow(row) }
     if (selected != null) {
@@ -332,6 +341,15 @@ private fun UntouchedActivityRow(row: DayEditorRow) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(vertical = 4.dp),
     )
+    // Issue #100: the stored comment shows under the instance, smaller.
+    if (row.description.isNotBlank()) {
+        Text(
+            text = entryCommentText(row.description),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp, bottom = 2.dp),
+        )
+    }
 }
 
 @Composable

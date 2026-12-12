@@ -191,9 +191,9 @@ class DayEditViewModel(
         val state = _state.value
         val category = state.selectedCategory ?: return
         val direction = state.selectedDirection ?: return
-        val names = state.dayRows.filter { it.editable && it.category == category && it.direction == direction }
-            .map { "${it.hours} h \u00b7 ${it.status}" }
-        _state.update { it.copy(entryDetails = names) }
+        val details = state.dayRows.filter { it.editable && it.category == category && it.direction == direction }
+            .map { EntryDetail(hours = it.hours, status = it.status, description = it.description) }
+        _state.update { it.copy(entryDetails = details) }
     }
 
     /** The editable ordinary groups on one date, from the stored ledger. */

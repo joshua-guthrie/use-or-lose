@@ -157,6 +157,8 @@ data class DayEditorRow(
     val status: String,
     val effective: Boolean,
     val editable: Boolean,
+    /** The stored comment/description (issue #100); empty when none. */
+    val description: String = "",
 )
 
 data class DayEditorOptions(
@@ -200,6 +202,7 @@ class EditingBridge(
                         status = row.getString("status"),
                         effective = row.getBoolean("effective"),
                         editable = row.getBoolean("editable"),
+                        description = row.optString("description", ""),
                     )
                 },
             )
