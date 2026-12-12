@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,8 +49,9 @@ import java.time.LocalDate
 /**
  * The landscape pay-period report (issue #83): the shared renderer's Excel-style
  * sheet, one row per pay period for the whole selected year. The screen requests
- * landscape while it is open (the owner's landscape-only rule) and shares the
- * sheet as PNG or PDF.
+ * landscape while it is open (the owner's landscape-only rule), shares the
+ * sheet as PNG or PDF, and (issue #101) opens the sheet in the full-screen
+ * pinch-zoom viewer on touch.
  */
 @Composable
 fun PayPeriodReportScreen(
@@ -59,6 +62,15 @@ fun PayPeriodReportScreen(
 ) {
     val state by viewModel.state.collectAsState()
     var shareMenu by remember { mutableStateOf(false) }
+
+    // Issue #101: touching the sheet opens the full-screen pinch-zoom
+    // viewer; rememberSaveable keeps it open across rotation (the viewer
+    // re-fits the new screen itself).
+    var zoomOpen by rememberSaveable { mutableStateOf(false) }
+    val sheetBytes = state.pngBytes
+    if (zoomOpen && sheetBytes != null) {
+        ChartZoomViewer(bytes = sheetBytes, onDismiss = { zoomOpen = false })
+    }
 
     // Landscape-only (issue #83): request landscape for the lifetime of this
     // route and restore the prior orientation when it closes.
@@ -154,7 +166,7 @@ fun PayPeriodReportScreen(
                     )
                 }
             } else {
-                PayPeriodPng(bytes)
+                PayPeriodPng(bytes, onZoom = { zoomOpen = true })
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -162,7 +174,7 @@ fun PayPeriodReportScreen(
 }
 
 @Composable
-private fun PayPeriodPng(bytes: ByteArray) {
+private fun PayPeriodPng(bytes: ByteArray, onZoom: () -> Unit) {
     val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
     if (bitmap != null) {
         Image(
@@ -171,6 +183,7 @@ private fun PayPeriodPng(bytes: ByteArray) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp)
+                .clickable(onClick = onZoom)
                 .testTag("pay_period_png"),
             contentScale = ContentScale.FillWidth,
         )
