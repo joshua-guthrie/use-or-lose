@@ -241,6 +241,9 @@ interface MaintenanceRead {
         reason: String,
         store: StoreFiles,
     ): MaintenanceResult
+
+    /** Download the official OPM federal holidays into the holiday cache (I102). */
+    suspend fun downloadHolidays(snapshot: StorageSnapshot): MaintenanceResult
 }
 
 /**
@@ -642,5 +645,11 @@ class MaintenanceBridge(
             .put("hours", hours)
             .put("reason", reason)
             .put("files", store.toJson()),
+    )
+
+    override suspend fun downloadHolidays(snapshot: StorageSnapshot): MaintenanceResult = invoke(
+        JSONObject()
+            .put("operation", "download_holidays")
+            .put("files", StoreFiles(snapshot.files).toJson()),
     )
 }

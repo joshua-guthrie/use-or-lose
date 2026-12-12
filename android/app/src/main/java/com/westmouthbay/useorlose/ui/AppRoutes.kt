@@ -35,6 +35,7 @@ object AppRoutes {
     const val DATA_CHECK = "settings/data-check"
     const val HELP = "settings/help"
     const val REPAIR = "settings/repair"
+    const val DOWNLOAD_HOLIDAYS = "settings/download-holidays"
     const val SHARE_LEAVE_YEAR = "settings/share-leave-year"
     const val SUMMARY_CATEGORIES = "settings/summary-categories"
     const val DAY_EDIT = "day_edit/{date}"
