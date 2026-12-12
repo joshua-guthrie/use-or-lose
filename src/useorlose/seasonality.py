@@ -207,11 +207,7 @@ def seasonality_series(
                 "source_transaction_id": str(row.get("id", "")),
                 "source_leave_year": row.get("source_leave_year", year),
                 "derived": derived,
-                "timing": "Recorded Through Cutoff"
-                if day <= cutoff
-                else "Future Dated"
-                if activity == "earned"
-                else "Future Scheduled",
+                "timing": "Thru Today" if day <= cutoff else "Future Dated" if activity == "earned" else "Future",
                 "source": "derived-ppl-fmla" if derived else row.get("source", ""),
                 "description": f"FMLA consumption from PPL {row.get('id', '')}: {row.get('description', '')}"
                 if derived
@@ -309,9 +305,9 @@ def seasonality_series(
             {**labels, "through_today": through, "future_scheduled": future, "full_leave_year": through + future}
         )
         bucket_transactions.append(matches)
-    future_label = "Future Dated" if activity == "earned" else "Future Scheduled"
+    future_label = "Future Dated" if activity == "earned" else "Future"
     columns += [
-        ("through_today", "Recorded Through Cutoff"),
+        ("through_today", "Thru Today"),
         ("future_scheduled", future_label),
         ("full_leave_year", "Full Leave Year"),
     ]
@@ -330,7 +326,7 @@ def seasonality_series(
         "weekday": "weekday (Monday through Sunday)",
         "pay_period": "actual pay-period dates",
     }[grouping]
-    description = f"Recorded and scheduled {measure} grouped by {group_text}. Recorded Through Cutoff includes effective dated entries, including unresolved planned/requested leave; it does not confirm attendance. {future_label} includes dates after {cutoff.isoformat()}."
+    description = f"Recorded and scheduled {measure} grouped by {group_text}. Thru Today includes effective dated entries, including unresolved planned/requested leave; it does not confirm attendance. {future_label} includes dates after {cutoff.isoformat()}."
     if activity == "earned":
         description += " Genuine new credits only; openings, carryover copies and balance adjustments are excluded."
     if not selected and not warnings:
@@ -350,7 +346,7 @@ def seasonality_series(
         "description": description,
         "columns": columns,
         "label_key": label_key,
-        "series": [("through_today", "Recorded Through Cutoff"), ("future_scheduled", future_label)],
+        "series": [("through_today", "Thru Today"), ("future_scheduled", future_label)],
         "rows": rows,
         "transactions": selected,
         "bucket_transactions": bucket_transactions,

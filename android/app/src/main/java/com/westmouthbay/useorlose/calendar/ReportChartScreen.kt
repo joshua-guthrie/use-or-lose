@@ -51,6 +51,21 @@ import org.json.JSONObject
  * contributor entries - it opens the full-screen pinch-zoom viewer
  * ([ChartZoomViewer]) instead. The Row 8 entries machinery stays in
  * [ReportChartViewModel] (still JVM-tested) but no chart tap reaches it.
+ *
+ * Issue #108: the heatmap family now sends view=monthly as its one request,
+ * so [ReportChartUiState.pngBytes] IS the monthly grid and the shell shows a
+ * single chart for it (an empty [table] slot). The old #85 second-PNG
+ * (`monthlyPngBytes`) slot and its zoom target are removed.
+ *
+ * Issue #108 (layout): the heatmap's monthly grid is a tall portrait graphic
+ * that does not fit in the fixed chart slot beside the report screen's
+ * chrome (top bar + chips + the bottom tab bar), where FillWidth would
+ * center-crop its title and legend. The heatmap therefore passes
+ * [chartScrollable] = true so the graphic renders inside the scrollable
+ * panel at its natural size; every other family keeps the fixed chart.
+ *
+ * Issue #109: [onZoomRequest] starts the hi-res render when the chart is
+ * tapped; the viewer shows the loading state until the hi-res bytes land.
  */
 @Composable
 fun ReportChartScreen(
@@ -61,6 +76,8 @@ fun ReportChartScreen(
     onShareIntentLaunched: () -> Unit = {},
     selector: @Composable ColumnScope.() -> Unit,
     table: @Composable ColumnScope.(JSONObject) -> Unit,
+    chartScrollable: Boolean = false,
+    onZoomRequest: (() -> Unit)? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val shareIntent = state.shareIntent
@@ -70,17 +87,23 @@ fun ReportChartScreen(
             onShareIntentLaunched()
         }
     }
-    // Issue #101: the zoom target ("chart" = the shared-renderer PNG,
-    // "monthly" = the heatmap's 3x4 grid). rememberSaveable keeps the
+    // Issue #101: the zoom target is the shared-renderer PNG (for the
+    // heatmap that PNG is the monthly grid). rememberSaveable keeps the
     // viewer open across rotation, where it re-fits the new screen.
-    var zoomTarget by rememberSaveable { mutableStateOf<String?>(null) }
-    val zoomBytes = when (zoomTarget) {
-        "chart" -> state.pngBytes
-        "monthly" -> state.monthlyPngBytes
-        else -> null
+    // Issue #109: the tap also starts the hi-res render; the viewer shows
+    // the loading state until the hi-res bytes land.
+    var zoomOpen by rememberSaveable { mutableStateOf(false) }
+    val openZoom: () -> Unit = {
+        onZoomRequest?.invoke()
+        zoomOpen = true
     }
-    if (zoomBytes != null) {
-        ChartZoomViewer(bytes = zoomBytes, onDismiss = { zoomTarget = null })
+    if (zoomOpen) {
+        ChartZoomViewer(
+            bytes = state.zoomBytes,
+            loading = state.zoomLoading,
+            failed = state.zoomError && !state.zoomLoading,
+            onDismiss = { zoomOpen = false },
+        )
     }
     Column(modifier = Modifier.fillMaxSize()) {
         Row {
@@ -155,16 +178,18 @@ fun ReportChartScreen(
                 Spacer(Modifier.height(24.dp))
             }
         } else {
-            state.pngBytes?.let { bytes ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                ) {
-                    ReportPng(
-                        bytes = bytes,
-                        onZoom = { zoomTarget = "chart" },
-                    )
+            if (!chartScrollable) {
+                state.pngBytes?.let { bytes ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                    ) {
+                        ReportPng(
+                            bytes = bytes,
+                            onZoom = openZoom,
+                        )
+                    }
                 }
             }
             Column(
@@ -174,11 +199,15 @@ fun ReportChartScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
             ) {
-                // Issue #85: the heatmap also renders the 3x4 monthly-calendar
-                // grid below the year strip, with a small visual separation.
-                state.monthlyPngBytes?.let { bytes ->
-                    Spacer(Modifier.height(8.dp))
-                    MonthlyHeatmapPng(bytes = bytes, onZoom = { zoomTarget = "monthly" })
+                // Issue #108: the heatmap's tall monthly grid renders here in
+                // the scrollable panel so nothing is cropped.
+                if (chartScrollable) {
+                    state.pngBytes?.let { bytes ->
+                        ReportPng(
+                            bytes = bytes,
+                            onZoom = openZoom,
+                        )
+                    }
                 }
                 table(envelope.result)
                 Spacer(Modifier.height(24.dp))
@@ -214,28 +243,6 @@ fun ReportPng(
                 contentScale = ContentScale.FillWidth,
             )
         }
-    }
-}
-
-/**
- * Decode and display the issue #85 monthly-calendar grid PNG. Issue #101:
- * a tap opens the full-screen zoom viewer (the grid carries no Row 8
- * regions).
- */
-@Composable
-fun MonthlyHeatmapPng(bytes: ByteArray, onZoom: () -> Unit) {
-    val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap.asImageBitmap(),
-            contentDescription = null,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp)
-                .clickable(onClick = onZoom)
-                .testTag("report_monthly_png"),
-            contentScale = ContentScale.FillWidth,
-        )
     }
 }
 

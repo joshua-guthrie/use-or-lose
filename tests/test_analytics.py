@@ -206,7 +206,7 @@ def test_seasonality_canonical_statuses_and_recorded_framing(status, void, expec
         cutoff=date(2026, 6, 1),
     )
     assert result["total_hours"] == expected
-    assert result["columns"][1][1] == "Recorded Through Cutoff"
+    assert result["columns"][1][1] == "Thru Today"
     assert "does not confirm attendance" in result["description"]
 
 

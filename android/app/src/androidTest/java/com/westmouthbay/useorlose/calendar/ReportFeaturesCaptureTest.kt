@@ -8,12 +8,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Device evidence for issue #83 (pay-period report) and issue #85 (monthly
- * heatmap). Each test renders from the pinned fixture and frozen clock and
- * saves a PNG under `qa/I46-83-85/` for `adb pull`.
+ * Device evidence for issue #83 (pay-period report) and issue #108 (the
+ * heatmap's single monthly graphic). Each test renders from the pinned
+ * fixture and frozen clock and saves a PNG under `qa/I46-83-85/` for
+ * `adb pull`.
  */
 class ReportFeaturesCaptureTest : CalendarUiTestBase() {
 
@@ -105,11 +107,14 @@ class ReportFeaturesCaptureTest : CalendarUiTestBase() {
     }
 
     @Test
-    fun heatmapShowsYearStripAndMonthlyGrid() {
-        // The pay-period test locks the device to landscape; the heatmap is a
-        // portrait screen (year strip + tall monthly grid), so reset to the
-        // natural orientation first so the whole grid fits instead of being
-        // stretched off the bottom of a landscape pane.
+    fun heatmapShowsOnlyTheMonthlyGrid() {
+        // Issue #108: the heatmap report shows a single chart, the monthly
+        // 3x4 grid (the #85 design). The old year strip, the summary table,
+        // the caption and the Year/Month toggle are all gone. The pay-period
+        // test locks the device to landscape; the heatmap is a portrait
+        // screen (tall monthly grid), so reset to the natural orientation
+        // first so the whole grid fits instead of being stretched off the
+        // bottom of a landscape pane.
         androidx.test.uiautomator.UiDevice
             .getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())
             .setOrientationNatural()
@@ -118,21 +123,40 @@ class ReportFeaturesCaptureTest : CalendarUiTestBase() {
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("report_png").fetchSemanticsNodes().isNotEmpty()
         }
-        // The monthly 3x4 grid renders below the year strip (issue #85).
+        // The single chart is displayed (non-zero bounds, not just node
+        // existence) and it is the only graphic on the screen.
+        composeRule.onNodeWithTag("report_png").assertIsDisplayed()
+        composeRule.onNodeWithTag("report_share").assertIsDisplayed()
+        // No second monthly PNG slot, no summary table, no caption, no
+        // Year/Month view toggle.
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithTag("report_monthly_png").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("report_monthly_png").fetchSemanticsNodes().isEmpty()
         }
-        // The image review found the grid present but not visibly rendered:
-        // assert it actually displays (non-zero bounds) before capturing.
-        composeRule.onNodeWithTag("report_monthly_png").assertIsDisplayed()
+        assertTrue(
+            "The #85 second-PNG slot is still rendered.",
+            composeRule.onAllNodesWithTag("report_monthly_png").fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "The summary table is still rendered.",
+            composeRule.onAllNodesWithTag("heatmap_maximum").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithTag("heatmap_cell_count").fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "The Year/Month view toggle is still rendered.",
+            composeRule.onAllNodesWithTag("heatmap_view").fetchSemanticsNodes().isEmpty(),
+        )
+        // The category chip stays.
+        composeRule.onNodeWithTag("heatmap_filter").assertIsDisplayed()
         composeRule.waitForIdle()
         Thread.sleep(2_000)
         capture("heatmap-monthly")
-        // Scroll to the table that sits below the grid so the 4-swatch 0-12 h
-        // legend at the grid's bottom is in the viewport, then capture it.
-        composeRule.onNodeWithTag("heatmap_maximum").performScrollTo().assertIsDisplayed()
+        // Issue #108 layout: the graphic lives in the scrollable panel, so
+        // scroll to its bottom edge to evidence the 4-swatch 0-12 h legend.
+        composeRule.onNodeWithTag("report_png").performTouchInput {
+            repeat(10) { swipeUp() }
+        }
         composeRule.waitForIdle()
-        Thread.sleep(1_000)
+        Thread.sleep(1_500)
         capture("heatmap-monthly-legend")
     }
 }

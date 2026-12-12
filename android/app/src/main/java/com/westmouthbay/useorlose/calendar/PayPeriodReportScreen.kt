@@ -77,11 +77,16 @@ fun PayPeriodReportScreen(
 
     // Issue #101: touching the sheet opens the full-screen pinch-zoom
     // viewer; rememberSaveable keeps it open across rotation (the viewer
-    // re-fits the new screen itself).
+    // re-fits the new screen itself). Issue #109: the tap also starts the
+    // hi-res render; the viewer shows the loading state until it lands.
     var zoomOpen by rememberSaveable { mutableStateOf(false) }
-    val sheetBytes = state.pngBytes
-    if (zoomOpen && sheetBytes != null) {
-        ChartZoomViewer(bytes = sheetBytes, onDismiss = { zoomOpen = false })
+    if (zoomOpen) {
+        ChartZoomViewer(
+            bytes = state.zoomBytes,
+            loading = state.zoomLoading,
+            failed = state.zoomError && !state.zoomLoading,
+            onDismiss = { zoomOpen = false },
+        )
     }
 
     // Landscape-only (issue #83): request landscape for the lifetime of this
@@ -178,7 +183,7 @@ fun PayPeriodReportScreen(
                     )
                 }
             } else {
-                PayPeriodPng(bytes, onZoom = { zoomOpen = true })
+                PayPeriodPng(bytes, onZoom = { viewModel.beginZoom(); zoomOpen = true })
             }
             Spacer(Modifier.height(16.dp))
         }

@@ -62,6 +62,7 @@ fun CumulativeReportScreen(
         onBack = onBack,
         onShare = viewModel::sharePng,
         onShareIntentLaunched = viewModel::consumeShareIntent,
+        onZoomRequest = viewModel::beginZoom,
         selector = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

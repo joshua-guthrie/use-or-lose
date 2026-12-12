@@ -80,6 +80,7 @@ class ReportChartViewModelTest {
     ) : CoreRead {
         val requests = mutableListOf<JSONObject>()
         val regionPayloads = mutableListOf<JSONObject>()
+        val renderRequests = mutableListOf<JSONObject>()
         var cannedRegions: List<HitRegion> = emptyList()
         var resultJson: (JSONObject) -> JSONObject = {
             JSONObject().put("request_category", it.optString("category"))
@@ -104,8 +105,10 @@ class ReportChartViewModelTest {
             )
         }
 
-        override suspend fun renderArtifact(request: JSONObject): RenderedArtifact =
-            RenderedArtifact(byteArrayOf(1, 2, 3), "sha", 3)
+        override suspend fun renderArtifact(request: JSONObject): RenderedArtifact {
+            renderRequests += request
+            return RenderedArtifact(byteArrayOf(1, 2, 3), "sha", 3)
+        }
 
         override suspend fun renderHitRegions(request: JSONObject): RenderedHitRegions {
             regionPayloads += request
@@ -255,6 +258,128 @@ class ReportChartViewModelTest {
     }
 
     @Test
+    fun heatmapBeginFetchesOnlyTheMonthlyGrid() = runBlocking {
+        // Issue #108: the heatmap screen always sends view=monthly, and the
+        // view model fetches exactly that one result + one PNG. The old #85
+        // behavior (a second view=monthly fetch beside the view=year strip)
+        // is gone, so a single reportResult call must carry the monthly view.
+        val bridge = RecordingBridge()
+        bridge.resultJson = { it }
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+        vm.begin(
+            "heatmap", 2026,
+            JSONObject()
+                .put("family", "heatmap")
+                .put("year", 2026)
+                .put("view", "monthly")
+                .put("filter_key", "all-used")
+                .put("profile", "analytics-1610"),
+            jan16,
+        )
+        vm.awaitIdle()
+        val state = vm.state.value
+        assertFalse(state.loading)
+        assertNull(state.error)
+        assertNotNull(state.envelope)
+        assertEquals("heatmap", state.envelope?.family)
+        assertNotNull(state.pngBytes)
+        // One typed-result request only; it is the monthly grid request.
+        assertEquals(1, bridge.requests.size)
+        assertEquals("monthly", bridge.requests.single().getString("view"))
+        assertEquals("all-used", bridge.requests.single().getString("filter_key"))
+    }
+
+    @Test
+    fun beginZoomRendersTheHiResProfile() = runBlocking {
+        // Issue #109: the zoom render uses the family's 2x profile with the
+        // same envelope (same result, same renderer/assets versions).
+        val bridge = RecordingBridge()
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+        vm.begin(
+            "balance", 2026,
+            JSONObject().put("family", "balance").put("year", 2026).put("category", "annual").put("profile", "balance-1610"),
+            jan16,
+        )
+        vm.awaitIdle()
+        vm.beginZoom()
+        vm.awaitIdle()
+        val state = vm.state.value
+        assertFalse(state.zoomLoading)
+        assertFalse(state.zoomError)
+        assertNotNull(state.zoomBytes)
+        // begin() rendered once (the standard chart); beginZoom rendered the
+        // hi-res payload.
+        assertEquals(2, bridge.renderRequests.size)
+        val hiPayload = bridge.renderRequests[1].getJSONObject("payload")
+        assertEquals("balance-3220", hiPayload.getString("profile"))
+        assertEquals("balance", hiPayload.getString("family"))
+        assertEquals(state.envelope?.rendererVersion, hiPayload.getString("renderer_version"))
+        assertEquals(state.envelope?.assetsVersion, hiPayload.getString("assets_version"))
+        assertEquals(state.envelope?.result.toString(), hiPayload.getJSONObject("result").toString())
+        // The standard chart on screen is unchanged by the zoom render.
+        assertNotNull(state.pngBytes)
+    }
+
+    @Test
+    fun heatmapZoomUsesTheMonthlyHiResProfile() = runBlocking {
+        val bridge = RecordingBridge()
+        bridge.resultJson = { it }
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+        vm.begin(
+            "heatmap", 2026,
+            JSONObject()
+                .put("family", "heatmap")
+                .put("year", 2026)
+                .put("view", "monthly")
+                .put("filter_key", "all-used")
+                .put("profile", "analytics-1610"),
+            jan16,
+        )
+        vm.awaitIdle()
+        vm.beginZoom()
+        vm.awaitIdle()
+        assertNotNull(vm.state.value.zoomBytes)
+        val hiPayload = bridge.renderRequests.last().getJSONObject("payload")
+        assertEquals("heatmap-monthly-1728", hiPayload.getString("profile"))
+    }
+
+    @Test
+    fun aNewSelectionClearsTheZoomArtifact() = runBlocking {
+        val bridge = RecordingBridge()
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+        vm.begin(
+            "balance", 2026,
+            JSONObject().put("family", "balance").put("year", 2026).put("category", "annual").put("profile", "balance-1610"),
+            jan16,
+        )
+        vm.awaitIdle()
+        vm.beginZoom()
+        vm.awaitIdle()
+        assertNotNull(vm.state.value.zoomBytes)
+        // A fresh selection invalidates the old hi-res artifact.
+        vm.begin(
+            "balance", 2026,
+            JSONObject().put("family", "balance").put("year", 2026).put("category", "sick").put("profile", "balance-1610"),
+            jan16,
+        )
+        vm.awaitIdle()
+        assertNull(vm.state.value.zoomBytes)
+        assertFalse(vm.state.value.zoomLoading)
+        assertFalse(vm.state.value.zoomError)
+    }
+
+    @Test
+    fun loadYearsListsTheStoredLeaveYears() = runBlocking {
+        // Issue #108 follow-up: the heatmap year chip's options come from
+        // the store's leave_years/*.json files.
+        val bridge = RecordingBridge()
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+        vm.loadYears()
+        vm.awaitIdle()
+        assertEquals(listOf(2026), vm.state.value.years)
+    }
+
+    @Test
     fun staleResponseNeverOverwritesTheNewerSelection() = runBlocking {
         val annualGate = CompletableDeferred<Unit>()
         val bridge = RecordingBridge { category -> if (category == "annual") annualGate else null }
@@ -358,7 +483,7 @@ class ReportChartViewModelTest {
         val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
         vm.begin(
             "heatmap", 2026,
-            JSONObject().put("family", "heatmap").put("year", 2026).put("view", "year").put("profile", "analytics-1610"),
+            JSONObject().put("family", "heatmap").put("year", 2026).put("view", "monthly").put("profile", "analytics-1610"),
             jan16,
         )
         vm.awaitIdle()

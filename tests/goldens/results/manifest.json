@@ -22,13 +22,18 @@
     },
     {
       "id": "seasonality-month",
-      "sha256": "17bae22ebd04477c908c0044ed3f3b9585c927d4b94a306edf5692df47ca85bf",
-      "size": 3808
+      "sha256": "4f9338247b9a36ecd62c80215b289ce0ba90be9ded2c618abba9f908f0db2b95",
+      "size": 3716
     },
     {
       "id": "heatmap-year",
       "sha256": "fef417bd97f49bbb9eb0229b908a86e41b87e1d7c8173475cdb60fc56bb8b9e1",
       "size": 49709
+    },
+    {
+      "id": "heatmap-monthly",
+      "sha256": "e2a95df10e6bce7a44391ef108c2c7b8340b5edbb337c70e4f5d50dcd5441e41",
+      "size": 49712
     },
     {
       "id": "cumulative-annual",

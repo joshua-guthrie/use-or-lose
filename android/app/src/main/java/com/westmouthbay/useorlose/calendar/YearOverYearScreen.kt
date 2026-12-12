@@ -38,9 +38,15 @@ import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 import java.time.LocalDate
 import java.time.Month
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** The category list drives T-REP-YOY-01's seven supported categories. */
 private val YOY_CATEGORIES = YOY_COMPARISON_CATEGORIES
+
+/** Issue #110: each row shows the full date in the History screen's style. */
+private val YOY_ROW_DATE: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
 
 /**
  * The year-over-year comparison (I15, T-REP-YOY-01): pick the category and
@@ -175,11 +181,14 @@ fun YearOverYearScreen(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
+                // Issue #110: a row shows only the full date and the hours
+                // (the year appears exactly once, inside the date). The
+                // header above still identifies the comparison.
                 result.rows.forEach { row ->
                     ReportRow(
                         context,
-                        row.year.toString(),
-                        context.getString(R.string.report_yoy_row, row.year, row.date, BalancePresentation.formatHours(row.hours)),
+                        YOY_ROW_DATE.format(row.date),
+                        BalancePresentation.formatHours(row.hours) + " h",
                         testTag = "yoy_row_${row.year}",
                     )
                 }
