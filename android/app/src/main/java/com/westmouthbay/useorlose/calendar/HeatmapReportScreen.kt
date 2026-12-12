@@ -26,13 +26,14 @@ private val HEATMAP_FILTERS = listOf(
 )
 
 /**
- * 8B Calendar heatmap (`T-REP-HEAT-01`): the used-hours filter over the
- * shared heatmap result.
+ * 8B Calendar heatmap (`T-REP-HEAT-01`): the year and used-hours filter
+ * over the shared heatmap result.
  *
  * Issue #108: the report shows only the monthly-calendar grid (the #85
  * design). The old flat year strip, the summary table and the caption are
- * gone; the year comes from the Reports list selector and the category
- * chip stays here. Tapping the grid opens the #101 pinch-zoom viewer.
+ * gone; the year and category chips stay (the year chip picks the leave
+ * year the grid renders, starting from the Reports-list selection). Tapping
+ * the grid opens the #101 pinch-zoom viewer.
  */
 @Composable
 fun HeatmapReportScreen(
@@ -42,16 +43,21 @@ fun HeatmapReportScreen(
     today: LocalDate,
 ) {
     val state by viewModel.state.collectAsState()
+    var selectedYear by rememberSaveable { mutableStateOf(year) }
     var filterKey by rememberSaveable { mutableStateOf("all-used") }
 
-    LaunchedEffect(year, filterKey) {
+    LaunchedEffect(Unit) {
+        viewModel.loadYears()
+    }
+
+    LaunchedEffect(selectedYear, filterKey) {
         val request = JSONObject()
             .put("family", "heatmap")
-            .put("year", year)
+            .put("year", selectedYear)
             .put("view", "monthly")
             .put("filter_key", filterKey)
             .put("profile", "analytics-1610")
-        viewModel.begin("heatmap", year, request, today)
+        viewModel.begin("heatmap", selectedYear, request, today)
     }
 
     ReportChartScreen(
@@ -62,6 +68,17 @@ fun HeatmapReportScreen(
         onShareIntentLaunched = viewModel::consumeShareIntent,
         selector = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                SelectorDropdown(
+                    label = selectedYear.toString(),
+                    tag = "heatmap_year",
+                ) { close ->
+                    state.years.forEach { candidate ->
+                        DropdownMenuItem(
+                            text = { Text(candidate.toString()) },
+                            onClick = { close(); selectedYear = candidate },
+                        )
+                    }
+                }
                 SelectorDropdown(
                     label = HEATMAP_FILTERS.first { it.first == filterKey }.second,
                     tag = "heatmap_filter",

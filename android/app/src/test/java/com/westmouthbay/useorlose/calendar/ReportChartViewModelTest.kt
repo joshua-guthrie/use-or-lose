@@ -369,6 +369,17 @@ class ReportChartViewModelTest {
     }
 
     @Test
+    fun loadYearsListsTheStoredLeaveYears() = runBlocking {
+        // Issue #108 follow-up: the heatmap year chip's options come from
+        // the store's leave_years/*.json files.
+        val bridge = RecordingBridge()
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+        vm.loadYears()
+        vm.awaitIdle()
+        assertEquals(listOf(2026), vm.state.value.years)
+    }
+
+    @Test
     fun staleResponseNeverOverwritesTheNewerSelection() = runBlocking {
         val annualGate = CompletableDeferred<Unit>()
         val bridge = RecordingBridge { category -> if (category == "annual") annualGate else null }

@@ -48,6 +48,8 @@ data class ReportChartUiState(
     val zoomBytes: ByteArray? = null,
     val zoomLoading: Boolean = false,
     val zoomError: Boolean = false,
+    /** The available report years (heatmap year chip). */
+    val years: List<Int> = emptyList(),
 )
 
 class ReportChartViewModel(
@@ -197,6 +199,23 @@ class ReportChartViewModel(
             .put("assets_version", envelope.assetsVersion)
             .put("result", envelope.result)
         return bridge.renderArtifact(JSONObject().put("format", "png").put("payload", payload)).bytes
+    }
+
+    /**
+     * Issue #108 follow-up: the heatmap year chip lists the store's
+     * available years (the same derivation from the store's leave-year
+     * JSON files that the Reports-list selector uses).
+     */
+    fun loadYears() {
+        launchRead {
+            val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
+            val years = snapshot?.files?.keys
+                ?.filter { it.startsWith("leave_years/") && it.endsWith(".json") }
+                ?.mapNotNull { it.removePrefix("leave_years/").removeSuffix(".json").toIntOrNull() }
+                ?.sorted()
+                ?: emptyList()
+            _state.update { it.copy(years = years) }
+        }
     }
 
     /**
