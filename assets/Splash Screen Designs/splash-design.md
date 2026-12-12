@@ -24,14 +24,14 @@ Each sheet shows two candidates, each in a light and dark portrait phone frame. 
 
 | Candidate | Composition and logo treatment | Preview |
 | --- | --- | --- |
-| **01 · Centered mark** | Center the standalone Flip-Flop Friday mark in a tinted circle. Set the live title and two-line tagline underneath. Leave the rest of the background plain. | [01–02](splash-01-02.png) |
-| **02 · Left masthead** | Start the logo, title, tagline and supporting copy on a common left edge. A short blue rule and open space give the lockup a clear end without boxing it in. | [01–02](splash-01-02.png) |
-| **03 · Brand ticket** | Use the existing horizontal logo lockup on its original sand panel. The logo already includes the name; don't repeat it visually. Center the tagline outside the panel. | [03–04](splash-03-04.png) |
-| **04 · Welcome card** | Set the standalone mark, title and tagline inside one outlined, softly tinted card. Keep the metadata, link and OK outside it. | [03–04](splash-03-04.png) |
-| **05 · Two-tone cover** | Use a tinted top field, with a square logo tile just above its lower edge. Group the title and tagline just below that edge on the plain field. | [05–06](splash-05-06.png) |
-| **06 · Calendar window** | Put a decorative grid in a wide inset panel and highlight one of its cells. Layer the existing mark in a small outlined tile on the right. Place the live title and tagline below, aligned to the panel edge. | [05–06](splash-05-06.png) |
-| **07 · Title first** | Set the name large at left, with the standalone mark beside it rather than above it. Place the tagline underneath; a vertical blue rail anchors the grouping. Stack the mark above the name when the row cannot fit. | [07–08](splash-07-08.png) |
-| **08 · Calendar page** | Echo a bound calendar with a full-width upper sheet, two binder tabs and a ruled footer edge. Center the standalone mark and live text on the upper sheet. The lower sheet holds the metadata, link and OK. | [07–08](splash-07-08.png) |
+| **01 · Centered mark** | Center the standalone Flip-Flop Friday mark in a tinted circle. Set the live title and two-line tagline underneath. Leave the rest of the background plain. | ![01–02](splash-01-02.png) |
+| **02 · Left masthead** | Start the logo, title, tagline and supporting copy on a common left edge. A short blue rule and open space give the lockup a clear end without boxing it in. | ![01–02](splash-01-02.png) |
+| **03 · Brand ticket** | Use the existing horizontal logo lockup on its original sand panel. The logo already includes the name; don't repeat it visually. Center the tagline outside the panel. | ![03–04](splash-03-04.png) |
+| **04 · Welcome card** | Set the standalone mark, title and tagline inside one outlined, softly tinted card. Keep the metadata, link and OK outside it. | ![03–04](splash-03-04.png) |
+| **05 · Two-tone cover** | Use a tinted top field, with a square logo tile just above its lower edge. Group the title and tagline just below that edge on the plain field. | ![05–06](splash-05-06.png) |
+| **06 · Calendar window** | Put a decorative grid in a wide inset panel and highlight one of its cells. Layer the existing mark in a small outlined tile on the right. Place the live title and tagline below, aligned to the panel edge. | ![05–06](splash-05-06.png) |
+| **07 · Title first** | Set the name large at left, with the standalone mark beside it rather than above it. Place the tagline underneath; a vertical blue rail anchors the grouping. Stack the mark above the name when the row cannot fit. | ![07–08](splash-07-08.png) |
+| **08 · Calendar page** | Echo a bound calendar with a full-width upper sheet, two binder tabs and a ruled footer edge. Center the standalone mark and live text on the upper sheet. The lower sheet holds the metadata, link and OK. | ![07–08](splash-07-08.png) |
 
 Reuse the [standalone calendar-and-flip-flops mark](../logo/useorlose-icon.svg) or, for 03 only, the [horizontal lockup](../logo/useorlose-logo.svg). Preserve the original shape, colors and white keyline in both themes. The lockup's sand (`#FFF3DC`) is part of the logo, not a new app surface color. Do not add an agency seal, flag or other suggestion of official status. Decorative artwork is silent for screen readers; announce the app name once, including in 03 where it is only visible in the artwork.
 
