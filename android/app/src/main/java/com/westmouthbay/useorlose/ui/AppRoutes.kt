@@ -38,6 +38,7 @@ object AppRoutes {
     const val DOWNLOAD_HOLIDAYS = "settings/download-holidays"
     const val SHARE_LEAVE_YEAR = "settings/share-leave-year"
     const val SUMMARY_CATEGORIES = "settings/summary-categories"
+    const val LICENSE = "settings/license"
     const val DAY_EDIT = "day_edit/{date}"
     const val DAY_ADD = "day_add/{date}"
     const val REPORTS = "reports"

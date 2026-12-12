@@ -28,10 +28,12 @@ import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 
 /**
- * I102 placeholder until the coordinator lands this in strings.xml:
+ * Placeholders until the coordinator lands these in strings.xml:
  *   settings_download_holidays  "Download holidays"
+ *   settings_license            "License"
  */
 private const val SETTINGS_DOWNLOAD_HOLIDAYS_ROW = "Download holidays"
+private const val SETTINGS_LICENSE_LABEL = "License"
 
 /**
  * The Settings screen's leave-year maintenance entries (I10): Force Balance,
@@ -56,6 +58,7 @@ fun MaintenanceSettingsScreen(
     onDownloadHolidays: () -> Unit = {},
     onHelp: () -> Unit = {},
     onShareLeaveYear: () -> Unit = {},
+    onLicense: () -> Unit = {},
 ) {
     val context = LocalContext.current
     Column(modifier = Modifier.fillMaxSize()) {
@@ -132,6 +135,7 @@ fun MaintenanceSettingsScreen(
             MaintenanceRow(stringResource(R.string.data_check_title), onDataCheck, "settings_data_check")
             MaintenanceRow(stringResource(R.string.repair_title), onRepair, "settings_repair")
             MaintenanceRow(stringResource(R.string.help_title), onHelp, "settings_help")
+            MaintenanceRow(SETTINGS_LICENSE_LABEL, onLicense, "settings_license")
         }
     }
 }

@@ -901,6 +901,11 @@ private fun AppContent(
                     onOpenManual = { openUserManual(activity) },
                 )
             }
+            composable(AppRoutes.LICENSE) {
+                LicenseScreen(
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(AppRoutes.RESTORE_REVIEW) { entry ->
                 RestoreReviewScreen(
                     viewModel = restoreViewModel,
@@ -995,6 +1000,7 @@ private fun AppContent(
                     onRepair = { navController.navigate(AppRoutes.REPAIR) },
                     onDownloadHolidays = { navController.navigate(AppRoutes.DOWNLOAD_HOLIDAYS) },
                     onHelp = { navController.navigate(AppRoutes.HELP) },
+                    onLicense = { navController.navigate(AppRoutes.LICENSE) },
                     onRestoreBackup = openRestorePicker,
                     onShareLeaveYear = { navController.navigate(AppRoutes.SHARE_LEAVE_YEAR) },
                 )
