@@ -28,6 +28,12 @@ import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 
 /**
+ * TODO(coordinator): move this label into strings.xml at wrap-up
+ * (strings.xml is coordinator-owned). Issue #106.
+ */
+private const val SETTINGS_LICENSE_LABEL = "License"
+
+/**
  * The Settings screen's leave-year maintenance entries (I10): Force Balance,
  * Change accrual, Correct starting balance and the carryover review. The
  * remaining settings arrive in I18. Issue #80 opens this screen from the
@@ -49,6 +55,7 @@ fun MaintenanceSettingsScreen(
     onRepair: () -> Unit = {},
     onHelp: () -> Unit = {},
     onShareLeaveYear: () -> Unit = {},
+    onLicense: () -> Unit = {},
 ) {
     val context = LocalContext.current
     Column(modifier = Modifier.fillMaxSize()) {
@@ -120,6 +127,7 @@ fun MaintenanceSettingsScreen(
             MaintenanceRow(stringResource(R.string.data_check_title), onDataCheck, "settings_data_check")
             MaintenanceRow(stringResource(R.string.repair_title), onRepair, "settings_repair")
             MaintenanceRow(stringResource(R.string.help_title), onHelp, "settings_help")
+            MaintenanceRow(SETTINGS_LICENSE_LABEL, onLicense, "settings_license")
         }
     }
 }

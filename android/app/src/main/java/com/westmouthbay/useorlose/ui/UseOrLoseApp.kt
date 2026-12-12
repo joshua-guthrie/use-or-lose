@@ -827,6 +827,11 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onOpenManual = { openUserManual(activity) },
                 )
             }
+            composable(AppRoutes.LICENSE) {
+                LicenseScreen(
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(AppRoutes.RESTORE_REVIEW) { entry ->
                 RestoreReviewScreen(
                     viewModel = restoreViewModel,
@@ -920,6 +925,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onDataCheck = { navController.navigate(AppRoutes.DATA_CHECK) },
                     onRepair = { navController.navigate(AppRoutes.REPAIR) },
                     onHelp = { navController.navigate(AppRoutes.HELP) },
+                    onLicense = { navController.navigate(AppRoutes.LICENSE) },
                     onRestoreBackup = openRestorePicker,
                     onShareLeaveYear = { navController.navigate(AppRoutes.SHARE_LEAVE_YEAR) },
                 )
