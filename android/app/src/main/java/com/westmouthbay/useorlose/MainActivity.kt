@@ -24,7 +24,9 @@ class MainActivity : ComponentActivity() {
         val dependencies = AppDependencies.create(applicationContext)
         setContent {
             UseOrLoseTheme {
-                UseOrLoseApp(dependencies)
+                // Issue #103: the brief launch splash shows on a fresh
+                // launch and dismisses into the app's startup destination.
+                UseOrLoseApp(dependencies, showSplash = true)
             }
         }
     }

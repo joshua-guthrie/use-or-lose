@@ -24,7 +24,7 @@ WIDTH = 2200
 MARGIN = 20
 NUM_COL = 44
 DATES_COL = 132
-HEADER_HEIGHT = 96
+HEADER_HEIGHT = 120
 ROW_HEIGHT = 22
 TOTALS_HEIGHT = 24
 FONT = 10
@@ -54,6 +54,14 @@ def _group_left(index: int, subcolumn_width: float) -> float:
     return grid_left + index * 3 * subcolumn_width
 
 
+def _covered_types_line(result: dict) -> str:
+    """Issue #105: the header line stating the leave types the report covers,
+    derived from the filtered categories so the PNG, the PDF and every
+    consumer read the same list."""
+    categories = list(result.get("categories", []))
+    return "Leave types shown: " + ", ".join(full_label(category) for category in categories)
+
+
 def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[HitRegion, ...]:
     categories = list(result["categories"])
     periods = list(result["periods"])
@@ -79,18 +87,29 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
         atlas.draw_text(
             fb, int(group_center), 14, full_label(category), HEADER_FONT, "bold", PAY_PERIOD_TEXT_ON_NAVY, anchor="ct"
         )
-    # Row 2: the leave-year label repeated, left-aligned at each group start.
+    # Row 2 (issue #105): which leave types the report covers.
+    atlas.draw_text(
+        fb,
+        WIDTH // 2,
+        42,
+        _covered_types_line(result),
+        FONT,
+        "regular",
+        PAY_PERIOD_TEXT_ON_NAVY,
+        anchor="ct",
+    )
+    # Row 3: the leave-year label repeated, left-aligned at each group start.
     year_label = f"{result['year']} Leave Balance"
     for index in range(len(categories)):
         group_left = _group_left(index, subcolumn_width)
-        atlas.draw_text(fb, int(group_left), 44, year_label, FONT, "regular", PAY_PERIOD_TEXT_ON_NAVY, anchor="lt")
-    # Row 3: Earned / Used / Bal centered under each group.
+        atlas.draw_text(fb, int(group_left), 70, year_label, FONT, "regular", PAY_PERIOD_TEXT_ON_NAVY, anchor="lt")
+    # Row 4: Earned / Used / Bal centered under each group.
     for index in range(len(categories)):
         group_left = _group_left(index, subcolumn_width)
         for sub in range(3):
             label = ("Earned", "Used", "Bal")[sub]
             center = int(group_left + sub * subcolumn_width + subcolumn_width / 2)
-            atlas.draw_text(fb, center, 70, label, HEADER_FONT, "bold", PAY_PERIOD_TEXT_ON_NAVY, anchor="ct")
+            atlas.draw_text(fb, center, 96, label, HEADER_FONT, "bold", PAY_PERIOD_TEXT_ON_NAVY, anchor="ct")
 
     # --- Data rows --------------------------------------------------------
     def shade_cell(x0: float, x1: float, y0: float, y1: float, sub: int) -> None:
@@ -229,11 +248,21 @@ def build_pay_period_pdf(result: dict) -> bytes:
             anchor="ct",
             color=PAY_PERIOD_TEXT_ON_NAVY,
         )
+    # Row 2 (issue #105): which leave types the report covers.
+    canvas.text(
+        WIDTH / 2,
+        42,
+        _covered_types_line(result),
+        FONT,
+        FONT_HELVETICA,
+        anchor="ct",
+        color=PAY_PERIOD_TEXT_ON_NAVY,
+    )
     year_label = f"{result['year']} Leave Balance"
     for index in range(len(categories)):
         canvas.text(
             _group_left(index, subcolumn_width),
-            44,
+            70,
             year_label,
             FONT,
             FONT_HELVETICA,
@@ -245,7 +274,7 @@ def build_pay_period_pdf(result: dict) -> bytes:
         for sub in range(3):
             canvas.text(
                 left + sub * subcolumn_width + subcolumn_width / 2,
-                70,
+                96,
                 ("Earned", "Used", "Bal")[sub],
                 HEADER_FONT,
                 FONT_HELVETICA_BOLD,

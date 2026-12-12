@@ -47,8 +47,10 @@ fun MaintenanceSettingsScreen(
     onRestoreBackup: () -> Unit = {},
     onDataCheck: () -> Unit = {},
     onRepair: () -> Unit = {},
+    onDownloadHolidays: () -> Unit = {},
     onHelp: () -> Unit = {},
     onShareLeaveYear: () -> Unit = {},
+    onLicense: () -> Unit = {},
 ) {
     val context = LocalContext.current
     Column(modifier = Modifier.fillMaxSize()) {
@@ -117,9 +119,15 @@ fun MaintenanceSettingsScreen(
             )
             MaintenanceRow(stringResource(R.string.share_year_title), onShareLeaveYear, "settings_share_leave_year")
             MaintenanceRow(stringResource(R.string.restore_pick), onRestoreBackup, "settings_restore_backup")
+            MaintenanceRow(
+                label = stringResource(R.string.settings_download_holidays),
+                onClick = onDownloadHolidays,
+                tag = "settings_download_holidays",
+            )
             MaintenanceRow(stringResource(R.string.data_check_title), onDataCheck, "settings_data_check")
             MaintenanceRow(stringResource(R.string.repair_title), onRepair, "settings_repair")
             MaintenanceRow(stringResource(R.string.help_title), onHelp, "settings_help")
+            MaintenanceRow(stringResource(R.string.settings_license), onLicense, "settings_license")
         }
     }
 }

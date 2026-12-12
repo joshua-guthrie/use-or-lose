@@ -199,24 +199,23 @@ class ReportChartViewModel(
                 if (monthly != null) {
                     // Issue #85: share the year strip and the monthly grid
                     // together as two attachments.
-                    val yearFile = cache.write(bytes, "png")
-                    val monthlyFile = cache.write(monthly, "png")
+                    val yearName = "use-or-lose-${state.family}-${state.year}.png"
+                    val monthlyName = "use-or-lose-${state.family}-monthly-${state.year}.png"
+                    val yearFile = cache.write(bytes, "png", yearName)
+                    val monthlyFile = cache.write(monthly, "png", monthlyName)
                     com.westmouthbay.useorlose.share.shareChooser(
                         application,
                         com.westmouthbay.useorlose.share.reportShareIntentMultiple(
                             application,
                             listOf(yearFile, monthlyFile),
-                            listOf(
-                                "use-or-lose-${state.family}-${state.year}.png",
-                                "use-or-lose-${state.family}-monthly-${state.year}.png",
-                            ),
+                            listOf(yearName, monthlyName),
                             "image/png",
                         ),
                         com.westmouthbay.useorlose.R.string.share_chooser_title,
                     )
                 } else {
                     val visibleName = "use-or-lose-${state.family}-${state.year}.png"
-                    val file = cache.write(bytes, "png")
+                    val file = cache.write(bytes, "png", visibleName)
                     com.westmouthbay.useorlose.share.shareChooser(
                         application,
                         com.westmouthbay.useorlose.share.reportShareIntent(application, file, visibleName, "image/png"),
@@ -257,7 +256,7 @@ class ReportChartViewModel(
                     JSONObject().put("format", "pay_period_pdf").put("payload", payload),
                 )
                 val cache = com.westmouthbay.useorlose.share.ReportShareCache(application)
-                val file = cache.write(artifact.bytes, "pdf")
+                val file = cache.write(artifact.bytes, "pdf", visibleName)
                 com.westmouthbay.useorlose.share.shareChooser(
                     application,
                     com.westmouthbay.useorlose.share.reportShareIntent(application, file, visibleName, "application/pdf"),
@@ -283,6 +282,10 @@ class ReportChartViewModel(
      * Keys with no typed-result identity are ignored (the screen only
      * forwards keys from the returned [HitRegion] list). A selection change
      * mid-resolve discards the stale response.
+     *
+     * Issue #101: the chart tap layer that called this was replaced by the
+     * full-screen pinch-zoom viewer, so no report surface reaches it today.
+     * The resolver stays (JVM-tested) for any future data surface.
      */
     fun onRegionTapped(key: String) {
         val state = _state.value

@@ -22,9 +22,31 @@ class ReportShareCache(private val context: Context) {
     val directory: File = File(context.cacheDir, "report-share")
 
     /** Write one shared artifact and run the retention cleanup. */
-    fun write(bytes: ByteArray, extension: String): File {
+    fun write(bytes: ByteArray, extension: String, preferredName: String? = null): File {
         check(directory.exists() || directory.mkdirs()) { "Cannot create the report-share cache directory." }
-        val target = File(directory, "${UUID.randomUUID()}.$extension")
+        // Issue #16: the pretty file name now lands on disk too, because the
+        // system share sheet preview shows the provider's file name, not the
+        // ClipData label. A same-day duplicate gets a " (2)" suffix instead
+        // of being overwritten, so a delayed reader still gets its bytes.
+        val target = if (preferredName != null) {
+            val base = preferredName
+                .replace(Regex("[^A-Za-z0-9 ._\\-\\[\\]]"), "_")
+                .takeIf { it.isNotBlank() }
+            if (base == null) {
+                File(directory, "${UUID.randomUUID()}.$extension")
+            } else {
+                val stem = if (base.endsWith(".$extension")) base.removeSuffix(".$extension") else base
+                var candidate = File(directory, "$stem.$extension")
+                var n = 2
+                while (candidate.exists()) {
+                    candidate = File(directory, "$stem ($n).$extension")
+                    n += 1
+                }
+                candidate
+            }
+        } else {
+            File(directory, "${UUID.randomUUID()}.$extension")
+        }
         target.writeBytes(bytes)
         evict()
         return target

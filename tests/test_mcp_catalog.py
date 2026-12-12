@@ -16,7 +16,7 @@ from useorlose.mcp.catalog import CatalogError, discover, inventory
 from useorlose.mcp.execution import Executor
 from useorlose.mcp.policy import Policy
 
-GOLDEN_NAMES = """carryover_reconcile carryover_status snapshot accrual_change activity add balance calendar_pdf check_for_updates compare_leave_balances correct
+GOLDEN_NAMES = """carryover_reconcile carryover_status snapshot accrual_change activity add balance calendar calendar_pdf check_for_updates compare_leave_balances correct
 expiration_extend expirations export_data force_balance help holidays import_data import_wms_http init list
 month pay_period pay_periods reconcile rollover set_day starting_balance_set types use_or_loose use_or_lose
 validate version void years""".split()

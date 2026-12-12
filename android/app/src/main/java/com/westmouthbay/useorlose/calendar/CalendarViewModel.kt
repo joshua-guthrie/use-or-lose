@@ -764,6 +764,11 @@ class CalendarViewModel(
      * Renders the displayed month's report and hands the Sharesheet intent
      * to the UI (T-CAL-SHARE-01). A failed render surfaces Retry without
      * opening the Sharesheet.
+     *
+     * Issue #16: the PDF bytes come from the shared renderer through the
+     * bridge (no phone-side rendering), and the attachment carries the
+     * standard dated name `[YYYY-MM-DD] Use or Lose Monthly Leave
+     * Calendar.pdf` that the bridge returns with the artifact.
      */
     fun shareMonth() {
         val month = _state.value.displayMonth ?: return
@@ -777,6 +782,14 @@ class CalendarViewModel(
                 for ((name, text) in snapshot.files) {
                     files.put(name, text)
                 }
+                // The leave year is the covering year of the displayed month;
+                // its trailing January belongs to the NEXT calendar year
+                // (issue #16 fix: pass the displayed calendar year through).
+                val monthStart = month.atDay(1)
+                val monthEnd = month.atEndOfMonth()
+                val covering = years.values.firstOrNull { monthStart <= it.end && monthEnd >= it.start }
+                    ?: error("No leave year covers ${month.atDay(1)}.")
+                val today = timeSource.today()
                 // The PDF follows Today (T-CAL-SHARE-01): the displayed
                 // Calendar month, but balances as of the real current date -
                 // never the balance card's custom date.
@@ -784,13 +797,15 @@ class CalendarViewModel(
                     org.json.JSONObject()
                         .put("format", "pdf")
                         .put("files", files)
-                        .put("year", month.year)
+                        .put("year", covering.year)
                         .put("month", month.monthValue)
-                        .put("local_date", timeSource.today().toString()),
+                        .put("calendar_year", month.year)
+                        .put("local_date", today.toString()),
                 )
                 val cache = com.westmouthbay.useorlose.share.ReportShareCache(application)
-                val file = cache.write(artifact.bytes, "pdf")
-                val visibleName = "use-or-lose-${month.year}-${month.monthValue.toString().padStart(2, '0')}.pdf"
+                val visibleName = artifact.name
+                    ?: "use-or-lose-${month.year}-${month.monthValue.toString().padStart(2, '0')}.pdf"
+                val file = cache.write(artifact.bytes, "pdf", visibleName)
                 com.westmouthbay.useorlose.share.shareChooser(
                     application,
                     com.westmouthbay.useorlose.share.reportShareIntent(application, file, visibleName, "application/pdf"),

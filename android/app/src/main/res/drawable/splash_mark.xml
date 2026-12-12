@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue #103 splash, candidate 01: the standalone calendar-and-flip-flops
+     mark from assets/logo/useorlose-icon.svg, transcribed 1:1 (same shapes,
+     colors and white keyline) so the mark is identical in both themes. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="128dp"
+    android:height="128dp"
+    android:viewportWidth="128"
+    android:viewportHeight="128">
+    <!-- White perimeter holds the navy silhouette on dark surfaces. -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="7"
+        android:strokeLineJoin="round"
+        android:pathData="M27 19h4v-4a6 6 0 0 1 12 0v4h33v-4a6 6 0 0 1 12 0v4h5c9 0 15 6 15 15v47c0 9-6 15-15 15H27c-9 0-15-6-15-15V34c0-9 6-15 15-15Z" />
+    <path
+        android:fillColor="#252C53"
+        android:pathData="M27 19h4v-4a6 6 0 0 1 12 0v4h33v-4a6 6 0 0 1 12 0v4h5c9 0 15 6 15 15v47c0 9-6 15-15 15H27c-9 0-15-6-15-15V34c0-9 6-15 15-15Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M20 37h80v44c0 4-3 7-7 7H27c-4 0-7-3-7-7Z" />
+    <path
+        android:fillColor="#252C53"
+        android:pathData="M24 44h10v10H24Zm16 0h10v10H40Zm16 0h10v10H56ZM24 59h10v10H24Zm16 0h10v10H40Z" />
+    <!-- Lay down both keylines before the soles so neither can clip the other. -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="13"
+        android:strokeLineJoin="round"
+        android:pathData="M72 61C80 62 82 69 80 77C78 86 71 89 69 98C68 103 69 109 66 114C63 119 57 119 53 116C49 113 50 107 52 101C54 95 56 92 55 85C54 78 55 71 59 66C62 62 67 60 72 61Z M104 57C112 57 117 63 116 72C115 81 111 87 110 94C109 100 110 106 107 111C104 117 98 119 93 116C88 113 87 108 89 102C91 96 94 92 93 87C92 81 90 78 91 71C92 63 96 57 104 57Z" />
+    <path
+        android:fillColor="#DC5C65"
+        android:strokeColor="#252C53"
+        android:strokeWidth="4.5"
+        android:strokeLineJoin="round"
+        android:pathData="M72 61C80 62 82 69 80 77C78 86 71 89 69 98C68 103 69 109 66 114C63 119 57 119 53 116C49 113 50 107 52 101C54 95 56 92 55 85C54 78 55 71 59 66C62 62 67 60 72 61Z" />
+    <path
+        android:fillColor="#FFCC66"
+        android:strokeColor="#252C53"
+        android:strokeWidth="4.5"
+        android:strokeLineJoin="round"
+        android:pathData="M104 57C112 57 117 63 116 72C115 81 111 87 110 94C109 100 110 106 107 111C104 117 98 119 93 116C88 113 87 108 89 102C91 96 94 92 93 87C92 81 90 78 91 71C92 63 96 57 104 57Z" />
+    <path
+        android:strokeColor="#252C53"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M58 81l12-10 5 13M95 79l7-11 11 8" />
+</vector>

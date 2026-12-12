@@ -131,4 +131,21 @@ class EditingBridgeTest {
         assertTrue(stale is CoreError.Read)
         assertEquals("STALE_REVIEW", (stale as CoreError).code)
     }
+
+    @Test
+    fun dayOptionsCarryTheStoredDescription() = runBlocking {
+        // Issue #100: the day-options rows surface the transaction
+        // description so the edit screen can show it per instance.
+        val bridge = bridge()
+        val ledger = fixtureFiles().getValue("leave_years/2026.json")
+        val accrual = bridge.dayOptions(2026, LocalDate.parse("2026-01-24"), ledger)
+        val annual = accrual.rows.single { it.category == "annual" }
+        assertEquals("Automatic annual leave accrual for pay period 1", annual.description)
+        val sick = accrual.rows.single { it.category == "sick" }
+        assertEquals("Automatic sick leave accrual for pay period 1", sick.description)
+        // A user-entered row without a comment stays blank.
+        val manual = bridge.dayOptions(2026, LocalDate.parse("2026-01-13"), ledger)
+            .rows.single { it.category == "annual" && it.direction == "used" }
+        assertEquals("", manual.description)
+    }
 }

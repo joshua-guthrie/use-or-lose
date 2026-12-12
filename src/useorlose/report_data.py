@@ -544,25 +544,46 @@ _PAY_PERIOD_REPORT_CATEGORIES = tuple(
     category for category, policy in CATEGORY_POLICIES.items() if policy.mode in ("balance_carryover", "lot_carryover")
 )
 
+# Issue #105: Annual and Sick stay visible even when their balances are zero
+# the entire year; every other leave type appears only when it has a
+# non-zero balance at some point in the selected leave year.
+_PAY_PERIOD_ALWAYS_SHOWN = ("annual", "sick")
+
+_ZERO = 1e-9
+
+
+def _category_is_visible(category: str, periods: list[dict]) -> bool:
+    """A leave type is shown when its balance is non-zero at any point in the
+    year: a non-zero period-end balance, or any earned/used activity inside a
+    period (activity implies the balance left zero at some moment)."""
+    for period in periods:
+        if abs(float(period["balance"].get(category, 0.0))) > _ZERO:
+            return True
+        if abs(float(period["earned"].get(category, 0.0))) > _ZERO:
+            return True
+        if abs(float(period["used"].get(category, 0.0))) > _ZERO:
+            return True
+    return False
+
 
 def _pay_period_report_result(
     files: Mapping[str, Any], request: ReportRequest, local_date: str
 ) -> PayPeriodReportResult:
     snapshot = _snapshot_for(files, request, local_date)
     year = _year_for(request, snapshot, local_date)
-    categories = _PAY_PERIOD_REPORT_CATEGORIES
+    candidates = _PAY_PERIOD_REPORT_CATEGORIES
     periods: list[dict] = []
-    total_earned = {category: 0.0 for category in categories}
-    total_used = {category: 0.0 for category in categories}
+    total_earned = {category: 0.0 for category in candidates}
+    total_used = {category: 0.0 for category in candidates}
     for period in snapshot.get("pay_periods", []):
         end = str(period.get("end_date") or period.get("end") or "")
         start = str(period.get("start_date") or period.get("start") or "")
         activity = calculate_pay_period_activity(snapshot, end)
         balances = calculate_balances(snapshot, until_date=end)
-        earned = {category: float(activity["earned"].get(category, 0.0)) for category in categories}
-        used = {category: float(activity["used"].get(category, 0.0)) for category in categories}
-        balance = {category: float(balances.get(category, 0.0)) for category in categories}
-        for category in categories:
+        earned = {category: float(activity["earned"].get(category, 0.0)) for category in candidates}
+        used = {category: float(activity["used"].get(category, 0.0)) for category in candidates}
+        balance = {category: float(balances.get(category, 0.0)) for category in candidates}
+        for category in candidates:
             total_earned[category] += earned[category]
             total_used[category] += used[category]
         periods.append(
@@ -579,12 +600,18 @@ def _pay_period_report_result(
     # The totals row's balance is each category's ending balance (the final
     # period's running balance = starting balance + earned - used, already
     # including expirations/forfeitures). It is not a column sum.
-    ending_balances = periods[-1]["balance"] if periods else {category: 0.0 for category in categories}
+    ending_balances = periods[-1]["balance"] if periods else {category: 0.0 for category in candidates}
     totals = {
         "earned": total_earned,
         "used": total_used,
         "balance": dict(ending_balances),
     }
+    # Issue #105: drop the always-zero leave types, keeping Annual and Sick.
+    categories = tuple(
+        category
+        for category in candidates
+        if category in _PAY_PERIOD_ALWAYS_SHOWN or _category_is_visible(category, periods)
+    )
     return PayPeriodReportResult(
         title=f"Pay Period Report — {year}",
         year=year,

@@ -1,0 +1,190 @@
+package com.westmouthbay.useorlose.calendar
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlin.math.min
+
+/**
+ * Issue #101: the full-screen chart viewer. Touching a report chart opens
+ * its PNG here instead of the old Row 8 tap-to-entries layer. The chart
+ * defaults to fit the screen (uniform scale, aspect ratio preserved, no
+ * stretch), two fingers pinch-zoom it, and the OS back button returns to
+ * the report screen. The viewer has no controls of its own.
+ */
+@Composable
+fun ChartZoomViewer(
+    bytes: ByteArray,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = false,
+        ),
+    ) {
+        val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+        var containerSize by remember { mutableStateOf(IntSize.Zero) }
+        val transform = remember { ChartZoomTransform() }
+        // Rotation or any relayout re-fits the chart to the new screen
+        // (issue #101: "if the phone is rotated landscape after touched, it
+        // should zoom to fill that screen").
+        LaunchedEffect(containerSize) {
+            if (containerSize != IntSize.Zero) {
+                transform.resetToFit()
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .testTag("report_chart_zoom")
+                .onSizeChanged { containerSize = it }
+                .pointerInput(bitmap) {
+                    if (bitmap != null) {
+                        val bitmapSize = IntSize(bitmap.width, bitmap.height)
+                        detectTransformGestures { centroid, pan, zoom, _ ->
+                            transform.onGesture(centroid, pan, zoom, containerSize, bitmapSize)
+                        }
+                    }
+                },
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = transform.scale
+                            scaleY = transform.scale
+                            translationX = transform.offset.x
+                            translationY = transform.offset.y
+                        }
+                        .testTag("report_chart_zoom_image"),
+                    contentScale = ContentScale.Fit,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The pinch-zoom/pan transform behind [ChartZoomViewer]. Scale 1 is the
+ * fitted default (the uniform `ContentScale.Fit` scale), so the chart can
+ * never zoom out below fit. The zoom anchors on the pinch centroid: the
+ * bitmap point under the fingers stays under the fingers while the fingers
+ * also pan it one-to-one (the anchor math is pinned by
+ * ChartZoomTransformTest). The offset clamps so the scaled bitmap always
+ * covers the container (no letterbox gaps at the edges), and [resetToFit]
+ * returns to the fitted default after a rotation/relayout.
+ */
+class ChartZoomTransform(
+    private val minScale: Float = 1f,
+    private val maxScale: Float = DEFAULT_MAX_SCALE,
+) {
+    var scale by mutableFloatStateOf(1f)
+        private set
+    var offset by mutableStateOf(Offset.Zero)
+        private set
+
+    /**
+     * One transform-gesture event. [centroid] and [pan] are in container
+     * pixels (the `pointerInput` node's local space); [zoom] is the
+     * multiplicative zoom delta since the last event.
+     */
+    fun onGesture(
+        centroid: Offset,
+        pan: Offset,
+        zoom: Float,
+        containerSize: IntSize,
+        bitmapSize: IntSize,
+    ) {
+        if (containerSize.width <= 0 || containerSize.height <= 0 ||
+            bitmapSize.width <= 0 || bitmapSize.height <= 0
+        ) {
+            return
+        }
+        val oldScale = scale
+        val newScale = (oldScale * zoom).coerceIn(minScale, maxScale)
+        val zoomFactor = newScale / oldScale
+        val center = Offset(containerSize.width / 2f, containerSize.height / 2f)
+        // o' = z·o + (1−z)·(c − L) + z·pan, with L the layer center. This
+        // keeps the bitmap point under the centroid fixed across the scale
+        // change while pan still tracks the fingers 1:1 (derived in
+        // ChartZoomTransformTest).
+        val anchored =
+            offset * zoomFactor + (centroid - center) * (1f - zoomFactor) + pan * zoomFactor
+        scale = newScale
+        offset = if (newScale <= minScale + FIT_EPSILON) {
+            Offset.Zero
+        } else {
+            clampOffset(anchored, newScale, containerSize, bitmapSize)
+        }
+    }
+
+    /** Back to the fitted default (no zoom, no pan). */
+    fun resetToFit() {
+        scale = minScale
+        offset = Offset.Zero
+    }
+
+    private fun clampOffset(
+        candidate: Offset,
+        scale: Float,
+        containerSize: IntSize,
+        bitmapSize: IntSize,
+    ): Offset {
+        val fit = fitScaleFor(containerSize, bitmapSize)
+        val scaledWidth = bitmapSize.width * fit * scale
+        val scaledHeight = bitmapSize.height * fit * scale
+        val maxX = ((scaledWidth - containerSize.width) / 2f).coerceAtLeast(0f)
+        val maxY = ((scaledHeight - containerSize.height) / 2f).coerceAtLeast(0f)
+        return Offset(candidate.x.coerceIn(-maxX, maxX), candidate.y.coerceIn(-maxY, maxY))
+    }
+
+    companion object {
+        const val DEFAULT_MAX_SCALE = 6f
+        private const val FIT_EPSILON = 0.001f
+
+        /**
+         * The uniform scale `ContentScale.Fit` applies to [bitmap] inside
+         * [container] (the chart's drawn size at scale 1).
+         */
+        fun fitScaleFor(container: IntSize, bitmap: IntSize): Float {
+            if (container.width <= 0 || container.height <= 0 ||
+                bitmap.width <= 0 || bitmap.height <= 0
+            ) {
+                return 1f
+            }
+            return min(
+                container.width / bitmap.width.toFloat(),
+                container.height / bitmap.height.toFloat(),
+            )
+        }
+    }
+}

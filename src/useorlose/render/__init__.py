@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from .atlas import Atlas
 from .atlas_data import ATLAS_VERSION
+from .calendar import calendar_pdf_file_name, render_calendar, render_calendar_png
 from .calendar_pdf import build_calendar_pdf, render_calendar_pdf
 from .layouts.analytics import (
     MONTHLY_WIDTH,
@@ -38,8 +39,11 @@ __all__ = [
     "HitRegion",
     "render_png",
     "render_png_hit_regions",
+    "render_calendar",
+    "render_calendar_png",
     "render_calendar_pdf",
     "build_calendar_pdf",
+    "calendar_pdf_file_name",
     "render_pay_period_pdf",
 ]
 

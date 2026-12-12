@@ -307,6 +307,55 @@ class DayEditFlowTest : CalendarUiTestBase() {
     }
 
     @Test
+    fun addedCommentShowsOnTheDayScreenAndTheEditForm() {
+        setAppContent()
+        waitForBalance("89.00 h")
+        val date = LocalDate.parse("2026-01-18")
+        openDay(date)
+        composeRule.onNodeWithTag("day_add_entry").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_type") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_add_type").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Sick leave").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Sick leave").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 60_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_submit")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_add_hours").performTextInput("1")
+        composeRule.onNodeWithTag("day_add_comment").performTextInput("Dental appointment")
+        composeRule.onNodeWithTag("day_add_submit").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_save")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_edit_save").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("calendar_day_$date")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Issue #100: the day screen shows the stored comment under the
+        // new leave instance.
+        openDay(date)
+        composeRule.onNodeWithText("Comment: Dental appointment").performScrollTo().assertIsDisplayed()
+        capture("I100-day-screen-added-comment")
+
+        // The edit form lists every instance with its comment too.
+        openEditForm()
+        composeRule.onNodeWithText("Comment: Dental appointment").performScrollTo().assertIsDisplayed()
+        capture("I100-edit-form-untouched-comment")
+
+        // And the comment is the stored transaction description.
+        val files = runBlocking { (dependencies.store.open() as OpenResult.Ready).snapshot.files }
+        val rows = JSONObject(files.getValue("leave_years/2026.json")).getJSONArray("transactions")
+        val added = (0 until rows.length()).map { rows.getJSONObject(it) }.single {
+            it.getString("date") == date.toString() && it.getString("category") == "sick"
+        }
+        assertEquals("Dental appointment", added.getString("description"))
+    }
+
+    @Test
     fun mixedReviewShowsDescriptiveRowsAndOpensChosenCorrection() {
         setAppContent()
         waitForBalance("89.00 h")
