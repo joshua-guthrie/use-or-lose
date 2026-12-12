@@ -220,3 +220,39 @@ private fun PayPeriodPng(bytes: ByteArray, onZoom: () -> Unit) {
         }
     }
 }
+
+/**
+ * Issue #105: pinch-zoom on the pay-period table. Two-finger gestures zoom
+ * and pan; once zoomed, a one-finger drag pans. At fit-to-screen the
+ * one-finger drag is left to the page's vertical scroll, and Back is
+ * untouched (the top bar is outside this modifier).
+ */
+private fun Modifier.payPeriodPinchZoom(
+    scaleState: () -> Float,
+    onScaleChange: (Float) -> Unit,
+    offsetState: () -> Offset,
+    onOffsetChange: (Offset) -> Unit,
+    bitmap: android.graphics.Bitmap,
+): Modifier = pointerInput(bitmap) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        do {
+            val event = awaitPointerEvent()
+            val pressed = event.changes.count { it.pressed }
+            val zoomChange = event.calculateZoom()
+            val panChange = event.calculatePan()
+            val zoomed = scaleState() > PayPeriodZoom.MIN_SCALE || pressed >= 2
+            if (zoomed && (zoomChange != 1f || panChange != Offset.Zero)) {
+                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                val viewport = size.toSize()
+                val content = Size(
+                    viewport.width,
+                    viewport.width * bitmap.height / bitmap.width.toFloat(),
+                )
+                val nextScale = PayPeriodZoom.clampedScale(scaleState(), zoomChange)
+                onScaleChange(nextScale)
+                onOffsetChange(PayPeriodZoom.clampedOffset(offsetState() + panChange, nextScale, viewport, content))
+            }
+        } while (event.changes.any { it.pressed })
+    }
+}

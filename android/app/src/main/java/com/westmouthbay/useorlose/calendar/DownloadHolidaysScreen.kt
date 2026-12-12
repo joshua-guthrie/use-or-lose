@@ -34,20 +34,8 @@ import com.westmouthbay.useorlose.R
  * calendar reads. The shared bridge performs the download; this screen only
  * shows progress and the outcome.
  *
- * Strings below are placeholders until the coordinator lands them in
- * strings.xml:
- *   download_holidays_title   "Download holidays"
- *   download_holidays_body    "Downloads the official federal holidays from OPM for every calendar year your leave years cover and stores them in the holiday cache."
- *   download_holidays_action  "Download from OPM"
- *   download_holidays_done    "Downloaded %1$d holidays for %2$s."
+ * The screen copy lives in strings.xml (download_holidays_* entries).
  */
-private const val TEXT_DOWNLOAD_HOLIDAYS_TITLE = "Download holidays"
-private const val TEXT_DOWNLOAD_HOLIDAYS_BODY =
-    "Downloads the official federal holidays from OPM for every calendar year your leave years cover " +
-        "and stores them in the holiday cache."
-private const val TEXT_DOWNLOAD_HOLIDAYS_ACTION = "Download from OPM"
-private const val TEXT_DOWNLOAD_HOLIDAYS_DONE = "Downloaded %1\$d holidays for %2\$s."
-
 @Composable
 fun DownloadHolidaysScreen(
     viewModel: HolidayDownloadViewModel,
@@ -70,7 +58,7 @@ fun DownloadHolidaysScreen(
                 )
             }
             Text(
-                text = TEXT_DOWNLOAD_HOLIDAYS_TITLE,
+                text = stringResource(R.string.download_holidays_title),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f),
             )
@@ -82,7 +70,7 @@ fun DownloadHolidaysScreen(
                 .padding(horizontal = 16.dp),
         ) {
             Text(
-                text = TEXT_DOWNLOAD_HOLIDAYS_BODY,
+                text = stringResource(R.string.download_holidays_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),
@@ -100,8 +88,8 @@ fun DownloadHolidaysScreen(
             }
             if (state.completed) {
                 Text(
-                    text = String.format(
-                        TEXT_DOWNLOAD_HOLIDAYS_DONE,
+                    text = stringResource(
+                        R.string.download_holidays_done,
                         state.totalHolidays,
                         state.years.joinToString(", "),
                     ),
@@ -115,7 +103,7 @@ fun DownloadHolidaysScreen(
                     enabled = !state.loading,
                     modifier = Modifier.padding(vertical = 8.dp).testTag("download_holidays_action"),
                 ) {
-                    Text(TEXT_DOWNLOAD_HOLIDAYS_ACTION)
+                    Text(stringResource(R.string.download_holidays_action))
                 }
             }
             Spacer(Modifier.height(24.dp))

@@ -26,10 +26,8 @@ import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 
 /**
- * TODO(coordinator): move this title into strings.xml at wrap-up (strings.xml
- * is coordinator-owned). Issue #106.
+ * The title lives in strings.xml (license_title, issue #106).
  */
-private const val LICENSE_TITLE = "License"
 
 /**
  * Issue #106: the License screen. It shows the repository's MIT license text
@@ -61,7 +59,7 @@ fun LicenseScreen(
                 )
             }
             Text(
-                text = LICENSE_TITLE,
+                text = stringResource(R.string.license_title),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f),
             )

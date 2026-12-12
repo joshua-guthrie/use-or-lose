@@ -539,4 +539,22 @@
     <string name="restore_replace_confirm_title">Replace leave year %1$s?</string>
     <string name="restore_replace_confirm_body">This overwrites the stored year with the backup\'s version. Its balances and records will be replaced and can\'t be undone.</string>
     <string name="restore_replace_confirm_replace">Replace</string>
+    <!-- Issue #100: comment line under a leave instance. -->
+    <string name="day_entry_comment">Comment: %1$s</string>
+    <!-- Issue #102: Download holidays setting. -->
+    <string name="settings_download_holidays">Download holidays</string>
+    <string name="download_holidays_title">Download holidays</string>
+    <string name="download_holidays_body">Downloads the official federal holidays from OPM for every calendar year your leave years cover and stores them in the holiday cache.</string>
+    <string name="download_holidays_action">Download from OPM</string>
+    <string name="download_holidays_done">Downloaded %1$d holidays for %2$s.</string>
+    <!-- Issue #103: splash screen copy. -->
+    <string name="splash_tagline">An Interactive\nFederal Leave Calendar</string>
+    <string name="splash_author">Joshua Guthrie</string>
+    <string name="splash_version">Version %1$s</string>
+    <string name="splash_website">useorlose.app</string>
+    <string name="splash_disclaimer">This project is not associated with or endorsed by the U.S. federal government.</string>
+    <string name="splash_ok">OK</string>
+    <!-- Issue #106: license screen. -->
+    <string name="settings_license">License</string>
+    <string name="license_title">License</string>
 </resources>

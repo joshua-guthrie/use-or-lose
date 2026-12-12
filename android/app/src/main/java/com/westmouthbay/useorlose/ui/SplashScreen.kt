@@ -49,7 +49,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.calendar.PrimaryAction
-import java.util.Locale
 import kotlinx.coroutines.awaitCancellation
 
 /**
@@ -71,30 +70,12 @@ import kotlinx.coroutines.awaitCancellation
  * offline: nothing is read or written, and only a user tap on the link
  * opens the browser.
  *
- * I103 copy lives in the constants below. strings.xml is coordinator-owned;
- * these are the entries it needs (name + English text):
- *
- *     <string name="splash_tagline">An Interactive Federal Leave Calendar</string>
- *     <string name="splash_author">Joshua Guthrie</string>
- *     <string name="splash_version">Version %1$s</string>
- *     <string name="splash_website">useorlose.app</string>
- *     <string name="splash_disclaimer">This project is not associated with or endorsed by the U.S. federal government.</string>
- *     <string name="splash_ok">OK</string>
- *
- * The tagline is rendered as two centered lines ("An Interactive" /
- * "Federal Leave Calendar") per the approved mockup. The app name reuses
- * the existing <string name="app_name">Use or Lose</string>.
+ * I103 copy lives in strings.xml (splash_* entries). The tagline renders as
+ * two centered lines via a newline in the resource, per the approved
+ * mockup. The app name reuses the existing app_name entry.
  */
 
-private const val SPLASH_TAGLINE_LINE_1 = "An Interactive"
-private const val SPLASH_TAGLINE_LINE_2 = "Federal Leave Calendar"
-private const val SPLASH_AUTHOR = "Joshua Guthrie"
-private const val SPLASH_VERSION_FORMAT = "Version %s"
-private const val SPLASH_WEBSITE_LABEL = "useorlose.app"
 internal const val SPLASH_WEBSITE_URL = "https://useorlose.app/"
-private const val SPLASH_DISCLAIMER =
-    "This project is not associated with or endorsed by the U.S. federal government."
-private const val SPLASH_OK = "OK"
 
 /** Default self-dismissal after three seconds of foreground display. */
 internal const val SPLASH_AUTO_DISMISS_MILLIS = 3_000L
@@ -214,7 +195,7 @@ fun SplashScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "$SPLASH_TAGLINE_LINE_1\n$SPLASH_TAGLINE_LINE_2",
+                            text = stringResource(R.string.splash_tagline),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
@@ -230,7 +211,7 @@ fun SplashScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = SPLASH_AUTHOR,
+                    text = stringResource(R.string.splash_author),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -238,7 +219,7 @@ fun SplashScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 if (versionName.isNotEmpty()) {
                     Text(
-                        text = String.format(Locale.US, SPLASH_VERSION_FORMAT, versionName),
+                        text = stringResource(R.string.splash_version, versionName),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -246,7 +227,7 @@ fun SplashScreen(
                 }
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
-                    text = SPLASH_WEBSITE_LABEL,
+                    text = stringResource(R.string.splash_website),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.primary,
                     textDecoration = TextDecoration.Underline,
@@ -264,7 +245,7 @@ fun SplashScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = SPLASH_DISCLAIMER,
+                    text = stringResource(R.string.splash_disclaimer),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -272,7 +253,7 @@ fun SplashScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
             PrimaryAction(
-                text = SPLASH_OK,
+                text = stringResource(R.string.splash_ok),
                 onClick = { viewModel.dismiss() },
                 modifier = Modifier
                     .fillMaxWidth()
