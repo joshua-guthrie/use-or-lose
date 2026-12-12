@@ -44,6 +44,10 @@ data class ReportChartUiState(
     val entriesVisible: Boolean = false,
     val shareIntent: android.content.Intent? = null,
     val shareError: Boolean = false,
+    /** Issue #109: the 2x hi-res render used by the zoom viewer and Share. */
+    val zoomBytes: ByteArray? = null,
+    val zoomLoading: Boolean = false,
+    val zoomError: Boolean = false,
 )
 
 class ReportChartViewModel(
@@ -97,6 +101,11 @@ class ReportChartViewModel(
                 selectedKey = null,
                 entries = emptyList(),
                 entriesVisible = false,
+                // Issue #109: a new chart selection invalidates the old
+                // hi-res zoom/share render.
+                zoomBytes = null,
+                zoomLoading = false,
+                zoomError = false,
             )
         }
         launchRead {
@@ -160,23 +169,83 @@ class ReportChartViewModel(
         else -> CoreError.Unexpected(message ?: javaClass.simpleName, this)
     }
 
+    /** Issue #109: the 2x hi-res profile for the current (family, result). */
+    private fun hiResProfile(family: String, result: JSONObject): String? = when {
+        family == "heatmap" && result.optString("view") == "monthly" -> "heatmap-monthly-1728"
+        family == "heatmap" -> "analytics-3220"
+        family == "balance" || family == "comparison" -> "balance-3220"
+        family == "month" -> "month-3840"
+        family == "pay_period" -> "pay-period-4400"
+        family == "seasonality" || family == "cumulative" -> "analytics-3220"
+        else -> null
+    }
+
     /**
-     * 8C: write the currently displayed PNG (the shared renderer's exact
-     * bytes) to a new report-share copy and hand the Sharesheet intent to
-     * the UI. The visible filename is `use-or-lose-{family}-{year}.png`.
-     * Failure sets [ReportChartUiState.shareError] so the screen can offer
-     * Retry without opening the chooser.
-     *
-     * Issue #108: the heatmap shares its one monthly-grid PNG through this
-     * same single-file path (the #85 dual-attachment share is retired).
+     * Issue #109: render the stored envelope at its 2x hi-res profile with
+     * the shared renderer. Returns the hi-res PNG bytes, or null when the
+     * family has no hi-res profile or the render fails (the caller decides
+     * the failure surface).
+     */
+    private suspend fun renderHiRes(): ByteArray? {
+        val state = _state.value
+        val envelope = state.envelope ?: return null
+        val profile = hiResProfile(state.family, envelope.result) ?: return null
+        val payload = JSONObject()
+            .put("family", envelope.family)
+            .put("profile", profile)
+            .put("renderer_version", envelope.rendererVersion)
+            .put("assets_version", envelope.assetsVersion)
+            .put("result", envelope.result)
+        return bridge.renderArtifact(JSONObject().put("format", "png").put("payload", payload)).bytes
+    }
+
+    /**
+     * Issue #109: start the hi-res render for the full-screen zoom viewer.
+     * The viewer shows a loading state until [ReportChartUiState.zoomBytes]
+     * lands (or [ReportChartUiState.zoomError] on failure).
+     */
+    fun beginZoom() {
+        if (_state.value.envelope == null) {
+            return
+        }
+        if (_state.value.zoomBytes != null || _state.value.zoomLoading) {
+            return
+        }
+        _state.update { it.copy(zoomLoading = true, zoomError = false, zoomBytes = null) }
+        launchRead {
+            val outcome = runCatching { renderHiRes() }
+            val bytes = outcome.getOrNull()
+            _state.update {
+                it.copy(
+                    zoomLoading = false,
+                    zoomBytes = bytes,
+                    zoomError = bytes == null,
+                )
+            }
+        }
+    }
+
+    /**
+     * 8C: write the currently displayed chart's HI-RES PNG (issue #109, the
+     * shared renderer's exact 2x bytes) to a new report-share copy and hand
+     * the Sharesheet intent to the UI. The visible filename is
+     * `use-or-lose-{family}-{year}.png`. The hi-res bytes are reused when the
+     * zoom already rendered them, otherwise they are rendered here. Failure
+     * sets [ReportChartUiState.shareError] so the screen can offer Retry
+     * without opening the chooser; it never falls back to the standard
+     * resolution bytes.
      */
     fun sharePng() {
         val application = this.application ?: return
         val state = _state.value
-        val bytes = state.pngBytes ?: return
+        if (state.envelope == null) {
+            return
+        }
         _state.update { it.copy(shareError = false, shareIntent = null) }
         launchRead {
             val outcome = runCatching {
+                val bytes = state.zoomBytes ?: renderHiRes()
+                checkNotNull(bytes) { "hi-res render failed" }
                 val cache = com.westmouthbay.useorlose.share.ReportShareCache(application)
                 val visibleName = "use-or-lose-${state.family}-${state.year}.png"
                 val file = cache.write(bytes, "png", visibleName)

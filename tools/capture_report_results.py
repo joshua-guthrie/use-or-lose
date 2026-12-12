@@ -103,6 +103,16 @@ def main() -> int:
             ),
         ),
         (
+            # Issue #109: the phone's only heatmap graphic after #108; its
+            # hi-res golden is heatmap-monthly-hi.
+            "heatmap-monthly",
+            build_report(
+                calendar,
+                ReportRequest(family="heatmap", year=2026, view="monthly", cutoff=FROZEN_DATE),
+                local_date=FROZEN_DATE,
+            ),
+        ),
+        (
             "cumulative-annual",
             build_report(
                 calendar,

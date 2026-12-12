@@ -90,6 +90,12 @@ def _draw(payload: dict) -> tuple[Framebuffer, tuple[HitRegion, ...]]:
     Shared by ``render_png`` and ``render_png_hit_regions`` so the hit regions
     are always the exact geometry of the rendered bytes (same draw, same
     coordinate space), never a separate computation.
+
+    Issue #109: when the profile's scale is > 1 the finished frame (and the
+    hit-region rects) are scaled by that integer factor inside the renderer,
+    so the zoom/share hi-res artifacts are renderer bytes, never an
+    Android-side upscale. scale=1 profiles (all existing goldens) take the
+    byte-identical path.
     """
     family = payload["family"]
     profile_name = payload.get("profile") or _HEIGHT_POLICY[family][0]
@@ -107,7 +113,70 @@ def _draw(payload: dict) -> tuple[Framebuffer, tuple[HitRegion, ...]]:
             regions = draw_heatmap_year(fb, result, profile, atlas)
     else:
         regions = _DRAWERS[family](fb, result, profile, atlas)
+    if profile.scale > 1:
+        fb, regions = _upscale(fb, regions, profile.scale)
     return fb, regions
+
+
+def _upscale(fb: Framebuffer, regions: tuple[HitRegion, ...], scale: int) -> tuple[Framebuffer, tuple[HitRegion, ...]]:
+    """Scale the finished indexed frame by an integer factor with a
+    deterministic box filter: each scale x scale source block is averaged in
+    RGB space and quantized back to the nearest palette color. The output
+    bytes depend only on the input frame, the palette and the scale, so
+    identical inputs stay byte-identical.
+    """
+    w, h = fb.width, fb.height
+    palette = fb.palette
+    # Quantized RGB -> nearest palette index lookup (5 bits per channel),
+    # built once so per-block quantization is a table hit.
+    table = bytearray(32 * 32 * 32)
+    for r in range(32):
+        for g in range(32):
+            for b in range(32):
+                rgb = (r * 8 + 4, g * 8 + 4, b * 8 + 4)
+                best = 0
+                best_d = None
+                for index, color in enumerate(palette):
+                    d = (rgb[0] - color[0]) ** 2 + (rgb[1] - color[1]) ** 2 + (rgb[2] - color[2]) ** 2
+                    if best_d is None or d < best_d:
+                        best_d = d
+                        best = index
+                table[(r * 32 + g) * 32 + b] = best
+    out_w, out_h = w * scale, h * scale
+    rows = bytearray(out_w * out_h)
+    span = scale * scale
+    for by in range(h):
+        y0 = by * scale
+        for bx in range(w):
+            # Average the scale x scale source block (edge blocks clamp).
+            sr = sg = sb = 0
+            for dy in range(scale):
+                sy = min(by + dy, h - 1) * w
+                for dx in range(scale):
+                    rgb = palette[fb.index_rows[sy + min(bx + dx, w - 1)]]
+                    sr += rgb[0]
+                    sg += rgb[1]
+                    sb += rgb[2]
+            idx = table[((sr // span // 8 * 32) + sg // span // 8) * 32 + sb // span // 8]
+            fill = bytes([idx]) * scale
+            for dy in range(scale):
+                start = (y0 + dy) * out_w + bx * scale
+                rows[start : start + scale] = fill
+    scaled = Framebuffer(out_w, out_h, palette)
+    scaled.index_rows = rows
+    scaled_regions = tuple(
+        HitRegion(
+            region.key,
+            (
+                region.rect[0] * scale,
+                region.rect[1] * scale,
+                (region.rect[2] + 1) * scale - 1,
+                (region.rect[3] + 1) * scale - 1,
+            ),
+        )
+        for region in regions
+    )
+    return scaled, scaled_regions
 
 
 def render_png(payload: dict) -> bytes:

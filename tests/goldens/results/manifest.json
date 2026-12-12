@@ -31,6 +31,11 @@
       "size": 49709
     },
     {
+      "id": "heatmap-monthly",
+      "sha256": "e2a95df10e6bce7a44391ef108c2c7b8340b5edbb337c70e4f5d50dcd5441e41",
+      "size": 49712
+    },
+    {
       "id": "cumulative-annual",
       "sha256": "041c9b3762641c1268eea654103d9fc73e39f4f0577de7f682680a75740c939d",
       "size": 14905

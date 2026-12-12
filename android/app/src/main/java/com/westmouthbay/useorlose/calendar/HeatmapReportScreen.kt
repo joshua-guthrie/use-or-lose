@@ -77,5 +77,7 @@ fun HeatmapReportScreen(
         // Issue #108: the tall monthly grid lives in the scrollable panel so
         // the title and the legend are never cropped by the fixed slot.
         chartScrollable = true,
+        // Issue #109: tapping the grid starts the hi-res zoom render.
+        onZoomRequest = viewModel::beginZoom,
     )
 }

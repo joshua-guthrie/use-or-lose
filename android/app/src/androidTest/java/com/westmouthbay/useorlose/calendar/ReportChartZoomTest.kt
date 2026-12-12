@@ -215,6 +215,14 @@ class ReportChartZoomTest : CalendarUiTestBase() {
             composeRule.onAllNodesWithTag("report_chart_zoom").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("report_chart_zoom").assertIsDisplayed()
+        // Issue #109: the viewer renders the hi-res sheet (2x, ~6.5 MB PNG)
+        // on the shared renderer first; wait for the image itself, not just
+        // the dialog, and give the RAM-constrained emulator extra time.
+        composeRule.waitUntil(40_000) {
+            runCatching {
+                composeRule.onNodeWithTag("report_chart_zoom_image").assertIsDisplayed()
+            }.isSuccess
+        }
         capture("zoom-fit-pay-period-landscape")
         // Diagnostics for the landscape dialog layout (pulled with the
         // captures): the window hierarchy shows the dialog window bounds.

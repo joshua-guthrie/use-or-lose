@@ -20,11 +20,12 @@ import org.junit.runners.MethodSorters
 import java.io.File
 
 /**
- * Issue #108 acceptance cases for the Calendar heatmap report on the pinned
- * calendar fixture: the screen shows exactly one graphic (the #85 3x4
- * monthly grid), the year strip / summary table / caption / Year-Month
- * toggle are gone, the category chip stays, and Share writes one monthly
- * PNG (the old dual-attachment share is retired).
+ * Issue #108/#109 acceptance cases for the Calendar heatmap report on the
+ * pinned calendar fixture: the screen shows exactly one graphic (the #85
+ * 3x4 monthly grid), the year strip / summary table / caption / Year-Month
+ * toggle are gone, the category chip stays, and Share writes one HI-RES
+ * monthly PNG (2x, the issue #109 zoom/share render; the old
+ * dual-attachment share is retired).
  *
  * The real Sharesheet chooser backgrounds the test's host activity, which
  * the harness cannot survive, so the test that opens the real chooser runs
@@ -172,15 +173,13 @@ class HeatmapReportScreenTest : CalendarUiTestBase() {
         )
         val bytes = shared.readBytes()
         assertTrue("The shared PNG is empty.", bytes.isNotEmpty())
-        // The shared graphic is the monthly grid's portrait canvas
-        // (864x1516, the desktop golden heatmap-monthly dimensions), not the
-        // old 1610-wide year strip.
-        assertEquals(Pair(864, 1516), pngDimensions(bytes))
-        // The exact monthly-grid bytes the desktop golden records (the
-        // `heatmap-monthly` manifest entry, all-used + view=monthly on the
-        // pinned calendar fixture with the frozen 2026-01-16 clock).
+        // Issue #109: Share exports the 2x HI-RES monthly grid, not the
+        // standard 864x1516 graphic (the desktop golden heatmap-monthly-hi
+        // entry, all-used + view=monthly on the pinned calendar fixture
+        // with the frozen 2026-01-16 clock).
+        assertEquals(Pair(1728, 3032), pngDimensions(bytes))
         assertEquals(
-            "e4325938b9e8c8bd882ffe862d4f8bcbd2b8fafd09cf3232044bf90e2d9c52ad",
+            "950b8a6c34e5c195c0232229ef46ea5d4009287cf9a545ef9b66af251844eaed",
             sha256(shared),
         )
         // Evidence: keep a copy of the exact shared bytes under qa/I108, then

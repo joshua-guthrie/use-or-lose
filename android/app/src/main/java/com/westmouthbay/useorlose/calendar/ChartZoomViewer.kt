@@ -6,6 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,6 +16,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -22,9 +26,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.westmouthbay.useorlose.R
 import kotlin.math.min
 
 /**
@@ -33,11 +39,17 @@ import kotlin.math.min
  * defaults to fit the screen (uniform scale, aspect ratio preserved, no
  * stretch), two fingers pinch-zoom it, and the OS back button returns to
  * the report screen. The viewer has no controls of its own.
+ *
+ * Issue #109: the viewer shows the hi-res render. While it renders, a small
+ * spinner is shown; if the render fails, an unavailable message; the chart
+ * appears as soon as the bytes arrive. Back always closes it.
  */
 @Composable
 fun ChartZoomViewer(
-    bytes: ByteArray,
+    bytes: ByteArray?,
     onDismiss: () -> Unit,
+    loading: Boolean = false,
+    failed: Boolean = false,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -47,7 +59,7 @@ fun ChartZoomViewer(
             dismissOnClickOutside = false,
         ),
     ) {
-        val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+        val bitmap = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
         var containerSize by remember { mutableStateOf(IntSize.Zero) }
         val transform = remember { ChartZoomTransform() }
         // Rotation or any relayout re-fits the chart to the new screen
@@ -73,21 +85,40 @@ fun ChartZoomViewer(
                     }
                 },
         ) {
-            if (bitmap != null) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = transform.scale
-                            scaleY = transform.scale
-                            translationX = transform.offset.x
-                            translationY = transform.offset.y
-                        }
-                        .testTag("report_chart_zoom_image"),
-                    contentScale = ContentScale.Fit,
-                )
+            when {
+                bitmap != null -> {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = transform.scale
+                                scaleY = transform.scale
+                                translationX = transform.offset.x
+                                translationY = transform.offset.y
+                            }
+                            .testTag("report_chart_zoom_image"),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+                loading -> {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .testTag("report_chart_zoom_loading"),
+                    )
+                }
+                failed -> {
+                    Text(
+                        text = stringResource(R.string.unavailable),
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .testTag("report_chart_zoom_failed"),
+                    )
+                }
             }
         }
     }

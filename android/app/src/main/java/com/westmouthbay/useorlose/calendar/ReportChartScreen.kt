@@ -63,6 +63,9 @@ import org.json.JSONObject
  * center-crop its title and legend. The heatmap therefore passes
  * [chartScrollable] = true so the graphic renders inside the scrollable
  * panel at its natural size; every other family keeps the fixed chart.
+ *
+ * Issue #109: [onZoomRequest] starts the hi-res render when the chart is
+ * tapped; the viewer shows the loading state until the hi-res bytes land.
  */
 @Composable
 fun ReportChartScreen(
@@ -74,6 +77,7 @@ fun ReportChartScreen(
     selector: @Composable ColumnScope.() -> Unit,
     table: @Composable ColumnScope.(JSONObject) -> Unit,
     chartScrollable: Boolean = false,
+    onZoomRequest: (() -> Unit)? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val shareIntent = state.shareIntent
@@ -86,10 +90,20 @@ fun ReportChartScreen(
     // Issue #101: the zoom target is the shared-renderer PNG (for the
     // heatmap that PNG is the monthly grid). rememberSaveable keeps the
     // viewer open across rotation, where it re-fits the new screen.
+    // Issue #109: the tap also starts the hi-res render; the viewer shows
+    // the loading state until the hi-res bytes land.
     var zoomOpen by rememberSaveable { mutableStateOf(false) }
-    val zoomBytes = if (zoomOpen) state.pngBytes else null
-    if (zoomBytes != null) {
-        ChartZoomViewer(bytes = zoomBytes, onDismiss = { zoomOpen = false })
+    val openZoom: () -> Unit = {
+        onZoomRequest?.invoke()
+        zoomOpen = true
+    }
+    if (zoomOpen) {
+        ChartZoomViewer(
+            bytes = state.zoomBytes,
+            loading = state.zoomLoading,
+            failed = state.zoomError && !state.zoomLoading,
+            onDismiss = { zoomOpen = false },
+        )
     }
     Column(modifier = Modifier.fillMaxSize()) {
         Row {
@@ -173,7 +187,7 @@ fun ReportChartScreen(
                     ) {
                         ReportPng(
                             bytes = bytes,
-                            onZoom = { zoomOpen = true },
+                            onZoom = openZoom,
                         )
                     }
                 }
@@ -191,7 +205,7 @@ fun ReportChartScreen(
                     state.pngBytes?.let { bytes ->
                         ReportPng(
                             bytes = bytes,
-                            onZoom = { zoomOpen = true },
+                            onZoom = openZoom,
                         )
                     }
                 }

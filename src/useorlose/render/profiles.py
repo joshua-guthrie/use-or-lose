@@ -127,6 +127,11 @@ class Profile:
     height_policy: str
     palette: tuple[tuple[int, int, int], ...]
     page: str | None
+    # Issue #109: integer output scale. The drawing stays on the standard
+    # canvas; a scale > 1 upscales the finished frame inside the renderer
+    # (box filter) for the zoom/share hi-res artifacts. scale=1 is the
+    # byte-identical path every existing golden uses.
+    scale: int = 1
 
 
 PROFILES = {
@@ -135,6 +140,14 @@ PROFILES = {
     "month-1920": Profile("month-1920", "PNG", 1920, "fixed", MONTH_PALETTE, None),
     "pay-period-2200": Profile("pay-period-2200", "PNG", 2200, "fixed", PAY_PERIOD_PALETTE, None),
     "calendar-usletter": Profile("calendar-usletter", "PDF", 792, "fixed", (), "US Letter landscape"),
+    # Issue #109 hi-res profiles (2x output scale) for the chart zoom and
+    # share. The width stays the standard canvas width; the scale field
+    # doubles the finished frame.
+    "balance-3220": Profile("balance-3220", "PNG", 1610, "fixed", BALANCE_PALETTE, None, 2),
+    "analytics-3220": Profile("analytics-3220", "PNG", 1610, "bars", ANALYTICS_PALETTE, None, 2),
+    "month-3840": Profile("month-3840", "PNG", 1920, "fixed", MONTH_PALETTE, None, 2),
+    "pay-period-4400": Profile("pay-period-4400", "PNG", 2200, "fixed", PAY_PERIOD_PALETTE, None, 2),
+    "heatmap-monthly-1728": Profile("heatmap-monthly-1728", "PNG", 864, "heatmap", ANALYTICS_PALETTE, None, 2),
 }
 
 PROFILE_BY_NAME = PROFILES
@@ -145,8 +158,8 @@ MONTH_HEIGHT = 1080
 
 
 def profile_height(profile: Profile) -> int:
-    if profile.name == "balance-1610":
+    if profile.name in ("balance-1610", "balance-3220"):
         return BALANCE_HEIGHT
-    if profile.name == "month-1920":
+    if profile.name in ("month-1920", "month-3840"):
         return MONTH_HEIGHT
     return ANALYTICS_HEIGHT

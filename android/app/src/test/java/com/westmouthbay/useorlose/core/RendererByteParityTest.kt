@@ -160,4 +160,29 @@ class RendererByteParityTest {
             hitRegionPayload("heatmap", "analytics-1610", "heatmap-year"),
         )
     }
+
+    @Test
+    fun hiResRendersMatchDesktopGoldens() {
+        // Issue #109: the zoom/share hi-res artifacts (2x profiles) are
+        // pinned to the desktop goldens like every other render. The typed
+        // results are the same files the standard entries use.
+        val cases = listOf(
+            Triple("balance-annual-hi", "balance-3220", "balance-annual"),
+            Triple("seasonality-month-hi", "analytics-3220", "seasonality-month"),
+            Triple("heatmap-monthly-hi", "heatmap-monthly-1728", "heatmap-monthly"),
+            Triple("cumulative-annual-hi", "analytics-3220", "cumulative-annual"),
+            Triple("month-2026-01-hi", "month-3840", "month-2026-01"),
+            Triple("pay_period-hi", "pay-period-4400", "pay-period-2026"),
+        )
+        for ((entryId, profile, resultName) in cases) {
+            val entry = manifestEntry(entryId)
+            val payload = JSONObject()
+                .put("family", entry.getString("family"))
+                .put("profile", profile)
+                .put("renderer_version", entry.getString("renderer_version"))
+                .put("assets_version", entry.getString("assets_version"))
+                .put("result", typedResult(resultName))
+            assertParity(entryId, payload)
+        }
+    }
 }
