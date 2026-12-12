@@ -135,7 +135,13 @@ def _render_artifact(body: dict) -> str:
     import base64
     import hashlib
 
-    from useorlose.render import render_calendar_pdf, render_pay_period_pdf, render_png, render_png_hit_regions
+    from useorlose.render import (
+        calendar_pdf_file_name,
+        render_calendar_pdf,
+        render_pay_period_pdf,
+        render_png,
+        render_png_hit_regions,
+    )
 
     request = body.get("request")
     if request is None:
@@ -182,11 +188,26 @@ def _render_artifact(body: dict) -> str:
                 local_date=local_date,
                 first_weekday=int(request.get("first_weekday", 6)),
                 profile=str(request.get("profile", "calendar-usletter")),
+                calendar_year=request.get("calendar_year") if isinstance(request.get("calendar_year"), int) else None,
             )
+            name = calendar_pdf_file_name(local_date)
         except ReadApiError as exc:
             return _error(exc.code, exc.field, str(exc))
         except (KeyError, TypeError, ValueError) as exc:
             return _error("INVALID_REQUEST", "request", f"render failed: {exc!r}")
+        return json.dumps(
+            {
+                "schema_version": SCHEMA_VERSION,
+                "ok": True,
+                "result": {
+                    "bytes": base64.b64encode(data).decode("ascii"),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "size": len(data),
+                    "name": name,
+                },
+            },
+            sort_keys=True,
+        )
     elif fmt == "pay_period_pdf":
         payload = request.get("payload")
         if not isinstance(payload, dict):

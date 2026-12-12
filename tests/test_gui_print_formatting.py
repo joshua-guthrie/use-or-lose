@@ -64,6 +64,23 @@ def test_calendar_pdf_bytes_use_the_display_calendar_year(monkeypatch):
     assert b"January 2026" not in data
 
 
+def test_save_pdf_default_name_is_the_dated_standard(monkeypatch, tmp_path):
+    """Issue #16: the Save dialog suggests the dated share-name standard."""
+    window = _window_with_fixture(monkeypatch)
+    captured: dict[str, str] = {}
+
+    def fake_dialog(_parent, _title, default, _filter):
+        captured["default"] = default
+        return str(tmp_path / "month.pdf"), "PDF files (*.pdf)"
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", fake_dialog)
+    monkeypatch.setattr(QMessageBox, "warning", lambda _parent, _title, message: pytest.fail(message))
+
+    window.save_pdf()
+
+    assert Path(captured["default"]).name == "[2026-01-16] Use or Lose Monthly Leave Calendar.pdf"
+
+
 def test_save_pdf_writes_shared_renderer_bytes(monkeypatch, tmp_path):
     window = _window_with_fixture(monkeypatch)
     output = tmp_path / "month.pdf"
