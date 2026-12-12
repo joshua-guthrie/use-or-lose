@@ -137,17 +137,10 @@ def test_pay_period_report_one_row_per_period_with_earned_used_balance():
     result = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
 
     assert result.title == "Pay Period Report — 2026"
-    assert result.categories == (
-        "annual",
-        "sick",
-        "credit",
-        "comp",
-        "travel_comp",
-        "restored_annual",
-        "time_off_award",
-        "ppl",
-        "religious_comp",
-    )
+    # Issue #105: only the leave types with a non-zero balance at some point
+    # in the year are shown, plus Annual and Sick always. The fixture's other
+    # seven earnable types are zero the entire year.
+    assert result.categories == ("annual", "sick")
     assert len(result.periods) == 26
     first = result.periods[0]
     assert first["number"] == 1
@@ -165,3 +158,60 @@ def test_pay_period_report_one_row_per_period_with_earned_used_balance():
     assert result.totals["used"]["annual"] == 17.0
     assert result.totals["balance"]["annual"] == 239.0  # 100 + 156 - 17
     assert result.totals["balance"]["sick"] == 124.0  # 20 + 104 - 0
+
+
+def _with_mid_year_credit_earn(files: dict) -> dict:
+    copied = copy.deepcopy(files)
+    copied["leave_years/2026.json"]["transactions"].append(
+        {
+            "id": "20260615-001",
+            "date": "2026-06-15",
+            "category": "credit",
+            "direction": "earned",
+            "hours": 8,
+            "status": "approved",
+            "source": "manual",
+        }
+    )
+    return copied
+
+
+def test_pay_period_report_keeps_a_category_that_earns_mid_year():
+    # Issue #105: a leave type that is zero at the start but earns later is
+    # non-zero at some point in the year, so its columns stay visible.
+    files = _with_mid_year_credit_earn(load_fixture("calendar-2026"))
+    result = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
+    assert result.categories == ("annual", "sick", "credit")
+    assert result.totals["earned"]["credit"] == 8.0
+    assert result.totals["balance"]["credit"] == 8.0
+
+
+def test_pay_period_report_always_shows_annual_and_sick_even_when_zero():
+    # Issue #105: Annual and Sick stay visible even with zero balances the
+    # entire year; a type that earns mid-year (comp) joins them.
+    files = load_fixture("calendar-2026")
+    ledger = files["leave_years/2026.json"]
+    ledger["starting_balances"]["annual"] = 0.0
+    ledger["starting_balances"]["sick"] = 0.0
+    ledger["annual_leave_accrual_hours"] = 0.0
+    ledger["sick_leave_accrual_hours"] = 0.0
+    ledger["transactions"] = [
+        transaction for transaction in ledger["transactions"] if transaction["category"] not in ("annual", "sick")
+    ]
+    ledger["transactions"].append(
+        {
+            "id": "20260615-001",
+            "date": "2026-06-15",
+            "category": "comp",
+            "direction": "earned",
+            "hours": 8,
+            "status": "approved",
+            "source": "manual",
+        }
+    )
+    result = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
+    assert result.categories == ("annual", "sick", "comp")
+    for period in result.periods:
+        assert period["balance"]["annual"] == 0.0
+        assert period["balance"]["sick"] == 0.0
+    assert result.totals["balance"]["comp"] == 8.0
