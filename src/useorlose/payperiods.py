@@ -41,7 +41,15 @@ def normalize_pay_period(
 
 
 def generate_pay_periods(start_date: date, count: int = 26) -> list[dict[str, str | int]]:
-    """Generate consecutive 14-day pay periods beginning at ``start_date``."""
+    """Generate consecutive 14-day pay periods beginning at ``start_date``.
+
+    Each period stamps its automatic annual/sick accrual on the period's
+    **final day** (``end_date``). This is the fixed posting rule (issue #46,
+    owner decision December 11, 2026): leave is earned upon completion of the
+    pay period, and the ledger posts the accrual on that completion day — for a
+    Sunday-through-Saturday schedule, Saturday. The day is not configurable and
+    is never shifted to a later date.
+    """
     pay_periods: list[dict[str, str | int]] = []
     current_start = start_date
     for number in range(1, count + 1):
@@ -53,6 +61,7 @@ def generate_pay_periods(start_date: date, count: int = 26) -> list[dict[str, st
                 "start_date": current_start.isoformat(),
                 "end_date": current_end.isoformat(),
                 "pay_date": pay_date.isoformat(),
+                # Issue #46: accrual posts on the final day of the pay period.
                 "accrual_date": current_end.isoformat(),
             }
         )

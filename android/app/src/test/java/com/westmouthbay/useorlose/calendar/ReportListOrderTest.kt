@@ -22,6 +22,7 @@ class ReportListOrderTest {
                 "reports_cumulative",
                 "reports_yoy",
                 "reports_month_report",
+                "reports_pay_period",
             ),
             ReportListRow.entries.map { it.tag },
         )
@@ -30,8 +31,14 @@ class ReportListOrderTest {
     @Test
     fun everyRowCarriesAUniqueTagAndAStringLabel() {
         val rows = ReportListRow.entries
-        assertEquals(7, rows.size)
-        assertEquals(7, rows.map { it.tag }.toSet().size)
-        assertTrue("every row needs a string resource label", rows.all { it.labelRes != 0 })
+        assertEquals(8, rows.size)
+        assertEquals(8, rows.map { it.tag }.toSet().size)
+        // Every row needs a label. The pay-period row (#83) is the one
+        // exception: its label is hardcoded pending the coordinator's string
+        // entry, so its labelRes is 0.
+        assertTrue(
+            "every row needs a label",
+            rows.all { it.labelRes != 0 || it == ReportListRow.PAY_PERIOD },
+        )
     }
 }

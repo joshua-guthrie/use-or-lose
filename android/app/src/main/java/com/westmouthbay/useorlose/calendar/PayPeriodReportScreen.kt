@@ -1,0 +1,178 @@
+package com.westmouthbay.useorlose.calendar
+
+import android.content.pm.ActivityInfo
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import android.graphics.BitmapFactory
+import com.westmouthbay.useorlose.R
+import org.json.JSONObject
+import java.time.LocalDate
+
+/**
+ * The landscape pay-period report (issue #83): the shared renderer's Excel-style
+ * sheet, one row per pay period for the whole selected year. The screen requests
+ * landscape while it is open (the owner's landscape-only rule) and shares the
+ * sheet as PNG or PDF.
+ */
+@Composable
+fun PayPeriodReportScreen(
+    viewModel: ReportChartViewModel,
+    year: Int,
+    onBack: () -> Unit,
+    today: LocalDate,
+) {
+    val state by viewModel.state.collectAsState()
+    var shareMenu by remember { mutableStateOf(false) }
+
+    // Landscape-only (issue #83): request landscape for the lifetime of this
+    // route and restore the prior orientation when it closes.
+    val activity = LocalActivity.current as? ComponentActivity
+    DisposableEffect(Unit) {
+        val previous = activity?.requestedOrientation
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose {
+            activity?.requestedOrientation = previous ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    LaunchedEffect(year) {
+        viewModel.begin(
+            "pay_period",
+            year,
+            JSONObject().put("family", "pay_period").put("year", year).put("profile", "pay-period-2200"),
+            today,
+        )
+    }
+
+    val shareIntent = state.shareIntent
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(shareIntent) {
+        if (shareIntent != null) {
+            context.startActivity(shareIntent)
+            viewModel.consumeShareIntent()
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.padding(4.dp).testTag("pay_period_back")) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+            }
+            Text(
+                text = stringResource(R.string.report_pay_period_open),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f).padding(top = 14.dp),
+            )
+            if (state.envelope != null && !state.loading) {
+                Box {
+                    IconButton(
+                        onClick = { shareMenu = true },
+                        modifier = Modifier.padding(4.dp).testTag("pay_period_share"),
+                    ) {
+                        Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.share_action))
+                    }
+                    DropdownMenu(expanded = shareMenu, onDismissRequest = { shareMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.share_as_pdf)) },
+                            onClick = {
+                                shareMenu = false
+                                viewModel.sharePdf()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.share_as_png)) },
+                            onClick = {
+                                shareMenu = false
+                                viewModel.sharePng()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        if (state.shareError) {
+            Text(
+                text = stringResource(R.string.share_retry),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp).testTag("share_retry"),
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        ) {
+            val bytes = state.pngBytes
+            if (bytes == null) {
+                when {
+                    state.loading -> CircularProgressIndicator(
+                        modifier = Modifier.padding(vertical = 12.dp).height(20.dp),
+                    )
+                    else -> Text(
+                        text = state.error?.message ?: stringResource(R.string.unavailable),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                }
+            } else {
+                PayPeriodPng(bytes)
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun PayPeriodPng(bytes: ByteArray) {
+    val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+                .testTag("pay_period_png"),
+            contentScale = ContentScale.FillWidth,
+        )
+    }
+}

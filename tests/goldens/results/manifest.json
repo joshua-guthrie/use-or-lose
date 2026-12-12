@@ -44,6 +44,11 @@
       "id": "calendar-2026-01",
       "sha256": "cce1730a9ad1b91734f3d8ad1729e4cebed1d74acf163cd564e30bb7159e1da7",
       "size": 9416
+    },
+    {
+      "id": "pay-period-2026",
+      "sha256": "625b71ebb19790585ed3de8aba35f5f57a9bbaa8e51d7483bc5d2af8328888ef",
+      "size": 14771
     }
   ],
   "generator": "tools/capture_report_results.py",

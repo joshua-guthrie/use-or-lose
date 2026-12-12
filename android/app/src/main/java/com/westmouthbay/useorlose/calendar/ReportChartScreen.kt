@@ -179,6 +179,12 @@ fun ReportChartScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
             ) {
+                // Issue #85: the heatmap also renders the 3x4 monthly-calendar
+                // grid below the year strip, with a small visual separation.
+                state.monthlyPngBytes?.let { bytes ->
+                    Spacer(Modifier.height(8.dp))
+                    MonthlyHeatmapPng(bytes)
+                }
                 table(envelope.result)
                 Spacer(Modifier.height(24.dp))
             }
@@ -245,6 +251,23 @@ fun ReportPng(
                 )
             }
         }
+    }
+}
+
+/** Decode and display the issue #85 monthly-calendar grid PNG (no tap layer). */
+@Composable
+fun MonthlyHeatmapPng(bytes: ByteArray) {
+    val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+                .testTag("report_monthly_png"),
+            contentScale = ContentScale.FillWidth,
+        )
     }
 }
 

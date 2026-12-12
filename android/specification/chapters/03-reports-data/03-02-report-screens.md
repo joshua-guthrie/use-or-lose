@@ -118,3 +118,11 @@ Rebuild the examples with `python android/specification/artwork/mockups/render.p
 | 3–4 | Choose PDF or PNG and hand the rendered artifact for the selected month to Android. On failure keep the report open with Retry. Back or cancellation returns to the report with its month and year selected. | `REP-SHARE-01`, `REP-MONTH-01` |
 
 Rebuild the images with `python android/specification/artwork/mockups/render.py android/specification/artwork/mockups/reports.json`. The chart examples are fictional records and fixed-date specification fixtures.
+
+## Pay period report
+
+**Calendar → Reports → Pay period report** turns the phone to landscape and shows an Excel-style sheet: one row per pay period for the whole selected year, with **Earned · Used · Bal** per earnable leave type (the nine balance/lot-carryover categories in registry order) and a totals row. The header is a navy band with three text rows (**Pay Periods**, the leave-type names, then Earned/Used/Bal). Earned and Used cells are cream, Bal cells pale-blue, all on a 1 px grid; Earned/Used stay blank when unused and Bal always shows a number. Share offers the shared renderer's PNG and a landscape PDF. The screen requests landscape for its lifetime and restores the prior orientation on Back.
+
+## Monthly heatmap under the year strip
+
+The Calendar heatmap's year view also renders a 3×4 monthly-calendar grid below the year strip (a small separation), with Monday-start weekday headers, rounded date cells showing day numbers, pastel fills on a fixed 0–12 h intensity scale, a four-swatch `0 h … 12 h` legend, and the red-outline future-scheduled marker (no "F"). Share sends both graphics as two PNG attachments.

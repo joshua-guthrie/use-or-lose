@@ -44,6 +44,16 @@ MONTH_TODAY_STROKE = _hex("#ca8a04")
 MONTH_HOLIDAY_TEXT = _hex("#9a3412")
 MONTH_SEPARATOR = _hex("#e5e7eb")
 
+# Pay-period report palette (issue #83): navy header, cream Earned/Used,
+# pale-blue Bal, cool-gray grid.
+PAY_PERIOD_BACKGROUND = _hex("#FFFFFF")
+PAY_PERIOD_TEXT = _hex("#0B1B33")
+PAY_PERIOD_TEXT_ON_NAVY = _hex("#FFFFFF")
+PAY_PERIOD_NAVY = _hex("#0B1B33")
+PAY_PERIOD_CREAM = _hex("#FFFBE6")
+PAY_PERIOD_PALE_BLUE = _hex("#E8EEF5")
+PAY_PERIOD_GRID = _hex("#D0D7E2")
+
 
 def _heatmap_ramp() -> tuple[tuple[int, int, int], ...]:
     """Discrete BLUE-over-white alpha ramp for the heatmap cells (16 steps)."""
@@ -79,6 +89,15 @@ def _palette(*colors: tuple[int, int, int]) -> tuple[tuple[int, int, int], ...]:
 
 BALANCE_PALETTE = _palette(BACKGROUND, TEXT, BORDER, GRID_MAJOR, GRID_MINOR, BLUE, RED)
 ANALYTICS_PALETTE = _palette(BACKGROUND, TEXT, BORDER, GRID_MAJOR, GRID_MINOR, *SERIES_COLORS, *_heatmap_ramp())
+PAY_PERIOD_PALETTE = _palette(
+    PAY_PERIOD_BACKGROUND,
+    PAY_PERIOD_TEXT,
+    PAY_PERIOD_TEXT_ON_NAVY,
+    PAY_PERIOD_NAVY,
+    PAY_PERIOD_CREAM,
+    PAY_PERIOD_PALE_BLUE,
+    PAY_PERIOD_GRID,
+)
 MONTH_PALETTE = _palette(
     BACKGROUND,
     MONTH_TEXT,
@@ -114,6 +133,7 @@ PROFILES = {
     "balance-1610": Profile("balance-1610", "PNG", 1610, "fixed", BALANCE_PALETTE, None),
     "analytics-1610": Profile("analytics-1610", "PNG", 1610, "bars", ANALYTICS_PALETTE, None),
     "month-1920": Profile("month-1920", "PNG", 1920, "fixed", MONTH_PALETTE, None),
+    "pay-period-2200": Profile("pay-period-2200", "PNG", 2200, "fixed", PAY_PERIOD_PALETTE, None),
     "calendar-usletter": Profile("calendar-usletter", "PDF", 792, "fixed", (), "US Letter landscape"),
 }
 

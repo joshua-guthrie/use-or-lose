@@ -291,6 +291,8 @@
     <string name="report_heatmap_open">Calendar heatmap</string>
     <string name="report_cumulative_open">Cumulative usage</string>
     <string name="report_balance_open">Balance charts</string>
+    <!-- Issue #83: the landscape pay-period report. -->
+    <string name="report_pay_period_open">Pay period report</string>
     <!-- Issue #82: period-end table column headers. -->
     <string name="report_balance_column_period_end">Period end</string>
     <string name="report_balance_column_balance">Balance</string>
