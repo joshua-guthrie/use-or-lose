@@ -127,6 +127,26 @@ class CalendarScreenTest : CalendarUiTestBase() {
     }
 
     @Test
+    fun dayRouteShowsTheStoredCommentUnderEachLeaveInstance() {
+        // Issue #100: each instance lists the comment the user entered,
+        // in a smaller font, under the leave row.
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
+        composeRule.onNodeWithText("Edit day").assertIsDisplayed()
+        composeRule.onNodeWithText("Leave activity").assertIsDisplayed()
+        composeRule
+            .onNodeWithText("Comment: Automatic annual leave accrual for pay period 1")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithText("Comment: Automatic sick leave accrual for pay period 1")
+            .performScrollTo()
+            .assertIsDisplayed()
+        capture("I100-day-screen-accrual-comments")
+    }
+
+    @Test
     fun emptyDayShowsNoEntries() {
         setAppContent()
         waitForBalanceCard()

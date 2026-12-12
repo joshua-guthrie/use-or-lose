@@ -149,6 +149,9 @@ fun DayScreen(
                         label = BalancePresentation.fullLabel(context, entry.category),
                         value = BalancePresentation.entryValueText(context, entry),
                         modifier = Modifier.padding(vertical = 3.dp),
+                        // Issue #100: the comment the user entered shows
+                        // under each instance, in a smaller font.
+                        detail = entry.description.takeIf { it.isNotBlank() },
                     )
                 }
             }
@@ -184,26 +187,35 @@ private fun DayRowPill(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
+    /** The optional stored comment, rendered under the row in a smaller font. */
+    detail: String? = null,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(8.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!detail.isNullOrBlank()) {
+                Text(
+                    text = entryCommentText(detail),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
         }
     }
 }
