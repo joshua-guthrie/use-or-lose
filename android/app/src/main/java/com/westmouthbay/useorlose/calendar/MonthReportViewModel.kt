@@ -203,7 +203,7 @@ class MonthReportViewModel(
                     }
                 }
                 val cache = ReportShareCache(application)
-                val file = cache.write(bytes, extension)
+                val file = cache.write(bytes, extension, visibleName)
                 shareChooser(
                     application,
                     reportShareIntent(application, file, visibleName, mime),

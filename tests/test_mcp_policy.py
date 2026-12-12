@@ -37,6 +37,8 @@ def catalog():
         ("import_data", {"input": "x", "merge": True}),
         ("import_wms_http", {"input": "x"}),
         ("export_data", {"output": "x"}),
+        ("calendar", {"year": 2026, "month": 1}),
+        ("calendar_pdf", {"year": 2026, "month": 1}),
     ],
 )
 def test_read_only_denies_modifying_invocations(catalog, tmp_path, tool, args):

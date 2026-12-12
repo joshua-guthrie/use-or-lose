@@ -160,11 +160,17 @@ fun SummaryCategoriesScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(scrollState)
+                // The viewport is measured outside the scroll modifier so
+                // positionInRoot() is not shifted by the scroll offset (an
+                // issue #104 fix: measured inside the scroll, contentTop
+                // moved 1:1 with the scroll and size.height was the full
+                // content height, corrupting the slot conversion and the
+                // bottom auto-scroll threshold).
                 .onGloballyPositioned { coordinates ->
                     contentTopPx = coordinates.positionInRoot().y
                     contentBottomPx = contentTopPx + coordinates.size.height.toFloat()
                 }
+                .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp),
         ) {
             Text(
@@ -196,24 +202,31 @@ fun SummaryCategoriesScreen(
                                 drag.itemTopPx += amount.y
                                 // Auto-scroll near the viewport edges so a
                                 // long drag can reach slots off screen.
+                                // Holding the item at the TOP edge scrolls
+                                // the viewport toward the TOP of the list
+                                // (value decreases) so the item climbs into
+                                // earlier slots; at the BOTTOM edge the
+                                // viewport scrolls toward the bottom (value
+                                // increases). The itemTop compensation keeps
+                                // the item pinned under the finger.
                                 val fingerScreenY = contentTopPx +
                                     (drag.itemTopPx + drag.grabOffsetPx) - scrollState.value
                                 if (fingerScreenY < edgeTopPx) {
                                     val step = ((edgeTopPx - fingerScreenY) * 0.3f)
+                                        .coerceAtMost(scrollState.value.toFloat())
+                                    if (step > 0f) {
+                                        scrollState.dispatchRawDelta(-step)
+                                        drag.itemTopPx -= step
+                                    }
+                                } else if (fingerScreenY > contentBottomPx - edgeBottomPx) {
+                                    val step = ((fingerScreenY -
+                                        (contentBottomPx - edgeBottomPx)) * 0.3f)
                                         .coerceAtMost(
                                             (scrollState.maxValue - scrollState.value).toFloat(),
                                         )
                                     if (step > 0f) {
                                         scrollState.dispatchRawDelta(step)
                                         drag.itemTopPx += step
-                                    }
-                                } else if (fingerScreenY > contentBottomPx - edgeBottomPx) {
-                                    val step = ((fingerScreenY -
-                                        (contentBottomPx - edgeBottomPx)) * 0.3f)
-                                        .coerceAtMost(scrollState.value.toFloat())
-                                    if (step > 0f) {
-                                        scrollState.dispatchRawDelta(-step)
-                                        drag.itemTopPx -= step
                                     }
                                 }
                                 // The dragged row's center is nearest the

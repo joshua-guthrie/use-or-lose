@@ -127,6 +127,26 @@ class CalendarScreenTest : CalendarUiTestBase() {
     }
 
     @Test
+    fun dayRouteShowsTheStoredCommentUnderEachLeaveInstance() {
+        // Issue #100: each instance lists the comment the user entered,
+        // in a smaller font, under the leave row.
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
+        composeRule.onNodeWithText("Edit day").assertIsDisplayed()
+        composeRule.onNodeWithText("Leave activity").assertIsDisplayed()
+        composeRule
+            .onNodeWithText("Comment: Automatic annual leave accrual for pay period 1")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithText("Comment: Automatic sick leave accrual for pay period 1")
+            .performScrollTo()
+            .assertIsDisplayed()
+        capture("I100-day-screen-accrual-comments")
+    }
+
+    @Test
     fun emptyDayShowsNoEntries() {
         setAppContent()
         waitForBalanceCard()
@@ -496,10 +516,13 @@ class CalendarScreenTest : CalendarUiTestBase() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val chooser = device.wait(Until.hasObject(By.text("Share the report")), 15_000)
         assert(chooser != null) { "The Sharesheet did not open." }
-        // The share cache holds the generated attachment for the displayed month.
+        // Issue #16: the attachment is the shared renderer's Calendar PDF,
+        // written through the report-share cache (the pre-Row-8 phone table
+        // path is retired).
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val artifact = java.io.File(context.cacheDir, "share/use-or-lose-2026-01.pdf")
-        assert(artifact.exists() && artifact.length() > 0L) { "The January PDF was not rendered." }
+        val directory = java.io.File(context.cacheDir, "report-share")
+        val pdfs = directory.listFiles()?.filter { it.name.endsWith(".pdf") } ?: emptyList()
+        assert(pdfs.isNotEmpty()) { "The January PDF was not rendered." }
         device.pressBack()
     }
 }

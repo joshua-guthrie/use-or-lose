@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -68,6 +69,7 @@ def test_month_pdf_preserves_linked_ledger(application, tmp_path, monkeypatch):
         settings=SimpleNamespace(pdf_export_folder=str(tmp_path)),
         year=2026,
         month=7,
+        today=date(2026, 1, 16),
         _calendar_pdf_bytes=lambda: b"%PDF-1.4 shared-renderer-bytes",
     )
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
@@ -133,7 +135,9 @@ def test_create_only_export_does_not_replace_a_concurrent_creator(tmp_path):
 def test_pdf_renderer_failure_preserves_report_and_releases_staging(application, tmp_path, monkeypatch):
     destination = tmp_path / "report.pdf"
     destination.write_text("previous report")
-    window = SimpleNamespace(settings=SimpleNamespace(pdf_export_folder=str(tmp_path)), year=2026, month=7)
+    window = SimpleNamespace(
+        settings=SimpleNamespace(pdf_export_folder=str(tmp_path)), year=2026, month=7, today=date(2026, 1, 16)
+    )
     monkeypatch.setattr(
         window,
         "_calendar_pdf_bytes",

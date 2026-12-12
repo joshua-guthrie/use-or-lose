@@ -72,6 +72,7 @@ class ShareLeaveYearViewModelTest {
         ): MaintenanceResult = error("unused")
         override suspend fun startingBalance(year: Int, category: String, hours: Double, reason: String, store: StoreFiles): MaintenanceResult =
             error("unused")
+        override suspend fun downloadHolidays(snapshot: StorageSnapshot): MaintenanceResult = error("unused")
     }
 
     private fun viewModel(

@@ -822,18 +822,23 @@ data class ReportResultEnvelope(
 
 /**
  * Row 8 8C: the `render_artifact` bridge envelope - the shared renderer's
- * exact bytes plus their SHA-256 and length.
+ * exact bytes plus their SHA-256 and length. [name], when present, is the
+ * artifact's standard attachment name from the shared library (issue #16:
+ * the Calendar PDF's dated `[YYYY-MM-DD] Use or Lose Monthly Leave
+ * Calendar.pdf`); absent for formats without a named standard.
  */
 data class RenderedArtifact(
     val bytes: ByteArray,
     val sha256: String,
     val size: Long,
+    val name: String? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject): RenderedArtifact = RenderedArtifact(
             bytes = Base64.getDecoder().decode(json.getString("bytes")),
             sha256 = json.getString("sha256"),
             size = json.getLong("size"),
+            name = json.optString("name").takeIf { json.has("name") && !json.isNull("name") },
         )
     }
 

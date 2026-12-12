@@ -34,11 +34,14 @@ The CLI, both GUIs and the Android app all run the same accounting engine, so ev
 
 | Version | Date | Highlights |
 | --- | --- | --- |
+| **1.2.0** | December 10, 2026 | Desktop release: one shared drawing engine, so the Calendar and Analytics save and print byte-identical to the command line; two decimal places everywhere; rounding now rounds up; Help opens the online manual. Charts save as images — save-chart-as-PDF is removed. |
 | **1.1.1** | November 28, 2026 | The accounting core is now pure standard-library Python: no pydantic, fully portable across Linux, Windows and Android; the CLI and the Android app share one write implementation. |
 | **1.1.0** | November 26, 2026 | The product is renamed **Use or Lose** end-to-end; all internal identifiers follow. |
 | **1.0.0** | November 26, 2026 | First stable desktop release: CLI, Calendar, Analytics, chart companions, MCP server. |
 
 Installers are published on the [Releases](https://github.com/joshua-guthrie/use-or-lose/releases) page. Desktop builds are made on demand and never contain Android artifacts.
+
+The Android app is in development and not yet published. Since the 1.2.0 desktop release it gained real report tables, a stepped add-leave direction flow, a hamburger Settings menu, tab re-tap-to-home, an expirations-read fix, the pay-period month report, a monthly calendar heatmap, and the final-day accrual rule.
 
 ## Install in one line
 

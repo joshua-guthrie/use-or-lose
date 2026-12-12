@@ -72,8 +72,6 @@ fun BalanceReportScreen(
         onBack = onBack,
         onShare = viewModel::sharePng,
         onShareIntentLaunched = viewModel::consumeShareIntent,
-        onRegionTapped = viewModel::onRegionTapped,
-        onDismissEntries = viewModel::dismissEntries,
         selector = {
             var menu by remember { mutableStateOf(false) }
             Surface(

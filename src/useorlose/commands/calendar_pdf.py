@@ -1,30 +1,22 @@
-"""The additive `use-or-lose calendar-pdf` command (Row 8, 8A2)."""
+"""The deprecated `use-or-lose calendar-pdf` command (Row 8, 8A2).
+
+Kept for backward compatibility: it renders the same US Letter landscape
+calendar PDF as `use-or-lose calendar --format pdf`, which superseded it in
+issue #16. The flag surface is preserved exactly (`--year`, `--month`,
+`--outputFile`, `--data-dir`, `--first-weekday`, `--today`); only the
+default file name follows the dated `[YYYY-MM-DD] Use or Lose Monthly Leave
+Calendar.pdf` standard.
+"""
 
 from __future__ import annotations
 
-from datetime import date as _date
 from pathlib import Path
 
 import typer
 from typer.models import OptionInfo
 
-from ..cli_app import app, console
-from ..cli_helpers import parse_iso_date
-from ..config import get_default_data_dir
-from ..exporting import export_file
-from ..storage import load_json
-
-
-def _load_store_files(data_dir: Path) -> dict:
-    base = get_default_data_dir(data_dir)
-    files: dict = {}
-    for path in sorted(base.rglob("*")):
-        if not path.is_file():
-            continue
-        relative = path.relative_to(base).as_posix()
-        if relative == "config.json" or relative.startswith("leave_years/") or relative.startswith("holiday_cache/"):
-            files[relative] = load_json(path)
-    return files
+from ..cli_app import app
+from .calendar import run_calendar
 
 
 @app.command(name="calendar-pdf")
@@ -36,6 +28,7 @@ def calendar_pdf(
     first_weekday: int = typer.Option(6, "--first-weekday", help="First weekday of the grid, 0=Monday..6=Sunday."),
     today: str | None = typer.Option(None, "--today", help="Explicit cutoff date YYYY-MM-DD."),
 ) -> None:
+    """Deprecated alias: render the calendar PDF (use `calendar --format pdf`)."""
     if isinstance(year, OptionInfo):
         year = 0
     if isinstance(month, OptionInfo):
@@ -49,36 +42,13 @@ def calendar_pdf(
     if isinstance(today, OptionInfo):
         today = None
 
-    if not isinstance(year, int) or year <= 0:
-        console.print("[red]ERROR:[/red] --year must be a positive leave year.")
-        raise typer.Exit(code=2)
-    if not isinstance(month, int) or not 1 <= month <= 12:
-        console.print("[red]ERROR:[/red] --month must be between 1 and 12.")
-        raise typer.Exit(code=2)
-    if not isinstance(first_weekday, int) or not 0 <= first_weekday <= 6:
-        console.print("[red]ERROR:[/red] --first-weekday must be between 0 and 6.")
-        raise typer.Exit(code=2)
-
-    local_date = parse_iso_date(today).isoformat() if today else _date.today().isoformat()
-    output = Path(output_file).expanduser() if output_file else Path(f"use-or-lose-{year}-{month:02d}.pdf")
-
-    from ..render import render_calendar_pdf
-
-    try:
-        files = _load_store_files(data_dir)
-        data = render_calendar_pdf(files, year, month, local_date=local_date, first_weekday=first_weekday)
-    except FileNotFoundError as exc:
-        console.print(f"[red]ERROR:[/red] {exc}")
-        raise typer.Exit(code=1)
-    except ValueError as exc:
-        console.print(f"[red]ERROR:[/red] {exc}")
-        raise typer.Exit(code=2)
-
-    try:
-        with export_file(output, data_dir, overwrite=True) as destination:
-            destination.write_bytes(data)
-    except (OSError, ValueError) as exc:
-        console.print(f"[red]ERROR:[/red] {exc}")
-        raise typer.Exit(code=1)
-
-    console.print(f"Created {output.resolve()}")
+    run_calendar(
+        year,
+        month,
+        format="pdf",
+        output=output_file,
+        data_dir=data_dir,
+        first_weekday=first_weekday,
+        today=today,
+        deprecated_alias=True,
+    )

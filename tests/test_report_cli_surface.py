@@ -100,6 +100,19 @@ def test_calendar_pdf_surface_is_pinned():
         assert flag in help_text, flag
 
 
+def test_calendar_surface_is_pinned():
+    """The `use-or-lose calendar` command (issue #16) defaults to PNG.
+
+    Its surface: --year, --month, --format (png|pdf, default png), --output,
+    --data-dir, --first-weekday, --today. The deprecated calendar-pdf alias
+    keeps its own spelling and delegates to --format pdf.
+    """
+    help_text = _help_useorlose("calendar")
+    for flag in ("--year", "--month", "--format", "--output", "--data-dir", "--first-weekday", "--today"):
+        assert flag in help_text, flag
+    assert "--format" in help_text and "png" in help_text and "pdf" in help_text
+
+
 def _help_useorlose(subcommand: str) -> str:
     import subprocess as sp
 

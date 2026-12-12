@@ -55,7 +55,7 @@ from useorlose.importing import MERGE_CONFLICT_CODES
 from useorlose.payperiods import calculate_pay_date
 from useorlose.project_info import OFFICIAL_PROJECT_URL, OFFICIAL_USER_MANUAL_URL
 from useorlose.read_api import ReadApiError
-from useorlose.render import render_calendar_pdf, render_png
+from useorlose.render import calendar_pdf_file_name, render_calendar_pdf, render_png
 from useorlose.report_data import ReportRequest, build_report, result_payload
 from useorlose.storage import load_json
 
@@ -2748,7 +2748,7 @@ class MainWindow(QMainWindow):
 
     def save_pdf(self) -> None:
         folder = self.settings.pdf_export_folder or str(Path.home())
-        default = str(Path(folder) / f"use-or-lose-{self.year}-{self.month:02d}.pdf")
+        default = str(Path(folder) / calendar_pdf_file_name(self.today.isoformat()))
         path, _ = QFileDialog.getSaveFileName(self, "Save Month as PDF", default, "PDF files (*.pdf)")
         if not path:
             return

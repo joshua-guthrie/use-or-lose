@@ -2,21 +2,26 @@
 
 Calls the same core functions the CLI uses for carryover status and
 acknowledgment (02.02), reconciliation previews, force balance, accrual
-changes and starting-balance corrections. This module only parses the
-request envelope, composes the pure builders over the store file map, and
-formats previews or encodes a selected stored ledger for export. The final
-store publish remains the Kotlin I04 writer.
+changes and starting-balance corrections, and downloads the official OPM
+federal-holiday feed the CLI's ``holidays generate/import-ics`` commands
+produce (I102). This module only parses the request envelope, composes the
+pure builders over the store file map, and formats previews or encodes a
+selected stored ledger for export. The final store publish remains the
+Kotlin I04 writer.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import urllib.error
+import urllib.request
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime
 from hashlib import sha256
 
 from useorlose.accounting_settings import accounting_settings_view, plan_accounting_settings
+from useorlose.config_models import DEFAULT_OPM_ICS_URL
 from useorlose.cross_year import (
     AccountingError,
     acknowledge_carryover,
@@ -30,11 +35,17 @@ from useorlose.editing import (
     extend_expiring_lot,
     force_balance_entry,
 )
+from useorlose.network import read_bounded
 from useorlose.parental import WriteIssue
 from useorlose.storage import dump_store_json, remove_legacy_transaction_history
-from useorlose.validation import sanitize_text
+from useorlose.validation import sanitize_text, sanitize_url
 
 SCHEMA_VERSION = 1
+
+# The same byte budget the CLI's OPM feed download enforces (holidays.py).
+HOLIDAY_ICS_MAX_BYTES = 5 * 1024 * 1024
+
+_LEAVE_YEAR_PATH = re.compile(r"leave_years/([1-9][0-9]{0,3})\.json")
 
 
 class SettingsRefusal(ValueError):
@@ -294,6 +305,192 @@ def _starting_balance(body: dict) -> tuple[dict, dict]:
     return _changed_ledger(body, year, ledger), preview
 
 
+# --- Download holidays (I102) -------------------------------------------
+#
+# The CLI's OPM download lives in ``src/useorlose/holidays.py``
+# (``generate_federal_holidays(..., source="opm_ics")`` behind the
+# ``useorlose holidays --action generate/import-ics`` commands). That module
+# is not part of the pinned bridge subset and needs the third-party
+# ``icalendar`` package, so this adapter reproduces the same download path
+# with the same shared plumbing the CLI uses (``validation.sanitize_url``
+# and ``network.read_bounded``) and writes the identical cache payload the
+# CLI writes. Parity is verified against ``holidays._parse_ics`` over the
+# live OPM feed (see android/qa/reports/I102.md).
+
+
+def _holiday_calendar_years(files: dict[str, dict]) -> list[int]:
+    """Every calendar year covered by any stored leave year, ascending."""
+    covered: set[int] = set()
+    for name in sorted(files):
+        if not _LEAVE_YEAR_PATH.match(name):
+            continue
+        ledger = files[name]
+        try:
+            start = date.fromisoformat(str(ledger.get("leave_year_start", "")))
+            end = date.fromisoformat(str(ledger.get("leave_year_end", "")))
+        except (TypeError, ValueError):
+            continue
+        if end < start:
+            continue
+        covered.update(range(start.year, end.year + 1))
+    return sorted(covered)
+
+
+def _holiday_ics_url(files: dict[str, dict]) -> str:
+    """The configured OPM feed URL, falling back to the known default when
+    the optional override is absent or invalid (the CLI does the same)."""
+    config = files.get("config.json")
+    if isinstance(config, dict):
+        holiday_settings = config.get("holidays")
+        if isinstance(holiday_settings, dict):
+            override = holiday_settings.get("ics_url")
+            if isinstance(override, str):
+                try:
+                    return sanitize_url(override)
+                except ValueError:
+                    pass
+    return DEFAULT_OPM_ICS_URL
+
+
+def _download_opm_ics(url: str) -> bytes:
+    """Download the OPM iCalendar feed through the shared bounded path."""
+    url = sanitize_url(url)
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            return read_bounded(response, HOLIDAY_ICS_MAX_BYTES)
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Failed to download ICS from {url}: {exc}") from exc
+
+
+def _unfold_ics(text: str) -> list[str]:
+    """RFC 5545 line unfolding (CRLF or LF endings, one leading space)."""
+    unfolded: list[str] = []
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if line.startswith((" ", "\t")) and unfolded:
+            unfolded[-1] += line[1:]
+        else:
+            unfolded.append(line)
+    return [line for line in unfolded if line]
+
+
+def _unescape_ics_text(value: str) -> str:
+    """Undo RFC 5545 TEXT escapes (\\, \\;, \\\\ and \\n newlines)."""
+    out: list[str] = []
+    index = 0
+    while index < len(value):
+        char = value[index]
+        if char == "\\" and index + 1 < len(value):
+            following = value[index + 1]
+            if following in ("n", "N"):
+                out.append("\n")
+            else:
+                out.append(following)
+            index += 2
+        else:
+            out.append(char)
+            index += 1
+    return "".join(out)
+
+
+def _parse_opm_ics(ics_bytes: bytes) -> dict[int, list[dict]]:
+    """VEVENT rows keyed by observed calendar year, in feed order.
+
+    Rows carry exactly the fields ``useorlose.holidays._parse_ics_payload``
+    produces for the same feed.
+    """
+    events: dict[int, list[dict]] = {}
+    current: dict | None = None
+    for name, value in _split_ics_lines(_unfold_ics(ics_bytes.decode("utf-8", errors="replace"))):
+        if name == "BEGIN" and value == "VEVENT":
+            current = {"dtstart": None, "summary": None, "description": None}
+        elif name == "END" and value == "VEVENT" and current is not None:
+            _append_vevent(events, current)
+            current = None
+        elif current is not None:
+            if name == "DTSTART":
+                current["dtstart"] = _unescape_ics_text(value)
+            elif name == "SUMMARY":
+                current["summary"] = _unescape_ics_text(value)
+            elif name == "DESCRIPTION":
+                current["description"] = _unescape_ics_text(value)
+    return events
+
+
+def _split_ics_lines(lines: list[str]):
+    for line in lines:
+        name, separator, value = line.partition(":")
+        if not separator:
+            continue
+        if ";" in name:
+            name = name.split(";", 1)[0]
+        yield name, value
+
+
+def _append_vevent(events: dict[int, list[dict]], event: dict) -> None:
+    """Validate one VEVENT and file it under its observed calendar year."""
+    if event["dtstart"] is None or event["summary"] is None:
+        return
+    try:
+        raw = event["dtstart"]
+        if "T" in raw:
+            observed = datetime.strptime(raw, "%Y%m%dT%H%M%S").date().isoformat()
+        else:
+            observed = f"{raw[0:4]}-{raw[4:6]}-{raw[6:8]}"
+        year = int(observed.split("-", 1)[0])
+    except (ValueError, IndexError):
+        return
+    events.setdefault(year, []).append(
+        {
+            "name": event["summary"],
+            "description": event["description"],
+            "actual_date": observed,
+            "observed_date": observed,
+            "display_date": observed,
+            "code": "H",
+            "short_name": None,
+            "source": "opm_ics",
+            "manual_override": False,
+        }
+    )
+
+
+def _download_holidays(body: dict) -> tuple[dict, dict]:
+    """Download the official federal holidays from OPM and stage one cache
+    file per covered calendar year (I102)."""
+    files = _parse_files(body)
+    years = _holiday_calendar_years(files)
+    if not years:
+        raise AccountingError("NO_LEAVE_YEARS", "Set up a leave year before downloading holidays.")
+    ics_url = _holiday_ics_url(files)
+    try:
+        raw = _download_opm_ics(ics_url)
+    except (RuntimeError, ValueError, OSError) as exc:
+        raise AccountingError("HOLIDAY_DOWNLOAD_FAILED", str(exc)) from exc
+    try:
+        events = _parse_opm_ics(raw)
+    except ValueError as exc:
+        raise AccountingError("INVALID_HOLIDAY_CALENDAR", f"Invalid holiday calendar data: {exc}") from exc
+    generated_at = datetime.now().isoformat()
+    writes: dict[str, str] = {}
+    counts: dict[str, int] = {}
+    for year in years:
+        rows = events.get(year, [])
+        if not rows:
+            raise AccountingError("NO_HOLIDAYS", f"No holidays found for {year} in the OPM ICS feed.")
+        writes[f"holiday_cache/federal_holidays_{year}.json"] = dump_store_json(
+            {
+                "schema_version": 1,
+                "year": year,
+                "source": "opm_ics",
+                "generated_at": generated_at,
+                "holidays": rows,
+            }
+        )
+        counts[str(year)] = len(rows)
+    preview = {"kind": "download_holidays", "years": years, "counts": counts, "source": "opm_ics"}
+    return writes, preview
+
+
 def _expiration_extend(body: dict) -> tuple[dict, dict]:
     files = _parse_files(body)
     config = _config(body)
@@ -507,6 +704,7 @@ _OPERATIONS = {
     "force_balance": _force_balance,
     "accrual_change": _accrual_change,
     "starting_balance": _starting_balance,
+    "download_holidays": _download_holidays,
 }
 
 

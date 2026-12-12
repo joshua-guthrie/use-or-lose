@@ -189,6 +189,9 @@ def _day_options(body: dict) -> tuple[dict, dict]:
             "status": "voided" if row.get("void") or row.get("direction") == "voided" else row.get("status", "planned"),
             "effective": is_effective_day_row(row),
             "editable": _editable(row),
+            # Issue #100: the stored comment/description rides along so the
+            # edit screen can show it next to each leave instance.
+            "description": row.get("description") or "",
         }
         for row in ledger.get("transactions", [])
         if row.get("date") == date

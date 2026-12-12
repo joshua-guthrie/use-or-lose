@@ -177,6 +177,138 @@ class SummaryCategoriesTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("0.00 h").assertIsDisplayed()
     }
 
+    /**
+     * Issue #104: a slow, incremental finger drag (many small moves, like
+     * the real long-press gesture) must carry the first disabled row across
+     * the caption boundary into the top 4 and persist the new order.
+     */
+    @Test
+    fun slowDragCrossesTheBoundaryIntoTheTopFour() {
+        setAppContent()
+        waitForBalanceCard()
+        openSummaryCategories()
+        capture("summary-categories-slow-crossing-before")
+        // Admin sits at slot 4, just below the caption. Drag it up two and
+        // a half slots in 40 small steps (a real finger crosses the slot
+        // midpoints one at a time; the single-event drag in #75 does not).
+        val pitchPx = with(composeRule.density) { 66.dp.toPx() }
+        composeRule.onNodeWithTag("summary_drag_handle_admin").performTouchInput {
+            down(center)
+            advanceEventTime(600)
+            repeat(40) {
+                moveBy(Offset(0f, -pitchPx * 2.5f / 40f))
+                advanceEventTime(16)
+            }
+            up()
+        }
+        composeRule.waitForIdle()
+        capture("summary-categories-slow-crossing-after")
+        val expected = listOf(
+            "annual", "sick", "admin", "credit", "comp", "court", "excused",
+            "flex", "fmla", "holiday", "lwop", "military", "other", "overtime",
+            "ppl", "religious_comp", "restored_annual", "time_off_award",
+            "travel_comp",
+        )
+        assertRowOrder(expected.take(6))
+        assertShown("admin", shown = true)
+        assertShown("comp", shown = false)
+        assertEquals(expected, storedOrder())
+    }
+
+    /**
+     * Issue #104: a disabled row far below the caption replaces an enabled
+     * one. Holiday sits at slot 9, below the fold: scroll it into view, then
+     * drag it up into the top 4. The finger reaches the top edge before the
+     * enabled region, so the edge auto-scroll must carry the row across the
+     * caption boundary (the hold lands it in the top 4; the exact slot
+     * depends on the hold time, like a real drag).
+     */
+    @Test
+    fun slowDragReplacesAnEnabledCategoryFromFarBelowTheCaption() {
+        setAppContent()
+        waitForBalanceCard()
+        openSummaryCategories()
+        val handle = composeRule.onNodeWithTag("summary_drag_handle_holiday")
+        handle.performScrollTo().assertIsDisplayed()
+        capture("summary-categories-far-drag-before")
+        val handleCenterRootY = handle.fetchSemanticsNode().boundsInRoot.center.y
+        val holdY = with(composeRule.density) { 60.dp.toPx() }
+        handle.performTouchInput {
+            down(center)
+            advanceEventTime(600)
+            val directTravel = handleCenterRootY - holdY
+            repeat(60) {
+                moveBy(Offset(0f, -directTravel / 60f))
+                advanceEventTime(16)
+            }
+            // Keep the finger jittering inside the auto-scroll band so the
+            // list keeps scrolling and the row keeps climbing.
+            repeat(200) { i ->
+                moveBy(Offset(0f, if (i % 2 == 0) -2f else 2f))
+                advanceEventTime(16)
+            }
+            up()
+        }
+        composeRule.waitForIdle()
+        capture("summary-categories-far-drag-after")
+        val stored = storedOrder()
+        assertEquals(19, stored.size)
+        val slot = stored.indexOf("holiday")
+        assertTrue(
+            "holiday must land in the top 4, was slot $slot: $stored",
+            slot in 0 until 4,
+        )
+        assertShown("holiday", shown = true)
+    }
+
+    /**
+     * Issue #104: the real failing flow. The row starts below the fold, so
+     * the finger runs out of screen before the top 4: the drag must hold at
+     * the top edge while the list auto-scrolls the item up into the enabled
+     * region. Asserts the dragged row ends up among the top 4 (the exact
+     * slot depends on how long the finger holds, like a real drag).
+     */
+    @Test
+    fun slowDragFromBelowTheFoldIntoTheTopFourUsesEdgeAutoScroll() {
+        setAppContent()
+        waitForBalanceCard()
+        openSummaryCategories()
+        // Time-off award sits at slot 17, below the fold.
+        val handle = composeRule.onNodeWithTag("summary_drag_handle_time_off_award")
+        handle.performScrollTo().assertIsDisplayed()
+        capture("summary-categories-fold-drag-before")
+        val handleCenterRootY = handle.fetchSemanticsNode().boundsInRoot.center.y
+        // Hold the finger in the auto-scroll band (within 72 dp of the top).
+        val holdY = with(composeRule.density) { 60.dp.toPx() }
+        handle.performTouchInput {
+            down(center)
+            advanceEventTime(600)
+            // Climb until the finger reaches the hold band, in small steps.
+            val directTravel = handleCenterRootY - holdY
+            repeat(60) {
+                moveBy(Offset(0f, -directTravel / 60f))
+                advanceEventTime(16)
+            }
+            // Keep the finger jittering inside the band so pointer moves
+            // keep flowing and the auto-scroll carries the row upward.
+            repeat(200) { i ->
+                moveBy(Offset(0f, if (i % 2 == 0) -2f else 2f))
+                advanceEventTime(16)
+            }
+            up()
+        }
+        composeRule.waitForIdle()
+        capture("summary-categories-fold-drag-after")
+        val stored = storedOrder()
+        assertEquals(19, stored.size)
+        val slot = stored.indexOf("time_off_award")
+        assertTrue(
+            "time_off_award must land in the top 4, was slot $slot: $stored",
+            slot in 0 until 4,
+        )
+        assertShown("time_off_award", shown = true)
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun talkBackMoveActionsReorderAndPersist() {

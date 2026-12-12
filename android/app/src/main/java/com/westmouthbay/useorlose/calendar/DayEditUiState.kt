@@ -34,6 +34,13 @@ data class EditGroup(
     val entryCount: Int,
 )
 
+/** One current-group row shown by "View the N current entries" (issue #100). */
+data class EntryDetail(
+    val hours: Double,
+    val status: String,
+    val description: String,
+)
+
 data class DayEditUiState(
     val date: LocalDate? = null,
     /** The containing year resolved from the store, or null when uncovered. */
@@ -48,7 +55,7 @@ data class DayEditUiState(
     val hoursText: String = "",
     val comment: String = "",
     /** The current group's rows shown by "View the N current entries". */
-    val entryDetails: List<String> = emptyList(),
+    val entryDetails: List<EntryDetail> = emptyList(),
     val incrementHours: Double = 0.25,
     val defaultStatus: String = "planned",
     val preview: com.westmouthbay.useorlose.core.EditPreview? = null,

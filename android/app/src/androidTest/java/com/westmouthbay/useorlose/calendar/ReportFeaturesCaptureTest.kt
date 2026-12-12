@@ -60,6 +60,51 @@ class ReportFeaturesCaptureTest : CalendarUiTestBase() {
     }
 
     @Test
+    fun payPeriodReportPinchZoomsTheSheet() {
+        // Issue #105: a real two-pointer pinch-out on the sheet zooms it in;
+        // the capture evidences the zoomed table, and Back still leaves the
+        // report (the pinch does not trap navigation).
+        androidx.test.uiautomator.UiDevice
+            .getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())
+            .setOrientationLeft()
+        openReports()
+        composeRule.onNodeWithTag("reports_pay_period").performScrollTo().performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithTag("pay_period_png").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        Thread.sleep(2_000)
+        composeRule.onNodeWithTag("pay_period_png").performTouchInput {
+            // Two-pointer pinch-out built from the low-level primitives:
+            // each pointer moves from 60 px inside the center to 320 px
+            // outside it while the other mirrors it.
+            val centerOfNode = center
+            val half = 60f
+            down(0, centerOfNode - androidx.compose.ui.geometry.Offset(half, 0f))
+            down(1, centerOfNode + androidx.compose.ui.geometry.Offset(half, 0f))
+            repeat(12) { step ->
+                val progress = (step + 1) / 12f
+                val spread = half + 320f * progress
+                moveTo(0, centerOfNode - androidx.compose.ui.geometry.Offset(spread, 0f))
+                moveTo(1, centerOfNode + androidx.compose.ui.geometry.Offset(spread, 0f))
+                advanceEventTime(32)
+            }
+            up(0)
+            up(1)
+        }
+        composeRule.waitForIdle()
+        Thread.sleep(1_500)
+        capture("pay-period-zoomed")
+        val device = androidx.test.uiautomator.UiDevice
+            .getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation())
+        device.pressBack()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Month report").fetchSemanticsNodes().isNotEmpty()
+        }
+        device.setOrientationNatural()
+    }
+
+    @Test
     fun heatmapShowsYearStripAndMonthlyGrid() {
         // The pay-period test locks the device to landscape; the heatmap is a
         // portrait screen (year strip + tall monthly grid), so reset to the

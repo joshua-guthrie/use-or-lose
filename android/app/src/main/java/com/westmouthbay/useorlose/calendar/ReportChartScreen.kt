@@ -2,9 +2,7 @@ package com.westmouthbay.useorlose.calendar
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -13,11 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -32,30 +27,30 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
-import com.westmouthbay.useorlose.core.HitRegion
 import org.json.JSONObject
 
 /**
  * The shared 8B report-chart viewer shell: back arrow + title, the family's
- * selector row, the shared-renderer PNG (with the Row 8 tap layer), and the
- * family's exact table. The chart is fixed above a scrollable table sub-panel
- * (issue #82), so a long or wide table scrolls without moving the image. A
- * valid empty result renders its explicit zero/empty rows, never
- * "unavailable".
+ * selector row, the shared-renderer PNG, and the family's exact table. The
+ * chart is fixed above a scrollable table sub-panel (issue #82), so a long
+ * or wide table scrolls without moving the image. A valid empty result
+ * renders its explicit zero/empty rows, never "unavailable".
+ *
+ * Issue #101: touching a chart PNG no longer resolves Row 8 hit regions to
+ * contributor entries - it opens the full-screen pinch-zoom viewer
+ * ([ChartZoomViewer]) instead. The Row 8 entries machinery stays in
+ * [ReportChartViewModel] (still JVM-tested) but no chart tap reaches it.
  */
 @Composable
 fun ReportChartScreen(
@@ -64,8 +59,6 @@ fun ReportChartScreen(
     onBack: () -> Unit,
     onShare: (() -> Unit)? = null,
     onShareIntentLaunched: () -> Unit = {},
-    onRegionTapped: (String) -> Unit = {},
-    onDismissEntries: () -> Unit = {},
     selector: @Composable ColumnScope.() -> Unit,
     table: @Composable ColumnScope.(JSONObject) -> Unit,
 ) {
@@ -77,13 +70,17 @@ fun ReportChartScreen(
             onShareIntentLaunched()
         }
     }
-    if (state.entriesVisible) {
-        ReportEntriesScreen(
-            title = stringResource(R.string.report_entries_title),
-            entries = state.entries,
-            onBack = onDismissEntries,
-        )
-        return
+    // Issue #101: the zoom target ("chart" = the shared-renderer PNG,
+    // "monthly" = the heatmap's 3x4 grid). rememberSaveable keeps the
+    // viewer open across rotation, where it re-fits the new screen.
+    var zoomTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    val zoomBytes = when (zoomTarget) {
+        "chart" -> state.pngBytes
+        "monthly" -> state.monthlyPngBytes
+        else -> null
+    }
+    if (zoomBytes != null) {
+        ChartZoomViewer(bytes = zoomBytes, onDismiss = { zoomTarget = null })
     }
     Column(modifier = Modifier.fillMaxSize()) {
         Row {
@@ -166,9 +163,7 @@ fun ReportChartScreen(
                 ) {
                     ReportPng(
                         bytes = bytes,
-                        regions = state.regions,
-                        selectedKey = state.selectedKey,
-                        onRegionTap = onRegionTapped,
+                        onZoom = { zoomTarget = "chart" },
                     )
                 }
             }
@@ -183,7 +178,7 @@ fun ReportChartScreen(
                 // grid below the year strip, with a small visual separation.
                 state.monthlyPngBytes?.let { bytes ->
                     Spacer(Modifier.height(8.dp))
-                    MonthlyHeatmapPng(bytes)
+                    MonthlyHeatmapPng(bytes = bytes, onZoom = { zoomTarget = "monthly" })
                 }
                 table(envelope.result)
                 Spacer(Modifier.height(24.dp))
@@ -193,37 +188,23 @@ fun ReportChartScreen(
 }
 
 /**
- * Display the shared renderer's exact PNG bytes with the Row 8 tap layer:
- * taps are mapped to PNG coordinates through the single uniform FillWidth
- * scale and hit-tested against the seam's inclusive rectangles. The selected
- * region draws a tagged highlight overlay - the chart itself is never
- * re-drawn or re-rendered.
+ * Display the shared renderer's exact PNG bytes. Issue #101: the whole
+ * chart is one tap surface that opens the full-screen pinch-zoom viewer;
+ * the Row 8 hit-region tap layer (region -> contributor entries) is
+ * replaced by that zoom. The chart itself is never re-drawn or re-rendered.
  */
 @Composable
 fun ReportPng(
     bytes: ByteArray,
-    regions: List<HitRegion>,
-    selectedKey: String?,
-    onRegionTap: (String) -> Unit,
+    onZoom: () -> Unit,
 ) {
     val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
-    var displayedWidthPx by remember { mutableFloatStateOf(0f) }
     if (bitmap != null) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp)
-                .onSizeChanged { displayedWidthPx = it.width.toFloat() }
-                .pointerInput(regions, bitmap) {
-                    detectTapGestures { offset ->
-                        if (displayedWidthPx <= 0f) return@detectTapGestures
-                        val scale = ReportHitTest.scaleFor(displayedWidthPx, bitmap.width)
-                        val (pngX, pngY) = ReportHitTest.toPng(scale, offset.x, offset.y)
-                        ReportHitTest.regionAt(regions, pngX, pngY)?.let { region ->
-                            onRegionTap(region.key)
-                        }
-                    }
-                }
+                .clickable(onClick = onZoom)
                 .testTag("report_png"),
         ) {
             Image(
@@ -232,31 +213,17 @@ fun ReportPng(
                 modifier = Modifier.fillMaxWidth(),
                 contentScale = ContentScale.FillWidth,
             )
-            val selected = regions.firstOrNull { it.key == selectedKey }
-            if (selected != null && displayedWidthPx > 0f) {
-                val density = LocalDensity.current
-                val scale = ReportHitTest.scaleFor(displayedWidthPx, bitmap.width)
-                Box(
-                    modifier = Modifier
-                        .offset(
-                            x = with(density) { (selected.x0 * scale).toDp() },
-                            y = with(density) { (selected.y0 * scale).toDp() },
-                        )
-                        .size(
-                            width = with(density) { ((selected.x1 - selected.x0 + 1) * scale).toDp() },
-                            height = with(density) { ((selected.y1 - selected.y0 + 1) * scale).toDp() },
-                        )
-                        .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp))
-                        .testTag("report_selected_region"),
-                )
-            }
         }
     }
 }
 
-/** Decode and display the issue #85 monthly-calendar grid PNG (no tap layer). */
+/**
+ * Decode and display the issue #85 monthly-calendar grid PNG. Issue #101:
+ * a tap opens the full-screen zoom viewer (the grid carries no Row 8
+ * regions).
+ */
 @Composable
-fun MonthlyHeatmapPng(bytes: ByteArray) {
+fun MonthlyHeatmapPng(bytes: ByteArray, onZoom: () -> Unit) {
     val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
     if (bitmap != null) {
         Image(
@@ -265,6 +232,7 @@ fun MonthlyHeatmapPng(bytes: ByteArray) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp)
+                .clickable(onClick = onZoom)
                 .testTag("report_monthly_png"),
             contentScale = ContentScale.FillWidth,
         )

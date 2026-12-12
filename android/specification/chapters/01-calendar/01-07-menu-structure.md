@@ -42,7 +42,7 @@ Tap **Reports** from the Calendar bottom bar. **Leave year** selects a stored le
 | **Cumulative usage** | Running hours used. Choose absence categories and open the daily values or tap the chart to expand. |
 | **Balance charts** | Pay-period ending balances. Choose **Annual leave**, **Sick leave**, **Credit hours**, **Comp time**, **Travel comp**, or **Time-off awards**. |
 | **Yearly comparison** | Compare the same date across leave years. Choose a month/day and one of the six balance categories above or overtime. View the exact dated results. |
-| **Month report** | Choose a month and view its pay-period results on-screen. **Share** offers the shared renderer's **US Letter** `calendar-pdf` PDF or the shared `month-1920` PNG of that month. |
+| **Month report** | Choose a month and view its pay-period results on-screen. **Share** offers the shared renderer's **US Letter** calendar PDF or the shared `month-1920` PNG of that month. |
 
 For a plotted report, tap its chart to open the full-screen view. Back returns to the report with its selection and scroll position. Back from the report returns to the Reports list with its selected year. The Calendar tab returns to the existing month and balance cutoff. [Report screens](../03-reports-data/03-02-report-screens.md) · [Full-screen chart controls](../03-reports-data/03-02-report-screens.md#full-screen-charts)
 

@@ -27,8 +27,8 @@
     },
     {
       "id": "heatmap-year",
-      "sha256": "08c6b3daf40f7d9653958c0297c3b254dfbba03bcf1b6ed42e21b0aa00120c85",
-      "size": 49691
+      "sha256": "fef417bd97f49bbb9eb0229b908a86e41b87e1d7c8173475cdb60fc56bb8b9e1",
+      "size": 49709
     },
     {
       "id": "cumulative-annual",
@@ -47,8 +47,8 @@
     },
     {
       "id": "pay-period-2026",
-      "sha256": "625b71ebb19790585ed3de8aba35f5f57a9bbaa8e51d7483bc5d2af8328888ef",
-      "size": 14771
+      "sha256": "89e295666220e5a6f656e749d4b18ca4e9055250f33707931dce43d471df1e20",
+      "size": 14683
     }
   ],
   "generator": "tools/capture_report_results.py",

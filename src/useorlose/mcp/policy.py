@@ -25,6 +25,8 @@ CLASSIFICATIONS = {
     "activity": "read",
     "add": "write",
     "balance": "read",
+    "calendar": "file_output",
+    "calendar-pdf": "file_output",
     "check-for-updates": "network",
     "compare-leave-balances": "read",
     "correct": "write",

@@ -131,7 +131,15 @@ class DayEditViewModelTest {
                     val status = row.optString("status", "planned")
                     val direction = row.getString("direction")
                     val effective = status !in setOf("denied", "cancelled") && !row.optBoolean("void") && direction != "voided"
-                    DayEditorRow(row.getString("category"), direction, row.getDouble("hours"), status, effective, effective)
+                    DayEditorRow(
+                        row.getString("category"),
+                        direction,
+                        row.getDouble("hours"),
+                        status,
+                        effective,
+                        effective,
+                        row.optString("description", ""),
+                    )
                 }
             val choices = mapOf(
                 "annual" to listOf("used", "earned"),
@@ -859,6 +867,45 @@ class DayEditViewModelTest {
         assertNull(state.preview)
         assertNull(state.reviewId)
         assertEquals(before, storeTree(root))
+    }
+
+    @Test
+    fun viewEntriesAndUntouchedRowsCarryTheStoredDescription() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        // Issue #100: give the second annual row and the sick row the
+        // comments a user would have entered in the day edit flow.
+        val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+        val ledger = JSONObject(snapshot.files.getValue("leave_years/2026.json"))
+        val rows = ledger.getJSONArray("transactions")
+        for (index in 0 until rows.length()) {
+            val row = rows.getJSONObject(index)
+            when (row.getString("id")) {
+                "20260116-002" -> row.put("description", "Payroll fix")
+                "20260116-003" -> row.put("description", "Dental appointment")
+            }
+        }
+        val candidate = StoreCandidate(snapshot.files).put("leave_years/2026.json", ledger.toString())
+        assertTrue(coordinator.publish(candidate, snapshot.generationId, "comments") is PublishResult.Published)
+
+        val vm = viewModel(coordinator, FakeEditing())
+        vm.begin(LocalDate.parse("2026-01-16"))
+        vm.awaitIdle()
+        vm.onSelectGroup("annual", "used")
+
+        // The untouched sick row carries its stored comment.
+        val untouched = vm.state.value.untouchedRows.single()
+        assertEquals("sick", untouched.category)
+        assertEquals("Dental appointment", untouched.description)
+
+        // The current group's entries carry theirs.
+        vm.onViewEntries()
+        val details = vm.state.value.entryDetails
+        assertEquals(2, details.size)
+        assertEquals(2.0, details[0].hours, 0.0001)
+        assertEquals("approved", details[0].status)
+        assertEquals("", details[0].description)
+        assertEquals("Payroll fix", details[1].description)
     }
 
     private fun assertNull(value: Any?) {

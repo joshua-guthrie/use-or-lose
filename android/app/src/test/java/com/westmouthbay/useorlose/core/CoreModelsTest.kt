@@ -297,6 +297,29 @@ class CoreModelsTest {
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             artifact.sha256,
         )
+        // Formats without a named standard leave the name null.
+        assertNull(artifact.name)
+    }
+
+    @Test
+    fun renderedArtifactParsesTheStandardAttachmentName() {
+        // Issue #16: the Calendar PDF artifact carries the dated
+        // `[YYYY-MM-DD] Use or Lose Monthly Leave Calendar.pdf` name from
+        // the shared library.
+        val envelope = JSONObject(
+            """
+            {
+              "bytes": "AQID/wAq",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size": 6,
+              "name": "[2026-01-16] Use or Lose Monthly Leave Calendar.pdf"
+            }
+            """.trimIndent(),
+        )
+        assertEquals(
+            "[2026-01-16] Use or Lose Monthly Leave Calendar.pdf",
+            RenderedArtifact.fromJson(envelope).name,
+        )
     }
 
     @Test

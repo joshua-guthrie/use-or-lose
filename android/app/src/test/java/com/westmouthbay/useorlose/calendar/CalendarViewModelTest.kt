@@ -627,6 +627,11 @@ class CalendarViewModelTest {
             store: com.westmouthbay.useorlose.core.StoreFiles,
         ): com.westmouthbay.useorlose.core.MaintenanceResult =
             com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject())
+
+        override suspend fun downloadHolidays(
+            snapshot: StorageSnapshot,
+        ): com.westmouthbay.useorlose.core.MaintenanceResult =
+            com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject())
     }
 
     private class FakeBridge : CoreRead {
