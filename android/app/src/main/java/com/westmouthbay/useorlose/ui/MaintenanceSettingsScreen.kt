@@ -28,6 +28,12 @@ import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 
 /**
+ * I102 placeholder until the coordinator lands this in strings.xml:
+ *   settings_download_holidays  "Download holidays"
+ */
+private const val SETTINGS_DOWNLOAD_HOLIDAYS_ROW = "Download holidays"
+
+/**
  * The Settings screen's leave-year maintenance entries (I10): Force Balance,
  * Change accrual, Correct starting balance and the carryover review. The
  * remaining settings arrive in I18. Issue #80 opens this screen from the
@@ -47,6 +53,7 @@ fun MaintenanceSettingsScreen(
     onRestoreBackup: () -> Unit = {},
     onDataCheck: () -> Unit = {},
     onRepair: () -> Unit = {},
+    onDownloadHolidays: () -> Unit = {},
     onHelp: () -> Unit = {},
     onShareLeaveYear: () -> Unit = {},
 ) {
@@ -117,6 +124,11 @@ fun MaintenanceSettingsScreen(
             )
             MaintenanceRow(stringResource(R.string.share_year_title), onShareLeaveYear, "settings_share_leave_year")
             MaintenanceRow(stringResource(R.string.restore_pick), onRestoreBackup, "settings_restore_backup")
+            MaintenanceRow(
+                label = SETTINGS_DOWNLOAD_HOLIDAYS_ROW,
+                onClick = onDownloadHolidays,
+                tag = "settings_download_holidays",
+            )
             MaintenanceRow(stringResource(R.string.data_check_title), onDataCheck, "settings_data_check")
             MaintenanceRow(stringResource(R.string.repair_title), onRepair, "settings_repair")
             MaintenanceRow(stringResource(R.string.help_title), onHelp, "settings_help")

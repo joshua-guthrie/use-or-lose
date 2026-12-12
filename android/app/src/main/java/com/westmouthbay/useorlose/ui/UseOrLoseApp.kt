@@ -92,6 +92,8 @@ import com.westmouthbay.useorlose.calendar.DataScreen
 import com.westmouthbay.useorlose.calendar.DataViewModel
 import com.westmouthbay.useorlose.calendar.RepairScreen
 import com.westmouthbay.useorlose.calendar.RepairViewModel
+import com.westmouthbay.useorlose.calendar.DownloadHolidaysScreen
+import com.westmouthbay.useorlose.calendar.HolidayDownloadViewModel
 import com.westmouthbay.useorlose.calendar.RestoreViewModel
 import com.westmouthbay.useorlose.calendar.ReportsViewModel
 import com.westmouthbay.useorlose.calendar.ShareLeaveYearScreen
@@ -222,6 +224,10 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
     val repairViewModel: RepairViewModel = viewModel(
         viewModelStoreOwner = activity,
         factory = RepairViewModel.factory(dependencies),
+    )
+    val holidayDownloadViewModel: HolidayDownloadViewModel = viewModel(
+        viewModelStoreOwner = activity,
+        factory = HolidayDownloadViewModel.factory(dependencies),
     )
     val backStackEntry by navController.currentBackStackEntryAsState()
 
@@ -790,6 +796,12 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     onBack = { navController.popBackStack() },
                 )
             }
+            composable(AppRoutes.DOWNLOAD_HOLIDAYS) {
+                DownloadHolidaysScreen(
+                    viewModel = holidayDownloadViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(AppRoutes.SHARE_LEAVE_YEAR) { entry ->
                 LaunchedEffect(entry.id) {
                     shareLeaveYearViewModel.load(entry.id)
@@ -919,6 +931,7 @@ fun UseOrLoseApp(dependencies: AppDependencies) {
                     },
                     onDataCheck = { navController.navigate(AppRoutes.DATA_CHECK) },
                     onRepair = { navController.navigate(AppRoutes.REPAIR) },
+                    onDownloadHolidays = { navController.navigate(AppRoutes.DOWNLOAD_HOLIDAYS) },
                     onHelp = { navController.navigate(AppRoutes.HELP) },
                     onRestoreBackup = openRestorePicker,
                     onShareLeaveYear = { navController.navigate(AppRoutes.SHARE_LEAVE_YEAR) },
