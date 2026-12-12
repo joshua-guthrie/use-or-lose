@@ -58,7 +58,9 @@ class ReportTableCaptureTest : CalendarUiTestBase() {
     }
 
     @Test
-    fun captureHeatmapReportTable() {
+    fun captureHeatmapSingleGraphic() {
+        // Issue #108: the heatmap has no table anymore - the capture records
+        // the single monthly-grid chart on its own.
         openReports()
         openAndWait("reports_heatmap")
         capture("reports-heatmap")

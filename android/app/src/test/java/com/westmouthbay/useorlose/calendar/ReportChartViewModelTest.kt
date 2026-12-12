@@ -255,6 +255,38 @@ class ReportChartViewModelTest {
     }
 
     @Test
+    fun heatmapBeginFetchesOnlyTheMonthlyGrid() = runBlocking {
+        // Issue #108: the heatmap screen always sends view=monthly, and the
+        // view model fetches exactly that one result + one PNG. The old #85
+        // behavior (a second view=monthly fetch beside the view=year strip)
+        // is gone, so a single reportResult call must carry the monthly view.
+        val bridge = RecordingBridge()
+        bridge.resultJson = { it }
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+        vm.begin(
+            "heatmap", 2026,
+            JSONObject()
+                .put("family", "heatmap")
+                .put("year", 2026)
+                .put("view", "monthly")
+                .put("filter_key", "all-used")
+                .put("profile", "analytics-1610"),
+            jan16,
+        )
+        vm.awaitIdle()
+        val state = vm.state.value
+        assertFalse(state.loading)
+        assertNull(state.error)
+        assertNotNull(state.envelope)
+        assertEquals("heatmap", state.envelope?.family)
+        assertNotNull(state.pngBytes)
+        // One typed-result request only; it is the monthly grid request.
+        assertEquals(1, bridge.requests.size)
+        assertEquals("monthly", bridge.requests.single().getString("view"))
+        assertEquals("all-used", bridge.requests.single().getString("filter_key"))
+    }
+
+    @Test
     fun staleResponseNeverOverwritesTheNewerSelection() = runBlocking {
         val annualGate = CompletableDeferred<Unit>()
         val bridge = RecordingBridge { category -> if (category == "annual") annualGate else null }
@@ -358,7 +390,7 @@ class ReportChartViewModelTest {
         val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
         vm.begin(
             "heatmap", 2026,
-            JSONObject().put("family", "heatmap").put("year", 2026).put("view", "year").put("profile", "analytics-1610"),
+            JSONObject().put("family", "heatmap").put("year", 2026).put("view", "monthly").put("profile", "analytics-1610"),
             jan16,
         )
         vm.awaitIdle()

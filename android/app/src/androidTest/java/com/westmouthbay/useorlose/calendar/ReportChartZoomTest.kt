@@ -177,17 +177,19 @@ class ReportChartZoomTest : CalendarUiTestBase() {
         val before = ledgerHash()
         openReportsAnd("reports_heatmap")
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithTag("report_monthly_png").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("report_png").fetchSemanticsNodes().isNotEmpty()
         }
         dismissAnrDialogs()
-        // The grid sits below the year strip in the scrollable table
-        // column; scroll it into view so the click actually lands on it.
-        composeRule.onNodeWithTag("report_monthly_png").performScrollTo().performClick()
+        // Issue #108: the monthly grid is now the one and only chart on the
+        // report screen, at the top of the scrollable panel, so no scroll is
+        // needed before the tap.
+        composeRule.onNodeWithTag("report_png").assertIsDisplayed()
+        composeRule.onNodeWithTag("report_png").performClick()
         waitForZoomViewer()
         dismissAnrDialogs()
         pressBack()
         waitForZoomViewerGone()
-        composeRule.onNodeWithTag("report_monthly_png").assertIsDisplayed()
+        composeRule.onNodeWithTag("report_png").assertIsDisplayed()
         assertEquals(before, ledgerHash())
     }
 
