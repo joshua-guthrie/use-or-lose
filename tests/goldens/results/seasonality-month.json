@@ -8,11 +8,11 @@
     ],
     [
       "through_today",
-      "Recorded Through Cutoff"
+      "Thru Today"
     ],
     [
       "future_scheduled",
-      "Future Scheduled"
+      "Future"
     ],
     [
       "full_leave_year",
@@ -118,11 +118,11 @@
   "series": [
     [
       "through_today",
-      "Recorded Through Cutoff"
+      "Thru Today"
     ],
     [
       "future_scheduled",
-      "Future Scheduled"
+      "Future"
     ]
   ],
   "title": "All Leave Used by Month \u2014 2026",
@@ -145,7 +145,7 @@
       "source_leave_year": 2026,
       "source_transaction_id": "20260113-001",
       "status": "approved",
-      "timing": "Recorded Through Cutoff",
+      "timing": "Thru Today",
       "transaction_id": "20260113-001",
       "updated_at": "2026-01-16T00:00:00"
     },
@@ -167,7 +167,7 @@
       "source_leave_year": 2026,
       "source_transaction_id": "20260116-001",
       "status": "approved",
-      "timing": "Recorded Through Cutoff",
+      "timing": "Thru Today",
       "transaction_id": "20260116-001",
       "updated_at": "2026-01-16T00:00:00"
     },
@@ -189,7 +189,7 @@
       "source_leave_year": 2026,
       "source_transaction_id": "20260122-001",
       "status": "planned",
-      "timing": "Future Scheduled",
+      "timing": "Future",
       "transaction_id": "20260122-001",
       "updated_at": "2026-01-16T00:00:00"
     },
@@ -211,7 +211,7 @@
       "source_leave_year": 2026,
       "source_transaction_id": "20260125-001",
       "status": "planned",
-      "timing": "Future Scheduled",
+      "timing": "Future",
       "transaction_id": "20260125-001",
       "updated_at": "2026-01-16T00:00:00"
     }

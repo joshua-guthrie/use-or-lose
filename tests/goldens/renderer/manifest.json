@@ -274,9 +274,9 @@
         "grouping": "month",
         "selection": "all-used"
       },
-      "sha256": "f8a81ef084c94ba338617ac3fe21d30367f1142d9c744b6d3a25095892b2e2ce",
+      "sha256": "1b85e1e9bda1bb92f16c27076d63a576d9ba15a55868ddeb3588c5049d05803a",
       "size": 1127940,
-      "typed_result_sha256": "17bae22ebd04477c908c0044ed3f3b9585c927d4b94a306edf5692df47ca85bf"
+      "typed_result_sha256": "4f9338247b9a36ecd62c80215b289ce0ba90be9ded2c618abba9f908f0db2b95"
     },
     {
       "assets_version": "1",
@@ -292,9 +292,9 @@
         "grouping": "weekday",
         "selection": "all-used"
       },
-      "sha256": "93de5ab67af60045a12993b0764e74baec78c675d9302db9e013ff8efe2b8956",
+      "sha256": "04632c77362afc435c8e7a6d56ff0a90a3ec60450eeeeb123605c6ffe906752e",
       "size": 1127940,
-      "typed_result_sha256": "f0657df9557487fdac30b27210b038b727a0a1f754a9ceae8c6fd1b87fafe1eb"
+      "typed_result_sha256": "70c084275eee2b018795a2bfbc8b6c96d5181166c959b5f163689df91f346318"
     },
     {
       "assets_version": "1",
@@ -310,9 +310,9 @@
         "grouping": "pay_period",
         "selection": "all-used"
       },
-      "sha256": "b96e2e0507ee120c98c8a4cbd154d4d8cc9731192614017da10bf2b994fdc8e5",
+      "sha256": "6c217b0be6e59ce031e47f8ae22a06a506d50d910507b2bc428f1c4d205f970d",
       "size": 1127940,
-      "typed_result_sha256": "b9a6d7caa675872d259ce0773c2b21e7a5fab107d4907b05ed8ab93fedb9d039"
+      "typed_result_sha256": "185f8a6aa25f8f8d01c577ce32364da04a56b2629d3c3de4bb522621f3fd3fe6"
     },
     {
       "assets_version": "1",
@@ -328,9 +328,9 @@
         "grouping": "month",
         "selection": "all-used"
       },
-      "sha256": "a9f7fd30e03744573631708a294c35825432029020005999952089838328459b",
+      "sha256": "562ac488b9103c9a0a434ec6a7983096b1f4286050b3ae3470afabd16b7cc7d5",
       "size": 4509895,
-      "typed_result_sha256": "17bae22ebd04477c908c0044ed3f3b9585c927d4b94a306edf5692df47ca85bf"
+      "typed_result_sha256": "4f9338247b9a36ecd62c80215b289ce0ba90be9ded2c618abba9f908f0db2b95"
     },
     {
       "assets_version": "1",
