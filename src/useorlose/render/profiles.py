@@ -53,6 +53,9 @@ PAY_PERIOD_NAVY = _hex("#0B1B33")
 PAY_PERIOD_CREAM = _hex("#FFFBE6")
 PAY_PERIOD_PALE_BLUE = _hex("#E8EEF5")
 PAY_PERIOD_GRID = _hex("#D0D7E2")
+# Issue #128: the darker vertical border drawn between leave-type column
+# groups (subtle against the 1px cool-gray grid, clearly darker).
+PAY_PERIOD_GROUP_SEPARATOR = _hex("#64748B")
 
 
 def _heatmap_ramp() -> tuple[tuple[int, int, int], ...]:
@@ -97,6 +100,7 @@ PAY_PERIOD_PALETTE = _palette(
     PAY_PERIOD_CREAM,
     PAY_PERIOD_PALE_BLUE,
     PAY_PERIOD_GRID,
+    PAY_PERIOD_GROUP_SEPARATOR,
 )
 MONTH_PALETTE = _palette(
     BACKGROUND,
