@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -169,6 +170,41 @@ class CoreBridgeTest {
         val jan15 = result.days.first { it.date == LocalDate.parse("2027-01-15") }
         assertTrue(jan15.isPayday)
         assertEquals(before, storeTree())
+    }
+
+    @Test
+    fun categoryLabelsReturnTheFrozenTileCodeTable() = runBlocking {
+        val labels = CoreBridge().categoryLabels()
+        assertNotNull(labels)
+        val byKey = labels!!.associateBy { it.key }
+        // The full frozen table (report_labels.CATEGORY_LABELS): the exact
+        // short codes the Calendar day tiles render. A change here means the
+        // tile lines and the Abbreviations Key changed together.
+        assertEquals(
+            mapOf(
+                "annual" to "A",
+                "sick" to "S",
+                "overtime" to "OT",
+                "comp" to "Comp",
+                "credit" to "Cr",
+                "travel_comp" to "TC",
+                "admin" to "Admin",
+                "lwop" to "LWOP",
+                "military" to "Mil",
+                "court" to "Court",
+                "religious_comp" to "RC",
+                "time_off_award" to "TOA",
+                "excused" to "Exc",
+                "holiday" to "H",
+                "flex" to "Flex",
+                "other" to "Other",
+                "restored_annual" to "RA",
+                "ppl" to "PPL",
+                "fmla" to "FMLA",
+            ),
+            byKey.mapValues { it.value.short },
+        )
+        assertEquals("Annual", byKey.getValue("annual").full)
     }
 
     @Test

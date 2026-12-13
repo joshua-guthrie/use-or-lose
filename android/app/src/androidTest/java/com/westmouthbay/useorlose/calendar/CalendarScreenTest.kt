@@ -388,8 +388,12 @@ class CalendarScreenTest : CalendarUiTestBase() {
         // Dismiss with a real outside tap on the non-interactive weekday
         // header area: month and cutoff are preserved. The RAM-constrained
         // emulator may show ANR dialogs that swallow input; clear them first.
+        // Issue #135: the dropdown grew by the Abbreviations Key item, so
+        // the tap point moved below the taller dropdown (the old y=907
+        // landed on the last menu item and opened the key screen). The
+        // popup still swallows the outside touch, so it only dismisses.
         dismissAnrDialogs()
-        tapScreenAt(540f, 907f)
+        tapScreenAt(540f, 1095f)
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText("Today").fetchSemanticsNodes().isEmpty()
         }

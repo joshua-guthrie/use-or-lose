@@ -232,6 +232,29 @@ def _render_artifact(body: dict) -> str:
     )
 
 
+def category_labels() -> str:
+    """Issue #135: the frozen short-code/full-name table that labels the
+    Calendar day-tile lines (``report_labels.CATEGORY_LABELS``). The
+    Abbreviations Key screen renders this same table so its day-tile codes
+    can never drift from the tiles. Requires no store files, like
+    ``validate``."""
+    from useorlose.report_labels import CATEGORY_LABELS
+
+    return json.dumps(
+        {
+            "schema_version": SCHEMA_VERSION,
+            "ok": True,
+            "result": {
+                "categories": [
+                    {"key": key, "short": short, "full": full}
+                    for key, (short, full) in CATEGORY_LABELS.items()
+                ],
+            },
+        },
+        sort_keys=True,
+    )
+
+
 def validate(payload: str) -> str:
     """The read-only Data check (T-DATA-VALIDATE-01): shared validation."""
     try:

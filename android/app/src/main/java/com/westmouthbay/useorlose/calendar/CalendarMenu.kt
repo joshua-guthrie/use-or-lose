@@ -21,8 +21,8 @@ import com.westmouthbay.useorlose.R
 /**
  * The Calendar top-bar hamburger menu (issue #72): Today, Transactions,
  * Force Balance and — since issue #80 — Settings, which moved here from
- * the bottom bar. The expanded state is hoisted so the screen host owns
- * the wiring.
+ * the bottom bar. Issue #135 appends the Abbreviations Key as the last
+ * item. The expanded state is hoisted so the screen host owns the wiring.
  */
 @Composable
 internal fun CalendarMenu(
@@ -32,6 +32,7 @@ internal fun CalendarMenu(
     onOpenHistory: () -> Unit,
     onOpenForceBalance: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAbbreviationsKey: () -> Unit,
 ) {
     Box {
         IconButton(
@@ -78,6 +79,16 @@ internal fun CalendarMenu(
                 onClick = {
                     onExpandedChange(false)
                     onOpenSettings()
+                },
+            )
+            // Issue #135: the Abbreviations Key is the last item, after
+            // Settings (same pattern as Settings following Force Balance).
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.menu_abbreviations_key)) },
+                modifier = Modifier.testTag("calendar_menu_abbreviations_key"),
+                onClick = {
+                    onExpandedChange(false)
+                    onOpenAbbreviationsKey()
                 },
             )
         }

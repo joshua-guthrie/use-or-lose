@@ -43,6 +43,7 @@ object AppRoutes {
     const val DAY_ADD = "day_add/{date}"
     const val REPORTS = "reports"
     const val SETTINGS = "settings"
+    const val ABBREVIATIONS_KEY = "abbreviations_key"
 
     const val DAY_ARG = "date"
     const val SETUP_ARG = "for_date"

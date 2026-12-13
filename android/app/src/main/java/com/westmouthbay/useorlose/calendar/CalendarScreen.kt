@@ -57,6 +57,7 @@ fun CalendarScreen(
     onReviewCarryover: (Int) -> Unit = {},
     onOpenForceBalance: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onOpenAbbreviationsKey: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsState()
     var menuExpanded by remember { mutableStateOf(false) }
@@ -97,6 +98,7 @@ fun CalendarScreen(
                 onOpenHistory = onOpenHistory,
                 onOpenForceBalance = onOpenForceBalance,
                 onOpenSettings = onOpenSettings,
+                onOpenAbbreviationsKey = onOpenAbbreviationsKey,
             )
             Text(
                 text = stringResource(R.string.calendar_title),

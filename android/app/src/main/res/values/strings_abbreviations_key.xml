@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue #135: the Calendar hamburger's Abbreviations Key screen. Kept out
+     of the coordinator-owned strings.xml per the spawned-agent working rules. -->
+<resources>
+    <string name="menu_abbreviations_key">Abbreviations Key</string>
+    <string name="abbreviations_key_title">Abbreviations Key</string>
+    <string name="abbreviations_key_entries_header">Leave entries</string>
+    <string name="abbreviations_key_tile_column">Day tile</string>
+    <string name="abbreviations_key_card_column">Balance card</string>
+    <string name="abbreviations_key_meaning_column">Meaning</string>
+    <string name="abbreviations_key_tile_hidden">— not shown on day tiles</string>
+    <string name="abbreviations_key_markers_header">Day markers</string>
+    <string name="abbreviations_key_other_header">Other short forms</string>
+    <string name="abbreviations_key_overflow_meaning">More entries on this day</string>
+    <string name="abbreviations_key_hours_meaning">Hours</string>
+</resources>
