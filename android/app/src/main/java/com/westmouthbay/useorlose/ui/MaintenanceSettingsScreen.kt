@@ -1,21 +1,17 @@
 package com.westmouthbay.useorlose.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -104,53 +100,30 @@ fun MaintenanceSettingsScreen(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(vertical = 4.dp),
             )
-            MaintenanceRow(stringResource(R.string.menu_force_balance), onForceBalance, "settings_force")
-            MaintenanceRow(stringResource(R.string.maintenance_accrual_title), onAccrualChange, "settings_accrual")
-            MaintenanceRow(stringResource(R.string.maintenance_starting_title), onStartingBalance, "settings_starting")
-            MaintenanceRow(stringResource(R.string.maintenance_reconcile_title), onCarryoverReview, "settings_reconcile")
-            MaintenanceRow(stringResource(R.string.settings_expirations), onExpirations, "settings_expirations")
-            MaintenanceRow(stringResource(R.string.settings_parental), onParental, "settings_parental")
-            MaintenanceRow(stringResource(R.string.settings_preferences), onPreferences, "settings_preferences")
-            MaintenanceRow(stringResource(R.string.settings_summary_categories), onSummaryCategories, "settings_summary_categories")
+            LeaveYearMaintenanceRows(
+                onForceBalance = onForceBalance,
+                onAccrualChange = onAccrualChange,
+                onStartingBalance = onStartingBalance,
+                onCarryoverReview = onCarryoverReview,
+                onExpirations = onExpirations,
+                onParental = onParental,
+                onPreferences = onPreferences,
+                onSummaryCategories = onSummaryCategories,
+            )
             Text(
                 text = stringResource(R.string.settings_data_heading),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(vertical = 4.dp),
             )
-            MaintenanceRow(stringResource(R.string.share_year_title), onShareLeaveYear, "settings_share_leave_year")
-            MaintenanceRow(stringResource(R.string.restore_pick), onRestoreBackup, "settings_restore_backup")
-            MaintenanceRow(
-                label = stringResource(R.string.settings_download_holidays),
-                onClick = onDownloadHolidays,
-                tag = "settings_download_holidays",
+            DataGroupRows(
+                onShareLeaveYear = onShareLeaveYear,
+                onRestoreBackup = onRestoreBackup,
+                onDownloadHolidays = onDownloadHolidays,
+                onDataCheck = onDataCheck,
+                onRepair = onRepair,
+                onHelp = onHelp,
+                onLicense = onLicense,
             )
-            MaintenanceRow(stringResource(R.string.data_check_title), onDataCheck, "settings_data_check")
-            MaintenanceRow(stringResource(R.string.repair_title), onRepair, "settings_repair")
-            MaintenanceRow(stringResource(R.string.help_title), onHelp, "settings_help")
-            MaintenanceRow(stringResource(R.string.settings_license), onLicense, "settings_license")
         }
-    }
-}
-
-@Composable
-private fun MaintenanceRow(
-    label: String,
-    onClick: () -> Unit,
-    tag: String,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clickable(onClick = onClick)
-            .testTag(tag),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-        )
     }
 }
