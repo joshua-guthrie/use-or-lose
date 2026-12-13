@@ -15,7 +15,6 @@ pass on the physical phone.
 Rule of thumb: any new failure that reproduces on a clean master checkout
 gets ONE recorded baseline here; subsequent branches reference this file
 instead of re-running the baseline.
-
 ### Date-dependent tests (time bombs)
 
 `tests/test_read_api.py::test_expirations_read_returns_the_lots` initially
