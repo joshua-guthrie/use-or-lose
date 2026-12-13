@@ -171,14 +171,16 @@ class ReportChartViewModel(
         else -> CoreError.Unexpected(message ?: javaClass.simpleName, this)
     }
 
-    /** Issue #109: the 2x hi-res profile for the current (family, result). */
+    /** Issue #114: the hi-res profile for the current (family, result) - a
+     * true re-render at 4x canvas for the zoomable chart families and 2x for
+     * the month graphic (Share only; the month report has no zoom). */
     private fun hiResProfile(family: String, result: JSONObject): String? = when {
-        family == "heatmap" && result.optString("view") == "monthly" -> "heatmap-monthly-1728"
-        family == "heatmap" -> "analytics-3220"
-        family == "balance" || family == "comparison" -> "balance-3220"
+        family == "heatmap" && result.optString("view") == "monthly" -> "heatmap-monthly-3456"
+        family == "heatmap" -> "analytics-6440"
+        family == "balance" || family == "comparison" -> "balance-6440"
         family == "month" -> "month-3840"
-        family == "pay_period" -> "pay-period-4400"
-        family == "seasonality" || family == "cumulative" -> "analytics-3220"
+        family == "pay_period" -> "pay-period-8800"
+        family == "seasonality" || family == "cumulative" -> "analytics-6440"
         else -> null
     }
 

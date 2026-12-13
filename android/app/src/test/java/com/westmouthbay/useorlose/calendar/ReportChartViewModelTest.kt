@@ -291,8 +291,9 @@ class ReportChartViewModelTest {
 
     @Test
     fun beginZoomRendersTheHiResProfile() = runBlocking {
-        // Issue #109: the zoom render uses the family's 2x profile with the
-        // same envelope (same result, same renderer/assets versions).
+        // Issue #114: the zoom render uses the family's true 4x re-render
+        // profile with the same envelope (same result, same renderer/assets
+        // versions).
         val bridge = RecordingBridge()
         val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
         vm.begin(
@@ -311,7 +312,7 @@ class ReportChartViewModelTest {
         // hi-res payload.
         assertEquals(2, bridge.renderRequests.size)
         val hiPayload = bridge.renderRequests[1].getJSONObject("payload")
-        assertEquals("balance-3220", hiPayload.getString("profile"))
+        assertEquals("balance-6440", hiPayload.getString("profile"))
         assertEquals("balance", hiPayload.getString("family"))
         assertEquals(state.envelope?.rendererVersion, hiPayload.getString("renderer_version"))
         assertEquals(state.envelope?.assetsVersion, hiPayload.getString("assets_version"))
@@ -340,7 +341,41 @@ class ReportChartViewModelTest {
         vm.awaitIdle()
         assertNotNull(vm.state.value.zoomBytes)
         val hiPayload = bridge.renderRequests.last().getJSONObject("payload")
-        assertEquals("heatmap-monthly-1728", hiPayload.getString("profile"))
+        assertEquals("heatmap-monthly-3456", hiPayload.getString("profile"))
+    }
+
+    @Test
+    fun everyZoomableFamilyPicksItsHiResProfile() = runBlocking {
+        // Issue #114: every zoom path must request the family's true 4x
+        // re-render - balance/comparison share balance-6440, the analytics
+        // drawers share analytics-6440, and the pay-period sheet uses
+        // pay-period-8800.
+        val cases = listOf(
+            Triple("balance", JSONObject().put("category", "annual"), "balance-6440"),
+            Triple("comparison", JSONObject().put("category", "annual"), "balance-6440"),
+            Triple("seasonality", JSONObject().put("grouping", "month"), "analytics-6440"),
+            Triple("cumulative", JSONObject().put("categories", JSONArray().put("annual")), "analytics-6440"),
+            Triple("pay_period", JSONObject(), "pay-period-8800"),
+        )
+        for ((family, extra, expectedProfile) in cases) {
+            val bridge = RecordingBridge()
+            bridge.resultJson = { it }
+            val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+            val request = JSONObject()
+                .put("family", family)
+                .put("year", 2026)
+                .put("profile", "analytics-1610")
+            for (key in extra.keys()) {
+                request.put(key, extra.get(key))
+            }
+            vm.begin(family, 2026, request, jan16)
+            vm.awaitIdle()
+            vm.beginZoom()
+            vm.awaitIdle()
+            assertNotNull("$family zoom render failed", vm.state.value.zoomBytes)
+            val hiPayload = bridge.renderRequests.last().getJSONObject("payload")
+            assertEquals("$family hi-res profile", expectedProfile, hiPayload.getString("profile"))
+        }
     }
 
     @Test
