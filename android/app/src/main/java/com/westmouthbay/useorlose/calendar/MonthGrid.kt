@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -330,11 +331,21 @@ private fun DayCell(
     } else {
         MaterialTheme.colorScheme.surfaceVariant
     }
-    val fill = if (highlighted) {
+    val baseFill = if (highlighted) {
         MaterialTheme.colorScheme.surface
     } else {
         MaterialTheme.colorScheme.surfaceVariant
     }
+    // Issue #126B: the day-grid tints. The holiday tint follows the same
+    // display flag as the holiday marker (markersFor skips the star when
+    // showHolidays is off), so hiding holidays hides the red tint too.
+    // Today wins over holiday when a day is both; the gold tint sits under
+    // the existing selected-day/today border and never replaces the ring.
+    val fill = dayCellTintFill(
+        base = baseFill,
+        isToday = isToday,
+        isHoliday = markers.any { it.kind == MarkerKind.HOLIDAY },
+    )
     val glyphColor = if (highlighted) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -358,7 +369,15 @@ private fun DayCell(
             .background(fill, RoundedCornerShape(8.dp))
             .border(if (highlighted) 2.dp else 1.dp, borderColor, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = spoken }
+            .semantics(mergeDescendants = true) {
+                contentDescription = spoken
+                // Issue #126B: today's tint is visual, so the cell also
+                // announces the today state to screen readers (the border
+                // and tint alone are invisible to TalkBack).
+                if (isToday) {
+                    stateDescription = context.getString(R.string.menu_today)
+                }
+            }
             .testTag("calendar_day_${day.date}")
             // Issue #56 polish: bottom clearance so the last line (the
             // "+N" overflow on a four-entry day) never sits flush against
