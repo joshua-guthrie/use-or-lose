@@ -145,9 +145,25 @@ fun DayEditScreen(
 
             when (state.step) {
                 DayEditStep.FORM -> if (state.mode == EditMode.ADD) {
-                    AddEntryForm(viewModel, state, context)
+                    AddEntryForm(
+                        viewModel,
+                        state,
+                        context,
+                        onCancel = {
+                            viewModel.onCancel()
+                            onBack()
+                        },
+                    )
                 } else {
-                    EditDayForm(viewModel, state, context)
+                    EditDayForm(
+                        viewModel,
+                        state,
+                        context,
+                        onCancel = {
+                            viewModel.onCancel()
+                            onBack()
+                        },
+                    )
                 }
                 DayEditStep.REVIEW -> ReviewStep(viewModel, state, context, onCorrectEntry, onOpenOrigin)
             }
@@ -256,6 +272,7 @@ private fun EditDayForm(
     viewModel: DayEditViewModel,
     state: DayEditUiState,
     context: android.content.Context,
+    onCancel: () -> Unit,
 ) {
     GroupSelector(viewModel, state)
     OutlinedTextField(
@@ -323,8 +340,8 @@ private fun EditDayForm(
     }
     SecondaryAction(
         text = stringResource(R.string.cancel),
-        onClick = viewModel::onBackToDraft,
-        modifier = Modifier.padding(vertical = 4.dp),
+        onClick = onCancel,
+        modifier = Modifier.padding(vertical = 4.dp).testTag("day_edit_cancel"),
     )
 }
 
@@ -454,6 +471,7 @@ private fun AddEntryForm(
     viewModel: DayEditViewModel,
     state: DayEditUiState,
     context: android.content.Context,
+    onCancel: () -> Unit,
 ) {
     // The add form picks the leave type and direction directly; the
     // stored default status applies to the new entry.
@@ -491,8 +509,8 @@ private fun AddEntryForm(
     }
     SecondaryAction(
         text = stringResource(R.string.cancel),
-        onClick = viewModel::onBackToDraft,
-        modifier = Modifier.padding(vertical = 4.dp),
+        onClick = onCancel,
+        modifier = Modifier.padding(vertical = 4.dp).testTag("day_add_cancel"),
     )
 }
 
