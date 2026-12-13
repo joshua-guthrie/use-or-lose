@@ -151,4 +151,58 @@ class SplashViewModelTest {
         assertFalse(vm.visible.value)
         scope.cancel()
     }
+
+    @Test
+    fun openLicenseStopsAPendingTimerAndKeepsTheSplashVisible() {
+        val vm = viewModel()
+        vm.configureAutoDismiss(enabled = true, timeoutMillis = 3_000)
+        vm.onResumed()
+        assertEquals(listOf(3_000L), sleptFor)
+
+        vm.openLicense()
+        assertTrue(vm.licenseVisible.value)
+        assertTrue(vm.visible.value)
+
+        // Background/resume cycles while the license is on screen must not
+        // start a new countdown.
+        nowMillis = 1_000
+        vm.onPaused()
+        vm.onResumed()
+        assertEquals(listOf(3_000L), sleptFor)
+        assertTrue(vm.visible.value)
+
+        // The overlay's OK is a plain dismissal into the app.
+        vm.dismiss()
+        assertFalse(vm.visible.value)
+        scope.cancel()
+    }
+
+    @Test
+    fun openLicenseAfterDismissalIsIgnored() {
+        val vm = viewModel(blocking = false)
+        vm.configureAutoDismiss(enabled = true, timeoutMillis = 3_000)
+        vm.onResumed()
+        assertFalse(vm.visible.value)
+
+        vm.openLicense()
+        assertFalse(vm.licenseVisible.value)
+        assertFalse(vm.visible.value)
+        scope.cancel()
+    }
+
+    @Test
+    fun openLicenseBeforeConfigurationHoldsAgainstTheTimer() {
+        val vm = viewModel(blocking = false)
+        vm.openLicense()
+        assertTrue(vm.licenseVisible.value)
+        assertTrue(vm.visible.value)
+
+        // Even a later configuration must not start a countdown while the
+        // license is on screen (the gate in maybeStartTimer wins).
+        vm.configureAutoDismiss(enabled = true, timeoutMillis = 3_000)
+        vm.onResumed()
+        assertEquals(emptyList<Long>(), sleptFor)
+        assertTrue(vm.visible.value)
+        scope.cancel()
+    }
 }

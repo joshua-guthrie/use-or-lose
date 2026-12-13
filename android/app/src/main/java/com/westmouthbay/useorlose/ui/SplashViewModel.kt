@@ -26,6 +26,11 @@ import kotlinx.coroutines.launch
  * [dismiss] immediately; touch exploration and content that needs scrolling
  * configure auto-dismiss off, so those users close the splash themselves.
  *
+ * Issue #113: [openLicense] swaps the splash content for the bundled license
+ * overlay. The splash stays visible underneath (no dismiss-then-replay) and
+ * the countdown stops while the license is on screen; the overlay's OK or
+ * Back then dismisses the splash flow into the app like any other exit.
+ *
  * The constructor parameters are test seams; production uses the no-arg
  * constructor (real time, Main dispatcher).
  */
@@ -43,6 +48,9 @@ class SplashViewModel internal constructor(
 
     private val _visible = MutableStateFlow(true)
     val visible: StateFlow<Boolean> = _visible.asStateFlow()
+
+    private val _licenseVisible = MutableStateFlow(false)
+    val licenseVisible: StateFlow<Boolean> = _licenseVisible.asStateFlow()
 
     private var configured = false
     private var autoDismissEnabled = false
@@ -87,9 +95,27 @@ class SplashViewModel internal constructor(
         _visible.value = false
     }
 
+    /**
+     * Issue #113: shows the bundled license overlay in place of the splash
+     * content. The splash itself stays visible (the overlay dismisses the
+     * flow later via [dismiss]), and the pending countdown is stopped so
+     * the timer can never fire while the user is reading. A stale tap after
+     * the splash is already gone is ignored.
+     */
+    fun openLicense() {
+        if (!_visible.value) return
+        timerJob?.cancel()
+        timerJob = null
+        resumeStartedAtMillis = null
+        _licenseVisible.value = true
+    }
+
     private fun maybeStartTimer() {
         if (!configured || !autoDismissEnabled || !currentlyResumed) return
         if (!_visible.value || timerJob != null) return
+        // Reading the license pauses the countdown; the license overlay's
+        // OK or Back is the only way out of the splash flow from there.
+        if (_licenseVisible.value) return
         if (remainingMillis <= 0L) {
             dismiss()
             return

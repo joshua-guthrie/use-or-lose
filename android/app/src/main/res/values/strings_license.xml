@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue #113: license screen strings, kept out of the coordinator-owned
+     strings.xml per the December 12 working rules. The coordinator may
+     merge these entries at wrap-up. -->
+<resources>
+    <!-- The OK button pinned below the scrollable license body in the
+         splash-flow variant of the License screen. -->
+    <string name="license_ok">OK</string>
+</resources>

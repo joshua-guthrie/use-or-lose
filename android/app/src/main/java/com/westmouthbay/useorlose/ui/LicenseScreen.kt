@@ -24,9 +24,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
+import com.westmouthbay.useorlose.calendar.PrimaryAction
 
 /**
- * The title lives in strings.xml (license_title, issue #106).
+ * The title lives in strings.xml (license_title, issue #106). The issue
+ * #113 OK-button label lives in values/strings_license.xml (license_ok),
+ * kept out of the coordinator-owned strings.xml per the working rules.
  */
 
 /**
@@ -34,10 +37,16 @@ import com.westmouthbay.useorlose.R
  * verbatim from res/raw/license.txt (the source of truth is the repository
  * LICENSE file) in a scrollable body, with the standard back arrow returning
  * to Settings.
+ *
+ * Issue #113: when [onOk] is non-null the screen gains the splash-flow
+ * variant — an OK button pinned below the scrollable body. The splash flow
+ * uses it to dismiss into the app; the Settings route keeps passing only
+ * [onBack] and shows no OK button.
  */
 @Composable
 fun LicenseScreen(
     onBack: () -> Unit,
+    onOk: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val licenseText = remember {
@@ -80,6 +89,17 @@ fun LicenseScreen(
                     .padding(vertical = 12.dp),
             )
             Spacer(Modifier.height(24.dp))
+        }
+        if (onOk != null) {
+            PrimaryAction(
+                text = stringResource(R.string.license_ok),
+                onClick = onOk,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .testTag("license_ok"),
+            )
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
