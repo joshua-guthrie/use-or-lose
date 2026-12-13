@@ -109,3 +109,33 @@ the project website can be updated.
 Store security audit findings, working notes, and evidence under
 `untracked/security/`. Git ignores this directory. Land remediation and
 regression tests with the affected source.
+
+## Spawned agent working rules (December 12, 2026)
+
+Prompts reference this section instead of repeating it. A spawned agent:
+
+- Works only in its own `git worktree` off `origin/master` (or the stated
+  base), on branch `issue/NNN-slug`; commits locally as the bot identity
+  (`Fedleave Bot <41898282+joshua-guthrie-bot@users.noreply.github.com>`);
+  never pushes and never opens PRs — the coordinator reviews, merges into
+  the batch, pushes, waits for CI green, and opens the PR.
+- Never edits: root `passdown.md`, root `strings.xml`, READMEs, `.github/`,
+  or Gradle files. Feature strings go in a per-feature resource file
+  (`android/app/src/main/res/values/strings_<feature>.xml`); run lint to
+  prove the resource exists.
+- Wraps Gradle builds in `/tmp/opencode/build-wait.sh`; uses ONLY
+  `/tmp/opencode/emulator-run.sh` for emulator work (serialized queue,
+  `ANDROID_SERIAL=emulator-5554`, never adb outside it, never
+  `./gradlew --stop`).
+- Posts a detailed comment on its issue, writes
+  `android/qa/reports/I<NN>.md` and
+  `android/implementation/passdowns/I<NN>.md`, and reports strings needed,
+  captures, and open questions.
+- At most two issue agents run at once; batch PRs at 2–4 small issues.
+
+## Environmental flake registry
+
+Known emulator flakes that reproduce on pristine master live in
+`android/qa/flakes.md`. Before re-running a failing test, check the
+registry; a recorded flake does not get a fresh master-baseline run per
+branch — one baseline per flake, ever.
