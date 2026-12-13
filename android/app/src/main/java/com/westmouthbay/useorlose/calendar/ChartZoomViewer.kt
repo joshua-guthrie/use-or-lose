@@ -1,5 +1,6 @@
 package com.westmouthbay.useorlose.calendar
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,6 +34,28 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.westmouthbay.useorlose.R
 import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Issue #114: decode the hi-res zoom render off the main thread. The 4x
+ * profiles are 18-30 MB PNGs that expand to 52-61 MB ARGB_8888 bitmaps on
+ * the RAM-constrained emulator; RGB_565 halves that (the charts use a
+ * small fixed palette with no alpha, so nothing visible is lost).
+ */
+internal suspend fun decodeZoomBitmap(bytes: ByteArray?): Bitmap? {
+    if (bytes == null) {
+        return null
+    }
+    return withContext(Dispatchers.Default) {
+        BitmapFactory.decodeByteArray(
+            bytes,
+            0,
+            bytes.size,
+            BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 },
+        )
+    }
+}
 
 /**
  * Issue #101: the full-screen chart viewer. Touching a report chart opens
@@ -40,9 +64,11 @@ import kotlin.math.min
  * stretch), two fingers pinch-zoom it, and the OS back button returns to
  * the report screen. The viewer has no controls of its own.
  *
- * Issue #109: the viewer shows the hi-res render. While it renders, a small
- * spinner is shown; if the render fails, an unavailable message; the chart
- * appears as soon as the bytes arrive. Back always closes it.
+ * Issue #114: the viewer shows the true 4x re-render (real larger glyphs,
+ * not a pixel blow-up), decoded off the main thread. While it renders or
+ * decodes, a small spinner is shown; if the render fails, an unavailable
+ * message; the chart appears as soon as the bitmap is ready. Back always
+ * closes it.
  */
 @Composable
 fun ChartZoomViewer(
@@ -59,7 +85,11 @@ fun ChartZoomViewer(
             dismissOnClickOutside = false,
         ),
     ) {
-        val bitmap = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
+        val bitmap by produceState<Bitmap?>(initialValue = null, bytes) {
+            value = decodeZoomBitmap(bytes)
+        }
+        // Local copy: the delegated property cannot be smart-cast.
+        val decoded = bitmap
         var containerSize by remember { mutableStateOf(IntSize.Zero) }
         val transform = remember { ChartZoomTransform() }
         // Rotation or any relayout re-fits the chart to the new screen
@@ -76,9 +106,9 @@ fun ChartZoomViewer(
                 .background(Color.Black)
                 .testTag("report_chart_zoom")
                 .onSizeChanged { containerSize = it }
-                .pointerInput(bitmap) {
-                    if (bitmap != null) {
-                        val bitmapSize = IntSize(bitmap.width, bitmap.height)
+                .pointerInput(decoded) {
+                    if (decoded != null) {
+                        val bitmapSize = IntSize(decoded.width, decoded.height)
                         detectTransformGestures { centroid, pan, zoom, _ ->
                             transform.onGesture(centroid, pan, zoom, containerSize, bitmapSize)
                         }
@@ -86,9 +116,9 @@ fun ChartZoomViewer(
                 },
         ) {
             when {
-                bitmap != null -> {
+                decoded != null -> {
                     Image(
-                        bitmap = bitmap.asImageBitmap(),
+                        bitmap = decoded.asImageBitmap(),
                         contentDescription = null,
                         modifier = Modifier
                             .fillMaxSize()

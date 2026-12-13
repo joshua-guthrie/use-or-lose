@@ -157,6 +157,45 @@ def test_balance_annual_definition_equivalence():
         assert ref.size == image.size  # same canvas; content differs intentionally
 
 
+def test_hi_res_profiles_are_true_rerenders_not_pixel_blowups():
+    """Issue #114: the hi-res profiles re-render at a larger canvas with the
+    correspondingly larger atlas glyphs. The 4x render must carry genuinely
+    finer detail than a 4x pixel replication of the 1x render: a replicated
+    frame can only have dark runs that are multiples of 4 px, while the true
+    re-render draws size-40 glyphs with 1-2 px strokes."""
+    files = _calendar()
+    result = build_report(
+        files,
+        ReportRequest(family="balance", year=2026, category="annual", cutoff="2026-01-16"),
+        local_date="2026-01-16",
+    )
+    import io
+
+    base = Image.open(io.BytesIO(render_png(result_payload(result, profile="balance-1610")))).convert("L")
+    hi = Image.open(io.BytesIO(render_png(result_payload(result, profile="balance-6440")))).convert("L")
+    assert hi.size == (base.width * 4, base.height * 4)
+
+    # A pixel replication of the 1x frame is NOT the hi-res render.
+    doubled = base.resize(hi.size, Image.NEAREST)
+    assert doubled.tobytes() != hi.tobytes()
+
+    # The re-render has sub-4px dark runs (real glyph detail) in the title
+    # band; a replicated frame has none. Scan the title band rows.
+    band = hi.crop((0, int(hi.height * 0.02), hi.width, int(hi.height * 0.09)))
+    thin_runs = 0
+    for y in range(0, band.height, 3):
+        row = [band.getpixel((x, y)) < 160 for x in range(0, band.width, 2)]
+        run = 0
+        for dark in row + [False]:
+            if dark:
+                run += 1
+            else:
+                if 1 <= run <= 2:
+                    thin_runs += 1
+                run = 0
+    assert thin_runs > 0, "The hi-res title has no 1-2 px glyph strokes (a blow-up would)."
+
+
 def test_calendar_pdf_is_us_letter_landscape_and_deterministic():
     files = _calendar()
     pdf = render_calendar_pdf(files, 2026, 1, local_date="2026-01-16")

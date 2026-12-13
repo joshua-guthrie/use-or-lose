@@ -1,8 +1,8 @@
 {
-  "assets_version": "1",
+  "assets_version": "2",
   "entries": [
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1180
@@ -21,7 +21,7 @@
       "typed_result_sha256": "4fce64c51a3fc64158605e8a235bbf9d8458f7e840e9887dd04b9307c34a5dac"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1180
@@ -40,7 +40,7 @@
       "typed_result_sha256": "90be599be6ecfb554f2b2a5a586273a46c0d974e03baf354c991be53aafb6a01"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1180
@@ -59,7 +59,7 @@
       "typed_result_sha256": "1db142098dcb778701a7d9d93432b406f1ce2de734bc0b82f98d16f4fb7683f3"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1180
@@ -78,7 +78,7 @@
       "typed_result_sha256": "db9f85a3fa7c2409695c4be7d0d250dd6a5aa4fe97e6f7d2d6b1e4b25ad66133"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1180
@@ -97,7 +97,7 @@
       "typed_result_sha256": "493e5749e962fd4feb1ff8f00ddba09fd47393a293ad28b984996b9c14b94922"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1180
@@ -116,26 +116,26 @@
       "typed_result_sha256": "983d26e1854d386cda1248bbde8e03e84de703609faa7c80a754c6f6e823aa96"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
-        3220,
-        2360
+        6440,
+        4720
       ],
       "family": "balance",
       "id": "balance-annual-hi",
-      "profile": "balance-3220",
+      "profile": "balance-6440",
       "renderer_version": "1",
       "request": {
         "category": "annual",
         "local_date": "2026-01-16",
         "year": 2026
       },
-      "sha256": "70102b946f6e796bd3666803fdd0634bea4ceea3cd9744a7ff9ce1c91d3cb90f",
-      "size": 7602236,
+      "sha256": "6101648ed91bbca66ebb638c8754b200977b461201eb292c5d5191aa9b1f80b3",
+      "size": 30403936,
       "typed_result_sha256": "4fce64c51a3fc64158605e8a235bbf9d8458f7e840e9887dd04b9307c34a5dac"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1180
@@ -153,7 +153,7 @@
       "typed_result_sha256": "499dae22fee7578fb0d3b2a74230d800646127b0261f0cfbd530ae02bf30e9b9"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1180
@@ -171,7 +171,7 @@
       "typed_result_sha256": "5e7daaf4fa3e2234db7ac117aa809e2c872050b7c996ef7bdd0d60509ee1476c"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1180
@@ -189,7 +189,7 @@
       "typed_result_sha256": "edff3755704c84b084da877f269c5acec9042f16c9cdc8bfd1bb386c4eb98166"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1180
@@ -207,7 +207,7 @@
       "typed_result_sha256": "25a59b9d6c0587e40207ab40675ac6ec772d1fa0a5e5c235863d38b0e97d2bea"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1180
@@ -225,7 +225,7 @@
       "typed_result_sha256": "8a7ea10c59a507eb250804fa308df859b2357eb958a00c987f02b8cc5ab03743"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1180
@@ -243,7 +243,7 @@
       "typed_result_sha256": "92c7cac90e9283e9ef058bf19a4c5350147693685feb3049720efbb4cc767318"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1180
@@ -261,7 +261,7 @@
       "typed_result_sha256": "84fbd96e101ddcfbdc00b7799c86af846749cc45e2d7ef59b4759d6ffc08e051"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         700
@@ -279,7 +279,7 @@
       "typed_result_sha256": "4f9338247b9a36ecd62c80215b289ce0ba90be9ded2c618abba9f908f0db2b95"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         700
@@ -297,7 +297,7 @@
       "typed_result_sha256": "70c084275eee2b018795a2bfbc8b6c96d5181166c959b5f163689df91f346318"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         700
@@ -315,25 +315,25 @@
       "typed_result_sha256": "185f8a6aa25f8f8d01c577ce32364da04a56b2629d3c3de4bb522621f3fd3fe6"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
-        3220,
-        1400
+        6440,
+        2800
       ],
       "family": "seasonality",
       "id": "seasonality-month-hi",
-      "profile": "analytics-3220",
+      "profile": "analytics-6440",
       "renderer_version": "1",
       "request": {
         "grouping": "month",
         "selection": "all-used"
       },
-      "sha256": "562ac488b9103c9a0a434ec6a7983096b1f4286050b3ae3470afabd16b7cc7d5",
-      "size": 4509895,
+      "sha256": "d67b7b07a0d1b6de5370f7356b4614c9bbe9c87af3a4724e8781fa19ed2d2090",
+      "size": 18036330,
       "typed_result_sha256": "4f9338247b9a36ecd62c80215b289ce0ba90be9ded2c618abba9f908f0db2b95"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         323
@@ -351,7 +351,7 @@
       "typed_result_sha256": "fef417bd97f49bbb9eb0229b908a86e41b87e1d7c8173475cdb60fc56bb8b9e1"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1612
@@ -369,7 +369,7 @@
       "typed_result_sha256": "279f9df61cfed6bc669d9e670488c9da018f26d572afad60e4c208c3a008c9b1"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         864,
         1516
@@ -387,25 +387,25 @@
       "typed_result_sha256": "e2a95df10e6bce7a44391ef108c2c7b8340b5edbb337c70e4f5d50dcd5441e41"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
-        1728,
-        3032
+        3456,
+        6064
       ],
       "family": "heatmap",
       "id": "heatmap-monthly-hi",
-      "profile": "heatmap-monthly-1728",
+      "profile": "heatmap-monthly-3456",
       "renderer_version": "1",
       "request": {
         "selection": "all-used",
         "view": "monthly"
       },
-      "sha256": "950b8a6c34e5c195c0232229ef46ea5d4009287cf9a545ef9b66af251844eaed",
-      "size": 5242878,
+      "sha256": "376cd5d16721383be7e79d81a34712d2e7922e6e7a10e8ffbedfad0208fc499d",
+      "size": 20964998,
       "typed_result_sha256": "e2a95df10e6bce7a44391ef108c2c7b8340b5edbb337c70e4f5d50dcd5441e41"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1000
@@ -424,7 +424,7 @@
       "typed_result_sha256": "041c9b3762641c1268eea654103d9fc73e39f4f0577de7f682680a75740c939d"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1610,
         1000
@@ -444,26 +444,26 @@
       "typed_result_sha256": "84c3317b104ac94c9fe16893cbf403bf9939910bb221982daffd20d80890aa7a"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
-        3220,
-        2000
+        6440,
+        4000
       ],
       "family": "cumulative",
       "id": "cumulative-annual-hi",
-      "profile": "analytics-3220",
+      "profile": "analytics-6440",
       "renderer_version": "1",
       "request": {
         "categories": [
           "annual"
         ]
       },
-      "sha256": "96076a077a97976a17898059e6b308aa65edaaabf82bc78f13170baf2337cbaf",
-      "size": 6442645,
+      "sha256": "7f05b165ea40f2a2fab21db9a943cfb900f8c3a3f7324b4ef99af1e794f71bd3",
+      "size": 25766120,
       "typed_result_sha256": "041c9b3762641c1268eea654103d9fc73e39f4f0577de7f682680a75740c939d"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         1920,
         1080
@@ -482,7 +482,7 @@
       "typed_result_sha256": "9f4432a3ac4709510f124f3ee5f0824806232294abc67e6954ef94738eb9e5b7"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         3840,
         2160
@@ -496,12 +496,12 @@
         "month": 1,
         "year": 2026
       },
-      "sha256": "41bb9f7e51e03cf480ed9f2eef101c442476929aabeab0bc1bdf3ef3f3aeb97f",
+      "sha256": "d97c42b8cb0f15d2e221493484fe6e2b8011a835e229ded9636c4c60f4139dd6",
       "size": 8297321,
       "typed_result_sha256": "9f4432a3ac4709510f124f3ee5f0824806232294abc67e6954ef94738eb9e5b7"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         2200,
         736
@@ -519,25 +519,25 @@
       "typed_result_sha256": "89e295666220e5a6f656e749d4b18ca4e9055250f33707931dce43d471df1e20"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
-        4400,
-        1472
+        8800,
+        2944
       ],
       "family": "pay_period",
       "id": "pay_period-hi",
-      "profile": "pay-period-4400",
+      "profile": "pay-period-8800",
       "renderer_version": "1",
       "request": {
         "local_date": "2026-01-16",
         "year": 2026
       },
-      "sha256": "e70641b35faead1495c4d1f5deca53854e5feaae0aa5c058b67fc95253b73458",
-      "size": 6478857,
+      "sha256": "80acc8e9147da39751061b480a3ceef9ca4070abe3a3f7ac63876eac764f05c5",
+      "size": 25912214,
       "typed_result_sha256": "89e295666220e5a6f656e749d4b18ca4e9055250f33707931dce43d471df1e20"
     },
     {
-      "assets_version": "1",
+      "assets_version": "2",
       "dimensions": [
         612,
         792

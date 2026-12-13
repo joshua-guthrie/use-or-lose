@@ -127,10 +127,12 @@ class Profile:
     height_policy: str
     palette: tuple[tuple[int, int, int], ...]
     page: str | None
-    # Issue #109: integer output scale. The drawing stays on the standard
-    # canvas; a scale > 1 upscales the finished frame inside the renderer
-    # (box filter) for the zoom/share hi-res artifacts. scale=1 is the
-    # byte-identical path every existing golden uses.
+    # Issue #114: integer CANVAS draw scale. A scale > 1 re-renders the chart
+    # natively at a k-times-larger canvas: every primitive coordinate,
+    # stroke width and glyph size is scaled during the draw, so the output
+    # has genuinely more detail (the text is drawn from the corresponding
+    # larger atlas glyphs, never pixel-replicated). scale=1 profiles take
+    # the byte-identical path every existing golden uses.
     scale: int = 1
 
 
@@ -140,14 +142,17 @@ PROFILES = {
     "month-1920": Profile("month-1920", "PNG", 1920, "fixed", MONTH_PALETTE, None),
     "pay-period-2200": Profile("pay-period-2200", "PNG", 2200, "fixed", PAY_PERIOD_PALETTE, None),
     "calendar-usletter": Profile("calendar-usletter", "PDF", 792, "fixed", (), "US Letter landscape"),
-    # Issue #109 hi-res profiles (2x output scale) for the chart zoom and
-    # share. The width stays the standard canvas width; the scale field
-    # doubles the finished frame.
-    "balance-3220": Profile("balance-3220", "PNG", 1610, "fixed", BALANCE_PALETTE, None, 2),
-    "analytics-3220": Profile("analytics-3220", "PNG", 1610, "bars", ANALYTICS_PALETTE, None, 2),
+    # Issue #114 hi-res profiles: a true re-render at 4x canvas for the
+    # zoomable chart families (the full-screen viewer and the pay-period
+    # inline pinch) and 2x for the month graphic (Share only - the month
+    # report has no zoom). The names encode the output width; the width
+    # field stays the standard canvas width and the scale field multiplies
+    # the whole draw.
+    "balance-6440": Profile("balance-6440", "PNG", 1610, "fixed", BALANCE_PALETTE, None, 4),
+    "analytics-6440": Profile("analytics-6440", "PNG", 1610, "bars", ANALYTICS_PALETTE, None, 4),
     "month-3840": Profile("month-3840", "PNG", 1920, "fixed", MONTH_PALETTE, None, 2),
-    "pay-period-4400": Profile("pay-period-4400", "PNG", 2200, "fixed", PAY_PERIOD_PALETTE, None, 2),
-    "heatmap-monthly-1728": Profile("heatmap-monthly-1728", "PNG", 864, "heatmap", ANALYTICS_PALETTE, None, 2),
+    "pay-period-8800": Profile("pay-period-8800", "PNG", 2200, "fixed", PAY_PERIOD_PALETTE, None, 4),
+    "heatmap-monthly-3456": Profile("heatmap-monthly-3456", "PNG", 864, "heatmap", ANALYTICS_PALETTE, None, 4),
 }
 
 PROFILE_BY_NAME = PROFILES
@@ -158,7 +163,7 @@ MONTH_HEIGHT = 1080
 
 
 def profile_height(profile: Profile) -> int:
-    if profile.name in ("balance-1610", "balance-3220"):
+    if profile.name in ("balance-1610", "balance-6440"):
         return BALANCE_HEIGHT
     if profile.name in ("month-1920", "month-3840"):
         return MONTH_HEIGHT

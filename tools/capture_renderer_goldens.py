@@ -53,8 +53,9 @@ def _entry(family: str, profile: str, request: dict, result) -> dict:
 
 
 def _record_hi(manifest: dict, family: str, profile: str, hi_profile: str, request: dict, result) -> None:
-    """Issue #109: record the same typed result rendered at a hi-res profile
-    (2x scale). The id is the standard entry's id plus a "-hi" suffix."""
+    """Issue #114: record the same typed result re-rendered at a hi-res
+    profile (a true render at a larger canvas scale, not a pixel blow-up).
+    The id is the standard entry's id plus a "-hi" suffix."""
     data = render_png(result_payload(result, profile=hi_profile))
     entry = _entry(family, hi_profile, request, result)
     entry["id"] = f"{_entry_id(family, hi_profile, request)}-hi"
@@ -103,7 +104,7 @@ def capture(manifest: dict) -> None:
         )
         _record(manifest, entry, data, _dimensions("balance", data))
 
-    # Issue #109: hi-res balance (2x) for the zoom/share artifact.
+    # Issue #114: hi-res balance (4x true render) for the zoom/share artifact.
     annual_balance = build_report(
         calendar,
         ReportRequest(family="balance", year=2026, category="annual", cutoff=FROZEN_DATE),
@@ -113,7 +114,7 @@ def capture(manifest: dict) -> None:
         manifest,
         "balance",
         "balance-1610",
-        "balance-3220",
+        "balance-6440",
         {"year": 2026, "category": "annual", "local_date": FROZEN_DATE},
         annual_balance,
     )
@@ -140,7 +141,7 @@ def capture(manifest: dict) -> None:
         entry = _entry("seasonality", "analytics-1610", {"grouping": grouping, "selection": "all-used"}, result)
         _record(manifest, entry, data, _dimensions("seasonality", data))
 
-    # Issue #109: hi-res seasonality (month grouping) at 2x.
+    # Issue #114: hi-res seasonality (month grouping) at 4x.
     seasonality_month = build_report(
         calendar,
         ReportRequest(family="seasonality", year=2026, grouping="month", cutoff=FROZEN_DATE),
@@ -150,7 +151,7 @@ def capture(manifest: dict) -> None:
         manifest,
         "seasonality",
         "analytics-1610",
-        "analytics-3220",
+        "analytics-6440",
         {"grouping": "month", "selection": "all-used"},
         seasonality_month,
     )
@@ -164,7 +165,7 @@ def capture(manifest: dict) -> None:
         entry = _entry("heatmap", "analytics-1610", {"view": view, "selection": "all-used"}, result)
         _record(manifest, entry, data, _dimensions("heatmap", data))
 
-    # Issue #109: hi-res monthly grid (the phone's only heatmap graphic).
+    # Issue #114: hi-res monthly grid at 4x (the phone's only heatmap graphic).
     heatmap_monthly = build_report(
         calendar, ReportRequest(family="heatmap", year=2026, view="monthly", cutoff=FROZEN_DATE), local_date=FROZEN_DATE
     )
@@ -172,7 +173,7 @@ def capture(manifest: dict) -> None:
         manifest,
         "heatmap",
         "analytics-1610",
-        "heatmap-monthly-1728",
+        "heatmap-monthly-3456",
         {"view": "monthly", "selection": "all-used"},
         heatmap_monthly,
     )
@@ -191,7 +192,7 @@ def capture(manifest: dict) -> None:
         entry = _entry("cumulative", "analytics-1610", {"categories": list(categories)}, result)
         _record(manifest, entry, data, _dimensions("cumulative", data))
 
-    # Issue #109: hi-res cumulative (annual) at 2x.
+    # Issue #114: hi-res cumulative (annual) at 4x.
     cumulative_annual = build_report(
         calendar,
         ReportRequest(family="cumulative", year=2026, categories=("annual",), cutoff=FROZEN_DATE),
@@ -201,7 +202,7 @@ def capture(manifest: dict) -> None:
         manifest,
         "cumulative",
         "analytics-1610",
-        "analytics-3220",
+        "analytics-6440",
         {"categories": ["annual"]},
         cumulative_annual,
     )
@@ -214,7 +215,8 @@ def capture(manifest: dict) -> None:
     entry = _entry("month", "month-1920", {"year": 2026, "month": 1, "local_date": FROZEN_DATE}, result)
     _record(manifest, entry, data, _dimensions("month", data))
 
-    # Issue #109: hi-res month graphic at 2x.
+    # Issue #114: hi-res month graphic at 2x (true render; Share-only - the
+    # month report has no zoom).
     _record_hi(
         manifest,
         "month",
@@ -230,12 +232,12 @@ def capture(manifest: dict) -> None:
     entry = _entry("pay_period", "pay-period-2200", {"year": 2026, "local_date": FROZEN_DATE}, result)
     _record(manifest, entry, data, _dimensions("pay_period", data))
 
-    # Issue #109: hi-res pay-period sheet at 2x.
+    # Issue #114: hi-res pay-period sheet at 4x.
     _record_hi(
         manifest,
         "pay_period",
         "pay-period-2200",
-        "pay-period-4400",
+        "pay-period-8800",
         {"year": 2026, "local_date": FROZEN_DATE},
         result,
     )

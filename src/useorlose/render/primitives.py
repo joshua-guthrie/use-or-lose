@@ -16,13 +16,25 @@ class HitRegion:
 
 
 class Framebuffer:
-    """One-index-per-pixel canvas backed by a bytearray."""
+    """One-index-per-pixel canvas backed by a bytearray.
 
-    def __init__(self, width: int, height: int, palette: tuple[tuple[int, int, int], ...]):
+    Issue #114: the canvas can carry a draw scale. Layout code always works
+    in base-canvas coordinates (the 1x layout constants and ``width`` /
+    ``height``), and the framebuffer maps those coordinates onto a
+    k-times-larger canvas: every primitive span is expanded so an inclusive
+    base rectangle ``[x0..x1]`` covers the canvas pixels
+    ``[x0*k .. (x1+1)*k - 1]``, and stroke widths are multiplied by k.
+    scale=1 keeps the exact byte-identical legacy paths.
+    """
+
+    def __init__(self, width: int, height: int, palette: tuple[tuple[int, int, int], ...], scale: int = 1):
         self.width = width
         self.height = height
+        self.scale = scale
+        self.canvas_width = width * scale
+        self.canvas_height = height * scale
         self.palette = palette
-        self.index_rows = bytearray(width * height)
+        self.index_rows = bytearray(self.canvas_width * self.canvas_height)
         self.hit_regions: list[HitRegion] = []
         self._color_index = {rgb: index for index, rgb in enumerate(palette)}
 
@@ -36,27 +48,53 @@ class Framebuffer:
             return index
 
     def set_pixel(self, x: int, y: int, rgb: tuple[int, int, int]) -> None:
+        if self.scale == 1:
+            if 0 <= x < self.width and 0 <= y < self.height:
+                self.index_rows[y * self.width + x] = self.color_index(rgb)
+            return
         if 0 <= x < self.width and 0 <= y < self.height:
-            self.index_rows[y * self.width + x] = self.color_index(rgb)
+            self.fill_rect(x, y, x, y, rgb)
 
     def get_pixel(self, x: int, y: int) -> int:
         if 0 <= x < self.width and 0 <= y < self.height:
-            return self.index_rows[y * self.width + x]
+            return self.index_rows[(y * self.scale) * self.canvas_width + x * self.scale]
         return 0
 
+    def _span(self, a: int, b: int) -> tuple[int, int]:
+        """The canvas column/row span for an inclusive base span [a..b]."""
+        low = max(0, min(a, b)) * self.scale
+        high = (max(a, b) + 1) * self.scale - 1
+        return low, high
+
     def fill_rect(self, x0: int, y0: int, x1: int, y1: int, rgb: tuple[int, int, int]) -> None:
-        x0, x1 = sorted((x0, x1))
-        y0, y1 = sorted((y0, y1))
-        x0 = max(0, x0)
-        y0 = max(0, y0)
-        x1 = min(self.width - 1, x1)
-        y1 = min(self.height - 1, y1)
-        if x0 > x1 or y0 > y1:
+        if self.scale == 1:
+            x0, x1 = sorted((x0, x1))
+            y0, y1 = sorted((y0, y1))
+            x0 = max(0, x0)
+            y0 = max(0, y0)
+            x1 = min(self.width - 1, x1)
+            y1 = min(self.height - 1, y1)
+            if x0 > x1 or y0 > y1:
+                return
+            index = self.color_index(rgb)
+            for y in range(y0, y1 + 1):
+                row = y * self.width
+                self.index_rows[row + x0 : row + x1 + 1] = bytes([index]) * (x1 - x0 + 1)
+            return
+        cx0, cx1 = self._span(x0, x1)
+        cy0, cy1 = self._span(y0, y1)
+        if cx0 >= self.canvas_width or cy0 >= self.canvas_height or cx1 < 0 or cy1 < 0:
+            return
+        cx0 = max(0, cx0)
+        cy0 = max(0, cy0)
+        cx1 = min(self.canvas_width - 1, cx1)
+        cy1 = min(self.canvas_height - 1, cy1)
+        if cx0 > cx1 or cy0 > cy1:
             return
         index = self.color_index(rgb)
-        for y in range(y0, y1 + 1):
-            row = y * self.width
-            self.index_rows[row + x0 : row + x1 + 1] = bytes([index]) * (x1 - x0 + 1)
+        for y in range(cy0, cy1 + 1):
+            row = y * self.canvas_width
+            self.index_rows[row + cx0 : row + cx1 + 1] = bytes([index]) * (cx1 - cx0 + 1)
 
     def frame_rect(self, x0: int, y0: int, x1: int, y1: int, rgb: tuple[int, int, int], width: int = 1) -> None:
         x0, x1 = sorted((x0, x1))
@@ -70,24 +108,50 @@ class Framebuffer:
     def hline(self, x0: int, x1: int, y: int, rgb: tuple[int, int, int]) -> None:
         if not (0 <= y < self.height):
             return
-        x0, x1 = sorted((x0, x1))
-        x0 = max(0, x0)
-        x1 = min(self.width - 1, x1)
-        if x0 > x1:
+        if self.scale == 1:
+            x0, x1 = sorted((x0, x1))
+            x0 = max(0, x0)
+            x1 = min(self.width - 1, x1)
+            if x0 > x1:
+                return
+            index = self.color_index(rgb)
+            row = y * self.width
+            self.index_rows[row + x0 : row + x1 + 1] = bytes([index]) * (x1 - x0 + 1)
+            return
+        cx0, cx1 = self._span(x0, x1)
+        cy0, cy1 = self._span(y, y)
+        if cx0 >= self.canvas_width or cx1 < 0:
+            return
+        cx0 = max(0, cx0)
+        cx1 = min(self.canvas_width - 1, cx1)
+        if cx0 > cx1:
             return
         index = self.color_index(rgb)
-        row = y * self.width
-        self.index_rows[row + x0 : row + x1 + 1] = bytes([index]) * (x1 - x0 + 1)
+        for cy in range(cy0, cy1 + 1):
+            row = cy * self.canvas_width
+            self.index_rows[row + cx0 : row + cx1 + 1] = bytes([index]) * (cx1 - cx0 + 1)
 
     def vline(self, x: int, y0: int, y1: int, rgb: tuple[int, int, int]) -> None:
         if not (0 <= x < self.width):
             return
-        y0, y1 = sorted((y0, y1))
-        y0 = max(0, y0)
-        y1 = min(self.height - 1, y1)
+        if self.scale == 1:
+            y0, y1 = sorted((y0, y1))
+            y0 = max(0, y0)
+            y1 = min(self.height - 1, y1)
+            index = self.color_index(rgb)
+            for y in range(y0, y1 + 1):
+                self.index_rows[y * self.width + x] = index
+            return
+        cx0, cx1 = self._span(x, x)
+        cy0, cy1 = self._span(y0, y1)
+        if cy0 >= self.canvas_height or cy1 < 0:
+            return
+        cy0 = max(0, cy0)
+        cy1 = min(self.canvas_height - 1, cy1)
         index = self.color_index(rgb)
-        for y in range(y0, y1 + 1):
-            self.index_rows[y * self.width + x] = index
+        for cy in range(cy0, cy1 + 1):
+            row = cy * self.canvas_width
+            self.index_rows[row + cx0 : row + cx1 + 1] = bytes([index]) * (cx1 - cx0 + 1)
 
     def line(self, x0: int, y0: int, x1: int, y1: int, rgb: tuple[int, int, int], width: int = 1) -> None:
         dx = abs(x1 - x0)
@@ -124,7 +188,10 @@ class Framebuffer:
             self.hline(x - half, x + half, y + dy, rgb)
 
     def blit(self, x: int, y: int, bitmap: tuple[tuple[int, ...], ...], rgb: tuple[int, int, int]) -> None:
-        """Blit a monochrome bitmap (rows of 0/1) with a solid color."""
+        """Blit a monochrome bitmap (rows of 0/1) with a solid color.
+
+        The bitmap pixels stay 1 px; the position scales with the canvas.
+        """
         index = self.color_index(rgb)
         for row_index, row in enumerate(bitmap):
             py = y + row_index
@@ -134,4 +201,7 @@ class Framebuffer:
                 if bit:
                     px = x + col_index
                     if 0 <= px < self.width:
-                        self.index_rows[py * self.width + px] = index
+                        if self.scale == 1:
+                            self.index_rows[py * self.width + px] = index
+                        else:
+                            self.fill_rect(px, py, px, py, rgb)

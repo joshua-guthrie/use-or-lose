@@ -36,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -53,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.westmouthbay.useorlose.R
 import org.json.JSONObject
@@ -183,7 +185,19 @@ fun PayPeriodReportScreen(
                     )
                 }
             } else {
-                PayPeriodPng(bytes, onZoom = { viewModel.beginZoom(); zoomOpen = true })
+                // Issue #114: the inline pinch-zoom displays the true 4x
+                // re-render once it lands (fetch started on the first
+                // zoom-in and on the tap-to-fullscreen gesture); at rest the
+                // report view keeps the standard-resolution sheet.
+                PayPeriodPng(
+                    bytes = bytes,
+                    zoomBytes = state.zoomBytes,
+                    onZoom = {
+                        viewModel.beginZoom()
+                        zoomOpen = true
+                    },
+                    onZoomStarted = viewModel::beginZoom,
+                )
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -191,14 +205,28 @@ fun PayPeriodReportScreen(
 }
 
 @Composable
-private fun PayPeriodPng(bytes: ByteArray, onZoom: () -> Unit) {
+private fun PayPeriodPng(
+    bytes: ByteArray,
+    zoomBytes: ByteArray?,
+    onZoom: () -> Unit,
+    onZoomStarted: () -> Unit,
+) {
     val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+    // Issue #114: the zoomed display uses the true 4x re-render, decoded off
+    // the main thread in RGB_565 (half the memory of ARGB_8888 on the
+    // RAM-constrained emulator). Until it lands the pinch zooms the
+    // standard-resolution sheet; the swap preserves scale and offset because
+    // both bitmaps share the same aspect ratio.
+    val hiRes by produceState<Bitmap?>(initialValue = null, zoomBytes) {
+        value = decodeZoomBitmap(zoomBytes)
+    }
     if (bitmap != null) {
         var scale by remember { mutableFloatStateOf(PayPeriodZoom.MIN_SCALE) }
         var offset by remember { mutableStateOf(Offset.Zero) }
+        val display = hiRes ?: bitmap
         Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = display.asImageBitmap(),
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -211,7 +239,14 @@ private fun PayPeriodPng(bytes: ByteArray, onZoom: () -> Unit) {
                     }
                     .payPeriodPinchZoom(
                         scaleState = { scale },
-                        onScaleChange = { scale = it },
+                        onScaleChange = {
+                            // The first zoom-in starts the hi-res render so
+                            // the pinch-zoomed sheet is crisp (issue #114).
+                            if (it > PayPeriodZoom.MIN_SCALE) {
+                                onZoomStarted()
+                            }
+                            scale = it
+                        },
                         offsetState = { offset },
                         onOffsetChange = { offset = it },
                         bitmap = bitmap,

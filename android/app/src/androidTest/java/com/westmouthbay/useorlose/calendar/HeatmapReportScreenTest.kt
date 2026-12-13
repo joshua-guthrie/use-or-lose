@@ -242,13 +242,13 @@ class HeatmapReportScreenTest : CalendarUiTestBase() {
         )
         val bytes = shared.readBytes()
         assertTrue("The shared PNG is empty.", bytes.isNotEmpty())
-        // Issue #109: Share exports the 2x HI-RES monthly grid, not the
-        // standard 864x1516 graphic (the desktop golden heatmap-monthly-hi
-        // entry, all-used + view=monthly on the pinned calendar fixture
-        // with the frozen 2026-01-16 clock).
-        assertEquals(Pair(1728, 3032), pngDimensions(bytes))
+        // Issue #114: Share exports the 4x TRUE re-render of the monthly
+        // grid, not the standard 864x1516 graphic (the desktop golden
+        // heatmap-monthly-hi entry, all-used + view=monthly on the pinned
+        // calendar fixture with the frozen 2026-01-16 clock).
+        assertEquals(Pair(3456, 6064), pngDimensions(bytes))
         assertEquals(
-            "950b8a6c34e5c195c0232229ef46ea5d4009287cf9a545ef9b66af251844eaed",
+            "376cd5d16721383be7e79d81a34712d2e7922e6e7a10e8ffbedfad0208fc499d",
             sha256(shared),
         )
         // Evidence: keep a copy of the exact shared bytes under qa/I108, then
