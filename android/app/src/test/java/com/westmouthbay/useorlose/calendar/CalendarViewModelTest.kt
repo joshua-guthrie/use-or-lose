@@ -16,6 +16,7 @@ import com.westmouthbay.useorlose.core.ReconcileYear
 import com.westmouthbay.useorlose.core.RestoreSummary
 import com.westmouthbay.useorlose.core.StoreFiles
 import com.westmouthbay.useorlose.core.TimeSource
+import com.westmouthbay.useorlose.core.TodayTicker
 import com.westmouthbay.useorlose.storage.PublishResult
 import com.westmouthbay.useorlose.storage.DiskStoreIo
 import com.westmouthbay.useorlose.storage.OpenResult
@@ -931,6 +932,118 @@ class CalendarViewModelTest {
         assertEquals(LocalDate.parse("2026-01-17"), state.balanceDate)
         assertEquals(90.0, state.balance?.balances?.get("annual")!!, 0.0)
         assertEquals(januaryRequestsBefore, bridge.monthRequests.count { it.month == 1 })
+    }
+
+    // ---- issue #126 Part A: the TodayTicker signal -----------------------
+
+    /**
+     * A ticker over the mutable clock: each loop iteration parks on a gate
+     * the test releases, so the "hourly" ticks run deterministically.
+     */
+    private fun tickerOver(
+        clock: TimeSource,
+        vm: CalendarViewModel,
+        gates: MutableList<CompletableDeferred<Unit>>,
+    ): TodayTicker = TodayTicker(
+        scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+        tickIntervalMillis = 3_600_000L,
+        timeSource = clock,
+        onDateChange = vm::onLocalDateAdvance,
+        sleeper = {
+            gates += CompletableDeferred()
+            gates.last().await()
+        },
+    )
+
+    @Test
+    fun tickerSignalAdvancesTodayOnTheForegroundHourlyTick() = runBlocking {
+        val (root, coordinator) = publishedStore()
+        val bridge = standardBridge()
+        bridge.balancesByDate[LocalDate.parse("2026-01-17")] =
+            mapOf("annual" to 90.0, "sick" to 20.0)
+        val before = storeTree(root)
+        var today = "2026-01-16"
+        val clock = TimeSource { LocalDate.parse(today) }
+        val vm = CalendarViewModel(
+            maintenance = FakeMaintenance(),
+            bridge = bridge,
+            store = coordinator,
+            timeSource = clock,
+            displaySettings = CalendarDisplaySettings(),
+            providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+        )
+        vm.onLaunch()
+        vm.awaitIdle()
+        assertEquals(jan16, vm.state.value.today)
+
+        val gates = mutableListOf<CompletableDeferred<Unit>>()
+        val ticker = tickerOver(clock, vm, gates)
+        ticker.onResumed()
+        // The first check seeds the baseline; no redundant reload.
+        assertEquals(jan16, vm.state.value.today)
+
+        // A same-day hourly tick changes nothing.
+        gates.removeAt(0).complete(Unit)
+        vm.awaitIdle()
+        assertEquals(jan16, vm.state.value.today)
+
+        // The next hour crosses midnight: one fire moves today, the cutoff
+        // and the balance; the displayed month stays put.
+        today = "2026-01-17"
+        gates.removeAt(0).complete(Unit)
+        vm.awaitIdle()
+        val state = vm.state.value
+        assertEquals(LocalDate.parse("2026-01-17"), state.today)
+        assertEquals(LocalDate.parse("2026-01-17"), state.balanceDate)
+        assertEquals(90.0, state.balance?.balances?.get("annual")!!, 0.0)
+        assertEquals(20.0, state.balance?.balances?.get("sick")!!, 0.0)
+        assertEquals(YearMonth.of(2026, 1), state.displayMonth)
+        // A read-only signal: the store tree is untouched.
+        assertEquals(before, storeTree(root))
+        ticker.cancel()
+    }
+
+    @Test
+    fun tickerBackgroundPausesTheLoopAndResumeReChecksImmediately() = runBlocking {
+        val (root, coordinator) = publishedStore()
+        val bridge = standardBridge()
+        bridge.balancesByDate[LocalDate.parse("2026-01-17")] =
+            mapOf("annual" to 90.0, "sick" to 20.0)
+        val before = storeTree(root)
+        var today = "2026-01-16"
+        val clock = TimeSource { LocalDate.parse(today) }
+        val vm = CalendarViewModel(
+            maintenance = FakeMaintenance(),
+            bridge = bridge,
+            store = coordinator,
+            timeSource = clock,
+            displaySettings = CalendarDisplaySettings(),
+            providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+        )
+        vm.onLaunch()
+        vm.awaitIdle()
+
+        val gates = mutableListOf<CompletableDeferred<Unit>>()
+        val ticker = tickerOver(clock, vm, gates)
+        ticker.onResumed()
+        gates.removeAt(0).complete(Unit)
+        vm.awaitIdle()
+        ticker.onPaused()
+
+        // Midnight crosses while backgrounded: the cancelled in-flight tick
+        // cannot fire, so nothing churns while paused.
+        today = "2026-01-17"
+        gates.forEach { it.complete(Unit) }
+        vm.awaitIdle()
+        assertEquals(jan16, vm.state.value.today)
+
+        // Resume re-checks immediately and catches the missed midnight.
+        ticker.onResumed()
+        vm.awaitIdle()
+        assertEquals(LocalDate.parse("2026-01-17"), vm.state.value.today)
+        assertEquals(LocalDate.parse("2026-01-17"), vm.state.value.balanceDate)
+        assertEquals(before, storeTree(root))
+        ticker.cancel()
     }
 
     @Test

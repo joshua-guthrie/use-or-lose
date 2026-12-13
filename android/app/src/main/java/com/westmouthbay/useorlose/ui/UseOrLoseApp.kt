@@ -43,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
@@ -51,6 +52,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -59,6 +62,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.westmouthbay.useorlose.R
@@ -119,6 +126,7 @@ import com.westmouthbay.useorlose.calendar.SetupViewModel
 import com.westmouthbay.useorlose.calendar.WelcomeScreen
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreError
+import com.westmouthbay.useorlose.core.TodayTicker
 import java.io.IOException
 import java.time.LocalDate
 import java.time.YearMonth
@@ -138,9 +146,21 @@ import java.time.YearMonth
  * readers reach it alone; the exit fade reveals the themed surface beneath.
  * MainActivity passes [showSplash] = true; the UI test harness keeps the
  * default false so existing suites launch straight into the app.
+ *
+ * Issue #126 Part A: the root also hosts the [TodayTicker] that keeps the
+ * captured "today" fresh (an immediate check on resume plus an hourly tick
+ * while foregrounded, paused in the background). A date change feeds the
+ * existing [CalendarViewModel.onLocalDateAdvance] signal; [tickIntervalMillis]
+ * is a test seam over the production hourly cadence.
  */
 @Composable
-fun UseOrLoseApp(dependencies: AppDependencies, showSplash: Boolean = false) {
+fun UseOrLoseApp(
+    dependencies: AppDependencies,
+    showSplash: Boolean = false,
+    // Issue #126 Part A seam: the production hourly cadence; UI tests can
+    // pass a short interval to exercise the tick loop without waiting.
+    tickIntervalMillis: Long = TodayTicker.HOURLY_INTERVAL_MILLIS,
+) {
     val activity = checkNotNull(LocalActivity.current) as ComponentActivity
     val calendarViewModel: CalendarViewModel = viewModel(
         viewModelStoreOwner = activity,
@@ -148,6 +168,43 @@ fun UseOrLoseApp(dependencies: AppDependencies, showSplash: Boolean = false) {
     )
     val calendarState by calendarViewModel.state.collectAsState()
     LaunchedEffect(calendarViewModel) { calendarViewModel.onLaunch() }
+
+    // Issue #126 Part A: the local-date ticker (option b from the approved
+    // plan). It reads the date only through the TimeSource seam, checks
+    // immediately on every resume, ticks once per hour while foregrounded
+    // and pauses in the background; a real date change feeds the existing
+    // onLocalDateAdvance handler, so every screen recomposes from the same
+    // refreshed state.today. It lives at the root, above the splash gate
+    // and every route, and uses the SplashScreen's repeatOnLifecycle
+    // (RESUMED) pattern for its resume/pause wiring.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val tickerScope = remember {
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    }
+    val ticker = remember {
+        TodayTicker(
+            scope = tickerScope,
+            tickIntervalMillis = tickIntervalMillis,
+            timeSource = dependencies.timeSource,
+            onDateChange = calendarViewModel::onLocalDateAdvance,
+        )
+    }
+    DisposableEffect(ticker, tickerScope) {
+        onDispose {
+            ticker.cancel()
+            tickerScope.cancel()
+        }
+    }
+    LaunchedEffect(ticker, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            ticker.onResumed()
+            try {
+                awaitCancellation()
+            } finally {
+                ticker.onPaused()
+            }
+        }
+    }
 
     if (showSplash) {
         val splashViewModel: SplashViewModel = viewModel(viewModelStoreOwner = activity)
@@ -947,13 +1004,14 @@ private fun AppContent(
                 )
             }
             composable(AppRoutes.YEAR_OVER_YEAR) {
-                LaunchedEffect(Unit) {
-                    val today = calendarViewModel.state.value.today ?: LocalDate.now()
-                    yearOverYearViewModel.load(2, 29, "annual", today)
-                }
+                // Issue #126 Part A: the screen's default comparison day
+                // follows the live Calendar today (state.today); the screen
+                // owns its entry load and re-derives it when today advances
+                // while the user has not picked a custom day.
                 YearOverYearScreen(
                     viewModel = yearOverYearViewModel,
                     onBack = { navController.popBackStack() },
+                    today = calendarState.today,
                 )
             }
             composable(AppRoutes.SETTINGS) {
