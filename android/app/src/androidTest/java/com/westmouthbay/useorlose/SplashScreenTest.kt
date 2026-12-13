@@ -102,7 +102,7 @@ class SplashScreenTest {
         composeRule.onNodeWithText("Use or Lose").assertIsDisplayed()
         composeRule.onNodeWithText("An Interactive\nFederal Leave Calendar").assertIsDisplayed()
         composeRule.onNodeWithText("Joshua Guthrie").assertIsDisplayed()
-        composeRule.onNodeWithText("Version 0.1.0").assertIsDisplayed()
+        composeRule.onNodeWithText("Version 0.1.0-pre-alpha").assertIsDisplayed()
         composeRule.onNodeWithTag("splash_license_link").assertIsDisplayed()
         composeRule.onNodeWithText("MIT License").assertIsDisplayed()
         composeRule.onNodeWithTag("splash_website_link").assertIsDisplayed()
