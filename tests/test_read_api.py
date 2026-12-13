@@ -322,11 +322,12 @@ def test_expirations_read_returns_the_lots(files) -> None:
             "scheduled_weekly_hours": 40.0,
         },
     ]
-    result = expirations(files, {"year": 2026}, local_date="2026-01-16")
+    result = expirations(files, {"year": 2026, "as_of": "2027-01-01"}, local_date="2026-01-16")
     lots = result["rows"]
     assert [lot["category"] for lot in lots] == ["ppl"], lots
     ppl = lots[0]
     assert ppl["remaining_hours"] == 480.0
     assert ppl["expiration_date"] == "2027-01-10"
-    assert ppl["pay_periods_remaining"] == 3
+    # Explicit as_of keeps this deterministic: 9 days / 14 = 1 period.
+    assert ppl["pay_periods_remaining"] == 1
     assert ppl["allow_extension"] is False
