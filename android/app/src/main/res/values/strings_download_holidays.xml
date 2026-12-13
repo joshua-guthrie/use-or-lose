@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue #116: Download holidays screen copy (the screen itself is I102).
+     Spawned-agent working rules keep feature strings in a per-feature file;
+     the note text changed for I116 so it lives here under a new name while
+     the untouched download_holidays_* entries remain in strings.xml. -->
+<resources>
+    <string name="download_holidays_body_current_year">Downloads the official federal holidays from OPM for the current leave year and stores them in the holiday cache.</string>
+</resources>

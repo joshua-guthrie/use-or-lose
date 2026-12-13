@@ -62,8 +62,13 @@ class HolidayDownloadViewModelTest {
     private inner class FakeMaintenance : MaintenanceRead {
         var result: MaintenanceResult? = null
         var failure: CoreError? = null
+        var receivedToday: java.time.LocalDate? = null
 
-        override suspend fun downloadHolidays(snapshot: StorageSnapshot): MaintenanceResult {
+        override suspend fun downloadHolidays(
+            snapshot: StorageSnapshot,
+            today: java.time.LocalDate,
+        ): MaintenanceResult {
+            receivedToday = today
             failure?.let { throw it }
             return result ?: downloadResult()
         }
@@ -109,6 +114,7 @@ class HolidayDownloadViewModelTest {
         HolidayDownloadViewModel(
             maintenance = maintenance,
             store = coordinator,
+            timeSource = com.westmouthbay.useorlose.core.TimeSource.fixed("2026-06-15"),
             providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
         )
 
@@ -123,6 +129,8 @@ class HolidayDownloadViewModelTest {
         val state = vm.state.value
         assertTrue(state.completed)
         assertEquals(null, state.error)
+        // I116: the bridge is told today so it can resolve the current leave year.
+        assertEquals(java.time.LocalDate.parse("2026-06-15"), maintenance.receivedToday)
         assertEquals(listOf(2026, 2027), state.years)
         assertEquals(mapOf(2026 to 1, 2027 to 2), state.counts)
         assertEquals(3, state.totalHolidays)

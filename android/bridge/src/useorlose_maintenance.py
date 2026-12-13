@@ -4,7 +4,7 @@ Calls the same core functions the CLI uses for carryover status and
 acknowledgment (02.02), reconciliation previews, force balance, accrual
 changes and starting-balance corrections, and downloads the official OPM
 federal-holiday feed the CLI's ``holidays generate/import-ics`` commands
-produce (I102). This module only parses the request envelope, composes the
+produce (I102; the download covers only the current leave year since I116). This module only parses the request envelope, composes the
 pure builders over the store file map, and formats previews or encodes a
 selected stored ledger for export. The final store publish remains the
 Kotlin I04 writer.
@@ -305,7 +305,7 @@ def _starting_balance(body: dict) -> tuple[dict, dict]:
     return _changed_ledger(body, year, ledger), preview
 
 
-# --- Download holidays (I102) -------------------------------------------
+# --- Download holidays (I102, I116) --------------------------------------
 #
 # The CLI's OPM download lives in ``src/useorlose/holidays.py``
 # (``generate_federal_holidays(..., source="opm_ics")`` behind the
@@ -316,11 +316,23 @@ def _starting_balance(body: dict) -> tuple[dict, dict]:
 # and ``network.read_bounded``) and writes the identical cache payload the
 # CLI writes. Parity is verified against ``holidays._parse_ics`` over the
 # live OPM feed (see android/qa/reports/I102.md).
+#
+# I116 narrows the download to the CURRENT leave year only: the stored
+# leave year whose inclusive bounds contain the request's ``today`` date
+# (the same rule the shared read API uses in ``read_api._find_year``).
+# Holidays are staged for that leave year alone, one cache file per
+# calendar year its bounds cover.
 
 
-def _holiday_calendar_years(files: dict[str, dict]) -> list[int]:
-    """Every calendar year covered by any stored leave year, ascending."""
-    covered: set[int] = set()
+def _current_holiday_years(files: dict[str, dict], today: date) -> tuple[int, list[int]]:
+    """The current leave year and the calendar years its bounds cover.
+
+    The current leave year is the stored leave year whose inclusive bounds
+    (``leave_year_start`` <= ``today`` <= ``leave_year_end``) contain
+    ``today``, scanning stored years in name order exactly like
+    ``read_api._find_year``. Only that leave year's calendar years are
+    returned (ascending); other stored years are ignored (I116).
+    """
     for name in sorted(files):
         if not _LEAVE_YEAR_PATH.match(name):
             continue
@@ -330,10 +342,12 @@ def _holiday_calendar_years(files: dict[str, dict]) -> list[int]:
             end = date.fromisoformat(str(ledger.get("leave_year_end", "")))
         except (TypeError, ValueError):
             continue
-        if end < start:
-            continue
-        covered.update(range(start.year, end.year + 1))
-    return sorted(covered)
+        if start <= today <= end:
+            return int(_LEAVE_YEAR_PATH.match(name).group(1)), sorted(range(start.year, end.year + 1))
+    raise AccountingError(
+        "NO_CURRENT_LEAVE_YEAR",
+        "No leave year covers today. Set up the current leave year before downloading holidays.",
+    )
 
 
 def _holiday_ics_url(files: dict[str, dict]) -> str:
@@ -456,11 +470,18 @@ def _append_vevent(events: dict[int, list[dict]], event: dict) -> None:
 
 def _download_holidays(body: dict) -> tuple[dict, dict]:
     """Download the official federal holidays from OPM and stage one cache
-    file per covered calendar year (I102)."""
+    file per calendar year the CURRENT leave year covers (I116; I102)."""
     files = _parse_files(body)
-    years = _holiday_calendar_years(files)
-    if not years:
+    if not any(_LEAVE_YEAR_PATH.match(name) for name in files):
         raise AccountingError("NO_LEAVE_YEARS", "Set up a leave year before downloading holidays.")
+    raw_today = body.get("today")
+    try:
+        today = date.fromisoformat(raw_today)
+        if today.isoformat() != raw_today:
+            raise ValueError
+    except (TypeError, ValueError) as exc:
+        raise AccountingError("INVALID_REQUEST", "today must be a local YYYY-MM-DD date.") from exc
+    leave_year, years = _current_holiday_years(files, today)
     ics_url = _holiday_ics_url(files)
     try:
         raw = _download_opm_ics(ics_url)
@@ -487,7 +508,13 @@ def _download_holidays(body: dict) -> tuple[dict, dict]:
             }
         )
         counts[str(year)] = len(rows)
-    preview = {"kind": "download_holidays", "years": years, "counts": counts, "source": "opm_ics"}
+    preview = {
+        "kind": "download_holidays",
+        "leave_year": leave_year,
+        "years": years,
+        "counts": counts,
+        "source": "opm_ics",
+    }
     return writes, preview
 
 

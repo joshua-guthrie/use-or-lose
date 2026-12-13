@@ -18,11 +18,13 @@ import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * The I102 bridge wire against the real packaged-source Python bridge: the
- * download-holidays operation runs through the isolated host transport
+ * The I102/I116 bridge wire against the real packaged-source Python bridge:
+ * the download-holidays operation runs through the isolated host transport
  * while a tiny local HTTP server (plain sockets, no extra modules) stands
  * in for the OPM feed, so the shared sanitize/bounded download path and
  * the cache payloads are exercised end to end without the public network.
+ * I116 pins the current-leave-year contract: only the leave year containing
+ * the request's today date is downloaded.
  */
 class HolidayDownloadBridgeTest {
 
@@ -104,12 +106,20 @@ class HolidayDownloadBridgeTest {
         listOf(File("qa/fixtures/calendar-2026"), File("../qa/fixtures/calendar-2026"))
             .firstOrNull { it.isDirectory } ?: error("Calendar fixture not found")
 
-    private fun files(icsUrl: String, withLeaveYear: Boolean = true): Map<String, String> {
+    private fun files(icsUrl: String, withLeaveYear: Boolean = true, withFutureYear: Boolean = false): Map<String, String> {
         val config = JSONObject(File(fixtureRoot(), "config.json").readText(Charsets.UTF_8))
             .put("holidays", JSONObject().put("ics_url", icsUrl))
         val files = mutableMapOf("config.json" to config.toString())
         if (withLeaveYear) {
             files["leave_years/2026.json"] = File(fixtureRoot(), "leave_years/2026.json").readText(Charsets.UTF_8)
+        }
+        if (withFutureYear) {
+            // A stored future leave year that must NOT be downloaded (I116):
+            // only the leave year containing today is.
+            files["leave_years/2028.json"] = JSONObject()
+                .put("leave_year_start", "2028-01-10")
+                .put("leave_year_end", "2029-01-08")
+                .toString()
         }
         return files
     }
@@ -119,9 +129,12 @@ class HolidayDownloadBridgeTest {
     }
 
     @Test
-    fun downloadsOpmHolidaysForEveryCoveredCalendarYear() = runBlocking {
+    fun downloadsOpmHolidaysForTheCurrentLeaveYearsCalendarYears() = runBlocking {
+        // Today sits inside the stored 2026 leave year (2026-01-11..2027-01-09),
+        // which spans two calendar years, so both its calendar-year files are
+        // staged.
         val snapshot = com.westmouthbay.useorlose.storage.StorageSnapshot("gen", files("http://127.0.0.1:$port/x.ics"))
-        val result = bridge().downloadHolidays(snapshot)
+        val result = bridge().downloadHolidays(snapshot, java.time.LocalDate.parse("2026-06-15"))
 
         assertEquals(setOf("holiday_cache/federal_holidays_2026.json", "holiday_cache/federal_holidays_2027.json"), result.files.keys)
         val twentySix = JSONObject(result.files.getValue("holiday_cache/federal_holidays_2026.json"))
@@ -147,6 +160,7 @@ class HolidayDownloadBridgeTest {
 
         val preview = result.preview
         assertEquals("download_holidays", preview.getString("kind"))
+        assertEquals(2026, preview.getInt("leave_year"))
         val years = (0 until preview.getJSONArray("years").length()).map { preview.getJSONArray("years").getInt(it) }
         assertEquals(listOf(2026, 2027), years)
         assertEquals(2, preview.getJSONObject("counts").getInt("2026"))
@@ -154,10 +168,55 @@ class HolidayDownloadBridgeTest {
     }
 
     @Test
+    fun skipsStoredLeaveYearsThatDoNotContainToday() = runBlocking {
+        // The store also holds a 2028 leave year and the feed has a 2028
+        // holiday, but today is inside 2026, so only 2026's calendar years
+        // are staged (I116).
+        servedText = servedText.replace(
+            "END:VCALENDAR",
+            "BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20280704\r\nSUMMARY:Independence Day\r\nEND:VEVENT\r\nEND:VCALENDAR",
+        )
+        val snapshot = com.westmouthbay.useorlose.storage.StorageSnapshot(
+            "gen",
+            files("http://127.0.0.1:$port/x.ics", withFutureYear = true),
+        )
+        val result = bridge().downloadHolidays(snapshot, java.time.LocalDate.parse("2026-06-15"))
+
+        assertEquals(setOf("holiday_cache/federal_holidays_2026.json", "holiday_cache/federal_holidays_2027.json"), result.files.keys)
+        val preview = result.preview
+        assertEquals(2026, preview.getInt("leave_year"))
+        assertFalse(preview.getJSONObject("counts").has("2028"))
+    }
+
+    @Test
+    fun todayOutsideEveryStoredLeaveYearIsRefused() = runBlocking {
+        val snapshot = com.westmouthbay.useorlose.storage.StorageSnapshot(
+            "gen",
+            files("http://127.0.0.1:$port/x.ics", withFutureYear = true),
+        )
+        val error = runCatching { bridge().downloadHolidays(snapshot, java.time.LocalDate.parse("2025-06-15")) }
+            .exceptionOrNull()
+        assertTrue(error is CoreError.Read)
+        assertEquals("NO_CURRENT_LEAVE_YEAR", (error as CoreError.Read).code)
+    }
+
+    @Test
+    fun missingTodayIsRefused() = runBlocking {
+        val snapshot = com.westmouthbay.useorlose.storage.StorageSnapshot("gen", files("http://127.0.0.1:$port/x.ics"))
+        val payload = JSONObject()
+            .put("operation", "download_holidays")
+            .put("files", com.westmouthbay.useorlose.core.StoreFiles(snapshot.files).toJson())
+        val envelope = Row06HostBridge.call("maintenance", payload)
+        assertFalse(envelope.getBoolean("ok"))
+        assertEquals("INVALID_REQUEST", envelope.getJSONObject("error").getString("code"))
+    }
+
+    @Test
     fun downloadFailureKeepsTheCliErrorCode() = runBlocking {
         // Port 1 is never bound on the test host.
         val snapshot = com.westmouthbay.useorlose.storage.StorageSnapshot("gen", files("http://127.0.0.1:1/x.ics"))
-        val error = runCatching { bridge().downloadHolidays(snapshot) }.exceptionOrNull()
+        val error = runCatching { bridge().downloadHolidays(snapshot, java.time.LocalDate.parse("2026-06-15")) }
+            .exceptionOrNull()
         assertTrue(error is CoreError.Read)
         assertEquals("HOLIDAY_DOWNLOAD_FAILED", (error as CoreError.Read).code)
     }
@@ -173,7 +232,8 @@ class HolidayDownloadBridgeTest {
             "END:VCALENDAR",
         ).joinToString("\r\n")
         val snapshot = com.westmouthbay.useorlose.storage.StorageSnapshot("gen", files("http://127.0.0.1:$port/x.ics"))
-        val error = runCatching { bridge().downloadHolidays(snapshot) }.exceptionOrNull()
+        val error = runCatching { bridge().downloadHolidays(snapshot, java.time.LocalDate.parse("2026-06-15")) }
+            .exceptionOrNull()
         assertTrue(error is CoreError.Read)
         assertEquals("NO_HOLIDAYS", (error as CoreError.Read).code)
     }
@@ -184,7 +244,8 @@ class HolidayDownloadBridgeTest {
             "gen",
             files("http://127.0.0.1:$port/x.ics", withLeaveYear = false),
         )
-        val error = runCatching { bridge().downloadHolidays(snapshot) }.exceptionOrNull()
+        val error = runCatching { bridge().downloadHolidays(snapshot, java.time.LocalDate.parse("2026-06-15")) }
+            .exceptionOrNull()
         assertTrue(error is CoreError.Read)
         assertEquals("NO_LEAVE_YEARS", (error as CoreError.Read).code)
     }

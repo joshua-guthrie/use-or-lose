@@ -34,7 +34,9 @@ import com.westmouthbay.useorlose.R
  * calendar reads. The shared bridge performs the download; this screen only
  * shows progress and the outcome.
  *
- * The screen copy lives in strings.xml (download_holidays_* entries).
+ * The screen copy lives in strings.xml (download_holidays_* entries);
+ * the current-leave-year note (I116) lives in
+ * strings_download_holidays.xml.
  */
 @Composable
 fun DownloadHolidaysScreen(
@@ -70,10 +72,10 @@ fun DownloadHolidaysScreen(
                 .padding(horizontal = 16.dp),
         ) {
             Text(
-                text = stringResource(R.string.download_holidays_body),
+                text = stringResource(R.string.download_holidays_body_current_year),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 8.dp),
+                modifier = Modifier.padding(vertical = 8.dp).testTag("download_holidays_body"),
             )
             if (state.loading) {
                 CircularProgressIndicator(modifier = Modifier.padding(vertical = 12.dp).height(20.dp))
