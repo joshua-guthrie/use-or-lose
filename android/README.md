@@ -225,6 +225,7 @@ The full ownership rules are in [Project organization](specification/chapters/07
 | Check desktop coverage and exact expected values | [Feature parity](specification/verification/feature-parity.md) · [Acceptance tests](specification/verification/acceptance-tests.md) |
 | Verify or review a candidate | [QA gates](specification/chapters/05-quality/05-02-quality-gates.md) · [QA template](qa/reports/template.md) · [Review template](reviews/code/template.md) |
 | Plan a model handoff or the offline pilot | [Orchestration index](specification/orchestration.md) |
+| Find shared code and opportunities to simplify it | [Cross-platform design review](../docs/design-review.md) |
 | Find release identities and storage conventions | [Deliverables](deliverables/README.md) · [Project organization](specification/chapters/07-organization/07-01-project-organization.md) |
 | Follow repository rules for commits and publication | [AGENTS.md](../AGENTS.md) |
 
