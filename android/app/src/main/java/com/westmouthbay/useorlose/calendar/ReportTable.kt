@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.sp
 
+
 /** The horizontal gap between table columns (breathing room for wrapped headers). */
 private val ColumnGap = 8.dp
 
@@ -77,6 +78,16 @@ private const val TableCellFitStepSp = 0.5f
  * nothing changes, so the default-scale layout is pixel-for-pixel as before.
  * Header cells keep the table's designed wrap (up to three lines in fill
  * mode), so wide seasonality headers still read fully at the default scale.
+ *
+ * Issue #127 follow-up: in the one-label / one-value fill shape, the label
+ * column *yields* to its text. A date like "2026-01-24" at the 2.0 font
+ * scale cannot fit the fixed column at any size above the floor (10 sp
+ * renders ~295 px wide there vs a 242 px column), so the fixed width
+ * guaranteed an ellipsis. The column now keeps [labelColumnWidth] when the
+ * fitted text fits it (default scale unchanged) and grows — up to the width
+ * that still leaves the value column room for its own floor-sized text —
+ * so the full label stays visible. Tables with several value columns keep
+ * the fixed width: the same yield would crowd the values below their floor.
  */
 @Composable
 fun ReportTable(
@@ -99,61 +110,151 @@ fun ReportTable(
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             val scrollState = rememberScrollState()
-            val content: @Composable () -> Unit = {
-                if (headers.isNotEmpty()) {
-                    ReportTableRow(
-                        cells = headers,
-                        isHeader = true,
-                        horizontalScroll = horizontalScroll,
-                        labelColumnCount = labelColumnCount,
-                        labelColumnWidth = labelColumnWidth,
-                        valueColumnWidth = valueColumnWidth,
-                        labelSizedToContent = labelSizedToContent,
-                    )
-                    HorizontalDivider(
-                        modifier = if (horizontalScroll) {
-                            Modifier
-                                .width(
-                                    labelColumnWidth * labelColumnCount +
-                                        valueColumnWidth * valueCount +
-                                        ColumnGap * (columnCount - 1).coerceAtLeast(0),
-                                )
-                                .padding(vertical = 6.dp)
-                        } else {
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp)
-                        },
-                    )
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val contentPx = constraints.maxWidth
+                val density = LocalDensity.current
+                val dataStyle = MaterialTheme.typography.bodyLarge
+                val textMeasurer = rememberTextMeasurer()
+                // The fill-mode label column width: fixed by default, grown
+                // for the one-label / one-value shape when the fitted label
+                // text needs it (issue #127 follow-up).
+                val resolvedLabelWidth = remember(
+                    rows, headers, contentPx, dataStyle,
+                    horizontalScroll, labelSizedToContent, labelColumnWidth,
+                ) {
+                    if (!horizontalScroll && !labelSizedToContent &&
+                        labelColumnCount == 1 && valueCount == 1
+                    ) {
+                        resolveFillLabelWidthPx(
+                            labelTexts = rows.mapNotNull { it.getOrNull(0) },
+                            valueTexts = rows.mapNotNull { it.getOrNull(1) },
+                            style = dataStyle,
+                            minLabelPx = with(density) { labelColumnWidth.roundToPx() },
+                            contentPx = contentPx,
+                            gapPx = with(density) { ColumnGap.roundToPx() },
+                            textMeasurer = textMeasurer,
+                        ).let { with(density) { it.toDp() } }
+                    } else {
+                        labelColumnWidth
+                    }
                 }
-                rows.forEachIndexed { index, cells ->
-                    ReportTableRow(
-                        cells = cells,
-                        isHeader = false,
-                        horizontalScroll = horizontalScroll,
-                        labelColumnCount = labelColumnCount,
-                        labelColumnWidth = labelColumnWidth,
-                        valueColumnWidth = valueColumnWidth,
-                        labelSizedToContent = labelSizedToContent,
-                        rowTag = rowTestTags?.getOrNull(index),
-                    )
+                val content: @Composable () -> Unit = {
+                    if (headers.isNotEmpty()) {
+                        ReportTableRow(
+                            cells = headers,
+                            isHeader = true,
+                            horizontalScroll = horizontalScroll,
+                            labelColumnCount = labelColumnCount,
+                            labelColumnWidth = resolvedLabelWidth,
+                            valueColumnWidth = valueColumnWidth,
+                            labelSizedToContent = labelSizedToContent,
+                        )
+                        HorizontalDivider(
+                            modifier = if (horizontalScroll) {
+                                Modifier
+                                    .width(
+                                        labelColumnWidth * labelColumnCount +
+                                            valueColumnWidth * valueCount +
+                                            ColumnGap * (columnCount - 1).coerceAtLeast(0),
+                                    )
+                                    .padding(vertical = 6.dp)
+                            } else {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp)
+                            },
+                        )
+                    }
+                    rows.forEachIndexed { index, cells ->
+                        ReportTableRow(
+                            cells = cells,
+                            isHeader = false,
+                            horizontalScroll = horizontalScroll,
+                            labelColumnCount = labelColumnCount,
+                            labelColumnWidth = resolvedLabelWidth,
+                            valueColumnWidth = valueColumnWidth,
+                            labelSizedToContent = labelSizedToContent,
+                            rowTag = rowTestTags?.getOrNull(index),
+                        )
+                    }
                 }
-            }
-            if (horizontalScroll) {
-                // The scrollbar sits at the top of the card, before the
-                // scrollable header + body, so it stays visible no matter how
-                // tall the table grows (a bottom bar would fall below the
-                // fold inside the vertical report pane).
-                ReportTableScrollbar(scrollState)
-                Spacer(Modifier.height(6.dp))
-                Column(modifier = Modifier.horizontalScroll(scrollState)) {
-                    content()
+                if (horizontalScroll) {
+                    // The scrollbar sits at the top of the card, before the
+                    // scrollable header + body, so it stays visible no matter how
+                    // tall the table grows (a bottom bar would fall below the
+                    // fold inside the vertical report pane).
+                    ReportTableScrollbar(scrollState)
+                    Spacer(Modifier.height(6.dp))
+                    Column(modifier = Modifier.horizontalScroll(scrollState)) {
+                        content()
+                    }
+                } else {
+                    // The header + rows must stack vertically; the outer
+                    // BoxWithConstraints (the width scope) stacks its children,
+                    // so the fill-mode content keeps its own Column.
+                    Column {
+                        content()
+                    }
                 }
-            } else {
-                content()
             }
         }
     }
+}
+
+/**
+ * The natural single-line width of [text] in [style], measured unconstrained
+ * (the full string, never ellipsized).
+ */
+private fun naturalTextWidthPx(
+    text: String,
+    style: TextStyle,
+    textMeasurer: TextMeasurer,
+): Int = textMeasurer.measure(
+    text = text,
+    style = style,
+    overflow = TextOverflow.Clip,
+    softWrap = false,
+    maxLines = 1,
+    constraints = Constraints(),
+).size.width
+
+/**
+ * The fill-mode label column width for the one-label / one-value table
+ * shape (issue #127 follow-up). The image review of the first fix found the
+ * balance dates still ellipsized at the 2.0 font scale. The fit measurement
+ * was correct — "2026-01-24" at the 10 sp floor needs about 295 px while
+ * the fixed 88 dp column holds 242 px, so no size above the floor fits it.
+ * The column therefore yields to its text: it keeps [minLabelPx] whenever
+ * the fitted text fits that width (the default-scale layout is unchanged)
+ * and grows up to the width that still leaves the value column room for its
+ * own floor-sized text ([contentPx] minus the widest value at the floor
+ * minus one column gap). Growth is limited to this table shape; with
+ * several value columns the same yield would crowd the values below their
+ * floor, so those tables keep the fixed width.
+ */
+private fun resolveFillLabelWidthPx(
+    labelTexts: List<String>,
+    valueTexts: List<String>,
+    style: TextStyle,
+    minLabelPx: Int,
+    contentPx: Int,
+    gapPx: Int,
+    textMeasurer: TextMeasurer,
+): Int {
+    if (labelTexts.isEmpty()) return minLabelPx
+    val floorValuePx = valueTexts.maxOfOrNull { text ->
+        naturalTextWidthPx(text, style.copy(fontSize = TableCellMinFontSize.value.sp), textMeasurer)
+    } ?: 0
+    val capPx = (contentPx - floorValuePx - gapPx).coerceAtLeast(minLabelPx)
+    var neededPx = minLabelPx
+    for (text in labelTexts) {
+        val fitted = fitCellFontSize(text, style, capPx, textMeasurer)
+        neededPx = maxOf(
+            neededPx,
+            naturalTextWidthPx(text, style.copy(fontSize = fitted.sp), textMeasurer),
+        )
+    }
+    return minOf(neededPx, capPx)
 }
 
 /**
