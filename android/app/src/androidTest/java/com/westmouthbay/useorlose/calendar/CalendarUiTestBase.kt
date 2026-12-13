@@ -2,7 +2,8 @@ package com.westmouthbay.useorlose.calendar
 
 import android.graphics.Bitmap
 import android.os.Build
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -34,7 +35,7 @@ import java.io.FileOutputStream
 abstract class CalendarUiTestBase {
 
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     protected lateinit var dependencies: AppDependencies
 

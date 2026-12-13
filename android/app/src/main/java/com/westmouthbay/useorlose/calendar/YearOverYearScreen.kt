@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,23 +52,40 @@ private val YOY_ROW_DATE: DateTimeFormatter =
 /**
  * The year-over-year comparison (I15, T-REP-YOY-01): pick the category and
  * the day of year; the rows show each stored year's clamped day and balance.
- * The default day is always today's date (issue #57), read from the view
- * model's injected clock.
+ * The default day is always today's date (issue #57). Issue #126 Part A:
+ * that default now follows the live Calendar "today" (state.today) instead
+ * of a value frozen in a `remember` at first open, so an overnight date
+ * advance refreshes the default selectors and the rows.
  */
 @Composable
 fun YearOverYearScreen(
     viewModel: YearOverYearViewModel,
     onBack: () -> Unit,
+    /** The live Calendar today; null only before a store is open. */
+    today: LocalDate? = null,
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
-    val entryToday = remember { viewModel.today() }
+    // Issue #126 Part A: the default comparison day follows the live today;
+    // an explicit user pick of the month or day overrides that default.
+    val liveToday = today ?: viewModel.today()
+    var pickedMonth by remember { mutableStateOf<Int?>(null) }
+    var pickedDay by remember { mutableStateOf<Int?>(null) }
+    val month = pickedMonth ?: liveToday.monthValue
+    val day = pickedDay ?: liveToday.dayOfMonth
     var category by remember { mutableStateOf("annual") }
-    var month by remember { mutableStateOf(entryToday.monthValue) }
-    var day by remember { mutableStateOf(entryToday.dayOfMonth) }
     var categoryMenu by remember { mutableStateOf(false) }
     var monthMenu by remember { mutableStateOf(false) }
     var dayMenu by remember { mutableStateOf(false) }
+
+    // The entry load, and every advance of the live today while the user
+    // has not picked a custom day, re-derive the comparison from the live
+    // date. A custom pick keeps its rows.
+    LaunchedEffect(liveToday, pickedMonth, pickedDay) {
+        if (pickedMonth == null && pickedDay == null) {
+            viewModel.select(month, day, category, liveToday)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -115,7 +133,7 @@ fun YearOverYearScreen(
                                     categoryMenu = false
                                     if (candidate != category) {
                                         category = candidate
-                                        viewModel.select(month, day, candidate, LocalDate.now())
+                                        viewModel.select(month, day, candidate, liveToday)
                                     }
                                 },
                             )
@@ -134,8 +152,8 @@ fun YearOverYearScreen(
                                 onClick = {
                                     monthMenu = false
                                     if (candidate != month) {
-                                        month = candidate
-                                        viewModel.select(month, day, category, LocalDate.now())
+                                        pickedMonth = candidate
+                                        viewModel.select(candidate, day, category, liveToday)
                                     }
                                 },
                             )
@@ -154,8 +172,8 @@ fun YearOverYearScreen(
                                 onClick = {
                                     dayMenu = false
                                     if (candidate != day) {
-                                        day = candidate
-                                        viewModel.select(month, day, category, LocalDate.now())
+                                        pickedDay = candidate
+                                        viewModel.select(month, candidate, category, liveToday)
                                     }
                                 },
                             )
