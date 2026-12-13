@@ -541,11 +541,6 @@
     <!-- Issue #100: comment line under a leave instance. -->
     <string name="day_entry_comment">Comment: %1$s</string>
     <!-- Issue #102: Download holidays setting. -->
-    <string name="settings_download_holidays">Download holidays</string>
-    <string name="download_holidays_title">Download holidays</string>
-    <string name="download_holidays_body">Downloads the official federal holidays from OPM for every calendar year your leave years cover and stores them in the holiday cache.</string>
-    <string name="download_holidays_action">Download from OPM</string>
-    <string name="download_holidays_done">Downloaded %1$d holidays for %2$s.</string>
     <!-- Issue #103: splash screen copy. -->
     <string name="splash_tagline">An Interactive\nFederal Leave Calendar</string>
     <string name="splash_author">Joshua Guthrie</string>

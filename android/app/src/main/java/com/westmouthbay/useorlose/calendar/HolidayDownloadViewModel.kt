@@ -9,6 +9,7 @@ import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.MaintenanceBridge
 import com.westmouthbay.useorlose.core.MaintenanceRead
+import com.westmouthbay.useorlose.core.TimeSource
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.PublishResult
 import com.westmouthbay.useorlose.storage.StoreCandidate
@@ -36,11 +37,13 @@ data class HolidayDownloadUiState(
 /**
  * The Download Holidays setting (I102): fetches the official OPM federal
  * holiday feed through the shared bridge and publishes one holiday-cache
- * file per calendar year the stored leave years cover.
+ * file per calendar year the CURRENT leave year covers — the leave year
+ * containing today, per [TimeSource] (I116).
  */
 class HolidayDownloadViewModel(
     private val maintenance: MaintenanceRead,
     private val store: StoreCoordinator,
+    private val timeSource: TimeSource,
     private val providedScope: CoroutineScope? = null,
 ) : ViewModel() {
 
@@ -81,7 +84,7 @@ class HolidayDownloadViewModel(
                 }
                 return@launchWork
             }
-            val outcome = runCatching { maintenance.downloadHolidays(snapshot) }
+            val outcome = runCatching { maintenance.downloadHolidays(snapshot, timeSource.today()) }
             if (outcome.isFailure) {
                 _state.update {
                     it.copy(
@@ -154,6 +157,7 @@ class HolidayDownloadViewModel(
                 HolidayDownloadViewModel(
                     maintenance = MaintenanceBridge(),
                     store = dependencies.store,
+                    timeSource = dependencies.timeSource,
                 )
             }
         }

@@ -630,6 +630,7 @@ class CalendarViewModelTest {
 
         override suspend fun downloadHolidays(
             snapshot: StorageSnapshot,
+            today: LocalDate,
         ): com.westmouthbay.useorlose.core.MaintenanceResult =
             com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject())
     }
