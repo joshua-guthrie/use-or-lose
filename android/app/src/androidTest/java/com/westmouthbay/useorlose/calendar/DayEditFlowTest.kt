@@ -3,6 +3,7 @@ package com.westmouthbay.useorlose.calendar
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithText
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.platform.app.InstrumentationRegistry
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.StoreCoordinator
@@ -61,6 +63,17 @@ class DayEditFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    /** The typed value of an OutlinedTextField, read from its EditableText. */
+    private fun fieldText(tag: String): String =
+        composeRule.onNode(hasTestTag(tag) and hasSetTextAction())
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.EditableText]
+            .text
+
+    private fun generationId(): String = runBlocking {
+        (dependencies.store.open() as OpenResult.Ready).snapshot.generationId
     }
 
     @Test
@@ -451,6 +464,95 @@ class DayEditFlowTest : CalendarUiTestBase() {
         // The draft values survive the back navigation.
         composeRule.onNodeWithText("Draft comment").assertIsDisplayed()
         composeRule.onNodeWithTag("day_edit_hours").assertIsDisplayed()
+    }
+
+    @Test
+    fun cancelAddLeaveDiscardsTheDraftAndReturnsToTheDayScreen() {
+        setAppContent()
+        waitForBalance("89.00 h")
+        val date = LocalDate.parse("2026-01-22")
+        val generationBefore = generationId()
+        openDay(date)
+        composeRule.onNodeWithTag("day_add_entry").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_type") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_add_type").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Annual leave").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Annual leave").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_direction_used")).fetchSemanticsNodes().isNotEmpty()
+        }
+        // A non-default direction plus typed values, so the discard is provable.
+        composeRule.onNodeWithTag("day_add_direction_earned").performClick()
+        composeRule.onNodeWithTag("day_add_hours").performTextInput("4")
+        composeRule.onNodeWithTag("day_add_comment").performTextInput("Should be discarded")
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_submit")).fetchSemanticsNodes().isNotEmpty()
+        }
+        capture("I119-add-cancel-form-filled")
+
+        // Issue #119: Cancel discards the draft and pops back to the day.
+        composeRule.onNodeWithTag("day_add_cancel").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_entry")).fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodes(hasTestTag("day_add_cancel")).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("day_add_entry").assertIsDisplayed()
+        capture("I119-day-screen-after-add-cancel")
+
+        // Reopen the form: it is back to defaults — no category, no
+        // direction selector, and empty hours and comment.
+        composeRule.onNodeWithTag("day_add_entry").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_add_type") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Choose a leave category").assertIsDisplayed()
+        composeRule.onNodeWithTag("day_add_direction").assertDoesNotExist()
+        assertEquals("", fieldText("day_add_hours"))
+        assertEquals("", fieldText("day_add_comment"))
+        capture("I119-add-form-reopened-defaults")
+
+        // Nothing was saved: the store generation is unchanged.
+        assertEquals(generationBefore, generationId())
+    }
+
+    @Test
+    fun cancelEditLeaveDiscardsTheDraftAndReturnsToTheDayScreen() {
+        setAppContent()
+        waitForBalance("89.00 h")
+        val generationBefore = generationId()
+        openDay(LocalDate.parse("2026-01-16"))
+        openEditForm()
+        composeRule.onNodeWithTag("day_edit_group").performClick()
+        composeRule.onNodeWithText("Annual leave · Use").performClick()
+        composeRule.onNodeWithTag("day_edit_hours").performTextClearance()
+        composeRule.onNodeWithTag("day_edit_hours").performTextInput("9")
+        composeRule.onNodeWithTag("day_edit_comment").performTextInput("Discard me")
+        capture("I119-edit-cancel-form-filled")
+
+        // The Edit form's Cancel goes through the same path: discard and
+        // pop back to the day screen.
+        composeRule.onNodeWithTag("day_edit_cancel").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_entry")).fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodes(hasTestTag("day_edit_cancel")).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("day_edit_entry").assertIsDisplayed()
+        capture("I119-day-screen-after-edit-cancel")
+
+        // The form reopens at defaults: the group chooser asks again and
+        // the fields are empty.
+        openEditForm()
+        composeRule.onNodeWithText("Choose a leave category and direction").assertIsDisplayed()
+        assertEquals("", fieldText("day_edit_hours"))
+        assertEquals("", fieldText("day_edit_comment"))
+        capture("I119-edit-form-reopened-defaults")
+
+        // Nothing was saved: the store generation is unchanged.
+        assertEquals(generationBefore, generationId())
     }
 
     @Test

@@ -268,6 +268,34 @@ class DayEditViewModel(
         )
     }
 
+    /**
+     * Cancel the form (issue #119): discard every draft value — the picked
+     * category and direction, the typed hours and comment, the shown entry
+     * details and any review state — so nothing half-entered survives a
+     * reopen. The caller then pops back to the day screen. Nothing is
+     * written to the store.
+     */
+    fun onCancel() = _state.update {
+        it.copy(
+            step = DayEditStep.FORM,
+            selectedCategory = null,
+            selectedDirection = null,
+            hoursText = "",
+            comment = "",
+            entryDetails = emptyList(),
+            preview = null,
+            previewedFiles = null,
+            previewedBase = null,
+            reviewId = null,
+            writeTimestamp = null,
+            questions = emptyList(),
+            loading = false,
+            error = null,
+            stale = false,
+            reviewChanged = false,
+        )
+    }
+
     fun onPreview() {
         val state = _state.value
         val date = state.date ?: return
