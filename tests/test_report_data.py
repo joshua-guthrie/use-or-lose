@@ -159,6 +159,29 @@ def test_pay_period_report_one_row_per_period_with_earned_used_balance():
     assert result.totals["balance"]["annual"] == 239.0  # 100 + 156 - 17
     assert result.totals["balance"]["sick"] == 124.0  # 20 + 104 - 0
 
+    # Issue #128: the carry-over row's opening balances come from the store's
+    # carried balances (annual 100, sick 20 in the fixture).
+    assert result.carryover["annual"] == 100.0
+    assert result.carryover["sick"] == 20.0
+
+
+def test_pay_period_report_carryover_reads_the_store_opening_balances():
+    # Issue #128: the carry-over row reads the store's carried balances
+    # (``carryover_from_previous_year``), falling back to ``starting_balances``
+    # for ledgers that predate the parallel field - not a new accounting
+    # derivation.
+    files = load_fixture("calendar-2026")
+    ledger = files["leave_years/2026.json"]
+    result = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
+    assert result.carryover["annual"] == ledger["carryover_from_previous_year"]["annual"]
+    assert result.carryover["sick"] == ledger["carryover_from_previous_year"]["sick"]
+
+    # Drop the parallel field; the report falls back to starting_balances.
+    del ledger["carryover_from_previous_year"]
+    result = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
+    assert result.carryover["annual"] == ledger["starting_balances"]["annual"]
+    assert result.carryover["sick"] == ledger["starting_balances"]["sick"]
+
 
 def _with_mid_year_credit_earn(files: dict) -> dict:
     copied = copy.deepcopy(files)
@@ -184,6 +207,7 @@ def test_pay_period_report_keeps_a_category_that_earns_mid_year():
     assert result.categories == ("annual", "sick", "credit")
     assert result.totals["earned"]["credit"] == 8.0
     assert result.totals["balance"]["credit"] == 8.0
+    assert result.carryover["credit"] == 0.0
 
 
 def test_pay_period_report_always_shows_annual_and_sick_even_when_zero():

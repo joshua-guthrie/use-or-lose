@@ -52,8 +52,8 @@
     },
     {
       "id": "pay-period-2026",
-      "sha256": "89e295666220e5a6f656e749d4b18ca4e9055250f33707931dce43d471df1e20",
-      "size": 14683
+      "sha256": "8a5557a1a5df3e6996a72d13e2412a19095bb0305f471e923ca894c439abdf55",
+      "size": 14840
     }
   ],
   "generator": "tools/capture_report_results.py",

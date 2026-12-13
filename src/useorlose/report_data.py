@@ -157,13 +157,18 @@ class CalendarResult:
 class PayPeriodReportResult:
     """The Excel-style pay-period report (issue #83): one row per pay period for
     the whole selected year, with Earned/Used/balance per earnable category and
-    a totals row."""
+    a totals row.
+
+    Issue #128: ``carryover`` is the opening balance each leave type starts the
+    year with (the prior-year carry-over), keyed by the same candidate set as
+    the per-period ``earned``/``used``/``balance`` maps."""
 
     title: str
     year: int
     categories: tuple[str, ...]
     periods: tuple[dict, ...]
     totals: dict
+    carryover: dict
 
 
 _FAMILIES = ("balance", "comparison", "month", "seasonality", "heatmap", "cumulative", "calendar", "pay_period")
@@ -612,12 +617,21 @@ def _pay_period_report_result(
         for category in candidates
         if category in _PAY_PERIOD_ALWAYS_SHOWN or _category_is_visible(category, periods)
     )
+    # Issue #128: the opening balances the year starts with (the prior-year
+    # carry-over). The resolved snapshot already carries them in
+    # ``carryover_from_previous_year`` (the carried amounts, including carried
+    # lots for lot-carryover types); ``starting_balances`` is the fallback for
+    # ledgers that predate the parallel field. This is existing read_api data,
+    # not a new accounting derivation.
+    opening = snapshot.get("carryover_from_previous_year") or snapshot.get("starting_balances", {})
+    carryover = {category: float(opening.get(category, 0.0)) for category in candidates}
     return PayPeriodReportResult(
         title=f"Pay Period Report — {year}",
         year=year,
         categories=categories,
         periods=tuple(periods),
         totals=totals,
+        carryover=carryover,
     )
 
 

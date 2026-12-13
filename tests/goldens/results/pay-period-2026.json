@@ -1,4 +1,15 @@
 {
+  "carryover": {
+    "annual": 100.0,
+    "comp": 0.0,
+    "credit": 0.0,
+    "ppl": 0.0,
+    "religious_comp": 0.0,
+    "restored_annual": 0.0,
+    "sick": 20.0,
+    "time_off_award": 0.0,
+    "travel_comp": 0.0
+  },
   "categories": [
     "annual",
     "sick"
