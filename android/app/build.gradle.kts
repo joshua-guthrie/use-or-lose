@@ -82,6 +82,10 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Issue #133: the pre-alpha APK is sideloaded, so it is signed
+            // with the auto-generated debug keystore (never committed) to be
+            // installable. The Play signing key stays owner-gated.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
