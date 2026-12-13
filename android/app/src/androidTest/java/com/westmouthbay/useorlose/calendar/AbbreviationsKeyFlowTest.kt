@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -18,8 +19,11 @@ import org.junit.Test
  * tile-code table (the same `report_labels` table that writes the tile
  * lines), the card pool and label resources the balance card renders, the
  * four real marker glyphs with their spoken labels, and the "+N" / "h"
- * short forms. The Calendar tab stays highlighted while the key is open
- * (issue #80 parent-highlight behavior).
+ * short forms. The key scrolls to its true end so every marker legend row
+ * and both short-form notes are on screen, the final row clears the bottom
+ * bar (issue #80-style bounds check), and the end capture proves it. The
+ * Calendar tab stays highlighted while the key is open (issue #80
+ * parent-highlight behavior).
  */
 class AbbreviationsKeyFlowTest : CalendarUiTestBase() {
 
@@ -82,7 +86,6 @@ class AbbreviationsKeyFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("abbreviations_key_tile_admin").assertTextEquals("\u2014")
         composeRule.onNodeWithTag("abbreviations_key_tile_holiday").assertTextEquals("\u2014")
         // Marker legend rows carry the same spoken labels the cells announce.
-        composeRule.onNodeWithTag("abbreviations_key_marker_HOLIDAY").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("abbreviations_key_marker_HOLIDAY").assertTextEquals("Holiday")
         composeRule.onNodeWithTag("abbreviations_key_marker_PAYDAY").assertTextEquals("Payday")
         composeRule.onNodeWithTag("abbreviations_key_marker_PERIOD_END").assertTextEquals("Pay-period end")
@@ -94,7 +97,36 @@ class AbbreviationsKeyFlowTest : CalendarUiTestBase() {
             .assertTextEquals("More entries on this day")
         composeRule.onNodeWithTag("abbreviations_key_short_code_h").assertTextEquals("h")
         composeRule.onNodeWithTag("abbreviations_key_short_meaning_h").assertTextEquals("Hours")
-        capture("i135-abbreviations-key-bottom")
+
+        // Scroll to the TRUE end of the key: the "h" hours note is the last
+        // row, so scrolling it into view lands the container at its maximum
+        // scroll position (the earlier mid-scroll capture only showed the
+        // Holiday marker row at the bottom edge — image-agent feedback).
+        composeRule.onNodeWithTag("abbreviations_key_short_meaning_h").performScrollTo()
+        composeRule.waitForIdle()
+        // Every marker legend row renders its meaning text at the end
+        // position, and both short-form notes are on screen.
+        composeRule.onNodeWithTag("abbreviations_key_marker_HOLIDAY").assertIsDisplayed()
+        composeRule.onNodeWithTag("abbreviations_key_marker_PAYDAY").assertIsDisplayed()
+        composeRule.onNodeWithTag("abbreviations_key_marker_PERIOD_END").assertIsDisplayed()
+        composeRule.onNodeWithTag("abbreviations_key_marker_YEAR_END").assertIsDisplayed()
+        composeRule.onNodeWithTag("abbreviations_key_short_code_+N").assertIsDisplayed()
+        composeRule.onNodeWithTag("abbreviations_key_short_meaning_+N").assertIsDisplayed()
+        composeRule.onNodeWithTag("abbreviations_key_short_code_h").assertIsDisplayed()
+        val lastRow = composeRule.onNodeWithTag("abbreviations_key_short_meaning_h")
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .boundsInRoot
+        // Issue #80-style bounds check: the final note row must sit entirely
+        // above the bottom bar's top edge, never underneath it (1 px
+        // tolerance, matching the navigation-sweep convention).
+        val barTop = composeRule.onNodeWithTag("bottom_bar").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(
+            "The last key row (bottom ${lastRow.bottom}px) must clear the bottom bar " +
+                "(top ${barTop}px)",
+            lastRow.bottom <= barTop + 1f,
+        )
+        capture("i135-abbreviations-key-end")
     }
 
     @Test
