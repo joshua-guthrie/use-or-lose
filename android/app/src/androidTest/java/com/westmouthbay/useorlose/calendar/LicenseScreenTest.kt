@@ -44,6 +44,9 @@ class LicenseScreenTest : CalendarUiTestBase() {
             "Copyright (c) 2026 Joshua Guthrie",
             substring = true,
         ).assertIsDisplayed()
+        // I113: the Settings route keeps its original shape — no OK button
+        // (that variant belongs to the splash flow only).
+        composeRule.onNodeWithTag("license_ok").assertDoesNotExist()
         capture("license-screen")
         // The Calendar tab stays highlighted as the parent (#80 rule): the
         // license route lives under settings/, so the bar keeps the owner.

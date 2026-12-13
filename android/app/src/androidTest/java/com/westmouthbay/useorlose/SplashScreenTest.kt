@@ -1,5 +1,7 @@
 package com.westmouthbay.useorlose
 
+import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -15,6 +17,8 @@ import com.westmouthbay.useorlose.storage.StorePaths
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
+import java.io.FileOutputStream
 
 /**
  * I103: the splash shows on a fresh launch with the approved candidate 01
@@ -22,6 +26,12 @@ import org.junit.Test
  * seconds, backgrounding pauses that timer, and rotation neither re-shows a
  * dismissed splash nor dismisses a visible one. The real MainActivity is
  * the entry point, so these cover the showSplash = true wiring too.
+ *
+ * I113: the "MIT License" link under the version line opens the bundled
+ * license overlay (the Settings License screen with an OK button at the
+ * bottom) without dismissing the splash, the countdown stops while the
+ * license is on screen, and the overlay's OK dismisses the splash flow into
+ * the app.
  */
 class SplashScreenTest {
 
@@ -57,16 +67,44 @@ class SplashScreenTest {
         }
     }
 
+    /** The device-side directory evidence captures land in. */
+    private fun captureDirectory(): String = "qa/I113"
+
+    /** I113 evidence: the full window as a PNG under the app's files dir. */
+    private fun capture(name: String) {
+        dismissAnrDialogs()
+        val bitmap: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        } else {
+            null
+        }
+        checkNotNull(bitmap) { "UiAutomation screenshot unavailable" }
+        val software = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        val directory = File(
+            InstrumentationRegistry.getInstrumentation().targetContext.filesDir,
+            captureDirectory(),
+        )
+        directory.mkdirs()
+        FileOutputStream(File(directory, "$name.png")).use { stream ->
+            check(software.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                "Screenshot PNG compression failed"
+            }
+        }
+    }
+
     @Test
     fun showsApprovedCopyAndOkDismissesIntoTheApp() {
         waitForSplash()
         composeRule.onNodeWithTag("splash_screen").assertIsDisplayed()
         // Candidate 01 copy table (design doc): name, two-line tagline,
-        // author, installed version, website link, disclaimer, OK.
+        // author, installed version, MIT License link, website link,
+        // disclaimer, OK.
         composeRule.onNodeWithText("Use or Lose").assertIsDisplayed()
         composeRule.onNodeWithText("An Interactive\nFederal Leave Calendar").assertIsDisplayed()
         composeRule.onNodeWithText("Joshua Guthrie").assertIsDisplayed()
         composeRule.onNodeWithText("Version 0.1.0").assertIsDisplayed()
+        composeRule.onNodeWithTag("splash_license_link").assertIsDisplayed()
+        composeRule.onNodeWithText("MIT License").assertIsDisplayed()
         composeRule.onNodeWithTag("splash_website_link").assertIsDisplayed()
         composeRule.onNodeWithText("useorlose.app").assertIsDisplayed()
         composeRule.onNodeWithText(
@@ -84,6 +122,76 @@ class SplashScreenTest {
                 composeRule.onAllNodes(hasTestTag("welcome_setup")).fetchSemanticsNodes().isNotEmpty() ||
                 composeRule.onAllNodes(hasTestTag("store_recovery")).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    fun capturesTheSplashWithTheLicenseLink() {
+        // Evidence capture only: the screenshot must happen as the first
+        // action because the auto-dismiss countdown keeps running (three
+        // foreground seconds). The self-dismissal itself is covered by
+        // autoDismissesAfterThreeForegroundSeconds.
+        waitForSplash()
+        composeRule.onNodeWithTag("splash_screen").assertIsDisplayed()
+        capture("splash-with-license-link")
+        waitForSplashGone(timeoutMillis = 10_000)
+    }
+
+    @Test
+    fun licenseLinkOpensTheLicenseAndOkLandsInTheApp() {
+        waitForSplash()
+        dismissAnrDialogs()
+        composeRule.onNodeWithTag("splash_license_link").performClick()
+        // The license overlay replaces the splash content; the splash
+        // itself is still there underneath (no dismiss happened).
+        composeRule.onNodeWithTag("license_screen").assertIsDisplayed()
+        composeRule.onNodeWithText("MIT License", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Copyright (c) 2026 Joshua Guthrie",
+            substring = true,
+        ).assertIsDisplayed()
+        composeRule.onNodeWithTag("license_ok").assertIsDisplayed()
+        composeRule.onAllNodes(hasTestTag("splash_ok")).assertCountEquals(0)
+        composeRule.onAllNodes(hasTestTag("splash_screen")).assertCountEquals(1)
+        capture("splash-license-overlay")
+
+        composeRule.onNodeWithTag("license_ok").performClick()
+        waitForSplashGone()
+        composeRule.waitUntil(timeoutMillis = 60_000) {
+            composeRule.onAllNodes(hasTestTag("calendar_screen")).fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodes(hasTestTag("welcome_setup")).fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodes(hasTestTag("store_recovery")).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun backFromTheLicenseDismissesTheSplashFlow() {
+        waitForSplash()
+        dismissAnrDialogs()
+        composeRule.onNodeWithTag("splash_license_link").performClick()
+        composeRule.onNodeWithTag("license_screen").assertIsDisplayed()
+        // The splash flow is one-way: system Back from the license overlay
+        // dismisses the whole flow into the app (it never returns to the
+        // splash content).
+        Espresso.pressBack()
+        waitForSplashGone()
+    }
+
+    @Test
+    fun licenseReadingPausesTheAutoDismissTimer() {
+        waitForSplash()
+        dismissAnrDialogs()
+        composeRule.onNodeWithTag("splash_license_link").performClick()
+        composeRule.onNodeWithTag("license_screen").assertIsDisplayed()
+        // Well past the three-second default, the countdown must not fire
+        // while the license is on screen.
+        Thread.sleep(4_500)
+        composeRule.onNodeWithTag("splash_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("license_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("license_ok").assertIsDisplayed()
+
+        dismissAnrDialogs()
+        composeRule.onNodeWithTag("license_ok").performClick()
+        waitForSplashGone()
     }
 
     @Test

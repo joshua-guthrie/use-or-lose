@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue #113: splash feature strings, kept out of the coordinator-owned
+     strings.xml per the December 12 working rules. The coordinator may
+     merge these entries at wrap-up. -->
+<resources>
+    <!-- The license link shown directly under the splash version line. -->
+    <string name="splash_license">MIT License</string>
+</resources>

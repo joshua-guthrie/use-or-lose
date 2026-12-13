@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,7 +73,17 @@ import kotlinx.coroutines.awaitCancellation
  *
  * I103 copy lives in strings.xml (splash_* entries). The tagline renders as
  * two centered lines via a newline in the resource, per the approved
- * mockup. The app name reuses the existing app_name entry.
+ * mockup. The app name reuses the existing app_name entry. The issue #113
+ * link text lives in values/strings_splash.xml (splash_license), kept out
+ * of the coordinator-owned strings.xml per the working rules.
+ *
+ * Issue #113 adds an inconspicuous "MIT License" link directly under the
+ * version line. Tapping it swaps the splash content for the bundled license
+ * overlay (the same License screen as Settings, with an OK button pinned at
+ * the bottom); the splash stays visible underneath, so no dismiss-then-replay
+ * happens, and the auto-dismiss countdown stops while the license is on
+ * screen. The overlay's OK or Back dismisses the splash flow into the app
+ * like the splash's own OK/Back.
  */
 
 internal const val SPLASH_WEBSITE_URL = "https://useorlose.app/"
@@ -97,6 +108,7 @@ fun SplashScreen(
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull().orEmpty()
     }
+    val licenseVisible by viewModel.licenseVisible.collectAsState()
 
     // The design doc's dismissal rules: OK or Back dismisses; otherwise the
     // splash counts three seconds of foreground display and dismisses
@@ -141,126 +153,154 @@ fun SplashScreen(
             .safeDrawingPadding()
             .testTag("splash_screen"),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Hero zone: the mark, name and tagline, vertically centered in
-            // the space left above the footer. The zone scrolls when a
-            // short screen or large text needs the room.
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            ) {
-                val viewportHeightPx = constraints.maxHeight
-                val minHeroHeight = with(LocalDensity.current) { viewportHeightPx.toDp() }
-                Column(
+        if (licenseVisible) {
+            // Issue #113: the bundled license overlay replaces the splash
+            // content. The splash stays visible underneath (the ViewModel
+            // flag never toggles), and its dismissal rules carry over:
+            // OK, the top-bar arrow or system Back dismiss the whole splash
+            // flow into the app.
+            LicenseScreen(
+                onBack = viewModel::dismiss,
+                onOk = viewModel::dismiss,
+            )
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Hero zone: the mark, name and tagline, vertically centered in
+                // the space left above the footer. The zone scrolls when a
+                // short screen or large text needs the room.
+                BoxWithConstraints(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
+                        .weight(1f)
+                        .fillMaxWidth(),
                 ) {
+                    val viewportHeightPx = constraints.maxHeight
+                    val minHeroHeight = with(LocalDensity.current) { viewportHeightPx.toDp() }
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = minHeroHeight)
-                            .padding(horizontal = 24.dp)
-                            .onGloballyPositioned { contentFits = it.size.height <= viewportHeightPx },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
                     ) {
-                        // The standalone mark in its tinted circle.
-                        Box(
+                        Column(
                             modifier = Modifier
-                                .size(128.dp)
-                                .background(
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    shape = CircleShape,
-                                )
-                                .testTag("splash_mark_circle"),
-                            contentAlignment = Alignment.Center,
+                                .fillMaxWidth()
+                                .heightIn(min = minHeroHeight)
+                                .padding(horizontal = 24.dp)
+                                .onGloballyPositioned { contentFits = it.size.height <= viewportHeightPx },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                         ) {
-                            Image(
-                                painter = painterResource(R.drawable.splash_mark),
-                                // Decorative: the name below is live text.
-                                contentDescription = null,
-                                modifier = Modifier.size(88.dp),
+                            // The standalone mark in its tinted circle.
+                            Box(
+                                modifier = Modifier
+                                    .size(128.dp)
+                                    .background(
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        shape = CircleShape,
+                                    )
+                                    .testTag("splash_mark_circle"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.splash_mark),
+                                    // Decorative: the name below is live text.
+                                    contentDescription = null,
+                                    modifier = Modifier.size(88.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(28.dp))
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.headlineLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = stringResource(R.string.splash_tagline),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
                             )
                         }
-                        Spacer(modifier = Modifier.height(28.dp))
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = stringResource(R.string.splash_tagline),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                        )
                     }
                 }
-            }
-            // Footer zone: the copy table just above the pinned OK button.
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = stringResource(R.string.splash_author),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                if (versionName.isNotEmpty()) {
+                // Footer zone: the copy table just above the pinned OK button.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(
-                        text = stringResource(R.string.splash_version, versionName),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = stringResource(R.string.splash_author),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    if (versionName.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.splash_version, versionName),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    // Issue #113: the inconspicuous license link, directly
+                    // under the version line in the version's own small,
+                    // muted style. The min touch target matches the website
+                    // link below it.
+                    Text(
+                        text = stringResource(R.string.splash_license),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textDecoration = TextDecoration.Underline,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(onClick = { viewModel.openLicense() })
+                            .testTag("splash_license_link"),
+                    )
+                    Spacer(modifier = Modifier.height(24.dp))
+                    Text(
+                        text = stringResource(R.string.splash_website),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        textDecoration = TextDecoration.Underline,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(onClick = {
+                                // A successful handoff dismisses the splash so
+                                // the browser return skips it.
+                                if (onWebsiteLaunch()) {
+                                    viewModel.dismiss()
+                                }
+                            })
+                            .testTag("splash_website_link"),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.splash_disclaimer),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
-                Spacer(modifier = Modifier.height(24.dp))
-                Text(
-                    text = stringResource(R.string.splash_website),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    textDecoration = TextDecoration.Underline,
-                    textAlign = TextAlign.Center,
+                PrimaryAction(
+                    text = stringResource(R.string.splash_ok),
+                    onClick = { viewModel.dismiss() },
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clickable(onClick = {
-                            // A successful handoff dismisses the splash so
-                            // the browser return skips it.
-                            if (onWebsiteLaunch()) {
-                                viewModel.dismiss()
-                            }
-                        })
-                        .testTag("splash_website_link"),
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .testTag("splash_ok"),
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.splash_disclaimer),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(24.dp))
             }
-            PrimaryAction(
-                text = stringResource(R.string.splash_ok),
-                onClick = { viewModel.dismiss() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .testTag("splash_ok"),
-            )
-            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }
