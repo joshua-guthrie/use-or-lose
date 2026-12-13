@@ -71,7 +71,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.1.0-pre-alpha"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -82,6 +82,10 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Issue #133: the pre-alpha APK is sideloaded, so it is signed
+            // with the auto-generated debug keystore (never committed) to be
+            // installable. The Play signing key stays owner-gated.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
