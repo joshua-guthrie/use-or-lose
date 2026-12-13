@@ -15,3 +15,10 @@ pass on the physical phone.
 Rule of thumb: any new failure that reproduces on a clean master checkout
 gets ONE recorded baseline here; subsequent branches reference this file
 instead of re-running the baseline.
+### Date-dependent tests (time bombs)
+
+`tests/test_read_api.py::test_expirations_read_returns_the_lots` initially
+asserted `pay_periods_remaining == 3` computed against the real current
+date - it silently broke when a pay-period boundary passed (Dec 13, 2026).
+Rule: any test whose expected value depends on "today" must pin an explicit
+`as_of`/`local_date`. Fixed in the December 13 hotfix.
