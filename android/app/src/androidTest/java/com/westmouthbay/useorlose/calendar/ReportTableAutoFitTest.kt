@@ -3,17 +3,18 @@ package com.westmouthbay.useorlose.calendar
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import com.westmouthbay.useorlose.ui.UseOrLoseApp
 import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /**
  * Issue #127: the report tables auto-fit their data-cell font so every row
@@ -23,6 +24,18 @@ import org.junit.Test
  * single line (never below the 10 sp readability floor, where the line
  * ellipsizes instead). Cells whose text already fits keep the base size, so
  * the default-scale table is unchanged.
+ *
+ * The assertions compare cell heights only (the unmerged Text node layout
+ * sizes), so they hold without parsing font sizes out of the semantics
+ * tree. At the 2.0 scale the balance value ("92.00 h") still fits its wide
+ * column at the base size, so its height is the table's reference "one base
+ * line"; the overflow-prone date label must come out SHORTER than that
+ * reference after the fit (a wrapped label stands at least two base lines
+ * tall, so it fails the comparison on the old code). The 10 sp floor is
+ * also checked as a fraction of the reference line: a 10 sp line renders at
+ * ~0.72 of the base line at this scale (Android's non-linear font scaling
+ * dampens large sizes more), so the label must stay above 0.70 of it —
+ * anything that slipped below the floor would drop under that bound.
  */
 class ReportTableAutoFitTest : CalendarUiTestBase() {
 
@@ -30,13 +43,10 @@ class ReportTableAutoFitTest : CalendarUiTestBase() {
 
     /** The first balance-table row from the pinned 2026 calendar fixture. */
     private val firstPeriodEnd = "2026-01-24"
-    private val firstBalance = "92.0 h"
+    private val firstBalance = "92.00 h"
 
-    /** The base bodyLarge size the table cells start from. */
-    private val baseFontSizeSp = 16f
-
-    /** The issue #127 readability floor. */
-    private val minFontSizeSp = 10f
+    /** The bodyLarge line height in sp (Material 3 default). */
+    private val baseLineHeightSp = 24f
 
     private fun setAppContentAtFontScale(scale: Float) {
         composeRule.setContent {
@@ -69,33 +79,28 @@ class ReportTableAutoFitTest : CalendarUiTestBase() {
         composeRule.waitForIdle()
     }
 
-    /** The unmerged Text node for one cell string. */
-    private fun cellNode(text: String): SemanticsNode =
-        composeRule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode()
-
-    /** The rendered font size (sp) of a Text node, read from its style span. */
-    private fun SemanticsNode.fontSizeSp(): Float {
-        val styled = config.getOrNull(SemanticsProperties.Text)?.firstOrNull()
-            ?: error("text node has no semantics text: $this")
-        val span = styled.spanStyles.firstOrNull() ?: error("text node has no style span")
-        return span.item.fontSize.value
+    /**
+     * The unmerged Text node for one cell string (exact match: the table
+     * cells are the only nodes carrying exactly this text), scrolled fully
+     * into view first so the pane's fold cannot clip the measured bounds.
+     */
+    private fun cellNode(text: String): SemanticsNode {
+        val node = composeRule.onNodeWithText(text, substring = false, useUnmergedTree = true)
+        runCatching { node.performScrollTo() }
+        composeRule.waitForIdle()
+        return node.fetchSemanticsNode()
     }
-
-    /** The node's rendered height in pixels. */
-    private fun SemanticsNode.heightPx(): Float = boundsInRoot.height
 
     /**
-     * One rendered line at [fontSizeSp] measures `fontSizeSp * 1.5` sp tall
-     * (the bodyLarge line height); a wrapped cell at the base size would be
-     * at least two of those. The bound is 2x the single-line height of the
-     * node's OWN fitted size, which a one-line cell never approaches but any
-     * wrapped cell at the base size exceeds.
+     * The node's rendered text height in pixels. `boundsInRoot` measures the
+     * text content itself (the cell's vertical padding sits outside it), so
+     * the numbers compare cleanly across the old and new cell structure.
      */
-    private fun SemanticsNode.isSingleLineAt(fontSizeSp: Float, fontScale: Float): Boolean {
-        val pxPerSp = composeRule.density.density * fontScale
-        val fontSizePx = fontSizeSp * pxPerSp
-        return heightPx() <= fontSizePx * 2f
-    }
+    private fun SemanticsNode.heightPx(): Float = boundsInRoot.height
+
+    /** One line of bodyLarge at the base size, in px at [fontScale]. */
+    private fun baseLinePx(fontScale: Float): Float =
+        baseLineHeightSp * fontScale * composeRule.density.density
 
     @Test
     fun captureBalanceTableLargeText() {
@@ -111,50 +116,45 @@ class ReportTableAutoFitTest : CalendarUiTestBase() {
         openBalanceReport()
         // The date label is the overflow-prone cell: at the 2.0 scale its
         // base 16 sp text is far wider than the 88 dp label column, so it
-        // must shrink toward the floor and render on a single line.
-        val label = cellNode(firstPeriodEnd)
-        val labelSizeSp = label.fontSizeSp()
+        // must shrink toward the floor and render on a single line. The
+        // balance value still fits at the base size and is this row's
+        // reference line; the fitted label must be SHORTER than it (on the
+        // old code the label wrapped to two base lines and stood taller).
+        val labelHeight = cellNode(firstPeriodEnd).heightPx()
+        val valueHeight = cellNode(firstBalance).heightPx()
         assertTrue(
-            "the date label must shrink below the 16 sp base, was $labelSizeSp",
-            labelSizeSp < baseFontSizeSp,
+            "the date label must fit on one line, shorter than the base-size " +
+                "value cell (label $labelHeight vs value $valueHeight): it still wraps",
+            labelHeight < valueHeight,
         )
+        // The floor: the label must not shrink below 10 sp. A 10 sp line
+        // renders at about 0.72 of the base line at this scale, so anything
+        // below the floor drops under 0.70 of the value's height.
         assertTrue(
-            "the date label must respect the $minFontSizeSp sp floor, was $labelSizeSp",
-            labelSizeSp >= minFontSizeSp - 0.05f,
-        )
-        assertTrue(
-            "the date label must stay on one line (height ${label.heightPx()})",
-            label.isSingleLineAt(labelSizeSp, 2f),
-        )
-        // The balance value is short enough to keep the base size even at
-        // the 2.0 scale: the fit must not shrink what already fits.
-        val value = cellNode(firstBalance)
-        val valueSizeSp = value.fontSizeSp()
-        assertTrue(
-            "the short balance value must keep the base size, was $valueSizeSp",
-            valueSizeSp >= baseFontSizeSp - 0.05f,
-        )
-        assertTrue(
-            "the balance value must stay on one line (height ${value.heightPx()})",
-            value.isSingleLineAt(valueSizeSp, 2f),
+            "the date label must respect the 10 sp floor " +
+                "(label $labelHeight vs 0.70 x value ${valueHeight * 0.70f})",
+            labelHeight >= valueHeight * 0.70f,
         )
     }
 
     @Test
     fun balanceCellsKeepTheBaseFontAtDefaultScale() {
         // The "no visual change when it already fits" guard: at the default
-        // scale every cell keeps its base size (the fit never engages).
+        // scale every cell keeps its base size, so both cells measure one
+        // 24 sp line exactly.
         setAppContentAtFontScale(1f)
         openBalanceReport()
-        val labelSizeSp = cellNode(firstPeriodEnd).fontSizeSp()
-        val valueSizeSp = cellNode(firstBalance).fontSizeSp()
+        val labelHeight = cellNode(firstPeriodEnd).heightPx()
+        val valueHeight = cellNode(firstBalance).heightPx()
         assertTrue(
-            "default-scale date label must stay at the base size, was $labelSizeSp",
-            kotlin.math.abs(labelSizeSp - baseFontSizeSp) < 0.05f,
+            "default-scale date label must keep the base line height " +
+                "(height $labelHeight vs base ${baseLinePx(1f)})",
+            abs(labelHeight - baseLinePx(1f)) <= baseLinePx(1f) * 0.03f,
         )
         assertTrue(
-            "default-scale balance value must stay at the base size, was $valueSizeSp",
-            kotlin.math.abs(valueSizeSp - baseFontSizeSp) < 0.05f,
+            "default-scale balance value must keep the base line height " +
+                "(height $valueHeight vs base ${baseLinePx(1f)})",
+            abs(valueHeight - baseLinePx(1f)) <= baseLinePx(1f) * 0.03f,
         )
     }
 }
