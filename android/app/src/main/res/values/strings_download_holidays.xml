@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Issue #116: Download holidays screen copy (the screen itself is I102).
-     Spawned-agent working rules keep feature strings in a per-feature file;
-     the note text changed for I116 so it lives here under a new name while
-     the untouched download_holidays_* entries remain in strings.xml. -->
+<!-- Download holidays setting copy (issues #102 and #116). Feature strings
+     live here per the spawned-agent working rules. -->
 <resources>
+    <string name="settings_download_holidays">Download holidays</string>
+    <string name="download_holidays_title">Download holidays</string>
     <string name="download_holidays_body_current_year">Downloads the official federal holidays from OPM for the current leave year and stores them in the holiday cache.</string>
+    <string name="download_holidays_action">Download from OPM</string>
+    <string name="download_holidays_done">Downloaded %1$d holidays for %2$s.</string>
 </resources>
