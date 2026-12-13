@@ -661,11 +661,13 @@ def result_to_dict(result: object) -> dict[str, Any]:
 
 def result_payload(result: object, *, profile: str = "balance-1610") -> dict[str, Any]:
     """The renderer's byte-parity input envelope for one typed result."""
+    from .render.atlas_data import ATLAS_VERSION
+
     return {
         "family": family_for(result),
         "profile": profile,
         "renderer_version": "1",
-        "assets_version": "1",
+        "assets_version": ATLAS_VERSION,
         "result": result_to_dict(result),
     }
 

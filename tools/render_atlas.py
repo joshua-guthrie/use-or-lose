@@ -19,7 +19,12 @@ from PIL import Image, ImageDraw, ImageFont
 REPO = Path(__file__).resolve().parents[1]
 TARGET = REPO / "src" / "useorlose" / "render" / "atlas_data.py"
 
-FONT_SIZES = (8, 9, 10, 11, 13, 15, 16, 17, 18, 21, 22, 24, 32, 50)
+# Issue #114: the hi-res profiles re-render at a larger canvas scale (2x for
+# month, 4x for the zoomable chart families). The scaled drawers look glyphs
+# up at ``size * profile.scale``, so the atlas carries those sizes too. The
+# base sizes are unchanged (the regenerated bitmaps stay byte-identical to
+# the previously committed atlas; the 1x render bytes do not move).
+FONT_SIZES = (8, 9, 10, 11, 13, 15, 16, 17, 18, 21, 22, 24, 32, 50, 26, 36, 40, 44, 52, 60, 64, 84, 88, 96, 200)
 WEIGHTS = ("regular", "bold")
 
 FONT_PATHS = {
@@ -147,7 +152,7 @@ def main() -> int:
         "",
         "from __future__ import annotations",
         "",
-        'ATLAS_VERSION = "1"',
+        'ATLAS_VERSION = "2"',
         "",
         "FONT_SIZES = " + repr(FONT_SIZES),
         "WEIGHTS = " + repr(WEIGHTS),

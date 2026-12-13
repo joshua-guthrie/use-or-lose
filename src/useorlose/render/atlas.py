@@ -14,7 +14,19 @@ __all__ = ["ATLAS_VERSION", "Atlas", "measure", "draw_text", "rotate90"]
 
 
 class Atlas:
-    """Stateless glyph accessor over the committed atlas data."""
+    """Stateless glyph accessor over the committed atlas data.
+
+    Issue #114: an atlas may carry a canvas draw scale. Text positions and
+    advances are then worked out in base-canvas units, and the glyphs are
+    looked up at ``size * scale`` so the drawn letters are genuinely larger
+    bitmaps (the atlas carries the larger sizes), not pixel-replicated
+    copies. ``measure`` deliberately stays in base units: the layouts
+    position text with 1x layout constants, and the scaled draw maps those
+    coordinates onto the larger canvas.
+    """
+
+    def __init__(self, scale: int = 1):
+        self.scale = scale
 
     def glyph(self, size: int, weight: str, codepoint: int) -> tuple[int, int, int, int, int, bytes]:
         return GLYPHS.get((size, weight, codepoint), _notdef(size, weight, codepoint))
@@ -43,9 +55,11 @@ class Atlas:
     ) -> None:
         width, height = self.measure(text, size, weight)
         x, y = _anchor_origin(x, y, width, height, anchor)
+        x *= self.scale
+        y *= self.scale
         cursor = x
         for char in text:
-            advance, w, h, left, top, packed = self.glyph(size, weight, ord(char))
+            advance, w, h, left, top, packed = self.glyph(size * self.scale, weight, ord(char))
             if w > 0 and h > 0:
                 _blit(fb, cursor + left, y + top, w, h, packed, color)
             cursor += advance
@@ -63,19 +77,20 @@ class Atlas:
         """Draw text rotated 90 degrees counterclockwise, top-left at (x, y)."""
         width, height, packed = self.text_bitmap(text, size, weight)
         rotated = _rotate_ccw(width, height, packed)
-        _blit(fb, x, y, height, width, rotated, color)
+        _blit(fb, x * self.scale, y * self.scale, height, width, rotated, color)
 
     def text_bitmap(self, text: str, size: int, weight: str = "regular") -> tuple[int, int, bytes]:
-        ascent, descent = self.metrics(size, weight)
+        drawn = size * self.scale
+        ascent, descent = self.metrics(drawn, weight)
         width = 0
         for char in text:
-            advance, _w, _h, _l, _t, _b = self.glyph(size, weight, ord(char))
+            advance, _w, _h, _l, _t, _b = self.glyph(drawn, weight, ord(char))
             width += advance
         height = ascent + descent
         grid = bytearray(width * height)
         cursor = 0
         for char in text:
-            advance, w, h, left, top, packed = self.glyph(size, weight, ord(char))
+            advance, w, h, left, top, packed = self.glyph(drawn, weight, ord(char))
             if w > 0 and h > 0:
                 bytes_per_row = (w + 7) // 8
                 for row_index in range(h):
@@ -139,7 +154,7 @@ def _blit(fb: Framebuffer, x: int, y: int, w: int, h: int, packed: bytes, color:
     bytes_per_row = (w + 7) // 8
     for row_index in range(h):
         py = y + row_index
-        if not (0 <= py < fb.height):
+        if not (0 <= py < fb.canvas_height):
             continue
         for byte_index in range(bytes_per_row):
             value = packed[row_index * bytes_per_row + byte_index]
@@ -149,8 +164,8 @@ def _blit(fb: Framebuffer, x: int, y: int, w: int, h: int, packed: bytes, color:
                     break
                 if value & (1 << (7 - bit)):
                     px = x + column
-                    if 0 <= px < fb.width:
-                        fb.index_rows[py * fb.width + px] = index
+                    if 0 <= px < fb.canvas_width:
+                        fb.index_rows[py * fb.canvas_width + px] = index
 
 
 def _rotate_bitmap(w: int, h: int, packed: bytes) -> bytes:
