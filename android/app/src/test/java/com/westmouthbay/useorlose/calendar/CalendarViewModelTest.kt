@@ -731,6 +731,8 @@ class CalendarViewModelTest {
         override suspend fun renderHitRegions(request: org.json.JSONObject): com.westmouthbay.useorlose.core.RenderedHitRegions =
             error("renderHitRegions is not exercised by this test")
 
+        override suspend fun categoryLabels(): List<com.westmouthbay.useorlose.core.CategoryLabel>? = null
+
         override suspend fun yearEndBalance(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             asOf: LocalDate,

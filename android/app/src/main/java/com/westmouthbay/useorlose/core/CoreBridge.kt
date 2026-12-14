@@ -125,6 +125,13 @@ interface CoreRead {
 
     /** Row 8 hit-region seam: `render_artifact` "png_hit_regions" (image-space taps). */
     suspend fun renderHitRegions(request: JSONObject): RenderedHitRegions
+
+    /**
+     * Issue #135: the frozen category short-code/full-name table the
+     * Calendar day-tile lines use, or null when the bridge cannot serve it
+     * (the Abbreviations Key then falls back to card labels only).
+     */
+    suspend fun categoryLabels(): List<CategoryLabel>?
 }
 
 class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
@@ -411,6 +418,34 @@ class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
         RenderedHitRegions.fromJson(
             artifactCall(request.put("operation", "render_artifact").put("format", "png_hit_regions")),
         )
+
+    override suspend fun categoryLabels(): List<CategoryLabel>? = withContext(Dispatchers.IO) {
+        val raw = try {
+            python.getModule("useorlose_probe").callAttr("category_labels").toString()
+        } catch (_: Throwable) {
+            return@withContext null
+        }
+        val envelope = try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            return@withContext null
+        }
+        if (!envelope.optBoolean("ok")) return@withContext null
+        val result = envelope.optJSONObject("result") ?: return@withContext null
+        val rows = result.optJSONArray("categories") ?: return@withContext null
+        buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                add(
+                    CategoryLabel(
+                        key = row.optString("key", ""),
+                        short = row.optString("short", ""),
+                        full = row.optString("full", ""),
+                    ),
+                )
+            }
+        }
+    }
 
     private suspend fun artifactCall(request: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         val payload = JSONObject()

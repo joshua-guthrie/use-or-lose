@@ -115,6 +115,8 @@ class ReportChartViewModelTest {
             return RenderedHitRegions(cannedRegions)
         }
 
+        override suspend fun categoryLabels(): List<com.westmouthbay.useorlose.core.CategoryLabel>? = null
+
         override suspend fun history(
             snapshot: StorageSnapshot,
             start: LocalDate,

@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.MonthDay
@@ -21,6 +22,9 @@ import com.westmouthbay.useorlose.core.MonthDay
  * The four 9 x 9 dp schedule glyphs from the [date marker chapter](../../../../specification/chapters/01-calendar/01-04-date-markers.md),
  * drawn with Canvas and tinted by the active theme. Table order: holiday
  * star, payday coin, pay-period-end flag, leave-year-end checked calendar.
+ * Issue #135: each glyph takes an optional [glyphSize] (default the cell
+ * size above) so the Abbreviations Key legend renders the exact same
+ * drawings at table scale.
  */
 
 private val GLYPH_SIZE = 9.dp
@@ -29,8 +33,9 @@ private val GLYPH_SIZE = 9.dp
 fun HolidayStarGlyph(
     modifier: Modifier = Modifier,
     color: Color = LocalContentColor.current,
+    glyphSize: Dp = GLYPH_SIZE,
 ) {
-    Canvas(modifier = modifier.size(GLYPH_SIZE)) {
+    Canvas(modifier = modifier.size(glyphSize)) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val outer = size.width / 2f
         val inner = outer * 0.38f
@@ -51,8 +56,9 @@ fun HolidayStarGlyph(
 fun PaydayCoinGlyph(
     modifier: Modifier = Modifier,
     color: Color = LocalContentColor.current,
+    glyphSize: Dp = GLYPH_SIZE,
 ) {
-    Canvas(modifier = modifier.size(GLYPH_SIZE)) {
+    Canvas(modifier = modifier.size(glyphSize)) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val radius = size.width / 2f - size.width * 0.12f
         val stroke = size.width * 0.16f
@@ -71,8 +77,9 @@ fun PaydayCoinGlyph(
 fun PayPeriodEndFlagGlyph(
     modifier: Modifier = Modifier,
     color: Color = LocalContentColor.current,
+    glyphSize: Dp = GLYPH_SIZE,
 ) {
-    Canvas(modifier = modifier.size(GLYPH_SIZE)) {
+    Canvas(modifier = modifier.size(glyphSize)) {
         val stroke = size.width * 0.16f
         val poleX = size.width * 0.24f
         drawLine(
@@ -96,8 +103,9 @@ fun PayPeriodEndFlagGlyph(
 fun LeaveYearEndGlyph(
     modifier: Modifier = Modifier,
     color: Color = LocalContentColor.current,
+    glyphSize: Dp = GLYPH_SIZE,
 ) {
-    Canvas(modifier = modifier.size(GLYPH_SIZE)) {
+    Canvas(modifier = modifier.size(glyphSize)) {
         val stroke = size.width * 0.14f
         val left = size.width * 0.12f
         val top = size.height * 0.16f

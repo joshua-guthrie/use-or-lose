@@ -37,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -69,6 +70,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.westmouthbay.useorlose.R
+import com.westmouthbay.useorlose.calendar.AbbreviationsKeyScreen
 import com.westmouthbay.useorlose.calendar.BalanceDatePicker
 import com.westmouthbay.useorlose.calendar.BalanceScreen
 import com.westmouthbay.useorlose.calendar.CalendarUiState
@@ -470,6 +472,26 @@ private fun AppContent(
                         // the restoreState option from tab navigation.)
                         navController.navigateToTab(AppRoutes.SETTINGS)
                     },
+                    onOpenAbbreviationsKey = {
+                        // Issue #135: a plain push, like the other read-only
+                        // hamburger destinations (History, Help): Back pops
+                        // straight to the Calendar.
+                        navController.navigate(AppRoutes.ABBREVIATIONS_KEY)
+                    },
+                )
+            }
+            composable(AppRoutes.ABBREVIATIONS_KEY) {
+                // The day-tile codes come from the same frozen
+                // report_labels table that writes the tile lines; loading
+                // them is one fast bridge read. Null (bridge unavailable)
+                // degrades to the card-label columns only.
+                val tileCodes by produceState<Map<String, String>?>(initialValue = null) {
+                    value = dependencies.bridge.categoryLabels()
+                        ?.associate { label -> label.key to label.short }
+                }
+                AbbreviationsKeyScreen(
+                    tileCodes = tileCodes,
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(AppRoutes.BALANCES) {
@@ -1163,6 +1185,7 @@ private fun UseOrLoseBottomBar(
                         currentRoute == AppRoutes.BALANCES ||
                         currentRoute == AppRoutes.BALANCE_DATE_PICKER ||
                         currentRoute == AppRoutes.MONTH_PICKER ||
+                        currentRoute == AppRoutes.ABBREVIATIONS_KEY ||
                         currentRoute.startsWith(AppRoutes.SETTINGS) ||
                         currentRoute == AppRoutes.PREFERENCES
                     ))

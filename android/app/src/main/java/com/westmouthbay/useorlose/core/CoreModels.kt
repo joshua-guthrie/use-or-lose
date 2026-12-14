@@ -18,6 +18,18 @@ data class DatedBalanceRequest(
     val year: Int? = null,
 )
 
+/**
+ * One row of the frozen category label table (`report_labels.CATEGORY_LABELS`,
+ * issue #135): [key] is the registry category key, [short] the code the
+ * Calendar day-tile lines show and [full] the core's display name. The
+ * Abbreviations Key screen reads this through [CoreRead.categoryLabels].
+ */
+data class CategoryLabel(
+    val key: String,
+    val short: String,
+    val full: String,
+)
+
 data class MonthViewRequest(
     val year: Int,
     val month: Int,
