@@ -1,2 +1,2 @@
-source_commit=a9ce74810af4e83c34b99a8d1db3bf3e61ad7667
-version=1.2.1
+source_commit=55278793ea7e5edf563bd28e017b8a9c32257fa8
+version=1.2.1.1
