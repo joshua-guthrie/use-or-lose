@@ -453,5 +453,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "v${{ needs.metadata.outputs.package-version }}" \
+          # Pass the repository by name: this job never checks out the
+          # repository, so gh has no local git remote to read it from.
+          gh release upload --repo "$GITHUB_REPOSITORY" "v${{ needs.metadata.outputs.package-version }}" \
             android-apk/UseOrLose-0.1.0-pre-alpha-android.apk
