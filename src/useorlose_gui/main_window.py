@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QDate, Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QFont, QPainter, QPixmap, QResizeEvent, QTextDocument
+from PySide6.QtGui import QAction, QFont, QFontMetrics, QPainter, QPixmap, QResizeEvent, QTextDocument
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
 from PySide6.QtWidgets import (
@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSpinBox,
+    QStyle,
     QTableWidget,
     QTableWidgetItem,
     QTextBrowser,
@@ -174,6 +175,32 @@ def _table_item(value: str, alignment: int) -> QTableWidgetItem:
     item.setFlags(item.flags() & ~Qt.ItemIsEditable)
     item.setTextAlignment(alignment)
     return item
+
+
+def _table_column_text_need(table: QTableWidget, column: int) -> int:
+    """Minimum section width for one column: header and body text plus style padding.
+
+    Measured from the real resolved fonts, so a section sized to at least this
+    value never elides or clips the longest header or cell in the column.
+    """
+    style = table.style()
+    header_margin = 2 * style.pixelMetric(QStyle.PM_HeaderMargin, None, table.horizontalHeader())
+    frame_margin = 2 * (style.pixelMetric(QStyle.PM_FocusFrameHMargin, None, table) + 1)
+    header_item = table.horizontalHeaderItem(column)
+    need = 0
+    if header_item is not None and header_item.text():
+        header_font = header_item.data(Qt.FontRole)
+        font = header_font if isinstance(header_font, QFont) else table.horizontalHeader().font()
+        need = QFontMetrics(font).horizontalAdvance(header_item.text()) + header_margin
+    for row in range(table.rowCount()):
+        item = table.item(row, column)
+        if item is None or not item.text():
+            continue
+        item_font = item.data(Qt.FontRole)
+        font = item_font if isinstance(item_font, QFont) else table.font()
+        advance = QFontMetrics(font).horizontalAdvance(item.text()) + frame_margin
+        need = max(need, advance)
+    return need
 
 
 def _fmt(value: Any, *, signed: bool = False) -> str:
@@ -492,6 +519,19 @@ class DayEditDialog(QDialog):
         return changed, {category: comments[category] for category in changed}
 
 
+class _PayPeriodTable(QTableWidget):
+    """Pay-period table that refits its columns whenever its viewport resizes."""
+
+    def __init__(self, rows: int, columns: int, refit_callback, parent: QWidget | None = None) -> None:
+        super().__init__(rows, columns, parent)
+        self._refit_callback = refit_callback
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self._refit_callback is not None:
+            self._refit_callback(self)
+
+
 class SaveDayPreviewDialog(QDialog):
     """Require review of existing and replacement values before saving a day."""
 
@@ -550,12 +590,28 @@ class SaveDayPreviewDialog(QDialog):
         total_width = self.table.viewport().width()
         if total_width <= 0:
             return
-        leave_type_width = total_width // self._COLUMN_WEIGHT_SUM
-        value_width = (total_width - leave_type_width) // 2
+        needs = [self._column_need(column) for column in range(3)]
+        total_need = sum(needs)
+        if total_need > total_width:
+            # Keep every column's minima and let the table scroll horizontally
+            # rather than silently eliding a label or an amount.
+            for column, need in enumerate(needs):
+                self.table.setColumnWidth(column, need)
+            return
+        # With room to spare, keep the original 1:2:2 visual balance: the
+        # category column takes its need plus one fifth of the spare space,
+        # the two numeric columns split the rest without going below their
+        # own minima.
+        leave_type_width = needs[0] + (total_width - total_need) // self._COLUMN_WEIGHT_SUM
+        remaining = total_width - leave_type_width - needs[1] - needs[2]
+        value_width = needs[1] + remaining // 2
         new_width = total_width - leave_type_width - value_width
         self.table.setColumnWidth(0, leave_type_width)
         self.table.setColumnWidth(1, value_width)
         self.table.setColumnWidth(2, new_width)
+
+    def _column_need(self, column: int) -> int:
+        return _table_column_text_need(self.table, column)
 
     def _populate_table(self) -> None:
         categories = sorted({*self._existing_values, *self._new_values})
@@ -1978,16 +2034,15 @@ class MainWindow(QMainWindow):
             group_layout.addWidget(pay_date)
 
             rows = _pay_period_rows(period)
-            table = QTableWidget(len(rows), 4)
+            table = _PayPeriodTable(len(rows), 4, self._refit_pay_period_table)
             table.setHorizontalHeaderLabels(["Leave Category", "Earned", "Used", "Balance"])
             table.verticalHeader().setVisible(False)
             _set_table_header_alignments(
                 table,
                 [TABLE_TEXT_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT],
             )
-            table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-            for column in range(1, 4):
-                table.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeToContents)
+            table.horizontalHeader().setStretchLastSection(False)
+            table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
             table.setSelectionMode(QTableWidget.NoSelection)
             table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             for row, values in enumerate(rows):
@@ -1998,12 +2053,46 @@ class MainWindow(QMainWindow):
                     [TABLE_TEXT_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT],
                 )
             table.resizeRowsToContents()
-            row_height = table.verticalHeader().defaultSectionSize()
-            table.setFixedHeight(table.horizontalHeader().height() + max(1, len(rows)) * row_height + 4)
             group_layout.addWidget(table)
             self.pay_period_layout.addWidget(group)
             self.pay_period_tables.append(table)
+            QTimer.singleShot(0, lambda table=table: self._refit_pay_period_table(table))
         self.pay_period_layout.addStretch(1)
+
+    def _refit_pay_period_table(self, table: QTableWidget) -> None:
+        """Size one pay-period table to its measured minima, then fix its height.
+
+        The category column keeps its content/header need; compact numeric
+        columns keep theirs. When the sidebar is wide enough the category
+        column absorbs the spare space (the old stretch look); when it is not,
+        the minima stay and the table scrolls horizontally instead of eliding.
+        """
+        viewport = table.viewport().width()
+        if viewport <= 0:
+            return
+        category_need = _table_column_text_need(table, 0)
+        numeric_widths = [_table_column_text_need(table, column) for column in range(1, table.columnCount())]
+        total = category_need + sum(numeric_widths)
+        if total <= viewport:
+            table.setColumnWidth(0, viewport - sum(numeric_widths))
+        else:
+            table.setColumnWidth(0, category_need)
+        for column, width in enumerate(numeric_widths, start=1):
+            table.setColumnWidth(column, width)
+        self._refit_pay_period_height(table, viewport)
+
+    def _refit_pay_period_height(self, table: QTableWidget, viewport: int) -> None:
+        sections_total = sum(table.columnWidth(column) for column in range(table.columnCount()))
+        scrollbar_height = table.horizontalScrollBar().sizeHint().height() if sections_total > viewport else 0
+        content_height = table.horizontalHeader().height() + sum(
+            table.rowHeight(row) for row in range(table.rowCount())
+        )
+        table.setFixedHeight(content_height + scrollbar_height + 4)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        for table in getattr(self, "pay_period_tables", []):
+            self._refit_pay_period_table(table)
 
     def _render_balances(self) -> None:
         snapshot = self.balance_snapshot or {}
