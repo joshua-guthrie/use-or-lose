@@ -62,7 +62,7 @@ def test_d01_save_day_preview_default_width_columns_fit(qtbot):
         case_id="D01-default",
         scroll="fit",
         max_share={0: (0.60, 16)},
-        stretch_columns=(0,),
+        stretch_columns=(0, 1, 2),
     )
 
 
@@ -72,7 +72,7 @@ def test_d01_save_day_preview_compact_width_keeps_section_minima(qtbot):
     table = dialog.table
     qtbot.waitUntil(lambda: table.viewport().width() > 0 and table.columnWidth(0) > 0)
     assert_table_columns_sane(
-        table, case_id="D01-compact", scroll="allow", max_share={0: (0.60, 16)}, stretch_columns=(0,)
+        table, case_id="D01-compact", scroll="allow", max_share={0: (0.60, 16)}, stretch_columns=(0, 1, 2)
     )
 
 
@@ -286,7 +286,7 @@ def test_d01_save_day_preview_larger_application_font_still_fits(qtbot):
     table.setFont(font)
     qtbot.waitUntil(lambda: table.columnWidth(0) > 0)
     assert_table_columns_sane(
-        table, case_id="D01-font+2", scroll="allow", max_share={0: (0.60, 16)}, stretch_columns=(0,)
+        table, case_id="D01-font+2", scroll="allow", max_share={0: (0.60, 16)}, stretch_columns=(0, 1, 2)
     )
 
 
