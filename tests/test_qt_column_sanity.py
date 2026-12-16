@@ -62,6 +62,7 @@ def test_d01_save_day_preview_default_width_columns_fit(qtbot):
         case_id="D01-default",
         scroll="fit",
         max_share={0: (0.60, 16)},
+        stretch_columns=(0,),
     )
 
 
@@ -70,7 +71,9 @@ def test_d01_save_day_preview_compact_width_keeps_section_minima(qtbot):
     dialog = _shown(qtbot, _d01_dialog(), width=520, height=420)
     table = dialog.table
     qtbot.waitUntil(lambda: table.viewport().width() > 0 and table.columnWidth(0) > 0)
-    assert_table_columns_sane(table, case_id="D01-compact", scroll="allow", max_share={0: (0.60, 16)})
+    assert_table_columns_sane(
+        table, case_id="D01-compact", scroll="allow", max_share={0: (0.60, 16)}, stretch_columns=(0,)
+    )
 
 
 def test_d01_negative_control_narrow_column_names_header_and_exemplar(qtbot):
@@ -282,7 +285,9 @@ def test_d01_save_day_preview_larger_application_font_still_fits(qtbot):
     table.horizontalHeader().setFont(font)
     table.setFont(font)
     qtbot.waitUntil(lambda: table.columnWidth(0) > 0)
-    assert_table_columns_sane(table, case_id="D01-font+2", scroll="allow", max_share={0: (0.60, 16)})
+    assert_table_columns_sane(
+        table, case_id="D01-font+2", scroll="allow", max_share={0: (0.60, 16)}, stretch_columns=(0,)
+    )
 
 
 def test_d06_pay_period_sidebar_larger_application_font_still_fits(qtbot, monkeypatch):
