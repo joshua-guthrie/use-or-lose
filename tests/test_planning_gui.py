@@ -17,6 +17,7 @@ from PySide6.QtCore import QDate, QThreadPool, QTimer
 from PySide6.QtWidgets import QApplication, QLabel
 
 from leave_year_support import store, tree, tx
+from qt_column_sanity import assert_table_columns_sane
 from test_planning import TODAY, category, lot_source, operation, scenario, snapshot
 from useorlose_analytics.planning_view import PlannerWidget
 
@@ -306,6 +307,22 @@ def test_chart_popup_has_exact_supporting_rows_without_file_actions(planner):
     table = chart.centralWidget().widget(1)
     assert table.rowCount() == len(planner._views["Daily closing balances"][0])
     assert not chart.image_label.source_pixmap().isNull()
+    chart.close()
+
+
+def test_d15_d16_d17_d18_planner_tables_and_popup_columns_fit(qtbot, planner):
+    planner.show()
+    qtbot.waitUntil(lambda: planner.scenario_table.viewport().width() > 0)
+    assert_table_columns_sane(planner.scenario_table, case_id="D15", scroll="allow", stretch_columns=(6,))
+    for key in ("Summary", "Daily closing balances"):
+        table = planner.tables[key]
+        qtbot.waitUntil(lambda: table.viewport().width() > 0 and table.rowCount() > 0)
+        assert_table_columns_sane(table, case_id=f"D16-D17-{key}", scroll="allow")
+    planner.open_chart()
+    chart = planner._charts[-1]
+    table = chart.centralWidget().widget(1)
+    qtbot.waitUntil(lambda: table.viewport().width() > 0 and table.rowCount() > 0)
+    assert_table_columns_sane(table, case_id="D18", scroll="allow")
     chart.close()
 
 

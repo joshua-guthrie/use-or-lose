@@ -12,6 +12,8 @@ pass on the physical phone.
 | `RestoreFlowTest.conflictingMergeBlocksPublicationAndPreservesTheStore` | `ComposeTimeoutException` after 300000 ms wait | Fails on pristine master `57a8868` (December 12 baseline) | Host-load timeout; defer to handset pass |
 | `HistoryFlowTest` (various: `correctionAndDeletionByHiddenId`, `boundaryRowsAppearOnceEachWithoutVisibleIds`) | `performScrollTo()` failed / timing waits | Passes in isolation on master; fails under parallel-agent load | Host-load flake |
 | `ReportChartZoomTest.payPeriodSheetTapOpensTheZoomViewerInLandscape` | "No compose hierarchies found in the app" (also a 40 s zoom-image timeout under full-class load) | Reproduces on pristine master `6e5198f` in isolation (December 16, I142 baseline); the test locks landscape before setting content, which races the compose startup on the RAM-constrained emulator | Host-load flake, unchanged test code |
+| `CalendarMarkersCaptureTest` (capture tests, e.g. `captureJanuary9DayRoute`, `captureJanuary2027Collision`) | "could not find" a day tag in the merged tree / touch-injection misses | Reproduces on pristine master `6e5198f` (December 16, I136 baseline); capture classes run under host memory pressure | Host-load flake, evidence-capture only |
+| `DayEditVisualCaptureTest.captureDayAddEntry` | "The component is not displayed" | Reproduces on pristine master `6e5198f` (December 16, I136 baseline) | Host-load flake, evidence-capture only |
 
 Rule of thumb: any new failure that reproduces on a clean master checkout
 gets ONE recorded baseline here; subsequent branches reference this file

@@ -57,6 +57,37 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("20.00 h").assertIsDisplayed()
     }
 
+    /** A05: the four-slot balance card keeps equal cell widths and full text. */
+    @ColumnSanity
+    @Test
+    fun balanceCardSlotsFitWithoutOverlapAtEqualWidths() {
+        setAppContent()
+        waitForBalanceCard()
+        val labels = listOf("Annual", "Sick", "Credit", "Comp")
+        for (label in labels) {
+            composeRule.exactTextNode(label).assertTextFits(label, maxLines = 1)
+        }
+        composeRule.exactTextNode("90.00 h").assertTextFits("90.00 h", maxLines = 1)
+        composeRule.exactTextNode("20.00 h").assertTextFits("20.00 h", maxLines = 1)
+        // Equal cell widths: the four slot labels start at equal left deltas
+        // (1 px rounding tolerance).
+        val lefts = labels.map { composeRule.exactTextNode(it).fetchSemanticsNode().boundsInRoot.left }
+        val deltas = lefts.zipWithNext { first, second -> second - first }
+        assertTrue("slot left deltas drifted: $deltas", deltas.all { kotlin.math.abs(it - deltas.first()) <= 1f })
+        // No two adjacent slots overlap: each slot's value ends before the
+        // next slot's label starts.
+        assertCellsDoNotOverlap(
+            composeRule.exactTextNode("90.00 h"),
+            composeRule.exactTextNode("Sick"),
+            "balance card slots",
+        )
+        assertCellsDoNotOverlap(
+            composeRule.exactTextNode("20.00 h"),
+            composeRule.exactTextNode("Credit"),
+            "balance card slots",
+        )
+    }
+
     @Test
     fun topBarShowsCalendarTitleWithoutDuplicateHeading() {
         // Issue #72: the top bar reads "Calendar" (the screen-title pattern

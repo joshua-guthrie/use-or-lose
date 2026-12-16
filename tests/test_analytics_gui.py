@@ -6,11 +6,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontMetrics
-from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton
+from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QTableWidget
 
+from qt_column_sanity import assert_table_columns_sane, assert_table_requires_long_probe
 from test_analytics import seasonal_payload, seasonal_tx
 from useorlose_analytics.analytics import analyze_leave_year
-from useorlose_analytics.app import AnalyticsWindow
+from useorlose_analytics.app import SEASONALITY_VIEWS, AnalyticsWindow, TransactionDialog
 from useorlose_analytics.charts import (
     render_bar_chart,
     render_heatmap,
@@ -238,6 +239,117 @@ def test_open_chart_creates_popup_with_graphic_and_data_table():
     assert "Leave Used by Month" in chart.windowTitle()
     assert chart.centralWidget().count() == 2
     assert chart._pixmap.toImage() == window.seasonality_chart_image.source_pixmap().toImage()
+
+
+def test_d07_d08_summary_and_warning_columns_fit(qtbot):
+    _application()
+    payload = {
+        "year": 2026,
+        "leave_year_start": "2026-01-01",
+        "leave_year_end": "2026-12-31",
+        "starting_balances": {"annual": 100},
+        "carryover_from_previous_year": {},
+        "available_leave_years": [2025, 2026],
+        "pay_periods": [{"pay_period_number": 1, "start_date": "2026-01-01", "end_date": "2026-01-14"}],
+        "transactions": [
+            {
+                "id": "comp-use",
+                "date": "2026-02-03",
+                "category": "comp",
+                "direction": "used",
+                "hours": 4,
+                "status": "reconciled",
+                "source": "manual",
+                "earned_transaction_id": "missing-lot",
+            }
+        ],
+    }
+    window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)
+    qtbot.addWidget(window)
+    window.set_data(analyze_leave_year(payload, date(2026, 6, 1)))
+    window.show()
+    qtbot.waitUntil(lambda: window.summary_table.viewport().width() > 0)
+    assert window.summary_table.rowCount() > 0
+    assert_table_columns_sane(window.summary_table, case_id="D07", scroll="allow")
+    assert window.warning_table.rowCount() == 1
+    assert_table_requires_long_probe(window.warning_table, "Referenced earned comp lot was not found.")
+    assert_table_columns_sane(window.warning_table, case_id="D08", scroll="allow")
+
+
+def test_d09_seasonality_columns_fit_all_five_schemas(qtbot):
+    window = _seasonality_window(qtbot)
+    window.show()
+    for name in list(SEASONALITY_VIEWS):
+        window.seasonality_selector.setCurrentText(name)
+        table = window.seasonality_table
+        qtbot.waitUntil(lambda: table.viewport().width() > 0 and table.rowCount() > 0)
+        assert_table_columns_sane(table, case_id=f"D09-{name}", scroll="allow")
+
+
+def test_d10_heatmap_columns_fit_both_views(qtbot):
+    _application()
+    window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)
+    qtbot.addWidget(window)
+    window.set_data(_data())
+    window.show()
+    window.pages.setCurrentIndex(2)
+    qtbot.waitUntil(lambda: window.heatmap_table.viewport().width() > 0 and window.heatmap_table.rowCount() > 0)
+    assert_table_columns_sane(window.heatmap_table, case_id="D10-year", scroll="allow")
+    window.heatmap_view_selector.setCurrentIndex(window.heatmap_view_selector.findData("month"))
+    qtbot.waitUntil(lambda: window.heatmap_table.viewport().width() > 0 and window.heatmap_table.rowCount() > 0)
+    assert_table_columns_sane(window.heatmap_table, case_id="D10-month", scroll="allow")
+
+
+def test_d11_transaction_dialog_columns_fit(qtbot):
+    _application()
+    dialog = TransactionDialog(
+        [
+            {
+                "date": "2026-02-03",
+                "category": "comp",
+                "direction": "used",
+                "hours": 4.5,
+                "status": "reconciled",
+                "timing": "past",
+                "description": "Medical appointment for a family member",
+                "source": "manual",
+                "transaction_id": "comp-use",
+                "earned_transaction_id": "comp-earn-2025",
+            }
+        ]
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+    table = dialog.findChild(QTableWidget)
+    qtbot.waitUntil(lambda: table.viewport().width() > 0 and table.rowCount() == 1)
+    assert_table_requires_long_probe(table, "Medical appointment for a family member")
+    assert_table_columns_sane(table, case_id="D11", scroll="allow")
+
+
+def test_d12_seasonality_pay_period_popup_data_table_columns_fit(qtbot):
+    window = _seasonality_window(qtbot)
+    window.show()
+    window.seasonality_selector.setCurrentText("Leave Used by Pay Period")
+    window.open_chart()
+    chart = window._chart_windows[-1]
+    table = chart.centralWidget().widget(1)
+    qtbot.waitUntil(lambda: table.viewport().width() > 0 and table.rowCount() > 0)
+    assert_table_columns_sane(table, case_id="D12", scroll="allow")
+
+
+def test_d13_heatmap_popup_data_table_columns_fit(qtbot):
+    _application()
+    window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)
+    qtbot.addWidget(window)
+    window.set_data(_data())
+    window.show()
+    window.pages.setCurrentIndex(2)
+    qtbot.waitUntil(lambda: window.heatmap_table.rowCount() > 0)
+    window.open_chart()
+    chart = window._chart_windows[-1]
+    table = chart.centralWidget().widget(1)
+    qtbot.waitUntil(lambda: table.viewport().width() > 0 and table.rowCount() > 0)
+    assert_table_columns_sane(table, case_id="D13", scroll="allow")
 
 
 def test_embedded_and_opened_charts_fit_their_available_space():
