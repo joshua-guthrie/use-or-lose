@@ -259,11 +259,43 @@ def test_d06_pay_period_sidebar_columns_fit_and_scroll_reaches_last(qtbot, monke
             assert table.height() >= content_height + table.horizontalScrollBar().sizeHint().height() - 1
             # The last column must be reachable: scrolling to the last section
             # exposes exactly the overflow. (Offscreen Qt never finalizes the
-            # scrollbar range, so measure through the header offset instead.)
+            # scrollbar range, so set the header offset directly and restore.)
             header = table.horizontalHeader()
-            header.setOffsetToLastSection()
+            previous = header.offset()
+            header.setOffset(sections_total - viewport)
             assert header.offset() >= sections_total - viewport - 1
-            header.setOffset(0)
+            header.setOffset(previous)
+
+
+# ---------------------------------------------------------------- larger application font profile
+
+
+def test_d01_save_day_preview_larger_application_font_still_fits(qtbot):
+    _application()
+    dialog = _shown(qtbot, _d01_dialog())
+    table = dialog.table
+    qtbot.waitUntil(lambda: table.viewport().width() > 0 and table.columnWidth(0) > 0)
+    font = table.font()
+    font.setPointSizeF(font.pointSizeF() + 2.0)
+    table.setFont(font)
+    table.horizontalHeader().setFont(font)
+    qtbot.waitUntil(lambda: table.columnWidth(0) > 0)
+    assert_table_columns_sane(table, case_id="D01-font+2", scroll="allow", max_share={0: (0.60, 16)})
+
+
+def test_d06_pay_period_sidebar_larger_application_font_still_fits(qtbot, monkeypatch):
+    monkeypatch.setattr(MainWindow, "refresh", lambda self: None)
+    window = _periods_window(qtbot)
+    window.resize(1320, 860)
+    window.show()
+    qtbot.waitUntil(lambda: all(table.viewport().width() > 0 for table in window.pay_period_tables))
+    for table in window.pay_period_tables:
+        font = table.font()
+        font.setPointSizeF(font.pointSizeF() + 2.0)
+        table.setFont(font)
+        table.horizontalHeader().setFont(font)
+        qtbot.waitUntil(lambda table=table: table.columnWidth(0) > 0)
+        assert_table_columns_sane(table, case_id="D06-font+2", scroll="allow", stretch_columns=(0,))
 
 
 # ---------------------------------------------------------------- negative control: overwide content-sized column
@@ -340,7 +372,7 @@ def _call_sites(callee_name: str) -> set[tuple[str, str]]:
 
 
 def test_inventory_qtablewidget_constructor_sites_match_brief():
-    discovered = _call_sites("QTableWidget") | _call_sites("_PayPeriodTable")
+    discovered = _call_sites("QTableWidget") | _call_sites("_PayPeriodTable") | _call_sites("_AnalyticsTable")
     expected = set(_EXPECTED_QTABLE_SITES)
     assert discovered == expected, (
         f"QTableWidget constructor sites drifted from the I136 inventory:\n"

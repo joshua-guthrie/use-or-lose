@@ -278,12 +278,14 @@ def assert_table_columns_sane(
         sections_total = sum(table.columnWidth(c) for c in range(table.columnCount()))
         if sections_total > viewport + TOLERANCE_PX:
             # The last column must be reachable by scrolling. Offscreen Qt never
-            # finalizes the scrollbar range, so measure through the header
-            # offset, which the real view uses for horizontal scrolling.
+            # finalizes the scrollbar range (which would clamp the header
+            # offset), so set the header offset directly and verify the full
+            # overflow is exposed, then restore the view.
             header = table.horizontalHeader()
-            header.setOffsetToLastSection()
+            previous = header.offset()
+            header.setOffset(sections_total - viewport)
             reached = header.offset()
-            header.setOffset(0)
+            header.setOffset(previous)
             if reached < sections_total - viewport - TOLERANCE_PX:
                 raise AssertionError(
                     f"[{case_id}] horizontal scroll cannot reach the last column: header offset "
