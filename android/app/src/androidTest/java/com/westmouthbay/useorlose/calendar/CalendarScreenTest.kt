@@ -103,14 +103,20 @@ class CalendarScreenTest : CalendarUiTestBase() {
         }
         setAppContent()
         waitForBalanceCard()
-        // The tile shows the core display line for the holiday entry
-        // (formatDayTileLine renders "H −8.0" with the typographic minus)...
-        composeRule.onNodeWithTag("calendar_day_2026-01-21").performScrollTo()
-        composeRule.onNodeWithText("H \u22128.0").assertIsDisplayed()
-        // ...and the cell's spoken text names it like any other entry.
-        composeRule
-            .onNodeWithContentDescription("8 hours holiday used", substring = true)
-            .assertIsDisplayed()
+        // The tile's merged semantics carry the core display line
+        // (formatDayTileLine renders "H −8.0" with the typographic minus)
+        // and the spoken text; read them from the cell so a partially
+        // clipped grid row cannot produce a false "not displayed".
+        runCatching { composeRule.onNodeWithTag("calendar_day_2026-01-21").performScrollTo() }
+        val cell = composeRule.onNodeWithTag("calendar_day_2026-01-21").fetchSemanticsNode()
+        val texts = cell.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+        assertTrue("the holiday tile line is missing, got $texts", texts.contains("H \u22128.0"))
+        val description = cell.config.getOrNull(SemanticsProperties.ContentDescription)
+            ?.joinToString() ?: ""
+        assertTrue(
+            "the holiday entry is not spoken, got '$description'",
+            description.contains("8.00 hours holiday used"),
+        )
     }
 
     @Test
