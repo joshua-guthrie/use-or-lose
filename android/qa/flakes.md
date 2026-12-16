@@ -11,6 +11,7 @@ pass on the physical phone.
 | `BalanceScreenTest.pickerShowsShortcutsAndConfirmsAProjectedDateWithPeriodDetail` | "The component is not displayed" at the month-picker step | Fails on master `e5a7a10` and `57a8868` (December 11); passes on GitHub CI's device matrix | Tracked in issue #97; defer to handset pass |
 | `RestoreFlowTest.conflictingMergeBlocksPublicationAndPreservesTheStore` | `ComposeTimeoutException` after 300000 ms wait | Fails on pristine master `57a8868` (December 12 baseline) | Host-load timeout; defer to handset pass |
 | `HistoryFlowTest` (various: `correctionAndDeletionByHiddenId`, `boundaryRowsAppearOnceEachWithoutVisibleIds`) | `performScrollTo()` failed / timing waits | Passes in isolation on master; fails under parallel-agent load | Host-load flake |
+| `ReportChartZoomTest.payPeriodSheetTapOpensTheZoomViewerInLandscape` | "No compose hierarchies found in the app" (also a 40 s zoom-image timeout under full-class load) | Reproduces on pristine master `6e5198f` in isolation (December 16, I142 baseline); the test locks landscape before setting content, which races the compose startup on the RAM-constrained emulator | Host-load flake, unchanged test code |
 
 Rule of thumb: any new failure that reproduces on a clean master checkout
 gets ONE recorded baseline here; subsequent branches reference this file
