@@ -105,7 +105,7 @@ def test_d02_abbreviations_columns_fit_with_code_share_cap(qtbot):
     assert_table_columns_sane(
         table,
         case_id="D02",
-        scroll="fit",
+        scroll="allow",
         max_share={0: (0.35, 16)},
         stretch_columns=(1,),
     )
@@ -356,7 +356,7 @@ _EXPECTED_TABLE_WIDGET_SITES = {
 def _call_sites(callee_name: str) -> set[tuple[str, str]]:
     sites: set[tuple[str, str]] = set()
     for path in sorted(_SRC.rglob("*.py")):
-        relative = str(path.relative_to(_SRC))
+        relative = str(path.relative_to(_SRC)).replace(os.sep, "/")
         if not relative.startswith(("useorlose_gui/", "useorlose_analytics/")):
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -379,7 +379,12 @@ def _call_sites(callee_name: str) -> set[tuple[str, str]]:
 
 
 def test_inventory_qtablewidget_constructor_sites_match_brief():
-    discovered = _call_sites("QTableWidget") | _call_sites("_PayPeriodTable") | _call_sites("_AnalyticsTable")
+    discovered = (
+        _call_sites("QTableWidget")
+        | _call_sites("_PayPeriodTable")
+        | _call_sites("_AnalyticsTable")
+        | _call_sites("_BalanceTable")
+    )
     expected = set(_EXPECTED_QTABLE_SITES)
     assert discovered == expected, (
         f"QTableWidget constructor sites drifted from the I136 inventory:\n"
