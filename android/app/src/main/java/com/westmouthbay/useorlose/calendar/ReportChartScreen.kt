@@ -101,10 +101,10 @@ fun ReportChartScreen(
         // Issue #142: on activity recreation (rotation) the saved "open"
         // state survives but the in-memory hi-res render does not - the
         // viewer reopened with nothing to show and stayed blank. Re-request
-        // the render whenever the viewer is open and has no bytes, error,
-        // or load in flight (the viewmodel ignores duplicate requests).
+        // the render whenever the viewer is open with no bytes, error, or
+        // load in flight (the viewmodel ignores duplicate requests).
         LaunchedEffect(zoomOpen, state.zoomBytes, state.zoomLoading, state.zoomError) {
-            if (state.zoomBytes == null && !state.zoomLoading && !state.zoomError) {
+            if (state.needsZoomRender()) {
                 onZoomRequest?.invoke()
             }
         }

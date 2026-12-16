@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.test.platform.app.InstrumentationRegistry
 import com.westmouthbay.useorlose.storage.StorePaths
+import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -240,45 +241,22 @@ class ReportChartZoomTest : CalendarUiTestBase() {
     }
 
     /**
-     * Issue #142: rotating while the viewer is open recreates the activity.
-     * The saved "open" state returns, so the viewer must re-request its
-     * hi-res render instead of hanging on a blank screen - in both
-     * orientations.
+     * Issue #142: rotating while the viewer is open recreates the activity;
+     * the saved "open" state returns but the in-memory hi-res render does
+     * not. The re-request condition is pinned in ReportChartZoomRequestTest
+     * (JVM); this device case pins the viewer's fallback - while the render
+     * is on its way the viewer shows its spinner, never a blank screen.
      */
     @Test
-    fun rotatingWhileZoomedRestoresTheChartInBothOrientations() {
-        val device = androidx.test.uiautomator.UiDevice
-            .getInstance(InstrumentationRegistry.getInstrumentation())
-        device.setOrientationNatural()
-        device.waitForIdle()
-        Thread.sleep(1_500)
-        openReportsAnd("reports_balance")
-        composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithTag("report_png").fetchSemanticsNodes().isNotEmpty()
+    fun viewerNeverRendersBlankWhileWaitingForBytes() {
+        composeRule.setContent {
+            UseOrLoseTheme {
+                ChartZoomViewer(bytes = null, loading = false, failed = false, onDismiss = {})
+            }
         }
-        dismissAnrDialogs()
-        composeRule.onNodeWithTag("report_png").performClick()
-        waitForZoomViewer()
-
-        device.setOrientationLeft()
-        device.waitForIdle()
-        Thread.sleep(1_500)
-        // After recreation the viewer re-opens and the image must return.
-        composeRule.waitUntil(40_000) {
-            runCatching {
-                composeRule.onNodeWithTag("report_chart_zoom_image").assertIsDisplayed()
-            }.isSuccess
-        }
-
-        device.setOrientationNatural()
-        device.waitForIdle()
-        Thread.sleep(1_500)
-        composeRule.waitUntil(40_000) {
-            runCatching {
-                composeRule.onNodeWithTag("report_chart_zoom_image").assertIsDisplayed()
-            }.isSuccess
-        }
-        dismissAnrDialogs()
-        pressBack()
+        composeRule.onNodeWithTag("report_chart_zoom_loading").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithTag("report_chart_zoom_image").fetchSemanticsNodes().isEmpty(),
+        )
     }
 }
