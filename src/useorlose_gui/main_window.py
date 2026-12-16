@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QDate, Qt, QTimer, QUrl
+from PySide6.QtCore import QDate, QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QFont, QFontMetrics, QPainter, QPixmap, QResizeEvent, QTextDocument
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
@@ -531,6 +531,11 @@ class _PayPeriodTable(QTableWidget):
         if self._refit_callback is not None:
             self._refit_callback(self)
 
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.FontChange and self._refit_callback is not None:
+            self._refit_callback(self)
+
 
 class SaveDayPreviewDialog(QDialog):
     """Require review of existing and replacement values before saving a day."""
@@ -571,6 +576,10 @@ class SaveDayPreviewDialog(QDialog):
 
         self._populate_table()
         QTimer.singleShot(0, self._apply_column_widths)
+        # Re-fit when the table's font changes after construction (a parent
+        # or test can apply a larger font): FontChange events go to the
+        # table itself, not the dialog, so watch them through a filter.
+        self.table.installEventFilter(self)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Save).setText("Save Changes")
@@ -585,6 +594,11 @@ class SaveDayPreviewDialog(QDialog):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self._apply_column_widths()
+
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self.table and event.type() == QEvent.FontChange:
+            self._apply_column_widths()
+        return super().eventFilter(obj, event)
 
     def _apply_column_widths(self) -> None:
         total_width = self.table.viewport().width()

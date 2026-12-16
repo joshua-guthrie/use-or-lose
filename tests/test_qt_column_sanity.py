@@ -277,8 +277,10 @@ def test_d01_save_day_preview_larger_application_font_still_fits(qtbot):
     qtbot.waitUntil(lambda: table.viewport().width() > 0 and table.columnWidth(0) > 0)
     font = table.font()
     font.setPointSizeF(font.pointSizeF() + 2.0)
-    table.setFont(font)
+    # The header font first: the table's own font change (applied last)
+    # triggers the production refit, which must then measure both fonts.
     table.horizontalHeader().setFont(font)
+    table.setFont(font)
     qtbot.waitUntil(lambda: table.columnWidth(0) > 0)
     assert_table_columns_sane(table, case_id="D01-font+2", scroll="allow", max_share={0: (0.60, 16)})
 
@@ -292,8 +294,8 @@ def test_d06_pay_period_sidebar_larger_application_font_still_fits(qtbot, monkey
     for table in window.pay_period_tables:
         font = table.font()
         font.setPointSizeF(font.pointSizeF() + 2.0)
-        table.setFont(font)
         table.horizontalHeader().setFont(font)
+        table.setFont(font)
         qtbot.waitUntil(lambda table=table: table.columnWidth(0) > 0)
         assert_table_columns_sane(table, case_id="D06-font+2", scroll="allow", stretch_columns=(0,))
 
