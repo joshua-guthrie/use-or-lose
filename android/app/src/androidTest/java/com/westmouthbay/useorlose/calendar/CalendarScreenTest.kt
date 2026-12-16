@@ -25,8 +25,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.StoreCandidate
+import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StorePaths
 import com.westmouthbay.useorlose.ui.UseOrLoseApp
 import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -71,6 +77,39 @@ class CalendarScreenTest : CalendarUiTestBase() {
             2,
             composeRule.onAllNodesWithText("Calendar").fetchSemanticsNodes().size,
         )
+    }
+
+    @Test
+    fun holidayEntryAppearsOnTheCalendarGrid() {
+        // Issue #143: seed one holiday entry on January 21 (an otherwise
+        // empty day) before the app content loads, so the cached month view
+        // carries it.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        runBlocking {
+            val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+            val ledger = JSONObject(snapshot.files.getValue("leave_years/2026.json"))
+            ledger.getJSONArray("transactions").put(
+                JSONObject()
+                    .put("id", "20260121-holiday-seed").put("date", "2026-01-21").put("category", "holiday")
+                    .put("direction", "used").put("hours", 8.0).put("description", "")
+                    .put("status", "approved").put("source", "manual").put("void", false),
+            )
+            val candidate = StoreCandidate(snapshot.files)
+                .put("leave_years/2026.json", ledger.toString())
+            val published = coordinator.publish(candidate, snapshot.generationId, "holiday-grid-seed")
+            assertTrue("seeding the holiday entry failed: $published", published is PublishResult.Published)
+        }
+        setAppContent()
+        waitForBalanceCard()
+        // The tile shows the core display line for the holiday entry
+        // (formatDayTileLine renders "Holiday -8.0")...
+        composeRule.onNodeWithTag("calendar_day_2026-01-21").performScrollTo()
+        composeRule.onNodeWithText("Holiday -8.0").assertIsDisplayed()
+        // ...and the cell's spoken text names it like any other entry.
+        composeRule
+            .onNodeWithContentDescription("8 hours holiday used", substring = true)
+            .assertIsDisplayed()
     }
 
     @Test

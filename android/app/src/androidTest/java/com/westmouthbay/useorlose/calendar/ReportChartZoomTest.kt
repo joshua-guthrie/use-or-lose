@@ -238,4 +238,47 @@ class ReportChartZoomTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("pay_period_png").assertIsDisplayed()
         assertEquals(before, ledgerHash())
     }
+
+    /**
+     * Issue #142: rotating while the viewer is open recreates the activity.
+     * The saved "open" state returns, so the viewer must re-request its
+     * hi-res render instead of hanging on a blank screen - in both
+     * orientations.
+     */
+    @Test
+    fun rotatingWhileZoomedRestoresTheChartInBothOrientations() {
+        val device = androidx.test.uiautomator.UiDevice
+            .getInstance(InstrumentationRegistry.getInstrumentation())
+        device.setOrientationNatural()
+        device.waitForIdle()
+        Thread.sleep(1_500)
+        openReportsAnd("reports_balance")
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithTag("report_png").fetchSemanticsNodes().isNotEmpty()
+        }
+        dismissAnrDialogs()
+        composeRule.onNodeWithTag("report_png").performClick()
+        waitForZoomViewer()
+
+        device.setOrientationLeft()
+        device.waitForIdle()
+        Thread.sleep(1_500)
+        // After recreation the viewer re-opens and the image must return.
+        composeRule.waitUntil(40_000) {
+            runCatching {
+                composeRule.onNodeWithTag("report_chart_zoom_image").assertIsDisplayed()
+            }.isSuccess
+        }
+
+        device.setOrientationNatural()
+        device.waitForIdle()
+        Thread.sleep(1_500)
+        composeRule.waitUntil(40_000) {
+            runCatching {
+                composeRule.onNodeWithTag("report_chart_zoom_image").assertIsDisplayed()
+            }.isSuccess
+        }
+        dismissAnrDialogs()
+        pressBack()
+    }
 }
