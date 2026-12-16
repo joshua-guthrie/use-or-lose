@@ -466,6 +466,57 @@ class DayEditFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("day_edit_hours").assertIsDisplayed()
     }
 
+    @ColumnSanity
+    @Test
+    fun reviewCommentRowKeepsLabelAndCommentIntact() {
+        // Seed one annual entry on an otherwise empty day (January 21 has no
+        // fixture rows) BEFORE the app content loads, so the cached month
+        // view carries it and the edit form targets a single entry
+        // (EditPreview.Day) whose review renders the weighted comment row.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        runBlocking {
+            val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+            val ledger = JSONObject(snapshot.files.getValue("leave_years/2026.json"))
+            ledger.getJSONArray("transactions").put(
+                JSONObject()
+                    .put("id", "20260121-col-sanity").put("date", "2026-01-21").put("category", "annual")
+                    .put("direction", "used").put("hours", 2.0).put("description", "")
+                    .put("status", "approved").put("source", "manual").put("void", false),
+            )
+            val candidate = com.westmouthbay.useorlose.storage.StoreCandidate(snapshot.files)
+                .put("leave_years/2026.json", ledger.toString())
+            val published = coordinator.publish(candidate, snapshot.generationId, "single-entry-seed")
+            assertTrue("seeding the single-entry day failed: $published", published is com.westmouthbay.useorlose.storage.PublishResult.Published)
+        }
+        setAppContent()
+        waitForBalance("89.00 h")
+        openDay(LocalDate.parse("2026-01-21"))
+        openEditForm()
+        composeRule.onNodeWithTag("day_edit_group").performClick()
+        composeRule.onNodeWithText("Annual leave \u00b7 Use").performClick()
+        composeRule.onNodeWithTag("day_edit_hours").performTextClearance()
+        composeRule.onNodeWithTag("day_edit_hours").performTextInput("3.5")
+        composeRule.onNodeWithTag("day_edit_comment").performTextInput(
+            "Confirm the appointment and the time already entered for this day.",
+        )
+        composeRule.onNodeWithTag("day_edit_review").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Review day changes").fetchSemanticsNodes().isNotEmpty()
+        }
+        val comment = "Confirm the appointment and the time already entered for this day."
+        composeRule.exactTextNode("Comment").assertTextFits("Comment", maxLines = 1)
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText(comment).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.exactTextNode(comment).assertTextFits(comment, maxLines = 6)
+        assertCellsDoNotOverlap(
+            composeRule.exactTextNode("Comment"),
+            composeRule.exactTextNode(comment),
+            "day review comment row",
+        )
+    }
+
     @Test
     fun cancelAddLeaveDiscardsTheDraftAndReturnsToTheDayScreen() {
         setAppContent()

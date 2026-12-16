@@ -38,6 +38,22 @@ class BalanceScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("As of today \u00b7 Jan 16, 2026").assertIsDisplayed()
     }
 
+    @ColumnSanity
+    @Test
+    fun todayBalanceRowsFitWithoutOverlap() {
+        setAppContent()
+        openBalances()
+        composeRule.exactTextNode("Annual leave").assertTextFits("Annual leave", maxLines = 1)
+        composeRule.exactTextNode("90.00 h").assertTextFits("90.00 h", maxLines = 1)
+        composeRule.exactTextNode("Sick leave").assertTextFits("Sick leave", maxLines = 1)
+        composeRule.exactTextNode("20.00 h").assertTextFits("20.00 h", maxLines = 1)
+        assertCellsDoNotOverlap(
+            composeRule.exactTextNode("Annual leave"),
+            composeRule.exactTextNode("90.00 h"),
+            "today balance row",
+        )
+    }
+
     @Test
     fun pickerShowsShortcutsAndConfirmsAProjectedDateWithPeriodDetail() {
         setAppContent()
@@ -68,6 +84,14 @@ class BalanceScreenTest : CalendarUiTestBase() {
             .assertIsDisplayed()
         composeRule.onNodeWithText("6 earned \u00b7 14 used").assertIsDisplayed()
         composeRule.onNodeWithText("4 earned \u00b7 0 used").assertIsDisplayed()
+        // A07: the expanded period detail keeps its header and both closing
+        // totals on single, un-clipped lines.
+        composeRule.exactTextNode("Jan 11\u201324 \u00b7 Pay date Jan 30.")
+            .assertTextFits("Jan 11\u201324 \u00b7 Pay date Jan 30.", maxLines = 2)
+        composeRule.exactTextNode("6 earned \u00b7 14 used")
+            .assertTextFits("6 earned \u00b7 14 used", maxLines = 1)
+        composeRule.exactTextNode("4 earned \u00b7 0 used")
+            .assertTextFits("4 earned \u00b7 0 used", maxLines = 1)
     }
 
     @Test

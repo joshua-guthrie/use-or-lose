@@ -2,6 +2,7 @@ package com.westmouthbay.useorlose.calendar
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -68,6 +69,10 @@ class SetupFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
+        // A20: the review rows keep their full category labels and hours.
+        composeRule.onAllNodesWithText("Annual leave").onFirst()
+            .assertTextFits("Annual leave", maxLines = 1)
+        composeRule.exactTextNode("100.00 h").assertTextFits("100.00 h", maxLines = 1)
         dismissAnrDialogs()
         composeRule.onNodeWithTag("setup_create").performClick()
         // The Calendar opens on the new year with the entered openings; the

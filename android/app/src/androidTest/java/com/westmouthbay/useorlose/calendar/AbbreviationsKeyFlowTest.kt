@@ -129,6 +129,34 @@ class AbbreviationsKeyFlowTest : CalendarUiTestBase() {
         capture("i135-abbreviations-key-end")
     }
 
+    @ColumnSanity
+    @Test
+    fun abbreviationColumnsFitTheirLongestLabels() {
+        setAppContent()
+        waitForBalanceCard()
+        openAbbreviationsKey()
+        waitForKey()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            runCatching {
+                composeRule.onNodeWithTag("abbreviations_key_tile_annual").assertTextEquals("A")
+            }.isSuccess
+        }
+        // The tile codes stay on one line; the card and meaning columns keep
+        // their longest labels intact.
+        composeRule.onNodeWithTag("abbreviations_key_tile_annual")
+            .assertTextFits("A", maxLines = 1)
+        composeRule.onNodeWithTag("abbreviations_key_card_admin")
+            .assertTextFits("Admin", maxLines = 1)
+        composeRule.onNodeWithTag("abbreviations_key_meaning_admin").performScrollTo()
+            .assertTextFits("Administrative leave", maxLines = 2)
+        composeRule.onNodeWithTag("abbreviations_key_meaning_ppl").performScrollTo()
+            .assertTextFits("Paid parental leave", maxLines = 2)
+        composeRule.onNodeWithTag("abbreviations_key_marker_PERIOD_END")
+            .assertTextFits("Pay-period end", maxLines = 1)
+        composeRule.onNodeWithTag("abbreviations_key_short_meaning_+N")
+            .assertTextFits("More entries on this day", maxLines = 2)
+    }
+
     @Test
     fun keyKeepsTheCalendarTabHighlightedAndBackReturnsToTheCalendar() {
         setAppContent()

@@ -67,6 +67,10 @@ class HistoryFlowTest : CalendarUiTestBase() {
         }
         composeRule.onNodeWithText("2.00 h used", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Record ID").assertDoesNotExist()
+        // A08: the transaction-detail rows keep their full label and value
+        // text without ellipsis.
+        composeRule.onNodeWithText("2.00 h used", substring = false, useUnmergedTree = true)
+            .assertTextFits("2.00 h used", maxLines = 1)
 
         // An empty range is explicit.
         composeRule.onNodeWithText("Back to details").assertDoesNotExist()

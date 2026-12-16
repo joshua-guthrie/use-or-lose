@@ -148,6 +148,9 @@ fun ReportTable(
                             labelColumnWidth = resolvedLabelWidth,
                             valueColumnWidth = valueColumnWidth,
                             labelSizedToContent = labelSizedToContent,
+                            // Disambiguates the header cells from selector
+                            // labels that share the same short text (I136).
+                            rowTag = "report_table_header",
                         )
                         HorizontalDivider(
                             modifier = if (horizontalScroll) {

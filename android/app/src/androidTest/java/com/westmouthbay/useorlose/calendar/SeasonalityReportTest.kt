@@ -7,6 +7,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import org.junit.Test
 
 /**
@@ -56,5 +58,43 @@ class SeasonalityReportTest : CalendarUiTestBase() {
         // And back to month still works.
         selectGrouping("Month", "Jan 2026")
         composeRule.onNodeWithText("Jan 2026").performScrollTo().assertIsDisplayed()
+    }
+
+    @ColumnSanity
+    @Test
+    fun seasonalityColumnsFitAllGroupingsWithoutEllipsis() {
+        openSeasonality()
+        // Month: label column plus three weighted value columns. The header
+        // labels come from the shared core ("Thru Today", "Future", "Full
+        // Leave Year").
+        composeRule.rowTextNode("report_table_header", "Month").performScrollTo()
+            .assertTextFits("Month", maxLines = 3)
+        composeRule.rowTextNode("report_table_header", "Thru Today").performScrollTo()
+            .assertTextFits("Thru Today", maxLines = 3)
+        composeRule.rowTextNode("report_table_header", "Full Leave Year").performScrollTo()
+            .assertTextFits("Full Leave Year", maxLines = 3)
+        composeRule.onNodeWithText("Jan 2026").performScrollTo()
+        composeRule.exactTextNode("Jan 2026").assertTextFits("Jan 2026", maxLines = 1)
+        composeRule.assertRowCellsDoNotOverlap("seasonality_row_0", 4)
+
+        selectGrouping("Weekday", "Monday")
+        composeRule.rowTextNode("report_table_header", "Weekday").performScrollTo()
+            .assertTextFits("Weekday", maxLines = 3)
+        composeRule.exactTextNode("Monday").performScrollTo().assertTextFits("Monday", maxLines = 1)
+        composeRule.assertRowCellsDoNotOverlap("seasonality_row_0", 4)
+
+        selectGrouping("Pay period", "Start Date")
+        // The six-column table scrolls horizontally; the first columns fit
+        // before scrolling and the far-right header/body fit after.
+        composeRule.rowTextNode("report_table_header", "Pay Period")
+            .assertTextFits("Pay Period", maxLines = 1)
+        composeRule.rowTextNode("report_table_header", "Start Date")
+            .assertTextFits("Start Date", maxLines = 1)
+        composeRule.onNodeWithTag("seasonality_row_0").performTouchInput {
+            repeat(5) { swipeLeft() }
+        }
+        composeRule.waitForIdle()
+        composeRule.rowTextNode("report_table_header", "Full Leave Year")
+            .assertTextFits("Full Leave Year", maxLines = 1)
     }
 }

@@ -3,6 +3,8 @@ package com.westmouthbay.useorlose.calendar
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -100,6 +102,9 @@ class RestoreFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("restore_changes").fetchSemanticsNodes().isNotEmpty()
         }
+        // A18: the merge-preview rows keep each changed file path intact.
+        composeRule.onAllNodesWithText("leave_years/2026.json").onFirst()
+            .assertTextFits("leave_years/2026.json", maxLines = 1)
         composeRule.onNodeWithTag("restore_apply").performScrollTo().performClick()
 
         val deadline = System.currentTimeMillis() + 20_000L
