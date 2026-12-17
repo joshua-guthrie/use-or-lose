@@ -31,6 +31,11 @@ import kotlinx.coroutines.launch
  * the countdown stops while the license is on screen; the overlay's OK or
  * Back then dismisses the splash flow into the app like any other exit.
  *
+ * Issue #139: [openDisclaimer] mirrors [openLicense] for the "Additional
+ * Terms of Use" overlay. The two overlays are mutually exclusive by
+ * construction — the splash footer that hosts both links is only rendered
+ * when neither flag is set — so the timer gate simply checks both flags.
+ *
  * The constructor parameters are test seams; production uses the no-arg
  * constructor (real time, Main dispatcher).
  */
@@ -51,6 +56,9 @@ class SplashViewModel internal constructor(
 
     private val _licenseVisible = MutableStateFlow(false)
     val licenseVisible: StateFlow<Boolean> = _licenseVisible.asStateFlow()
+
+    private val _disclaimerVisible = MutableStateFlow(false)
+    val disclaimerVisible: StateFlow<Boolean> = _disclaimerVisible.asStateFlow()
 
     private var configured = false
     private var autoDismissEnabled = false
@@ -110,12 +118,28 @@ class SplashViewModel internal constructor(
         _licenseVisible.value = true
     }
 
+    /**
+     * Issue #139: shows the "Additional Terms of Use" overlay in place of
+     * the splash content, mirroring [openLicense]. The splash itself stays
+     * visible and the pending countdown is stopped so the timer can never
+     * fire while the user is reading. A stale tap after the splash is
+     * already gone is ignored.
+     */
+    fun openDisclaimer() {
+        if (!_visible.value) return
+        timerJob?.cancel()
+        timerJob = null
+        resumeStartedAtMillis = null
+        _disclaimerVisible.value = true
+    }
+
     private fun maybeStartTimer() {
         if (!configured || !autoDismissEnabled || !currentlyResumed) return
         if (!_visible.value || timerJob != null) return
-        // Reading the license pauses the countdown; the license overlay's
-        // OK or Back is the only way out of the splash flow from there.
-        if (_licenseVisible.value) return
+        // Reading the license or the disclaimer pauses the countdown; the
+        // overlay's OK or Back is the only way out of the splash flow from
+        // there.
+        if (_licenseVisible.value || _disclaimerVisible.value) return
         if (remainingMillis <= 0L) {
             dismiss()
             return
