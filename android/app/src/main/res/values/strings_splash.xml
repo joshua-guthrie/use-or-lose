@@ -5,4 +5,7 @@
 <resources>
     <!-- The license link shown directly under the splash version line. -->
     <string name="splash_license">MIT License</string>
+    <!-- Issue #139: the "Additional Terms of Use" link, directly under the
+         license link in the same small, muted style. -->
+    <string name="splash_terms">Additional Terms of Use</string>
 </resources>
