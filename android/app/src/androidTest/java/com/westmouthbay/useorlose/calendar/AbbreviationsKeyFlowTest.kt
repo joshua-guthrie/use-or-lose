@@ -84,7 +84,9 @@ class AbbreviationsKeyFlowTest : CalendarUiTestBase() {
         // The Calendar-hidden categories render the em dash in the tile
         // column (issue #61), even though the frozen table carries codes.
         composeRule.onNodeWithTag("abbreviations_key_tile_admin").assertTextEquals("\u2014")
-        composeRule.onNodeWithTag("abbreviations_key_tile_holiday").assertTextEquals("\u2014")
+        // Issue #143: holiday is a Calendar-page category again, so its
+        // tile carries the frozen code instead of the em dash.
+        composeRule.onNodeWithTag("abbreviations_key_tile_holiday").assertTextEquals(labels["holiday"] ?: "H")
         // Marker legend rows carry the same spoken labels the cells announce.
         composeRule.onNodeWithTag("abbreviations_key_marker_HOLIDAY").assertTextEquals("Holiday")
         composeRule.onNodeWithTag("abbreviations_key_marker_PAYDAY").assertTextEquals("Payday")

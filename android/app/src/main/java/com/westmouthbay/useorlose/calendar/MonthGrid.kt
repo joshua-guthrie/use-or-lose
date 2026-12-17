@@ -213,12 +213,13 @@ private fun MonthGrid(
 }
 
 /**
- * The leave entries the Calendar page shows (issue #61). Holiday and
- * admin leave stay off the calendar page — its tiles, the full list and
- * the balance card — but remain fully visible on the day route, the
- * Balances screen, history and reports. The tiles, the list and the
- * card all go through this filter so a day that only carries holiday or
- * admin leave reads as an empty day on this page.
+ * The leave entries the Calendar page shows (issue #61, corrected by
+ * issue #143). Admin leave stays off the calendar page — its tiles, the
+ * full list and the balance card — but remains fully visible on the day
+ * route, the Balances screen, history and reports. Holiday leave IS shown
+ * on the tiles and list like any other entry. The tiles and the list go
+ * through this filter so a day that only carries admin leave reads as an
+ * empty day on this page.
  */
 private fun calendarEntries(day: MonthDay): List<DayEntry> =
     day.entries.filter { entry -> !BalancePresentation.isHiddenOnCalendarPage(entry.category) }
@@ -578,9 +579,9 @@ private fun DayList(
 
             val bodyParts = buildList {
                 // Each row spells out its schedule events and day activity,
-                // as the CALENDAR-DAY-LIST board requires. Issue #61: the
-                // activity lines are the same filtered entries the tiles
-                // show, so holiday and admin leave stay off this list too.
+                // as the CALENDAR-DAY-LIST board requires. The activity
+                // lines are the same filtered entries the tiles show
+                // (issue #61; holiday stays visible per issue #143).
                 markers.forEach { add(it.spoken) }
                 calendarEntries(day).forEach { entry ->
                     val direction = entry.direction ?: ""
