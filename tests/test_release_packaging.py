@@ -366,6 +366,12 @@ def test_nsis_upgrade_classification_commits_ownership_last(nsis_script):
     assert 'WriteUninstaller "$0\\Uninstall.exe"' in nsis_script
     assert 'SetOutPath "$INSTDIR"' not in nsis_script
     assert "SetOverwrite" not in nsis_script and "CopyFiles" not in nsis_script
+    # The Desktop preflight reads the optional shortcut section by its index
+    # (1); this test guards that section order so the index stays valid.
+    assert nsis_script.index('Section "Use or Lose application files" SEC_CORE') < nsis_script.index(
+        'Section /o "Desktop shortcut" SEC_DESKTOP'
+    )
+    assert nsis_script.index("SectionGetFlags 1 $R7") < nsis_script.index("Call PreparePayloadStage")
 
 
 def test_nsis_recovery_identity_helpers_are_shared_by_uninstaller(nsis_script):
