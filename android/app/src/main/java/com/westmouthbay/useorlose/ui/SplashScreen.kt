@@ -84,6 +84,14 @@ import kotlinx.coroutines.awaitCancellation
  * happens, and the auto-dismiss countdown stops while the license is on
  * screen. The overlay's OK or Back dismisses the splash flow into the app
  * like the splash's own OK/Back.
+ *
+ * Issue #139 adds the "Additional Terms of Use" link directly under the
+ * license link in the license link's own style. Tapping it swaps the splash
+ * content for the Disclaimer screen overlay with the same behavior: the
+ * splash stays visible underneath, the countdown stops while reading, and
+ * OK, the top-bar arrow or system Back dismisses the splash flow into the
+ * app. The footer that hosts both links is only rendered when neither
+ * overlay is open, so the two overlays are mutually exclusive.
  */
 
 internal const val SPLASH_WEBSITE_URL = "https://useorlose.app/"
@@ -109,6 +117,7 @@ fun SplashScreen(
         }.getOrNull().orEmpty()
     }
     val licenseVisible by viewModel.licenseVisible.collectAsState()
+    val disclaimerVisible by viewModel.disclaimerVisible.collectAsState()
 
     // The design doc's dismissal rules: OK or Back dismisses; otherwise the
     // splash counts three seconds of foreground display and dismisses
@@ -160,6 +169,14 @@ fun SplashScreen(
             // OK, the top-bar arrow or system Back dismiss the whole splash
             // flow into the app.
             LicenseScreen(
+                onBack = viewModel::dismiss,
+                onOk = viewModel::dismiss,
+            )
+        } else if (disclaimerVisible) {
+            // Issue #139: the disclaimer overlay mirrors the license
+            // overlay: the splash stays visible underneath and OK, the
+            // top-bar arrow or system Back dismiss the whole flow.
+            DisclaimerScreen(
                 onBack = viewModel::dismiss,
                 onOk = viewModel::dismiss,
             )
@@ -263,6 +280,22 @@ fun SplashScreen(
                             .heightIn(min = 48.dp)
                             .clickable(onClick = { viewModel.openLicense() })
                             .testTag("splash_license_link"),
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    // Issue #139: the "Additional Terms of Use" link sits
+                    // directly under the license link in the license link's
+                    // own small, muted, underlined style with the same
+                    // minimum touch target.
+                    Text(
+                        text = stringResource(R.string.splash_terms),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textDecoration = TextDecoration.Underline,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(onClick = { viewModel.openDisclaimer() })
+                            .testTag("splash_terms_link"),
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                     Text(

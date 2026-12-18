@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.test.platform.app.InstrumentationRegistry
 import com.westmouthbay.useorlose.storage.StorePaths
+import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -237,5 +238,25 @@ class ReportChartZoomTest : CalendarUiTestBase() {
         waitForZoomViewerGone()
         composeRule.onNodeWithTag("pay_period_png").assertIsDisplayed()
         assertEquals(before, ledgerHash())
+    }
+
+    /**
+     * Issue #142: rotating while the viewer is open recreates the activity;
+     * the saved "open" state returns but the in-memory hi-res render does
+     * not. The re-request condition is pinned in ReportChartZoomRequestTest
+     * (JVM); this device case pins the viewer's fallback - while the render
+     * is on its way the viewer shows its spinner, never a blank screen.
+     */
+    @Test
+    fun viewerNeverRendersBlankWhileWaitingForBytes() {
+        composeRule.setContent {
+            UseOrLoseTheme {
+                ChartZoomViewer(bytes = null, loading = false, failed = false, onDismiss = {})
+            }
+        }
+        composeRule.onNodeWithTag("report_chart_zoom_loading").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithTag("report_chart_zoom_image").fetchSemanticsNodes().isEmpty(),
+        )
     }
 }

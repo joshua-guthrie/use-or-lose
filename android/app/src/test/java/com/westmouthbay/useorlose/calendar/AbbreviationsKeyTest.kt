@@ -39,8 +39,10 @@ class AbbreviationsKeyTest {
         val rows = AbbreviationsKey.entryRows(pool, tileCodes, short, full)
         val admin = rows.single { it.category == "admin" }
         val holiday = rows.single { it.category == "holiday" }
+        // Issue #143: holiday is a Calendar-page category again, so its
+        // tile code survives; only admin renders the em dash.
         assertNull(admin.tileCode)
-        assertNull(holiday.tileCode)
+        assertEquals("H", holiday.tileCode)
     }
 
     @Test

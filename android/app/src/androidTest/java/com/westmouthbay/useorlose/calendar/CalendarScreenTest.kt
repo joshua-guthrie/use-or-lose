@@ -25,8 +25,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.PublishResult
+import com.westmouthbay.useorlose.storage.StoreCandidate
+import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StorePaths
 import com.westmouthbay.useorlose.ui.UseOrLoseApp
 import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,6 +57,37 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("20.00 h").assertIsDisplayed()
     }
 
+    /** A05: the four-slot balance card keeps equal cell widths and full text. */
+    @ColumnSanity
+    @Test
+    fun balanceCardSlotsFitWithoutOverlapAtEqualWidths() {
+        setAppContent()
+        waitForBalanceCard()
+        val labels = listOf("Annual", "Sick", "Credit", "Comp")
+        for (label in labels) {
+            composeRule.exactTextNode(label).assertTextFits(label, maxLines = 1)
+        }
+        composeRule.exactTextNode("90.00 h").assertTextFits("90.00 h", maxLines = 1)
+        composeRule.exactTextNode("20.00 h").assertTextFits("20.00 h", maxLines = 1)
+        // Equal cell widths: the four slot labels start at equal left deltas
+        // (1 px rounding tolerance).
+        val lefts = labels.map { composeRule.exactTextNode(it).fetchSemanticsNode().boundsInRoot.left }
+        val deltas = lefts.zipWithNext { first, second -> second - first }
+        assertTrue("slot left deltas drifted: $deltas", deltas.all { kotlin.math.abs(it - deltas.first()) <= 1f })
+        // No two adjacent slots overlap: each slot's value ends before the
+        // next slot's label starts.
+        assertCellsDoNotOverlap(
+            composeRule.exactTextNode("90.00 h"),
+            composeRule.exactTextNode("Sick"),
+            "balance card slots",
+        )
+        assertCellsDoNotOverlap(
+            composeRule.exactTextNode("20.00 h"),
+            composeRule.exactTextNode("Credit"),
+            "balance card slots",
+        )
+    }
+
     @Test
     fun topBarShowsCalendarTitleWithoutDuplicateHeading() {
         // Issue #72: the top bar reads "Calendar" (the screen-title pattern
@@ -70,6 +108,45 @@ class CalendarScreenTest : CalendarUiTestBase() {
         assertEquals(
             2,
             composeRule.onAllNodesWithText("Calendar").fetchSemanticsNodes().size,
+        )
+    }
+
+    @Test
+    fun holidayEntryAppearsOnTheCalendarGrid() {
+        // Issue #143: seed one holiday entry on January 21 (an otherwise
+        // empty day) before the app content loads, so the cached month view
+        // carries it.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        runBlocking {
+            val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+            val ledger = JSONObject(snapshot.files.getValue("leave_years/2026.json"))
+            ledger.getJSONArray("transactions").put(
+                JSONObject()
+                    .put("id", "20260121-holiday-seed").put("date", "2026-01-21").put("category", "holiday")
+                    .put("direction", "used").put("hours", 8.0).put("description", "")
+                    .put("status", "approved").put("source", "manual").put("void", false),
+            )
+            val candidate = StoreCandidate(snapshot.files)
+                .put("leave_years/2026.json", ledger.toString())
+            val published = coordinator.publish(candidate, snapshot.generationId, "holiday-grid-seed")
+            assertTrue("seeding the holiday entry failed: $published", published is PublishResult.Published)
+        }
+        setAppContent()
+        waitForBalanceCard()
+        // The tile's merged semantics carry the core display line
+        // (formatDayTileLine renders "H −8.0" with the typographic minus)
+        // and the spoken text; read them from the cell so a partially
+        // clipped grid row cannot produce a false "not displayed".
+        runCatching { composeRule.onNodeWithTag("calendar_day_2026-01-21").performScrollTo() }
+        val cell = composeRule.onNodeWithTag("calendar_day_2026-01-21").fetchSemanticsNode()
+        val texts = cell.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+        assertTrue("the holiday tile line is missing, got $texts", texts.contains("H \u22128.0"))
+        val description = cell.config.getOrNull(SemanticsProperties.ContentDescription)
+            ?.joinToString() ?: ""
+        assertTrue(
+            "the holiday entry is not spoken, got '$description'",
+            description.contains("8.00 hours holiday used"),
         )
     }
 
@@ -255,24 +332,21 @@ class CalendarScreenTest : CalendarUiTestBase() {
     }
 
     @Test
-    fun holidayAndAdminLeaveStayOffTheCalendarPage() {
-        // Issue #61: the Calendar page is a use-or-lose summary, so holiday
-        // and admin leave are tracked in the ledger but never shown here.
-        // Seed one of each on two otherwise-empty fixture days.
+    fun holidayShowsOnTheCalendarGridWhileAdminStaysHidden() {
+        // Issue #143: holiday leave appears on the Calendar page grid like
+        // any other entry; admin leave stays hidden (issue #61). Seed one
+        // of each on two otherwise-empty fixture days.
         seedExtraTransaction("2026-01-09", "20260109-090", "holiday", "used", 8.0)
         seedExtraTransaction("2026-01-10", "20260110-090", "admin", "used", 2.0)
         setAppContent()
         waitForBalanceCard()
         // The grid renders (the fixture annual line proves it)...
         assertTileLineDisplayed("A \u22128.0")
-        // Evidence for the issue #61 visual review: the calendar page with
-        // the two seeded categories, before the absence checks below.
-        capture("issue61-01-calendar-grid")
-        // ...but shows no holiday or admin tile lines.
-        assertTrue(
-            composeRule.onAllNodesWithText("H \u22128.0", useUnmergedTree = true)
-                .fetchSemanticsNodes().isEmpty(),
-        )
+        // Evidence for the issue #143 visual review: the calendar page with
+        // the two seeded categories.
+        capture("issue143-01-calendar-grid")
+        // ...the holiday line shows, the admin line does not.
+        assertTileLineDisplayed("H \u22128.0")
         assertTrue(
             composeRule.onAllNodesWithText("Admin \u22122.0", useUnmergedTree = true)
                 .fetchSemanticsNodes().isEmpty(),
@@ -282,22 +356,23 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("Annual").assertIsDisplayed()
         composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
         // The day route still shows every entry, holiday and admin included:
-        // nothing is deleted, the page just does not summarize it.
+        // nothing is deleted, the page just does not summarize admin.
         composeRule.onNodeWithTag("calendar_day_2026-01-09").performClick()
         composeRule.onNodeWithText("Edit day").assertIsDisplayed()
         composeRule.onNodeWithText("Holiday").assertIsDisplayed()
         composeRule.onNodeWithText("8.00 h used").assertIsDisplayed()
-        capture("issue61-02-day-route-holiday")
+        capture("issue143-02-day-route-holiday")
         composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
         composeRule.onNodeWithTag("calendar_day_2026-01-10").performClick()
         composeRule.onNodeWithText("Administrative leave").assertIsDisplayed()
         composeRule.onNodeWithText("2.00 h used").assertIsDisplayed()
-        capture("issue61-03-day-route-admin")
+        capture("issue143-03-day-route-admin")
         composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
-        // The full list reads both days as empty. The RAM-constrained
-        // emulator intermittently overlays ANR dialogs that swallow taps:
-        // dismiss one first, then toggle. The list rows compose lazily, so
-        // wait on the first row (January 1) and scroll to the seeded days.
+        // The full list shows the holiday day's entry and still reads the
+        // admin day as empty. The RAM-constrained emulator intermittently
+        // overlays ANR dialogs that swallow taps: dismiss one first, then
+        // toggle. The list rows compose lazily, so wait on the first row
+        // (January 1) and scroll to the seeded days.
         dismissAnrDialogs()
         composeRule.onNodeWithTag("calendar_full_list_toggle").performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
@@ -306,26 +381,37 @@ class CalendarScreenTest : CalendarUiTestBase() {
         composeRule
             .onNodeWithTag("calendar_day_list")
             .performScrollToNode(hasTestTag("calendar_day_2026-01-09"))
-        capture("issue61-04-full-list")
-        assertDayListRowShowsNoHolidayOrAdmin("calendar_day_2026-01-09")
+        capture("issue143-04-full-list")
+        assertDayListRowMentionsHoliday("calendar_day_2026-01-09")
         composeRule
             .onNodeWithTag("calendar_day_list")
             .performScrollToNode(hasTestTag("calendar_day_2026-01-10"))
-        assertDayListRowShowsNoHolidayOrAdmin("calendar_day_2026-01-10")
+        assertDayListRowShowsNoAdmin("calendar_day_2026-01-10")
+    }
+
+    /**
+     * The merged day-list row for [tag] names the seeded holiday entry
+     * (issue #143).
+     */
+    private fun assertDayListRowMentionsHoliday(tag: String) {
+        val node = composeRule.onNodeWithTag(tag).fetchSemanticsNode()
+        val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty()
+            .map { it.text }
+        assertTrue("$tag should mention the holiday entry, got $texts", texts.any { it.contains("Holiday") })
     }
 
     /**
      * The merged day-list row for [tag] carries its body text ("No
-     * entries") and must not mention the hidden categories (issue #61).
+     * entries") and must not mention admin (issue #61).
      */
-    private fun assertDayListRowShowsNoHolidayOrAdmin(tag: String) {
+    private fun assertDayListRowShowsNoAdmin(tag: String) {
         val node = composeRule.onNodeWithTag(tag).fetchSemanticsNode()
         val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty()
             .map { it.text }
         assertTrue("$tag should read as an empty day, got $texts", texts.contains("No entries"))
         assertTrue(
-            "$tag must not mention the hidden categories, got $texts",
-            texts.none { it.contains("Holiday") || it.contains("Admin") },
+            "$tag must not mention admin, got $texts",
+            texts.none { it.contains("Admin") },
         )
     }
 

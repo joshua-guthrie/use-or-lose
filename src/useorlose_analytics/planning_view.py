@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from PySide6.QtCore import QDate, QEvent, QObject, QRunnable, Qt, QThreadPool, QTimer, Signal, Slot
-from PySide6.QtGui import QBrush, QColor, QFont, QPixmap
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSplitter,
+    QStyle,
+    QStyleOptionComboBox,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -761,6 +763,48 @@ class PlannerWidget(QWidget):
             self._updating = False
         for index in range(self.scenario_table.rowCount()):
             self._apply_row_style(index)
+        self._fit_scenario_columns()
+
+    def _fit_scenario_columns(self):
+        """Widen scenario sections to fit their headers, cells, and combo widgets.
+
+        The initial widths are a starting balance, not a guarantee: a long
+        category label inside a replacement combo, or a header at a larger
+        font, must never be clipped. Section 6 (Note) is the stretch column
+        and is left alone; the other six only ever grow from their starting
+        widths.
+        """
+        table = self.scenario_table
+        style = table.style()
+        header_margin = 2 * style.pixelMetric(QStyle.PM_HeaderMargin, None, table.horizontalHeader())
+        frame_margin = 2 * (style.pixelMetric(QStyle.PM_FocusFrameHMargin, None, table) + 1)
+        for column in range(table.columnCount() - 1):
+            need = 0
+            header_item = table.horizontalHeaderItem(column)
+            if header_item is not None and header_item.text():
+                header_font = header_item.data(Qt.FontRole)
+                font = header_font if isinstance(header_font, QFont) else table.horizontalHeader().font()
+                need = QFontMetrics(font).horizontalAdvance(header_item.text()) + header_margin
+            for row in range(table.rowCount()):
+                widget = table.cellWidget(row, column)
+                if widget is not None:
+                    if isinstance(widget, QComboBox):
+                        option = QStyleOptionComboBox()
+                        option.initFrom(widget)
+                        widget_need = style.sizeFromContents(
+                            QStyle.CT_ComboBox, option, widget.sizeHint(), widget
+                        ).width()
+                    else:
+                        widget_need = max(widget.sizeHint().width(), widget.minimumSizeHint().width())
+                    need = max(need, widget_need)
+                    continue
+                item = table.item(row, column)
+                if item is not None and item.text():
+                    item_font = item.data(Qt.FontRole)
+                    font = item_font if isinstance(item_font, QFont) else table.font()
+                    need = max(need, QFontMetrics(font).horizontalAdvance(item.text()) + frame_margin)
+            if need > table.columnWidth(column):
+                table.setColumnWidth(column, need)
 
     def _render_row(self, row):
         index = self.scenario_table.rowCount()

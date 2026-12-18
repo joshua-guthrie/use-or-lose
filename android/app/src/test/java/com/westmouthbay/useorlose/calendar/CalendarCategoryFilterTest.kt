@@ -6,16 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Issue #61: the Calendar page hides holiday and admin leave. The page is
- * a use-or-lose summary; the two categories are still tracked everywhere
- * else (the day route, the Balances screen, history and reports), so the
- * filter applies to the calendar page only.
+ * Issue #61/#143: the Calendar page grid hides admin leave; holiday leave
+ * shows like any other entry (issue #143). Both categories are still
+ * tracked everywhere (the day route, the Balances screen, history and
+ * reports), so the filter applies to the calendar page grid only.
  */
 class CalendarCategoryFilterTest {
 
     @Test
-    fun holidayAndAdminStayOffTheCalendarPage() {
-        assertTrue(BalancePresentation.isHiddenOnCalendarPage("holiday"))
+    fun adminStaysOffTheCalendarPageAndHolidayShows() {
+        assertFalse(BalancePresentation.isHiddenOnCalendarPage("holiday"))
         assertTrue(BalancePresentation.isHiddenOnCalendarPage("admin"))
     }
 
@@ -36,9 +36,9 @@ class CalendarCategoryFilterTest {
     }
 
     @Test
-    fun theHiddenSetHoldsExactlyTheTwoCategories() {
+    fun theHiddenSetHoldsExactlyAdmin() {
         assertEquals(
-            setOf("holiday", "admin"),
+            setOf("admin"),
             BalancePresentation.CALENDAR_HIDDEN_CATEGORIES,
         )
     }

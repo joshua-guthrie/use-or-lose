@@ -1,6 +1,8 @@
 package com.westmouthbay.useorlose.calendar
 
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -56,6 +58,11 @@ class RepairFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("repair_apply").fetchSemanticsNodes().isNotEmpty()
         }
+        // A17: the preview rows keep each file path and its action intact.
+        composeRule.exactTextNode("leave_years/2026.json")
+            .assertTextFits("leave_years/2026.json", maxLines = 1)
+        composeRule.onAllNodesWithText("will normalize").onFirst()
+            .assertTextFits("will normalize", maxLines = 1)
         composeRule.onNodeWithTag("repair_apply").performClick()
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("repair_done").fetchSemanticsNodes().isNotEmpty()

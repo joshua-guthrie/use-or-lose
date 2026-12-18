@@ -171,4 +171,31 @@ class ReportTableAutoFitTest : CalendarUiTestBase() {
             lastTop > firstTop + 30f,
         )
     }
+
+    @ColumnSanity
+    @Test
+    fun balanceRowsLayOutWithoutEllipsisAtDefaultScale() {
+        setAppContentAtFontScale(1f)
+        openBalanceReport()
+        composeRule.onNodeWithText(firstPeriodEnd, substring = false, useUnmergedTree = true)
+            .assertTextFits(firstPeriodEnd, maxLines = 1, minFontSp = 10f)
+        composeRule.onNodeWithText(firstBalance, substring = false, useUnmergedTree = true)
+            .assertTextFits(firstBalance, maxLines = 1)
+        assertCellsDoNotOverlap(
+            composeRule.onNodeWithText(firstPeriodEnd, substring = false, useUnmergedTree = true),
+            composeRule.onNodeWithText(firstBalance, substring = false, useUnmergedTree = true),
+            "balance row",
+        )
+    }
+
+    @ColumnSanity
+    @Test
+    fun balanceRowsLayOutWithoutEllipsisAtLargeTextScale() {
+        setAppContentAtFontScale(2f)
+        openBalanceReport()
+        composeRule.onNodeWithText(firstPeriodEnd, substring = false, useUnmergedTree = true)
+            .assertTextFits(firstPeriodEnd, maxLines = 1, minFontSp = 10f)
+        composeRule.onNodeWithText(firstBalance, substring = false, useUnmergedTree = true)
+            .assertTextFits(firstBalance, maxLines = 1)
+    }
 }

@@ -84,7 +84,9 @@ class AbbreviationsKeyFlowTest : CalendarUiTestBase() {
         // The Calendar-hidden categories render the em dash in the tile
         // column (issue #61), even though the frozen table carries codes.
         composeRule.onNodeWithTag("abbreviations_key_tile_admin").assertTextEquals("\u2014")
-        composeRule.onNodeWithTag("abbreviations_key_tile_holiday").assertTextEquals("\u2014")
+        // Issue #143: holiday is a Calendar-page category again, so its
+        // tile carries the frozen code instead of the em dash.
+        composeRule.onNodeWithTag("abbreviations_key_tile_holiday").assertTextEquals(labels["holiday"] ?: "H")
         // Marker legend rows carry the same spoken labels the cells announce.
         composeRule.onNodeWithTag("abbreviations_key_marker_HOLIDAY").assertTextEquals("Holiday")
         composeRule.onNodeWithTag("abbreviations_key_marker_PAYDAY").assertTextEquals("Payday")
@@ -127,6 +129,34 @@ class AbbreviationsKeyFlowTest : CalendarUiTestBase() {
             lastRow.bottom <= barTop + 1f,
         )
         capture("i135-abbreviations-key-end")
+    }
+
+    @ColumnSanity
+    @Test
+    fun abbreviationColumnsFitTheirLongestLabels() {
+        setAppContent()
+        waitForBalanceCard()
+        openAbbreviationsKey()
+        waitForKey()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            runCatching {
+                composeRule.onNodeWithTag("abbreviations_key_tile_annual").assertTextEquals("A")
+            }.isSuccess
+        }
+        // The tile codes stay on one line; the card and meaning columns keep
+        // their longest labels intact.
+        composeRule.onNodeWithTag("abbreviations_key_tile_annual")
+            .assertTextFits("A", maxLines = 1)
+        composeRule.onNodeWithTag("abbreviations_key_card_admin")
+            .assertTextFits("Admin", maxLines = 1)
+        composeRule.onNodeWithTag("abbreviations_key_meaning_admin").performScrollTo()
+            .assertTextFits("Administrative leave", maxLines = 2)
+        composeRule.onNodeWithTag("abbreviations_key_meaning_ppl").performScrollTo()
+            .assertTextFits("Paid parental leave", maxLines = 2)
+        composeRule.onNodeWithTag("abbreviations_key_marker_PERIOD_END")
+            .assertTextFits("Pay-period end", maxLines = 1)
+        composeRule.onNodeWithTag("abbreviations_key_short_meaning_+N")
+            .assertTextFits("More entries on this day", maxLines = 2)
     }
 
     @Test

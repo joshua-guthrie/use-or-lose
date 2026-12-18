@@ -8,7 +8,7 @@ Use or Lose is an offline, open-source leave ledger for U.S. federal employees. 
   <img src="assets/useorlose-logo.png" alt="Use or Lose wordmark beside a calendar and two flip-flops" width="640">
 </p>
 
-**Official project website:** [westmouthbay.com/UseOrLose-application](https://www.westmouthbay.com/UseOrLose-application/)
+**Official project website:** [useorloseapp.com](https://www.useorloseapp.com/)
 
 ---
 

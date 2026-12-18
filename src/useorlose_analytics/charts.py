@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QPainter, QPen, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -122,9 +122,61 @@ def pixmap_from_png(data: bytes) -> QPixmap:
     return pixmap
 
 
+def _preferred_width(key: str, columns: list[tuple[str, str]], column_index: int) -> int:
+    if key == "month":
+        return 180
+    if columns and columns[0][0] == "month" and column_index in {1, 2}:
+        return 180
+    if key in NUMERIC_KEYS:
+        return 125
+    if key in {"metric", "description", "message", "basis"}:
+        return 280
+    if key in {"date", "start_date", "end_date", "earned_date", "expiration", "period_or_date"}:
+        return 145
+    if key in {"category", "direction", "status", "timing", "source"}:
+        return 145
+    return 115
+
+
+class _AnalyticsTable(QTableWidget):
+    """Data table that re-fits column widths when its realized font changes.
+
+    table_widget sizes columns at construction time, but the owning window can
+    apply a larger font later and this widget inherits it. Re-measuring at
+    first show and on every font change keeps each column wide enough for the
+    text it actually renders, without shrinking columns below their role-based
+    preferred widths.
+    """
+
+    def __init__(self, rows: list[dict[str, Any]], columns: list[tuple[str, str]]) -> None:
+        super().__init__(len(rows), len(columns))
+        self._fit_columns = columns
+        self._shown_once = False
+
+    def _refit(self) -> None:
+        self.resizeColumnsToContents()
+        font_metrics = QFontMetrics(self.horizontalHeader().font())
+        for column_index, (key, label) in enumerate(self._fit_columns):
+            current = self.columnWidth(column_index)
+            preferred = _preferred_width(key, self._fit_columns, column_index)
+            header_width = font_metrics.horizontalAdvance(label) + 64
+            self.setColumnWidth(column_index, max(current, preferred, header_width))
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._shown_once:
+            self._shown_once = True
+            self._refit()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.FontChange:
+            self._refit()
+
+
 def table_widget(rows: list[dict[str, Any]], columns: list[tuple[str, str]]) -> QTableWidget:
     """Build a read-only, sortable table from row dictionaries and column keys."""
-    table = QTableWidget(len(rows), len(columns))
+    table = _AnalyticsTable(rows, columns)
     table.setMinimumHeight(1)
     table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
     table.setHorizontalHeaderLabels([label for _key, label in columns])
@@ -157,25 +209,7 @@ def table_widget(rows: list[dict[str, Any]], columns: list[tuple[str, str]]) -> 
             table.setItem(row_index, column_index, item)
     table.resizeColumnsToContents()
     table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
-    font_metrics = QFontMetrics(table.horizontalHeader().font())
-    for column_index, (key, label) in enumerate(columns):
-        current = table.columnWidth(column_index)
-        if key == "month":
-            preferred = 180
-        elif columns and columns[0][0] == "month" and column_index in {1, 2}:
-            preferred = 180
-        elif key in NUMERIC_KEYS:
-            preferred = 125
-        elif key in {"metric", "description", "message", "basis"}:
-            preferred = 280
-        elif key in {"date", "start_date", "end_date", "earned_date", "expiration", "period_or_date"}:
-            preferred = 145
-        elif key in {"category", "direction", "status", "timing", "source"}:
-            preferred = 145
-        else:
-            preferred = 115
-        header_width = font_metrics.horizontalAdvance(label) + 64
-        table.setColumnWidth(column_index, max(current, preferred, header_width))
+    table._refit()
     table.horizontalHeader().sectionClicked.connect(lambda section, current=table: _enable_sorting(current, section))
     table.setAlternatingRowColors(True)
     return table

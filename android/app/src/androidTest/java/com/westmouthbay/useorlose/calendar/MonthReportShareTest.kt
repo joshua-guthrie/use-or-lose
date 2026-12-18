@@ -77,6 +77,18 @@ class MonthReportShareTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("month_report_today").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("90.00 h").assertIsDisplayed()
         composeRule.onNodeWithText("20.00 h").assertIsDisplayed()
+        // A13/A14: the period range, payday, and today-total rows keep their
+        // full text without ellipsis or overlap.
+        composeRule.exactTextNode("Jan 11 \u2192 Jan 24")
+            .assertTextFits("Jan 11 \u2192 Jan 24", maxLines = 1)
+        composeRule.exactTextNode("Payday Jan 30").assertTextFits("Payday Jan 30", maxLines = 1)
+        assertCellsDoNotOverlap(
+            composeRule.exactTextNode("Jan 11 \u2192 Jan 24"),
+            composeRule.exactTextNode("Payday Jan 30"),
+            "month report period row",
+        )
+        composeRule.exactTextNode("90.00 h").assertTextFits("90.00 h", maxLines = 1)
+        composeRule.exactTextNode("20.00 h").assertTextFits("20.00 h", maxLines = 1)
     }
 
     @Test
