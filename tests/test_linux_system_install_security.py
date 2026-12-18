@@ -34,6 +34,8 @@ def test_privileged_bootstrap_removes_ordinary_user_write_access():
             command = [
                 str(BOOTSTRAP),
                 "--unattended",
+                "--version",
+                "1.2.1.1",
                 "--asset-base-url",
                 assets.as_uri(),
                 "--install-root",

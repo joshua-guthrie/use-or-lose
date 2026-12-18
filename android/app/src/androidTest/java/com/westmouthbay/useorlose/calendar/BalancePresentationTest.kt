@@ -113,16 +113,17 @@ class BalancePresentationTest {
     }
 
     @Test
-    fun calendarPageHidesOnlyHolidayAndAdminCategories() {
-        // Issue #61: the Calendar page never shows holiday or admin leave.
-        // The filter names exactly those two categories so the day route,
-        // the Balances screen, history and reports keep them all.
-        assertTrue(BalancePresentation.isHiddenOnCalendarPage("holiday"))
+    fun calendarPageHidesOnlyAdminCategory() {
+        // Issue #143: holiday shows on the Calendar page grid like any
+        // other entry; only admin stays hidden (issue #61). The filter
+        // names exactly admin so the day route, the Balances screen,
+        // history and reports keep every category.
+        assertFalse(BalancePresentation.isHiddenOnCalendarPage("holiday"))
         assertTrue(BalancePresentation.isHiddenOnCalendarPage("admin"))
         assertFalse(BalancePresentation.isHiddenOnCalendarPage("annual"))
         assertFalse(BalancePresentation.isHiddenOnCalendarPage("sick"))
         assertFalse(BalancePresentation.isHiddenOnCalendarPage("overtime"))
-        assertEquals(setOf("holiday", "admin"), BalancePresentation.CALENDAR_HIDDEN_CATEGORIES)
+        assertEquals(setOf("admin"), BalancePresentation.CALENDAR_HIDDEN_CATEGORIES)
     }
 
     @Test
