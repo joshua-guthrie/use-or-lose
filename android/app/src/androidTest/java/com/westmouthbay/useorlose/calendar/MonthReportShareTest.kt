@@ -14,19 +14,19 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -137,11 +137,12 @@ class MonthReportShareTest : CalendarUiTestBase() {
     }
 
     /**
-     * Brings a below-fold target into view with real upward swipes on the
-     * screen root. A single `performScrollTo` can land short on a short
-     * viewport (the node is unplaced until the viewport reaches it, so its
-     * zero bounds compute a partial jump); swiping walks the viewport down
-     * until the target is displayed and placed.
+     * Brings a below-fold target into view by scrolling the screen's
+     * vertical scroller through its semantics `ScrollBy` action. A single
+     * `performScrollTo` can land short on a short viewport (the node is
+     * unplaced until the viewport reaches it, so its zero bounds compute a
+     * partial jump), and swipe gestures can be eaten by the system gesture
+     * navigation; the semantics action scrolls the scroller directly.
      */
     private fun scrollUntilDisplayed(tag: String) {
         val deadline = System.currentTimeMillis() + 20_000
@@ -155,7 +156,10 @@ class MonthReportShareTest : CalendarUiTestBase() {
                 return
             }
             runCatching {
-                composeRule.onRoot().performTouchInput { swipeUp() }
+                composeRule.onNode(hasScrollAction())
+                    .performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
+                        scrollBy(0f, 600f)
+                    }
             }
             composeRule.waitForIdle()
         }
