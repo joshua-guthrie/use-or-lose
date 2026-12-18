@@ -17,6 +17,18 @@ def _escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
+def _encode_text(text: str) -> bytes:
+    """The content stream's literal text bytes.
+
+    The base fonts are declared with /WinAnsiEncoding, so text is written
+    in cp1252 (WinAnsi): a curly apostrophe (U+2019) becomes the single
+    0x92 byte instead of its three UTF-8 bytes, which PDF viewers would
+    otherwise decode as mojibake. Characters outside WinAnsi degrade to a
+    literal '?' deterministically.
+    """
+    return _escape(text).encode("cp1252", errors="replace")
+
+
 def _num(value: float) -> str:
     if abs(value - round(value)) < 1e-9:
         return str(int(round(value)))
@@ -49,7 +61,12 @@ class PdfCanvas:
             x = x - width
         elif anchor in ("ct", "mm"):
             x = x - width / 2
-        self._ops.append(f"BT /{font} {_num(size)} Tf {_num(x)} {_num(baseline)} Td ({_escape(text)}) Tj ET\n".encode())
+        self._ops.append(
+            f"{r / 255:.3f} {g / 255:.3f} {b / 255:.3f} rg\n".encode()
+            + f"BT /{font} {_num(size)} Tf {_num(x)} {_num(baseline)} Td (".encode()
+            + _encode_text(text)
+            + b") Tj ET\n"
+        )
 
     def line(self, x0: float, y0: float, x1: float, y1: float, *, width: float = 1, color: tuple = None) -> None:
         from .profiles import MONTH_GRID
@@ -85,9 +102,9 @@ def write_pdf(page_width: float, page_height: float, content: bytes, *, producer
         f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {_num(page_width)} {_num(page_height)}] "
         f"/Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> >> /Contents 7 0 R >>"
     ).encode()
-    font1 = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
-    font2 = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"
-    font3 = b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>"
+    font1 = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    font2 = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+    font3 = b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>"
     stream = f"<< /Length {len(content)} >>\nstream\n".encode() + content + b"\nendstream"
     info = f"<< /Producer ({_escape(producer)}) /CreationDate ({_escape(creation_date)}) >>".encode()
 
