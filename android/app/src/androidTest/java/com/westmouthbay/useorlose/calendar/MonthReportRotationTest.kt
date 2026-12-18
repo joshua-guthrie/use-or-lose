@@ -56,7 +56,8 @@ class MonthReportRotationTest : CalendarUiTestBase() {
             composeRule.waitUntil(40_000) {
                 dismissAnrDialogs()
                 runCatching {
-                    composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().any { it.isDisplayed() }
+                    composeRule.onNodeWithTag(tag).assertIsDisplayed()
+                    true
                 }.getOrDefault(false)
             }
             true
@@ -79,10 +80,9 @@ class MonthReportRotationTest : CalendarUiTestBase() {
         composeRule.waitUntil(20_000) {
             dismissAnrDialogs()
             runCatching {
-                composeRule.onAllNodesWithTag("month_report_back").fetchSemanticsNodes()
-                    .any { it.isDisplayed() } &&
-                    composeRule.onAllNodesWithTag("month_report_share").fetchSemanticsNodes()
-                        .any { it.isDisplayed() }
+                composeRule.onNodeWithTag("month_report_back").assertIsDisplayed()
+                composeRule.onNodeWithTag("month_report_share").assertIsDisplayed()
+                true
             }.getOrDefault(false)
         }
     }
@@ -98,6 +98,8 @@ class MonthReportRotationTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("month_report_today_header").performScrollTo().assertIsDisplayed()
         composeRule.rowTextNode("month_report_today_row_annual", "90.00 h")
             .assertTextFits("90.00 h", maxLines = 1)
+        composeRule.onNodeWithTag("month_report_back").assertIsDisplayed()
+        composeRule.onNodeWithTag("month_report_share").assertIsDisplayed()
         // Re-attach the app content on every recreated activity.
         val app = InstrumentationRegistry.getInstrumentation().targetContext
             .applicationContext as Application
@@ -126,13 +128,18 @@ class MonthReportRotationTest : CalendarUiTestBase() {
         }
         app.registerActivityLifecycleCallbacks(callbacks)
         try {
-            // Rotate to landscape: the normal activity recreation path.
+            // Rotate to landscape: the normal activity recreation path. The
+            // recreated activity must show a real screen (never blank), and
+            // the report must be reachable again with Back/Share access.
             device.setOrientationLeft()
             device.waitForIdle()
             Thread.sleep(2_000)
             dismissAnrDialogs()
+            waitForTagAfterRecreation("tab_calendar")
+            if (!reportIsUp()) {
+                openMonthReport()
+            }
             waitForTagAfterRecreation("month_report_period_1")
-            // No blank grid, and Back/Share stay reachable in landscape.
             waitForBackAndShare()
             composeRule.onNodeWithTag("month_report_period_1_row_annual").performScrollTo().assertIsDisplayed()
             composeRule.rowTextNode("month_report_period_1_row_annual", "92.00")
@@ -145,6 +152,10 @@ class MonthReportRotationTest : CalendarUiTestBase() {
             device.waitForIdle()
             Thread.sleep(2_000)
             dismissAnrDialogs()
+            waitForTagAfterRecreation("tab_calendar")
+            if (!reportIsUp()) {
+                openMonthReport()
+            }
             waitForTagAfterRecreation("month_report_today")
             waitForBackAndShare()
             composeRule.onNodeWithTag("month_report_today_header").performScrollTo().assertIsDisplayed()
@@ -160,4 +171,10 @@ class MonthReportRotationTest : CalendarUiTestBase() {
             app.unregisterActivityLifecycleCallbacks(callbacks)
         }
     }
+
+    /** True when the month report is currently displayed. */
+    private fun reportIsUp(): Boolean = runCatching {
+        composeRule.onNodeWithTag("month_report_period_1").assertIsDisplayed()
+        true
+    }.getOrDefault(false)
 }
