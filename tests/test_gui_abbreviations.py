@@ -24,8 +24,8 @@ def test_abbreviations_dialog_uses_complete_noneditable_table():
     assert table.horizontalHeaderItem(1).text() == "Leave Category"
     assert table.horizontalHeaderItem(0).textAlignment() & Qt.AlignLeft
     assert table.horizontalHeaderItem(1).textAlignment() & Qt.AlignLeft
-    assert table.horizontalHeader().sectionResizeMode(0) == QHeaderView.ResizeToContents
-    assert table.horizontalHeader().sectionResizeMode(1) == QHeaderView.Stretch
+    assert table.horizontalHeader().sectionResizeMode(0) == QHeaderView.Fixed
+    assert table.horizontalHeader().sectionResizeMode(1) == QHeaderView.Fixed
 
     expected = list(CATEGORY_LABELS.values())
     actual = [(table.item(row, 0).text(), table.item(row, 1).text()) for row in range(table.rowCount())]

@@ -13,8 +13,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QDate, Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QFont, QPainter, QPixmap, QResizeEvent, QTextDocument
+from PySide6.QtCore import QDate, QEvent, Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QFont, QFontMetrics, QPainter, QPixmap, QResizeEvent, QTextDocument
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
 from PySide6.QtWidgets import (
@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSpinBox,
+    QStyle,
     QTableWidget,
     QTableWidgetItem,
     QTextBrowser,
@@ -174,6 +175,32 @@ def _table_item(value: str, alignment: int) -> QTableWidgetItem:
     item.setFlags(item.flags() & ~Qt.ItemIsEditable)
     item.setTextAlignment(alignment)
     return item
+
+
+def _table_column_text_need(table: QTableWidget, column: int) -> int:
+    """Minimum section width for one column: header and body text plus style padding.
+
+    Measured from the real resolved fonts, so a section sized to at least this
+    value never elides or clips the longest header or cell in the column.
+    """
+    style = table.style()
+    header_margin = 2 * style.pixelMetric(QStyle.PM_HeaderMargin, None, table.horizontalHeader())
+    frame_margin = 2 * (style.pixelMetric(QStyle.PM_FocusFrameHMargin, None, table) + 1)
+    header_item = table.horizontalHeaderItem(column)
+    need = 0
+    if header_item is not None and header_item.text():
+        header_font = header_item.data(Qt.FontRole)
+        font = header_font if isinstance(header_font, QFont) else table.horizontalHeader().font()
+        need = QFontMetrics(font).horizontalAdvance(header_item.text()) + header_margin
+    for row in range(table.rowCount()):
+        item = table.item(row, column)
+        if item is None or not item.text():
+            continue
+        item_font = item.data(Qt.FontRole)
+        font = item_font if isinstance(item_font, QFont) else table.font()
+        advance = QFontMetrics(font).horizontalAdvance(item.text()) + frame_margin
+        need = max(need, advance)
+    return need
 
 
 def _fmt(value: Any, *, signed: bool = False) -> str:
@@ -492,6 +519,42 @@ class DayEditDialog(QDialog):
         return changed, {category: comments[category] for category in changed}
 
 
+class _PayPeriodTable(QTableWidget):
+    """Pay-period table that refits its columns whenever its viewport resizes."""
+
+    def __init__(self, rows: int, columns: int, refit_callback, parent: QWidget | None = None) -> None:
+        super().__init__(rows, columns, parent)
+        self._refit_callback = refit_callback
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self._refit_callback is not None:
+            self._refit_callback(self)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.FontChange and self._refit_callback is not None:
+            self._refit_callback(self)
+
+
+class _BalanceTable(QTableWidget):
+    """Calendar balance table that refits its columns on resize and font changes."""
+
+    def __init__(self, rows: int, columns: int, refit_callback, parent: QWidget | None = None) -> None:
+        super().__init__(rows, columns, parent)
+        self._refit_callback = refit_callback
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self._refit_callback is not None:
+            self._refit_callback(self)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.FontChange and self._refit_callback is not None:
+            self._refit_callback(self)
+
+
 class SaveDayPreviewDialog(QDialog):
     """Require review of existing and replacement values before saving a day."""
 
@@ -531,6 +594,10 @@ class SaveDayPreviewDialog(QDialog):
 
         self._populate_table()
         QTimer.singleShot(0, self._apply_column_widths)
+        # Re-fit when the table's font changes after construction (a parent
+        # or test can apply a larger font): FontChange events go to the
+        # table itself, not the dialog, so watch them through a filter.
+        self.table.installEventFilter(self)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Save).setText("Save Changes")
@@ -546,16 +613,37 @@ class SaveDayPreviewDialog(QDialog):
         super().showEvent(event)
         self._apply_column_widths()
 
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self.table and event.type() == QEvent.FontChange:
+            self._apply_column_widths()
+        return super().eventFilter(obj, event)
+
     def _apply_column_widths(self) -> None:
         total_width = self.table.viewport().width()
         if total_width <= 0:
             return
-        leave_type_width = total_width // self._COLUMN_WEIGHT_SUM
-        value_width = (total_width - leave_type_width) // 2
+        needs = [self._column_need(column) for column in range(3)]
+        total_need = sum(needs)
+        if total_need > total_width:
+            # Keep every column's minima and let the table scroll horizontally
+            # rather than silently eliding a label or an amount.
+            for column, need in enumerate(needs):
+                self.table.setColumnWidth(column, need)
+            return
+        # With room to spare, keep the original 1:2:2 visual balance: the
+        # category column takes its need plus one fifth of the spare space,
+        # the two numeric columns split the rest without going below their
+        # own minima.
+        leave_type_width = needs[0] + (total_width - total_need) // self._COLUMN_WEIGHT_SUM
+        remaining = total_width - leave_type_width - needs[1] - needs[2]
+        value_width = needs[1] + remaining // 2
         new_width = total_width - leave_type_width - value_width
         self.table.setColumnWidth(0, leave_type_width)
         self.table.setColumnWidth(1, value_width)
         self.table.setColumnWidth(2, new_width)
+
+    def _column_need(self, column: int) -> int:
+        return _table_column_text_need(self.table, column)
 
     def _populate_table(self) -> None:
         categories = sorted({*self._existing_values, *self._new_values})
@@ -587,8 +675,8 @@ class AbbreviationsDialog(QDialog):
         self.table.setHorizontalHeaderLabels(["Abbreviation", "Leave Category"])
         self.table.verticalHeader().setVisible(False)
         _set_table_header_alignments(self.table, [TABLE_TEXT_ALIGNMENT, TABLE_TEXT_ALIGNMENT])
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
+        self.table.horizontalHeader().setStretchLastSection(False)
         self.table.setSelectionMode(QTableWidget.NoSelection)
         for row, (short, label) in enumerate(CATEGORY_LABELS.values()):
             self.table.setItem(row, 0, _table_item(short, TABLE_TEXT_ALIGNMENT))
@@ -597,6 +685,35 @@ class AbbreviationsDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        QTimer.singleShot(0, self._apply_column_widths)
+        self.table.installEventFilter(self)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._apply_column_widths()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._apply_column_widths()
+
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self.table and event.type() == QEvent.FontChange:
+            self._apply_column_widths()
+        return super().eventFilter(obj, event)
+
+    def _apply_column_widths(self) -> None:
+        viewport = self.table.viewport().width()
+        if viewport <= 0:
+            return
+        code_need = _table_column_text_need(self.table, 0)
+        label_need = _table_column_text_need(self.table, 1)
+        code_width = max(code_need, viewport // 4)
+        # The full name column takes the remaining width but never falls
+        # below what its longest label needs (I136: Windows fonts made the
+        # old Stretch column 334 px against a 426 px need).
+        label_width = max(label_need, viewport - code_width)
+        self.table.setColumnWidth(0, code_width)
+        self.table.setColumnWidth(1, label_width)
 
 
 class DiagnosticDialog(QDialog):
@@ -1370,7 +1487,7 @@ class LeaveTransactionsDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.Fixed)
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeToContents)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
@@ -1383,6 +1500,36 @@ class LeaveTransactionsDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        QTimer.singleShot(0, self._apply_column_widths)
+        self.table.installEventFilter(self)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._apply_column_widths()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._apply_column_widths()
+
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self.table and event.type() == QEvent.FontChange:
+            self._apply_column_widths()
+        return super().eventFilter(obj, event)
+
+    def _apply_column_widths(self) -> None:
+        viewport = self.table.viewport().width()
+        if viewport <= 0:
+            return
+        # The Description column absorbs the spare width but keeps at least
+        # its own header/body need (I136: on Windows the wide content
+        # columns left the old Stretch description at 79 px, narrower than
+        # its header).
+        others_total = sum(self.table.columnWidth(column) for column in range(8) if column != 6)
+        description_need = _table_column_text_need(self.table, 6)
+        if others_total + description_need <= viewport:
+            self.table.setColumnWidth(6, viewport - others_total)
+        else:
+            self.table.setColumnWidth(6, description_need)
 
     def _populate_rows(self, transactions: list[dict[str, Any]]) -> None:
         for row, transaction in enumerate(transactions):
@@ -1623,12 +1770,13 @@ class MainWindow(QMainWindow):
         self._update_balance_button_text()
         self.as_of_today_label = self.balance_button
         root_layout.addWidget(self.balance_button)
-        self.balance_table = QTableWidget(0, 3)
+        self.balance_table = _BalanceTable(0, 3, self._refit_balance_table)
         self.balance_table.setHorizontalHeaderLabels(["Leave Category", "Balance", "Use or Lose"])
         _set_table_header_alignments(
             self.balance_table, [TABLE_TEXT_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT]
         )
-        self.balance_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.balance_table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
+        self.balance_table.horizontalHeader().setStretchLastSection(False)
         root_layout.addWidget(self.balance_table, 1)
 
     def _build_menus(self) -> None:
@@ -1978,16 +2126,15 @@ class MainWindow(QMainWindow):
             group_layout.addWidget(pay_date)
 
             rows = _pay_period_rows(period)
-            table = QTableWidget(len(rows), 4)
+            table = _PayPeriodTable(len(rows), 4, self._refit_pay_period_table)
             table.setHorizontalHeaderLabels(["Leave Category", "Earned", "Used", "Balance"])
             table.verticalHeader().setVisible(False)
             _set_table_header_alignments(
                 table,
                 [TABLE_TEXT_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT],
             )
-            table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-            for column in range(1, 4):
-                table.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeToContents)
+            table.horizontalHeader().setStretchLastSection(False)
+            table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
             table.setSelectionMode(QTableWidget.NoSelection)
             table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             for row, values in enumerate(rows):
@@ -1998,12 +2145,46 @@ class MainWindow(QMainWindow):
                     [TABLE_TEXT_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT],
                 )
             table.resizeRowsToContents()
-            row_height = table.verticalHeader().defaultSectionSize()
-            table.setFixedHeight(table.horizontalHeader().height() + max(1, len(rows)) * row_height + 4)
             group_layout.addWidget(table)
             self.pay_period_layout.addWidget(group)
             self.pay_period_tables.append(table)
+            QTimer.singleShot(0, lambda table=table: self._refit_pay_period_table(table))
         self.pay_period_layout.addStretch(1)
+
+    def _refit_pay_period_table(self, table: QTableWidget) -> None:
+        """Size one pay-period table to its measured minima, then fix its height.
+
+        The category column keeps its content/header need; compact numeric
+        columns keep theirs. When the sidebar is wide enough the category
+        column absorbs the spare space (the old stretch look); when it is not,
+        the minima stay and the table scrolls horizontally instead of eliding.
+        """
+        viewport = table.viewport().width()
+        if viewport <= 0:
+            return
+        category_need = _table_column_text_need(table, 0)
+        numeric_widths = [_table_column_text_need(table, column) for column in range(1, table.columnCount())]
+        total = category_need + sum(numeric_widths)
+        if total <= viewport:
+            table.setColumnWidth(0, viewport - sum(numeric_widths))
+        else:
+            table.setColumnWidth(0, category_need)
+        for column, width in enumerate(numeric_widths, start=1):
+            table.setColumnWidth(column, width)
+        self._refit_pay_period_height(table, viewport)
+
+    def _refit_pay_period_height(self, table: QTableWidget, viewport: int) -> None:
+        sections_total = sum(table.columnWidth(column) for column in range(table.columnCount()))
+        scrollbar_height = table.horizontalScrollBar().sizeHint().height() if sections_total > viewport else 0
+        content_height = table.horizontalHeader().height() + sum(
+            table.rowHeight(row) for row in range(table.rowCount())
+        )
+        table.setFixedHeight(content_height + scrollbar_height + 4)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        for table in getattr(self, "pay_period_tables", []):
+            self._refit_pay_period_table(table)
 
     def _render_balances(self) -> None:
         snapshot = self.balance_snapshot or {}
@@ -2049,6 +2230,30 @@ class MainWindow(QMainWindow):
                 [CATEGORY_LABELS.get(category, ("", category))[1], _fmt(value), _fmt(lose)],
                 [TABLE_TEXT_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT],
             )
+        QTimer.singleShot(0, lambda: self._refit_balance_table(self.balance_table))
+
+    def _refit_balance_table(self, table: QTableWidget) -> None:
+        """Size the balance columns to their measured minima, then share spare.
+
+        Every column keeps at least its header/body need (I136: on Windows
+        the old equal Stretch sections left the FMLA category 96 px short);
+        spare width splits with the category column taking one third.
+        """
+        viewport = table.viewport().width()
+        if viewport <= 0:
+            return
+        needs = [_table_column_text_need(table, column) for column in range(table.columnCount())]
+        total = sum(needs)
+        if total > viewport:
+            for column, need in enumerate(needs):
+                table.setColumnWidth(column, need)
+            return
+        spare = viewport - total
+        first = needs[0] + spare // 3
+        second = needs[1] + (spare - spare // 3) // 2
+        table.setColumnWidth(0, first)
+        table.setColumnWidth(1, second)
+        table.setColumnWidth(2, viewport - first - second)
 
     def _set_row(self, table: QTableWidget, row: int, values: list[str], alignments: list[int] | None = None) -> None:
         for column, value in enumerate(values):

@@ -149,6 +149,17 @@ fun ChartZoomViewer(
                             .testTag("report_chart_zoom_failed"),
                     )
                 }
+                // Issue #142: no bytes, no load in flight, and no error
+                // means the render is still on its way (for example right
+                // after an activity recreation). Show the spinner instead
+                // of a blank black screen; the re-request lands the bytes.
+                else -> {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .testTag("report_chart_zoom_loading"),
+                    )
+                }
             }
         }
     }

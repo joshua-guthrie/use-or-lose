@@ -32,9 +32,13 @@ object BalancePresentation {
      * route, the Balances screen, history and reports — but they are not
      * part of the use-or-lose summary on the calendar page.
      */
-    val CALENDAR_HIDDEN_CATEGORIES = setOf("holiday", "admin")
+    // Issue #61 kept holiday and admin off the Calendar page. Issue #143
+    // corrects that for holiday: the grid shows holiday leave like any
+    // other entry; only admin stays hidden. The summaries (balance card,
+    // balances list) have their own logic and are not part of this set.
+    val CALENDAR_HIDDEN_CATEGORIES = setOf("admin")
 
-    /** True when a category stays off the Calendar page (issue #61). */
+    /** True when a category stays off the Calendar page grid (issue #61/#143). */
     fun isHiddenOnCalendarPage(category: String): Boolean =
         category in CALENDAR_HIDDEN_CATEGORIES
 

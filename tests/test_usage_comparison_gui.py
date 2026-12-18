@@ -13,6 +13,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QPushButton
 
 from leave_year_support import source, store, tree, tx
+from qt_column_sanity import assert_table_columns_sane
 from useorlose_analytics.app import AnalyticsWindow
 from useorlose_analytics.comparison_model import cumulative_tables
 from useorlose_analytics.comparison_view import ComparisonWidget
@@ -166,7 +167,14 @@ def test_chart_contains_daily_data_and_retains_graphic_export_actions(comparison
     view = comparison
     view.open_chart()
     chart = view._charts[-1]
-    assert chart.centralWidget().widget(1).rowCount() == len(view.result.points)
+    table = chart.centralWidget().widget(1)
+    assert table.rowCount() == len(view.result.points)
+    # The popup is shown by open_chart; settle its layout before measuring.
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance().processEvents()
+    assert table.viewport().width() > 0
+    assert_table_columns_sane(table, case_id="D14", scroll="allow")
     assert view.result.points[-1]["hours"] == 104
     path = tmp_path / "chart.png"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(path), ""))

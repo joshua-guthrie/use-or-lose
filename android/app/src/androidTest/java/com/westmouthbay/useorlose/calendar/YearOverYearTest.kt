@@ -173,6 +173,17 @@ class YearOverYearTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("yoy_row_2025").performScrollTo()
         waitForDisplayedText("Jan 16, 2025")
         waitForDisplayedText("30.00 h")
+        // A15: the full-date label and its hours keep their text intact.
+        composeRule.rowTextNode("yoy_row_2024", "Jan 16, 2024")
+            .assertTextFits("Jan 16, 2024", maxLines = 1)
+        composeRule.rowTextNode("yoy_row_2024", "20.00 h").assertTextFits("20.00 h", maxLines = 1)
+        assertCellsDoNotOverlap(
+            composeRule.rowTextNode("yoy_row_2024", "Jan 16, 2024"),
+            composeRule.rowTextNode("yoy_row_2024", "20.00 h"),
+            "year over year row",
+        )
+        composeRule.rowTextNode("yoy_row_2025", "Jan 16, 2025")
+            .assertTextFits("Jan 16, 2025", maxLines = 1)
         assertTrue(
             "The old combined year · date · hours string is still rendered.",
             composeRule.onAllNodesWithText("2024 \u00b7 2024-01-16", substring = true).fetchSemanticsNodes().isEmpty(),

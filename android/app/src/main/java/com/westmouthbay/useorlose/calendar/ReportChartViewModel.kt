@@ -52,6 +52,15 @@ data class ReportChartUiState(
     val years: List<Int> = emptyList(),
 )
 
+/**
+ * True when the zoom viewer is open but has nothing to show and nothing in
+ * flight: the hi-res render must be (re-)requested. Issue #142: after an
+ * activity recreation the saved "open" state returns while the in-memory
+ * render does not - this condition is what re-triggers it.
+ */
+internal fun ReportChartUiState.needsZoomRender(): Boolean =
+    zoomBytes == null && !zoomLoading && !zoomError
+
 class ReportChartViewModel(
     private val bridge: CoreRead,
     private val store: StoreCoordinator,
