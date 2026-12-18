@@ -182,10 +182,15 @@ internal fun MonthReportTable(
     val gapPx = with(density) { MonthReportColumnGap.roundToPx() }
     val totalWidthPx = widthsPx.sum() + gapPx * (columns.size - 1).coerceAtLeast(0)
     val overflows = totalWidthPx > contentPx
+    // Inside the horizontal scroller the content column is unbounded, so a
+    // plain fillMaxWidth divider collapses to nothing; pin the dividers to
+    // the resolved grid width so they pan with the rows (issue #145 visual
+    // review).
+    val dividerWidth = with(density) { totalWidthPx.toDp() }
     val headerRowTag = "${cardTag}_header"
     val content: @Composable () -> Unit = {
         MonthReportHeaderRow(columns, widthsPx, headerRowTag)
-        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+        HorizontalDivider(modifier = Modifier.width(dividerWidth).padding(vertical = 6.dp))
         rows.forEachIndexed { index, row ->
             MonthReportDataRow(
                 row = row,
@@ -194,7 +199,10 @@ internal fun MonthReportTable(
                 rowTag = "${cardTag}_row_${row.categoryKey}",
             )
             if (index < rows.lastIndex) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.width(dividerWidth),
+                )
             }
         }
     }
