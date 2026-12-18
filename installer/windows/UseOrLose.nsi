@@ -337,8 +337,10 @@ Function PreparePayloadStage
   System::Free $R4
   StrCpy $0 "$PROGRAMFILES64\UseOrLose-stage$R0"
   ; SDDL: owner built-in Administrators; SYSTEM and Administrators full
-  ; control; Users read and execute; inheritable to files and subfolders.
-  System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "O:BAG:SYD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)", i 1, *p .R4, *i 0) i .R7'
+  ; control; Users read and execute. The DACL is protected (P) so the
+  ; stage never mixes in inherited ACEs, and explicitly non-inherited -
+  ; combining P with AI made Windows reject the descriptor at creation.
+  System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "O:BAG:SYD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)", i 1, *p .R4, *i 0) i .R7'
   ${If} $R7 <> 0
     !insertmacro Refuse "Setup could not prepare a private staging folder. No files were changed."
   ${EndIf}
