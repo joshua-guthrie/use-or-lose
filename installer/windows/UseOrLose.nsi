@@ -336,11 +336,13 @@ Function PreparePayloadStage
   System::Call 'ole32::StringFromGUID2(p R4, w .R0, i 40) i .R7'
   System::Free $R4
   StrCpy $0 "$PROGRAMFILES64\UseOrLose-stage$R0"
-  ; SDDL: owner built-in Administrators; SYSTEM and Administrators full
-  ; control; Users read and execute. The DACL is protected (P) so the
-  ; stage never mixes in inherited ACEs, and explicitly non-inherited -
-  ; combining P with AI made Windows reject the descriptor at creation.
-  System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "O:BAG:SYD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)", i 1, *p .R4, *i 0) i .R7'
+  ; DACL-only descriptor: SYSTEM and Administrators full control, Users
+  ; read and execute, protected (P) so nothing inherited sneaks in. The
+  ; owner and group are NOT specified here - setting an owner at creation
+  ; requires rights the caller may not hold on Program Files; the owner is
+  ; set on the freshly created object below, where the creator always
+  ; holds WRITE_OWNER.
+  System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)", i 1, *p .R4, *i 0) i .R7'
   ${If} $R7 <> 0
     !insertmacro Refuse "Setup could not prepare a private staging folder. No files were changed."
   ${EndIf}
@@ -355,7 +357,19 @@ Function PreparePayloadStage
     ${If} $R3 = 183
       Goto stage_name_attempt
     ${EndIf}
+    !insertmacro Refuse "Setup could not prepare a private staging folder (error $R3). No files were changed."
+  ${EndIf}
+  ; The stage root must present the protected-object proof (owner
+  ; Administrators, DACL as above). A creator may always assign the owner
+  ; of its own new object, so set it now that the directory exists.
+  System::Call 'advapi32::CreateWellKnownSid(i 26, p 0, *p .R6, *i .R5) i .R7'
+  ${If} $R7 <> 0
     !insertmacro Refuse "Setup could not prepare a private staging folder. No files were changed."
+  ${EndIf}
+  System::Call 'advapi32::SetNamedSecurityInfoW(w r0, i 1, i 1, p R6, p 0, p 0, p 0) i .R7'
+  System::Call 'advapi32::LocalFree(p R6)'
+  ${If} $R7 <> 0
+    !insertmacro Refuse "Setup could not prepare a private staging folder (owner $R7). No files were changed."
   ${EndIf}
   StrCpy $R9 $0
   Call OpenVerifiedDirectory
