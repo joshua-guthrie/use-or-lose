@@ -2,6 +2,7 @@ package com.westmouthbay.useorlose.calendar
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,14 +29,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.MonthReportResult
@@ -169,75 +175,227 @@ fun MonthReportScreen(
                 Spacer(Modifier.height(24.dp))
                 return@Column
             }
-            ReportBody(result)
+            MonthReportBody(result)
             Spacer(Modifier.height(24.dp))
         }
     }
 }
 
+/**
+ * The Month report result area (I145): one bespoke table per pay-period
+ * card (Leave Type | Earned | Used | At Close) and a two-column Today card
+ * (Leave Type | Balance). The period span and payday stay on their own
+ * full-width metadata lines above the grid, and Today keeps its existing
+ * `hours_value` " h" suffix. Widths resolve once for all period grids of
+ * the displayed month (so every period lines up at the same scroll
+ * position) and independently for Today; when the resolved columns cannot
+ * fit the card, the grid pans horizontally under its scroll hint.
+ */
 @Composable
-private fun ReportBody(result: MonthReportResult) {
+internal fun MonthReportBody(result: MonthReportResult) {
     val context = LocalContext.current
-    Text(
-        text = context.getString(R.string.report_month_year, result.year, monthName(context, result.month)),
-        style = MaterialTheme.typography.headlineMedium,
-        modifier = Modifier.padding(vertical = 12.dp),
-    )
-    result.periods.forEachIndexed { index, period ->
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp)
-                .testTag("month_report_period_${index + 1}"),
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                // The pay period of the year number (issue #58): the ledger's
-                // pay_period_number, not the period's position inside this
-                // month. Stores without a number fall back to that position.
-                Text(
-                    text = stringResource(R.string.share_period_heading, period.number ?: (index + 1)),
-                    style = MaterialTheme.typography.titleMedium,
+    val headerStyle = MaterialTheme.typography.titleSmall
+    val valueStyle = MaterialTheme.typography.bodyMedium
+    val textMeasurer = rememberTextMeasurer()
+    val periodRows = remember(result) {
+        result.periods.map { period ->
+            period.close.keys.sorted().map { category ->
+                MonthReportTableRow(
+                    categoryKey = category,
+                    label = BalancePresentation.fullLabel(context, category),
+                    values = listOf(
+                        BalancePresentation.formatHours(period.earned[category] ?: 0.0),
+                        BalancePresentation.formatHours(period.used[category] ?: 0.0),
+                        BalancePresentation.formatHours(period.close[category] ?: 0.0),
+                    ),
                 )
-                ReportRow(
-                    context,
-                    stringResource(R.string.report_month_span, formatDay(period.start), formatDay(period.end)),
-                    stringResource(R.string.report_month_payday, period.payday?.let(::formatDay) ?: "—"),
-                )
-                for (category in period.close.keys.sorted()) {
-                    PeriodCategoryRow(
-                        label = BalancePresentation.fullLabel(context, category),
-                        totals = context.getString(
-                            R.string.report_month_period_totals,
-                            BalancePresentation.formatHours(period.earned[category] ?: 0.0),
-                            BalancePresentation.formatHours(period.used[category] ?: 0.0),
-                            BalancePresentation.formatHours(period.close[category] ?: 0.0),
-                        ),
-                    )
-                }
             }
         }
     }
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-            .testTag("month_report_today"),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = stringResource(R.string.report_month_today),
-                style = MaterialTheme.typography.titleMedium,
+    val todayRows = remember(result) {
+        result.today.keys.sorted().map { category ->
+            val amount = BalancePresentation.formatHours(result.today[category] ?: 0.0)
+            MonthReportTableRow(
+                categoryKey = category,
+                label = BalancePresentation.fullLabel(context, category),
+                values = listOf(context.getString(R.string.hours_value, amount)),
+                a11yAmounts = listOf(amount),
             )
-            for (category in result.today.keys.sorted()) {
-                ReportRow(
-                    context,
-                    BalancePresentation.fullLabel(context, category),
-                    BalancePresentation.formatHours(result.today[category] ?: 0.0) + " h",
+        }
+    }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
+        // Each card pads 12 dp on both sides; the grids resolve against the
+        // bounded card content width, not the raw card or screen width.
+        val cardContentPx = with(density) { (maxWidth - 24.dp).roundToPx() }
+        val periodColumns = remember(periodRows) {
+            val flat = periodRows.flatten()
+            listOf(
+                MonthReportColumnSpec(
+                    id = "leave_type",
+                    header = context.getString(R.string.report_month_col_leave_type),
+                    isLabel = true,
+                    values = flat.map { it.label },
+                ),
+                MonthReportColumnSpec(
+                    id = "earned",
+                    header = context.getString(R.string.report_month_col_earned),
+                    isLabel = false,
+                    values = flat.map { it.values[0] },
+                ),
+                MonthReportColumnSpec(
+                    id = "used",
+                    header = context.getString(R.string.report_month_col_used),
+                    isLabel = false,
+                    values = flat.map { it.values[1] },
+                ),
+                MonthReportColumnSpec(
+                    id = "at_close",
+                    header = context.getString(R.string.report_month_col_at_close),
+                    isLabel = false,
+                    values = flat.map { it.values[2] },
+                ),
+            )
+        }
+        val todayColumns = remember(todayRows) {
+            listOf(
+                MonthReportColumnSpec(
+                    id = "leave_type",
+                    header = context.getString(R.string.report_month_col_leave_type),
+                    isLabel = true,
+                    values = todayRows.map { it.label },
+                ),
+                MonthReportColumnSpec(
+                    id = "balance",
+                    header = context.getString(R.string.report_month_col_balance),
+                    isLabel = false,
+                    values = todayRows.map { it.values[0] },
+                ),
+            )
+        }
+        val periodWidths = remember(
+            periodColumns, cardContentPx, density, headerStyle, valueStyle, textMeasurer,
+        ) {
+            resolveMonthReportColumnWidths(
+                columns = periodColumns,
+                floorsDp = MonthReportPeriodColumnFloorsDp,
+                spareWeights = MonthReportPeriodSpareWeights,
+                contentPx = cardContentPx,
+                density = density,
+                headerStyle = headerStyle,
+                valueStyle = valueStyle,
+                textMeasurer = textMeasurer,
+            )
+        }
+        val todayWidths = remember(
+            todayColumns, cardContentPx, density, headerStyle, valueStyle, textMeasurer,
+        ) {
+            resolveMonthReportColumnWidths(
+                columns = todayColumns,
+                floorsDp = MonthReportTodayColumnFloorsDp,
+                spareWeights = MonthReportTodaySpareWeights,
+                contentPx = cardContentPx,
+                density = density,
+                headerStyle = headerStyle,
+                valueStyle = valueStyle,
+                textMeasurer = textMeasurer,
+            )
+        }
+        val scrollHint = stringResource(R.string.report_month_scroll_columns)
+        // A newly selected month starts every grid at its logical Start:
+        // the scroll states and card composition reset when the year/month
+        // changes (one card's pan never moves another).
+        key(result.year, result.month) {
+            Column {
+                Text(
+                    text = context.getString(
+                        R.string.report_month_year,
+                        result.year,
+                        monthName(context, result.month),
+                    ),
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(vertical = 12.dp),
                 )
+                result.periods.forEachIndexed { index, period ->
+                    val cardTag = "month_report_period_${index + 1}"
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                            .testTag(cardTag),
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                            // The pay period of the year number (issue #58): the
+                            // ledger's pay_period_number, not the position inside
+                            // this month. Stores without a number fall back to it.
+                            Text(
+                                text = stringResource(
+                                    R.string.share_period_heading,
+                                    period.number ?: (index + 1),
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.report_month_span,
+                                    formatDay(period.start),
+                                    formatDay(period.end),
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.report_month_payday,
+                                    period.payday?.let(::formatDay) ?: "\u2014",
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (periodRows[index].isNotEmpty()) {
+                                Spacer(Modifier.height(10.dp))
+                                MonthReportTable(
+                                    columns = periodColumns,
+                                    rows = periodRows[index],
+                                    widthsPx = periodWidths,
+                                    contentPx = cardContentPx,
+                                    cardTag = cardTag,
+                                    scrollHint = scrollHint,
+                                )
+                            }
+                        }
+                    }
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
+                        .testTag("month_report_today"),
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                        Text(
+                            text = stringResource(R.string.report_month_today),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        if (todayRows.isNotEmpty()) {
+                            MonthReportTable(
+                                columns = todayColumns,
+                                rows = todayRows,
+                                widthsPx = todayWidths,
+                                contentPx = cardContentPx,
+                                cardTag = "month_report_today",
+                                scrollHint = scrollHint,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -245,34 +403,6 @@ private fun ReportBody(result: MonthReportResult) {
 
 private fun monthName(context: android.content.Context, month: Int): String =
     java.time.Month.of(month).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
-
-/**
- * One leave category inside a period card: the full category label on its
- * own line, with the earned/used/close totals beneath it. The shared
- * label/value row cannot fit the long totals string on a portrait screen:
- * the unweighted value claims its whole width, the weighted label falls to
- * zero and stacks one letter per line under the metrics text (issue #32).
- * Stacking the two lines keeps the label horizontal and the figures clear
- * at any portrait width; each line wraps at word boundaries when needed.
- */
-@Composable
-private fun PeriodCategoryRow(label: String, totals: String) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        Text(
-            text = totals,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
 
 private val DAY_FORMAT = java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.getDefault())
 

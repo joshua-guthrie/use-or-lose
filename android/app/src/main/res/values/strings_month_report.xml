@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- I145: the Month report on-screen table columns and scroll hint. -->
+    <string name="report_month_col_leave_type">Leave Type</string>
+    <string name="report_month_col_earned">Earned</string>
+    <string name="report_month_col_used">Used</string>
+    <string name="report_month_col_at_close">At Close</string>
+    <string name="report_month_col_balance">Balance</string>
+    <string name="report_month_scroll_columns">Scroll sideways to see all columns.</string>
+    <!-- Spoken description of one figure cell: category, column heading, amount. -->
+    <string name="report_month_value_a11y">%1$s, %2$s: %3$s hours</string>
+</resources>
