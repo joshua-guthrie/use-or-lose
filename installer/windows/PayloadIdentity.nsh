@@ -21,6 +21,11 @@
 
 !macro Refuse REASON
   DetailPrint "${REASON}"
+  ; Diagnostic trail: silent runs (CI, management tools) cannot see the
+  ; MessageBox, so the reason is also written to a temp file.
+  FileOpen $0 "$TEMP\UseOrLose-setup-refusal.txt" w
+  FileWrite $0 "${REASON}$\r$\n"
+  FileClose $0
   MessageBox MB_OK|MB_ICONSTOP "${REASON}" /SD IDOK
   SetErrorLevel 2
   Abort
