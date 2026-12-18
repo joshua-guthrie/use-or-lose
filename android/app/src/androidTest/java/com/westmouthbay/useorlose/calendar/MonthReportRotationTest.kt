@@ -1,51 +1,42 @@
 package com.westmouthbay.useorlose.calendar
 
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
-import org.junit.Rule
+import com.westmouthbay.useorlose.ui.UseOrLoseApp
+import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
 import org.junit.Test
 
 /**
  * I145-05 rotation: open the January report, rotate to landscape and back
  * through the normal activity recreation path, and check the January
  * figures and Today stay reachable with no blank grid and no loss of the
- * Back/Share access. The host activity prepares the fixture environment on
- * its first creation and sets the app content in `onCreate` (see
- * [MonthReportRotationHostActivity]), so the recreated activity re-attaches
- * the content itself — the compose rule's one-shot `setContent` cannot
- * survive the recreation.
+ * Back/Share access.
+ *
+ * The compose rule forbids a second `setContent` per test, so an activity
+ * lifecycle callback re-attaches the app content on every recreated
+ * activity: the first content comes from the rule's own `setContent`
+ * (portrait), and each recreation's `onActivityCreated` attaches the same
+ * app content on the new instance — the retained ViewModels and the
+ * restored navigation state do the rest. No manifest, route, or activity
+ * change is needed.
  */
-class MonthReportRotationTest {
-
-    @get:Rule
-    val composeRule = createAndroidComposeRule<MonthReportRotationHostActivity>()
+class MonthReportRotationTest : CalendarUiTestBase() {
 
     private val device: UiDevice
         get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-
-    private fun dismissAnrDialogs() {
-        val wait = device.findObject(androidx.test.uiautomator.By.text("Wait"))
-        if (wait != null) {
-            runCatching { wait.click() }
-        }
-    }
-
-    private fun waitForBalanceCard() {
-        dismissAnrDialogs()
-        composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithText("90.00 h").fetchSemanticsNodes().isNotEmpty()
-        }
-    }
 
     private fun openMonthReport() {
         waitForBalanceCard()
@@ -71,6 +62,7 @@ class MonthReportRotationTest {
 
     @Test
     fun monthReportSurvivesRotationRecreation() {
+        setAppContent()
         openMonthReport()
         // January figures and Today reachable in portrait before rotation.
         composeRule.onNodeWithTag("month_report_period_1_row_annual").performScrollTo().assertIsDisplayed()
@@ -79,37 +71,63 @@ class MonthReportRotationTest {
         composeRule.onNodeWithTag("month_report_today_header").performScrollTo().assertIsDisplayed()
         composeRule.rowTextNode("month_report_today_row_annual", "90.00 h")
             .assertTextFits("90.00 h", maxLines = 1)
-        // Rotate to landscape: the normal activity recreation path.
-        device.setOrientationLeft()
-        device.waitForIdle()
-        Thread.sleep(2_000)
-        dismissAnrDialogs()
-        waitForTagAfterRecreation("month_report_period_1")
-        // No blank grid, and Back/Share stay reachable in landscape.
-        composeRule.onNodeWithTag("month_report_back").assertIsDisplayed()
-        composeRule.onNodeWithTag("month_report_share").assertIsDisplayed()
-        composeRule.onNodeWithTag("month_report_period_1_row_annual").performScrollTo().assertIsDisplayed()
-        composeRule.rowTextNode("month_report_period_1_row_annual", "92.00")
-            .assertTextFits("92.00", maxLines = 1)
-        composeRule.onNodeWithTag("month_report_today_header").performScrollTo().assertIsDisplayed()
-        composeRule.rowTextNode("month_report_today_row_annual", "90.00 h")
-            .assertTextFits("90.00 h", maxLines = 1)
-        // Rotate back to portrait through recreation once more.
-        device.setOrientationNatural()
-        device.waitForIdle()
-        Thread.sleep(2_000)
-        dismissAnrDialogs()
-        waitForTagAfterRecreation("month_report_today")
-        composeRule.onNodeWithTag("month_report_back").assertIsDisplayed()
-        composeRule.onNodeWithTag("month_report_share").assertIsDisplayed()
-        composeRule.onNodeWithTag("month_report_today_header").performScrollTo().assertIsDisplayed()
-        composeRule.rowTextNode("month_report_today_row_annual", "90.00 h")
-            .assertTextFits("90.00 h", maxLines = 1)
-        composeRule.rowTextNode("month_report_today_row_sick", "20.00 h")
-            .assertTextFits("20.00 h", maxLines = 1)
-        // The exact dates stay scoped under their card after recreation.
-        val period1 = hasAnyAncestor(hasTestTag("month_report_period_1"))
-        composeRule.onNode(hasText("Jan 11 \u2192 Jan 24") and period1)
-            .assertTextFits("Jan 11 \u2192 Jan 24", maxLines = 1)
+        // Re-attach the app content on every recreated activity.
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+            .applicationContext as Application
+        val deps = dependencies
+        val callbacks = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                val host = activity as? ComponentActivity ?: return
+                host.setContent {
+                    UseOrLoseTheme {
+                        UseOrLoseApp(deps)
+                    }
+                }
+            }
+
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        }
+        app.registerActivityLifecycleCallbacks(callbacks)
+        try {
+            // Rotate to landscape: the normal activity recreation path.
+            device.setOrientationLeft()
+            device.waitForIdle()
+            Thread.sleep(2_000)
+            dismissAnrDialogs()
+            waitForTagAfterRecreation("month_report_period_1")
+            // No blank grid, and Back/Share stay reachable in landscape.
+            composeRule.onNodeWithTag("month_report_back").assertIsDisplayed()
+            composeRule.onNodeWithTag("month_report_share").assertIsDisplayed()
+            composeRule.onNodeWithTag("month_report_period_1_row_annual").performScrollTo().assertIsDisplayed()
+            composeRule.rowTextNode("month_report_period_1_row_annual", "92.00")
+                .assertTextFits("92.00", maxLines = 1)
+            composeRule.onNodeWithTag("month_report_today_header").performScrollTo().assertIsDisplayed()
+            composeRule.rowTextNode("month_report_today_row_annual", "90.00 h")
+                .assertTextFits("90.00 h", maxLines = 1)
+            // Rotate back to portrait through recreation once more.
+            device.setOrientationNatural()
+            device.waitForIdle()
+            Thread.sleep(2_000)
+            dismissAnrDialogs()
+            waitForTagAfterRecreation("month_report_today")
+            composeRule.onNodeWithTag("month_report_back").assertIsDisplayed()
+            composeRule.onNodeWithTag("month_report_share").assertIsDisplayed()
+            composeRule.onNodeWithTag("month_report_today_header").performScrollTo().assertIsDisplayed()
+            composeRule.rowTextNode("month_report_today_row_annual", "90.00 h")
+                .assertTextFits("90.00 h", maxLines = 1)
+            composeRule.rowTextNode("month_report_today_row_sick", "20.00 h")
+                .assertTextFits("20.00 h", maxLines = 1)
+            // The exact dates stay scoped under their card after recreation.
+            val period1 = hasAnyAncestor(hasTestTag("month_report_period_1"))
+            composeRule.onNode(hasText("Jan 11 \u2192 Jan 24") and period1)
+                .assertTextFits("Jan 11 \u2192 Jan 24", maxLines = 1)
+        } finally {
+            app.unregisterActivityLifecycleCallbacks(callbacks)
+        }
     }
 }
