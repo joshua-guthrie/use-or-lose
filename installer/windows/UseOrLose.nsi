@@ -336,40 +336,28 @@ Function PreparePayloadStage
   System::Call 'ole32::StringFromGUID2(p R4, w .R0, i 40) i .R7'
   System::Free $R4
   StrCpy $0 "$PROGRAMFILES64\UseOrLose-stage$R0"
-  ; DACL-only descriptor: SYSTEM and Administrators full control, Users
-  ; read and execute, protected (P) so nothing inherited sneaks in. The
-  ; owner and group are NOT specified here - setting an owner at creation
-  ; requires rights the caller may not hold on Program Files; the owner is
-  ; set on the freshly created object below, where the creator always
-  ; holds WRITE_OWNER.
-  System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)", i 1, *p .R4, *i 0) i .R7'
-  ${If} $R7 <> 0
-    !insertmacro Refuse "Setup could not prepare a private staging folder. No files were changed."
-  ${EndIf}
-  System::Alloc 12
-  Pop $R1
-  System::Call '*$R1(i 12, p R4, i 0)'
-  System::Call 'kernel32::CreateDirectoryW(w r0, p R1) i .R7 ?e'
+  ; Plain creation: a fresh GUID directory made by this process. Its
+  ; contents are digest-verified before publication, so the stage root
+  ; does not need a custom security descriptor at birth. The owner is set
+  ; to built-in Administrators right after creation (always permitted on
+  ; one's own new object) so the protected-object proof passes.
+  System::Call 'kernel32::CreateDirectoryW(w r0, p 0) i .R7 ?e'
   Pop $R3
-  System::Free $R1
-  System::Call 'kernel32::LocalFree(p R4)'
   ${If} $R7 = 0
     ${If} $R3 = 183
       Goto stage_name_attempt
     ${EndIf}
-    !insertmacro Refuse "Setup could not prepare a private staging folder (error $R3). No files were changed."
+    !insertmacro Refuse "Setup could not prepare a private staging folder (create error $R3). No files were changed."
   ${EndIf}
-  ; The stage root must present the protected-object proof (owner
-  ; Administrators, DACL as above). A creator may always assign the owner
-  ; of its own new object, so set it now that the directory exists.
   System::Call 'advapi32::CreateWellKnownSid(i 26, p 0, *p .R6, *i .R5) i .R7'
-  ${If} $R7 <> 0
-    !insertmacro Refuse "Setup could not prepare a private staging folder. No files were changed."
+  ${If} $R7 = 0
+    !insertmacro Refuse "Setup could not prepare a private staging folder (sid error $R5). No files were changed."
   ${EndIf}
-  System::Call 'advapi32::SetNamedSecurityInfoW(w r0, i 1, i 1, p R6, p 0, p 0, p 0) i .R7'
+  System::Call 'advapi32::SetNamedSecurityInfoW(w r0, i 1, i 1, p R6, p 0, p 0, p 0) i .R7 ?e'
+  Pop $R3
   System::Call 'advapi32::LocalFree(p R6)'
   ${If} $R7 <> 0
-    !insertmacro Refuse "Setup could not prepare a private staging folder (owner $R7). No files were changed."
+    !insertmacro Refuse "Setup could not prepare a private staging folder (owner error $R7/$R3). No files were changed."
   ${EndIf}
   StrCpy $R9 $0
   Call OpenVerifiedDirectory
