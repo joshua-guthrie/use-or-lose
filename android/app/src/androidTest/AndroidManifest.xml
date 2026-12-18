@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- I145 rotation-recreation host: sets the app content in onCreate
+             so the normal activity recreation path re-attaches it itself. -->
+        <activity
+            android:name="com.westmouthbay.useorlose.calendar.MonthReportRotationHostActivity"
+            android:exported="false" />
+    </application>
+</manifest>
