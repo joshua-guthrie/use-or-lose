@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -134,6 +135,32 @@ class MonthReportShareTest : CalendarUiTestBase() {
         )
     }
 
+    /**
+     * Brings a below-fold target into view with real upward swipes on the
+     * screen root. A single `performScrollTo` can land short on a short
+     * viewport (the node is unplaced until the viewport reaches it, so its
+     * zero bounds compute a partial jump); swiping walks the viewport down
+     * until the target is displayed and placed.
+     */
+    private fun scrollUntilDisplayed(tag: String) {
+        val deadline = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < deadline) {
+            dismissAnrDialogs()
+            if (runCatching {
+                    composeRule.onNodeWithTag(tag).assertIsDisplayed()
+                    true
+                }.getOrDefault(false)
+            ) {
+                return
+            }
+            runCatching {
+                composeRule.onRoot().performTouchInput { swipeUp() }
+            }
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag(tag).assertIsDisplayed()
+    }
+
     private fun shareFiles(extension: String): List<File> {
         val directory = File(context.cacheDir, "report-share")
         return directory.listFiles()?.filter { it.name.endsWith(extension) }?.sortedBy { it.name } ?: emptyList()
@@ -221,7 +248,7 @@ class MonthReportShareTest : CalendarUiTestBase() {
         // Period 2 remains in January, with its own span, payday and figures.
         val period2 = hasAnyAncestor(hasTestTag("month_report_period_2"))
         composeRule.onNode(hasText("Pay period 2") and period2).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("month_report_period_2_row_annual").performScrollTo()
+        scrollUntilDisplayed("month_report_period_2_row_annual")
         composeRule.onNode(hasText("Jan 25 \u2192 Feb 7") and period2)
             .assertTextFits("Jan 25 \u2192 Feb 7", maxLines = 1)
         composeRule.onNode(hasText("Payday Feb 13") and period2)
@@ -234,21 +261,21 @@ class MonthReportShareTest : CalendarUiTestBase() {
             .assertTextFits("95.00", maxLines = 1)
         // I145-03: Today's balances keep their " h" suffix, scoped to their
         // own rows, with Leave Type | Balance headers and no period columns.
-        composeRule.onNodeWithTag("month_report_today_header").performScrollTo().assertIsDisplayed()
+        scrollUntilDisplayed("month_report_today_header")
         composeRule.rowTextNode("month_report_today_header", "Leave Type")
             .assertTextFits("Leave Type", maxLines = 2)
         composeRule.rowTextNode("month_report_today_header", "Balance")
             .assertTextFits("Balance", maxLines = 1)
-        composeRule.onNodeWithTag("month_report_today_row_annual").performScrollTo().assertIsDisplayed()
+        scrollUntilDisplayed("month_report_today_row_annual")
         composeRule.rowTextNode("month_report_today_row_annual", "Annual leave")
             .assertTextFits("Annual leave", maxLines = 2)
         composeRule.rowTextNode("month_report_today_row_annual", "90.00 h")
             .assertTextFits("90.00 h", maxLines = 1)
-        composeRule.onNodeWithTag("month_report_today_row_sick").performScrollTo().assertIsDisplayed()
+        scrollUntilDisplayed("month_report_today_row_sick")
         composeRule.rowTextNode("month_report_today_row_sick", "20.00 h")
             .assertTextFits("20.00 h", maxLines = 1)
         // A long label lives in its own Today row and wraps at most twice.
-        composeRule.onNodeWithTag("month_report_today_row_admin").performScrollTo().assertIsDisplayed()
+        scrollUntilDisplayed("month_report_today_row_admin")
         composeRule.rowTextNode("month_report_today_row_admin", "Administrative leave")
             .assertTextFits("Administrative leave", maxLines = 2)
         // No Earned/Used/At Close columns under Today.
