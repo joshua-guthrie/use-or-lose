@@ -256,6 +256,11 @@ class MonthReportShareTest : CalendarUiTestBase() {
         composeRule.assertRowCellsDoNotOverlap("month_report_today_header", 2)
         composeRule.assertRowCellsDoNotOverlap("month_report_today_row_annual", 2)
         composeRule.assertRowCellsDoNotOverlap("month_report_today_row_sick", 2)
+        // The accessibility tree for the TalkBack announcement review: the
+        // figure cells carry their category/metric/amount descriptions.
+        device.dumpWindowHierarchy(
+            File(context.filesDir, "qa/I145/month-report-january-window.xml"),
+        )
         capture("month-report-today")
     }
 
@@ -452,6 +457,10 @@ class MonthReportShareTest : CalendarUiTestBase() {
             "Administrative leave, Balance: 1234.57 hours",
             todayCell.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(),
         )
+        // The accessibility tree for the TalkBack announcement review.
+        device.dumpWindowHierarchy(
+            File(context.filesDir, "qa/I145/month-report-stress-window.xml"),
+        )
     }
 
     @ColumnSanity
@@ -529,10 +538,16 @@ class MonthReportShareTest : CalendarUiTestBase() {
             1f,
         )
         assertEquals(
-            "the payday line must not pan with the grid",
+            "the card payday line must not pan with the grid",
             paydayLeft,
             composeRule.onNodeWithText("Payday \u2014").fetchSemanticsNode().boundsInRoot.left,
             1f,
+        )
+        // The accessibility tree at the far end: the grid stays a
+        // scrollable region (native scroll action) while the metadata
+        // does not pan.
+        device.dumpWindowHierarchy(
+            File(context.filesDir, "qa/I145/month-report-large-end-window.xml"),
         )
         capture("month-report-large-end")
         // Scroll back to reach the full label again.
