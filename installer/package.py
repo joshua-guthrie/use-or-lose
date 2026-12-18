@@ -126,61 +126,199 @@ def validate_bundle(bundle_dir: Path, platform: str) -> list[Path]:
 
 
 def write_nsis_payload(bundle_dir: Path, output: Path) -> None:
-    """Embed the exact installed file list in each version's uninstaller."""
+    """Embed the exact installed file list, sizes, and digests in each build.
+
+    One sorted enumeration of the bundle drives installation, publication,
+    recovery verification, and removal, so the installer and its uninstaller
+    can never disagree about which bytes belong to the release.
+    """
     validate_bundle(bundle_dir, "windows")
-    files, directories = [], []
-    for path in sorted(bundle_dir.rglob("*")):
+    directories: list[Path] = []
+    files: list[tuple[Path, int, str]] = []
+    seen_names: dict[str, Path] = {}
+    dos_device = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", re.IGNORECASE)
+    for path in sorted(
+        bundle_dir.rglob("*"),
+        key=lambda item: (item.relative_to(bundle_dir).as_posix().casefold(), item.relative_to(bundle_dir).as_posix()),
+    ):
         relative = path.relative_to(bundle_dir)
+        literal = r"[A-Za-z0-9_. +()@,=\-]+"
         # Treat build inputs as literal names, never NSIS source or wildcards.
         if (
             path.is_symlink()
             or (getattr(path.lstat(), "st_file_attributes", 0) & 0x400)  # Windows reparse point
             or any(
-                not re.fullmatch(r"[A-Za-z0-9_. +()@,=\-]+", part) or part.endswith((".", " "))
+                not re.fullmatch(literal, part)
+                or part.endswith((".", " "))
+                or part in {".", ".."}
+                or dos_device.fullmatch(part)
                 for part in relative.parts
             )
             or relative.parts[0].casefold() == "uninstall.exe"
         ):
             raise PackagingError(f"Unsupported NSIS payload path: {relative}")
+        folded = relative.as_posix().casefold()
+        if folded in seen_names:
+            raise PackagingError(
+                f"Payload paths collide on Windows case-insensitive filesystems: {seen_names[folded]} and {relative}"
+            )
+        seen_names[folded] = relative
         if path.is_dir():
             directories.append(relative)
         elif path.is_file():
-            files.append(relative)
+            files.append((relative, path.stat().st_size, sha256_file(path)))
         else:
             raise PackagingError(f"Not a regular payload member: {relative}")
 
     def member(path):
         return '"$INSTDIR\\' + "\\".join(path.parts) + '"'
 
+    # Every generated macro argument that is a path or digest is a fully
+    # quoted NSIS string; the macro bodies wrap those arguments in their own
+    # quotes, which NSIS merges into a single token even when the value
+    # contains spaces.
+
     by_parent: dict[Path, list[Path]] = {}
-    for path in files:
+    for path in directories:
         by_parent.setdefault(path.parent, []).append(path)
+    files_by_parent: dict[Path, list[tuple[Path, int, str]]] = {}
+    for row in files:
+        files_by_parent.setdefault(row[0].parent, []).append(row)
+
     install = []
     for directory in (Path(), *directories):
-        install.append(f"  SetOutPath {member(directory) if directory.parts else '$INSTDIR'}")
-        for path in by_parent.get(directory, []):
-            install.append('  File "${SOURCE_DIR}\\' + "\\".join(path.parts) + '"')
+        if directory.parts:
+            install.append('  SetOutPath "${SCRATCH_ROOT}\\' + "\\".join(directory.parts) + '"')
+        else:
+            install.append("  SetOutPath ${SCRATCH_ROOT}")
+        for relative, _, _ in files_by_parent.get(directory, []):
+            install.append('  File "${SOURCE_DIR}\\' + "\\".join(relative.parts) + '"')
+
+    def row(path):
+        return "\\".join(path.parts)
+
+    def publish_body() -> list[str]:
+        # Compile-time-only fixture fault points around the first publication
+        # row; they expand to nothing unless I140_TEST_PAUSE is defined.
+        rows = [
+            f'  !insertmacro PublishRow "${{SCRATCH_ROOT}}\\{row(path)}" "$INSTDIR\\{row(path)}" {size} "{digest}" {4 * index}'
+            for index, (path, size, digest) in enumerate(files)
+        ]
+        if rows:
+            return [
+                '  !insertmacro I140TestPause "before-slot-move"',
+                rows[0],
+                '  !insertmacro I140TestPause "subset-published"',
+                *rows[1:],
+            ]
+        return rows
+
     macros = {
         "CheckPayloadDirectories": [
             f'  !insertmacro CheckDirectory "${{PAYLOAD_SCOPE}}" {member(path)}' for path in directories
         ],
-        "CheckPayloadSlots": [f"  !insertmacro CheckVacant {member(path)}" for path in files],
+        "CheckPayloadSlots": [f"  !insertmacro CheckVacant {member(path)}" for path, _, _ in files],
         "InstallPayload": install,
-        "RemovePayloadFiles": [f"  Delete {member(path)}" for path in files],
+        "VerifyStagedPayload": [
+            f'  !insertmacro VerifyStagedRow "${{SCRATCH_ROOT}}\\{row(path)}" {size} "{digest}"'
+            for path, size, digest in files
+        ],
+        "PublishPayload": publish_body(),
+        "RemovePayloadFiles": [
+            f'  !insertmacro RemoveRow ${{PREFIX}} "$INSTDIR\\{row(path)}" {size} "{digest}"'
+            for path, size, digest in files
+        ],
         "RemovePayloadDirectories": [f"  RMDir {member(path)}" for path in reversed(directories)],
     }
-    lines = []
+    lines: list[str] = [
+        f"!define PAYLOAD_FILE_COUNT {len(files)}",
+        f"!define PAYLOAD_HANDLE_BYTES {4 * (len(files) + 1)}",
+        f"!define PAYLOAD_UNINSTALLER_SLOT {4 * len(files)}",
+    ]
     for name, body in macros.items():
-        lines += [
-            f"!macro {name}" + (" PAYLOAD_SCOPE" if name == "CheckPayloadDirectories" else ""),
-            *body,
-            "!macroend",
+        parameters = {
+            "CheckPayloadDirectories": " PAYLOAD_SCOPE",
+            "InstallPayload": " SCRATCH_ROOT",
+            "VerifyStagedPayload": " SCRATCH_ROOT",
+            "PublishPayload": " SCRATCH_ROOT",
+            "RemovePayloadFiles": " PREFIX",
+        }.get(name, "")
+        lines += [f"!macro {name}{parameters}", *body, "!macroend"]
+
+    # Recovery handle release: close and forget every held verified handle.
+    release = []
+    for index in range(len(files) + 1):
+        offset = 4 * index
+        release += [
+            f"  IntOp $5 $9 + {offset}",
+            "  System::Call '*$5(i .R4)'",
+            "  ${If} $R4 <> 0",
+            "    System::Call 'kernel32::CloseHandle(p R4)'",
+            "    System::Call '*$5(i 0)'",
+            "  ${EndIf}",
         ]
+    lines += ["!macro ReleaseRecoveryHandles", *release, "!macroend"]
+
+    # Restricted post-commit cleanup of this invocation's private stage.
+    cleanup = [f'  Delete "${{STAGE_ROOT}}\\{row(path)}"' for path, _, _ in files]
+    cleanup.append('  Delete "${STAGE_ROOT}\\Uninstall.exe"')
+    cleanup += [f'  RMDir "${{STAGE_ROOT}}\\{row(path)}"' for path in reversed(directories)]
+    cleanup.append("  RMDir ${STAGE_ROOT}")
+    lines += ["!macro CleanupStage STAGE_ROOT", *cleanup, "!macroend"]
+
+    # Missing expected directories, created ancestor-first with a checked
+    # protected parent; never created through SetOutPath in the live tree.
+    create = ['  !insertmacro CreateMissingDirectory "$INSTDIR"']
+    create += [f"  !insertmacro CreateMissingDirectory {member(path)}" for path in directories]
+    lines += ["!macro CreatePayloadDirectories", *create, "!macroend"]
+
+    # Recovery proof dispatch, grouped by each literal parent including the root.
+    def emit_parent(parent: Path, index: int, next_indices: dict[Path, int]) -> list[str]:
+        prefix = member(parent) if parent.parts else '"$INSTDIR"'
+        search = prefix[:-1] + "\\*" + '"'
+        body = [
+            "  !insertmacro VerifyRecoveryPush",
+            f"  !insertmacro BeginRecoveryParent {prefix} {search}",
+            "  ${If} $R3 <> 0",
+            f"    recovery_enum_{index}:",
+            '    StrCpy $R9 ""',
+        ]
+        children = [
+            *((path, "dir") for path in directories if path.parent == parent),
+            *((path, "file") for path, _, _ in files if path.parent == parent),
+        ]
+        children.sort(key=lambda item: (item[0].name.casefold(), item[0].name))
+        for path, kind in children:
+            full = member(path)
+            if kind == "dir":
+                body.append(f'    !insertmacro RecoveryDirRow {full} "{path.name}" {next_indices[path]}')
+            else:
+                file_index = next(i for i, (row_path, _, _) in enumerate(files) if row_path == path)
+                size, digest = next((s, d) for row_path, s, d in files if row_path == path)
+                body.append(f'    !insertmacro RecoveryFileRow {full} "{path.name}" {size} "{digest}" {4 * file_index}')
+        if not parent.parts:
+            body.append('    !insertmacro RecoveryUninstallerRow "$INSTDIR\\Uninstall.exe"')
+        body += [
+            "    !insertmacro RecoveryUnmatchedCheck",
+            f"    !insertmacro RecoveryAdvance recovery_enum_{index} recovery_done_{index}",
+            f"    recovery_done_{index}:",
+            "    !insertmacro EndRecoveryParent",
+            "  ${EndIf}",
+            "  !insertmacro VerifyRecoveryPop",
+        ]
+        return [f"Function VerifyRecoveryDirectory_{index}", *body, "FunctionEnd"]
+
+    parents = [Path(), *directories]
+    next_indices = {parent: index for index, parent in enumerate(parents)}
+    lines += ["!macro VerifyRecoveryTree", "  Call VerifyRecoveryDirectory_0", "!macroend"]
+    for index, parent in enumerate(parents):
+        lines += emit_parent(parent, index, next_indices)
+
     output.write_text("\n".join(lines) + "\n", encoding="ascii")
 
 
 def sha256_file(path: Path) -> str:
-    """Write a sha256sum-compatible checksum beside an artifact."""
+    """Return the streaming SHA-256 hex digest of a file's bytes."""
     hasher = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):

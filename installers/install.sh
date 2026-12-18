@@ -5,7 +5,6 @@ set -Eeuo pipefail
 # never clones the repository and never requires Python or build tools.
 
 readonly REPOSITORY="joshua-guthrie/use-or-lose"
-readonly CURRENT_RELEASE_VERSION="1.1.1"
 readonly DEFAULT_INSTALL_ROOT="/opt/use-or-lose"
 readonly DEFAULT_BIN_DIR="/usr/local/bin"
 readonly TOP_LEVEL_DIRECTORY="UseOrLose"
@@ -50,7 +49,7 @@ trap on_error ERR
 
 usage() {
   cat <<'EOF'
-Install the latest successful Use or Lose master build for 64-bit Debian/Ubuntu.
+Install the current stable Use or Lose release for 64-bit Debian/Ubuntu.
 
 Official project website:
   https://www.westmouthbay.com/UseOrLose-application/
@@ -85,6 +84,12 @@ parse_args() {
       --version)
         (($# >= 2)) || die "--version requires a value"
         RELEASE_VERSION="${2#v}"
+        [[ -n "$RELEASE_VERSION" ]] || die "--version requires a non-empty value"
+        # Same alphabet as the packaging SAFE_VERSION check, evaluated in the
+        # C locale so no other locale can widen the accepted characters.
+        if [[ ! "$RELEASE_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+          die "Invalid --version value: $2 (expected a release version such as 1.2.3)"
+        fi
         shift 2
         ;;
       --install-root)
@@ -165,8 +170,9 @@ install_runtime_tools() {
   command -v sha256sum >/dev/null 2>&1 || packages+=(coreutils)
   # PySide6 carries Qt itself, while libEGL remains a small host runtime
   # dependency on supported Debian/Ubuntu desktops.
-  dpkg-query -W -f='${Status}' libegl1 2>/dev/null | grep -q "ok installed" ||
+  if ! grep -q "ok installed" < <(dpkg-query -W -f='${Status}' libegl1 2>/dev/null); then
     packages+=(libegl1)
+  fi
   ((${#packages[@]} == 0)) && return
 
   command -v apt-get >/dev/null 2>&1 ||
@@ -177,27 +183,90 @@ install_runtime_tools() {
   run_privileged apt-get install -y --no-install-recommends "${packages[@]}"
 }
 
-resolve_download() {
-  local version="${RELEASE_VERSION:-$CURRENT_RELEASE_VERSION}"
-  ARCHIVE_NAME="UseOrLose-${version}-Linux-x86_64.tar.gz"
-  DOWNLOAD_BASE_URL="${ASSET_BASE_URL:-https://github.com/${REPOSITORY}/releases/download/v${version}}"
-  if [[ -n "$RELEASE_VERSION" ]]; then
-    log "Installing Use or Lose ${version}."
-  else
-    log "Installing the current stable release, Use or Lose ${version}."
-  fi
+discovery_failure() {
+  die "Could not find the current stable Use or Lose release. Check your connection or use --version VERSION."
 }
 
+# Resolve GitHub's stable release exactly once through the repository's
+# /releases/latest redirect, without following it. Only a supported redirect
+# status to this repository's own releases/tag/v<dotted-numeric-version> page
+# is accepted; anything else (no redirect, a foreign host or repository, a
+# query/fragment suffix, a blank or unexpected tag, a timeout or an HTTP
+# failure) fails closed. There is no pinned fallback version.
+resolve_latest_version() {
+  local result status tag
+  if ! result="$(curl -q -fsS --proto '=https' --connect-timeout 10 --max-time 30 --retry 3 \
+        -o /dev/null -w '%{http_code} %{redirect_url}' \
+        "https://github.com/${REPOSITORY}/releases/latest")"; then
+    discovery_failure
+  fi
+  status="${result%% *}"
+  tag="${result#* }"
+  case "$status" in
+    301|302|303|307|308) ;;
+    *) discovery_failure ;;
+  esac
+  [[ "$tag" == "https://github.com/${REPOSITORY}/releases/tag/v"* ]] || discovery_failure
+  tag="${tag#"https://github.com/${REPOSITORY}/releases/tag/v"}"
+  [[ "$tag" =~ ^[0-9]+(\.[0-9]+)+$ ]] || discovery_failure
+  RELEASE_VERSION="$tag"
+  log "Resolved the current stable release: Use or Lose v${RELEASE_VERSION}."
+}
+
+resolve_download() {
+  if [[ -n "$RELEASE_VERSION" ]]; then
+    log "Installing Use or Lose ${RELEASE_VERSION}."
+  else
+    resolve_latest_version
+    log "Installing the current stable release, Use or Lose ${RELEASE_VERSION}."
+  fi
+  ARCHIVE_NAME="UseOrLose-${RELEASE_VERSION}-Linux-x86_64.tar.gz"
+  DOWNLOAD_BASE_URL="${ASSET_BASE_URL:-https://github.com/${REPOSITORY}/releases/download/v${RELEASE_VERSION}}"
+}
+
+# HTTPS asset requests may follow redirects to GitHub's CDN, but never to
+# another protocol. The explicit file:// override used by Distribution and the
+# tests is not an HTTPS request and keeps working unchanged.
 download_archive() {
   local output="$1" url="$2"
+  local -a proto_args=()
+  if [[ "$url" == https://* ]]; then
+    proto_args+=(--proto '=https' --proto-redir '=https')
+  fi
   # The release archive is large enough that a silent download looks frozen.
   # Show curl's progress bar only when the user has an interactive terminal;
   # unattended/CI runs stay quiet and readable in captured logs.
   if [[ -t 2 ]]; then
-    curl -fL --retry 3 --progress-bar --show-error --output "$output" "$url"
+    curl -fL --retry 3 --progress-bar --show-error "${proto_args[@]}" --output "$output" "$url"
   else
-    curl -fsSL --retry 3 --output "$output" "$url"
+    curl -fsSL --retry 3 "${proto_args[@]}" --output "$output" "$url"
   fi
+}
+
+download_checksum() {
+  local output="$1" url="$2"
+  local -a proto_args=()
+  if [[ "$url" == https://* ]]; then
+    proto_args+=(--proto '=https' --proto-redir '=https')
+  fi
+  curl -fsSL --retry 3 "${proto_args[@]}" --output "$output" "$url"
+}
+
+# The checksum file must contain exactly one 64-hex SHA-256 row naming the
+# archive being installed (a standard text or binary row marker is accepted).
+# Anything else means the asset directory does not describe this release.
+verify_checksum_row() {
+  local checksum_name="$1" digest name line count=0
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    [[ -n "$line" ]] || continue
+    count=$((count + 1))
+    read -r digest name <<< "$line"
+    name="${name#\*}"
+    [[ "$digest" =~ ^[0-9a-fA-F]{64}$ ]] || die "The release checksum file is malformed."
+    [[ "$name" == "$ARCHIVE_NAME" ]] || die "The release checksum does not describe this release archive."
+  done < "$TEMP_DIR/$checksum_name"
+  ((count == 1)) || die "The release checksum file must contain exactly one row for $ARCHIVE_NAME."
 }
 
 download_and_verify() {
@@ -207,8 +276,9 @@ download_and_verify() {
   TEMP_DIR="$(mktemp -d)"
   log "Downloading $ARCHIVE_NAME."
   download_archive "$TEMP_DIR/$ARCHIVE_NAME" "$DOWNLOAD_BASE_URL/$ARCHIVE_NAME"
-  curl -fsSL --retry 3 --output "$TEMP_DIR/$checksum_name" "$DOWNLOAD_BASE_URL/$checksum_name"
+  download_checksum "$TEMP_DIR/$checksum_name" "$DOWNLOAD_BASE_URL/$checksum_name"
 
+  verify_checksum_row "$checksum_name"
   log "Verifying SHA-256 checksum before installation."
   (
     cd "$TEMP_DIR"
@@ -246,8 +316,10 @@ download_and_verify() {
   archive_version="$(tr -d '\r\n' < "$TEMP_DIR/$TOP_LEVEL_DIRECTORY/VERSION")"
   [[ "$archive_version" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] ||
     die "The archive contains an invalid build version: $archive_version"
-  if [[ -n "$RELEASE_VERSION" && "$archive_version" != "$RELEASE_VERSION" ]]; then
-    die "Requested version $RELEASE_VERSION does not match archive version $archive_version."
+  # The archive must identify the exact resolved release on both selection
+  # paths; a different archive version is never adopted silently.
+  if [[ "$archive_version" != "$RELEASE_VERSION" ]]; then
+    die "The release archive contains version $archive_version, not the resolved release $RELEASE_VERSION."
   fi
   RELEASE_VERSION="$archive_version"
 }

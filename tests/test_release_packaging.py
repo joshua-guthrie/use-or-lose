@@ -29,7 +29,7 @@ def _load_packaging_module():
     return module
 
 
-def _fake_bundle(module, root: Path, platform: str = "linux") -> Path:
+def _fake_bundle(module, root: Path, platform: str = "linux", version: str = "0.2.0") -> Path:
     bundle = root / ("useorlose-Ubuntu" if platform == "linux" else "useorlose-Windows")
     suffix = ".exe" if platform == "windows" else ""
     bundle.mkdir(parents=True)
@@ -37,7 +37,7 @@ def _fake_bundle(module, root: Path, platform: str = "linux") -> Path:
         executable = bundle / f"{command}{suffix}"
         if platform == "linux":
             executable.write_text(
-                "#!/usr/bin/env bash\nif [[ ${1:-} == --version ]]; then echo 'useorlose 0.2.0'; else echo help; fi\n",
+                f"#!/usr/bin/env bash\nif [[ ${{1:-}} == --version ]]; then echo 'useorlose {version}'; else echo help; fi\n",
                 encoding="utf-8",
             )
             executable.chmod(0o755)
@@ -48,9 +48,9 @@ def _fake_bundle(module, root: Path, platform: str = "linux") -> Path:
     return bundle
 
 
-def _stable_linux_assets(module, bundle: Path, artifacts: Path) -> None:
-    """Publish the current stable release archive the bootstrap downloads by default."""
-    module.create_linux_archive(bundle, artifacts, "1.1.1")
+def _stable_linux_assets(module, bundle: Path, artifacts: Path, version: str = "1.2.1.1") -> None:
+    """Publish the local release archive the bootstrap downloads explicitly."""
+    module.create_linux_archive(bundle, artifacts, version)
 
 
 def test_version_and_windows_metadata_come_from_pyproject() -> None:
@@ -143,27 +143,88 @@ def test_bundle_validation_is_driven_by_all_project_scripts(tmp_path: Path) -> N
         module.validate_bundle(bundle, "linux")
 
 
-def test_nsis_payload_uses_exact_shared_install_and_remove_lists(tmp_path):
+def test_nsis_payload_uses_exact_shared_install_publish_verify_and_remove_lists(tmp_path):
     module = _load_packaging_module()
     bundle = _fake_bundle(module, tmp_path, "windows")
     nested = bundle / "_internal" / "nested"
     nested.mkdir()
     (nested / "runtime file.dll").write_bytes(b"runtime")
+    (bundle / "_internal" / "empty.dat").write_bytes(b"")
+    (bundle / "_internal" / "empty-dir").mkdir()
     include = tmp_path / "payload.nsh"
     module.write_nsis_payload(bundle, include)
     source = include.read_text()
-    installed = re.findall(r'^  File "\$\{SOURCE_DIR\}\\([^"\n]+)"$', source, re.M)
-    removed = re.findall(r'^  Delete "\$INSTDIR\\([^"\n]+)"$', source, re.M)
-    assert sorted(installed) == sorted(removed)
-    assert set(installed) == {
-        str(path.relative_to(bundle)).replace("/", "\\") for path in bundle.rglob("*") if path.is_file()
+
+    # One sorted enumeration drives install, publication, recovery
+    # verification, and removal, with sizes and digests on every row.
+    expected = {
+        str(path.relative_to(bundle)).replace("/", "\\"): (
+            path.stat().st_size,
+            hashlib.sha256(path.read_bytes()).hexdigest(),
+        )
+        for path in bundle.rglob("*")
+        if path.is_file()
     }
-    assert re.findall(r'^  RMDir "\$INSTDIR\\([^"\n]+)"$', source, re.M) == [r"_internal\nested", "_internal"]
+    install = set(re.findall(r'^  File "\$\{SOURCE_DIR\}\\([^"\n]+)"$', source, re.M))
+    publish = set(
+        re.findall(
+            r'!insertmacro PublishRow "\$\{SCRATCH_ROOT\}\\([^"]+)" "\$INSTDIR\\([^"]+)" (\d+) "([0-9a-f]{64})" (\d+)',
+            source,
+        )
+    )
+    remove = set(re.findall(r'!insertmacro RemoveRow \$\{PREFIX\} "\$INSTDIR\\([^"]+)" (\d+) "([0-9a-f]{64})"', source))
+    staged = set(
+        re.findall(r'!insertmacro VerifyStagedRow "\$\{SCRATCH_ROOT\}\\([^"]+)" (\d+) "([0-9a-f]{64})"', source)
+    )
+    recovered = set(
+        re.findall(r'!insertmacro RecoveryFileRow "\$INSTDIR\\([^"]+)" "([^"]+)" (\d+) "([0-9a-f]{64})" (\d+)', source)
+    )
+
+    assert {m[0] for m in publish} == set(expected)
+    assert {m[0] for m in remove} == set(expected)
+    assert {m[0] for m in staged} == set(expected)
+    assert {m[0] for m in recovered} == set(expected)
+    assert install == set(expected)
+    for relative, (size, digest) in expected.items():
+        assert any(m[0] == relative and int(m[2]) == size and m[3] == digest for m in publish)
+        assert any(m[0] == relative and int(m[1]) == size and m[2] == digest for m in remove)
+        assert any(m[0] == relative and int(m[1]) == size and m[2] == digest for m in staged)
+        assert any(m[0] == relative and int(m[2]) == size and m[3] == digest for m in recovered)
+    offsets = sorted({int(m[4]) for m in publish})
+    assert offsets == [4 * i for i in range(len(expected))]
+
+    # Determinism: regeneration produces byte-identical output.
+    again = tmp_path / "payload-again.nsh"
+    module.write_nsis_payload(bundle, again)
+    assert again.read_text() == source
+
+    # The recovery dispatch visits every literal parent, including the root
+    # and an expected-empty directory, and the root alone verifies an
+    # existing Uninstall.exe against the staged uninstaller.
+    assert re.search(r'!insertmacro BeginRecoveryParent "\$INSTDIR" "\$INSTDIR\\\*"', source)
+    assert '!insertmacro RecoveryUninstallerRow "$INSTDIR\\Uninstall.exe"' in source
+    assert source.count("!insertmacro RecoveryUninstallerRow") == 1
+    assert '!insertmacro RecoveryDirRow "$INSTDIR\\_internal" "_internal"' in source
+    assert '!insertmacro RecoveryDirRow "$INSTDIR\\_internal\\empty-dir" "empty-dir"' in source
+    assert "recovery_enum_" in source
+
+    # RemovePayloadDirectories still reverses the ancestor-first order.
+    assert re.findall(r'^  RMDir "\$INSTDIR\\([^"\n]+)"$', source, re.M) == [
+        r"_internal\nested",
+        r"_internal\empty-dir",
+        "_internal",
+    ]
+    assert "!macro InstallPayload SCRATCH_ROOT" in source
+    assert "!macro PublishPayload SCRATCH_ROOT" in source
+    assert "!macro RemovePayloadFiles PREFIX" in source
+    assert f"!define PAYLOAD_FILE_COUNT {len(expected)}" in source
 
     script = (ROOT / "installer/windows/UseOrLose.nsi").read_text()
     assert "RMDir /r" not in script and "MUI_PAGE_DIRECTORY" not in script
-    assert script.index('ReadRegStr $0 HKLM "${PRODUCT_REG_KEY}" "Ownership"') < script.index("ExecWait")
-    assert script.index("FindFirst") < script.index("!insertmacro InstallPayload")
+    # Classification reads the strict registry values before any uninstaller
+    # execution, and the generated proof runs before publication.
+    assert script.index('StrCpy $R9 "Ownership"') < script.index("ExecWait")
+    assert script.index("!insertmacro VerifyRecoveryTree") < script.index("!insertmacro PublishPayload")
 
 
 def test_nsis_owned_directory_uses_numeric_attribute_comparison():
@@ -208,9 +269,10 @@ def test_nsis_same_target_shortcut_with_different_arguments_requires_full_file_h
     remove = _nsis_macro(nsis_script, "RemoveShortcut")
     assert (
         'Call un.HashShortcut\nPop $3\n${If} $3 != ""\n${AndIf} $1 S== "$3|$0"\n'
-        "System::Call 'kernel32::SetFileInformationByHandle(" in remove
+        "System::Call 'kernel32::SetFileInformationByHandle(p r2," in remove
     )
-    assert nsis_script.count("SetFileInformationByHandle(") == 1
+    # Verified-handle removal also covers payload rows and the v4 uninstaller.
+    assert nsis_script.count("SetFileInformationByHandle(") >= 3
     assert re.findall(r'^\s*Delete "([^"]+\.lnk)"', nsis_script, re.M) == [r"$PLUGINSDIR\UseOrLose-shortcut.lnk"]
 
 
@@ -265,14 +327,154 @@ def test_nsis_shortcut_hash_refuses_ambiguous_files(nsis_script):
     )
 
 
-def test_nsis_upgrade_refuses_uninstallers_without_full_shortcut_identity(nsis_script):
-    assert '!define OWNERSHIP "UseOrLose-exact-payload-v3"' in nsis_script
+def test_nsis_upgrade_classification_commits_ownership_last(nsis_script):
+    assert '!define OWNERSHIP "UseOrLose-exact-payload-v4"' in nsis_script
+    # The legacy v1/v2 refusal is kept verbatim; a registered v3 or v4
+    # installation must still match the protected location exactly.
     assert re.search(
-        r'\$\{If\} \$0 == "UseOrLose-exact-payload-v1"\s+\$\{OrIf\} \$0 == "UseOrLose-exact-payload-v2"'
-        r'\s+!insertmacro Refuse .*?\$\{EndIf\}\s+\$\{If\} \$0 == "\$\{OWNERSHIP\}".*?ExecWait',
+        r'\$\{ElseIf\} \$4 == "UseOrLose-exact-payload-v1"\s+\$\{OrIf\} \$4 == "UseOrLose-exact-payload-v2"\s+!insertmacro Refuse "Setup cannot safely upgrade this older Use or Lose installer\. No files were changed\."\s+'
+        r'\$\{ElseIf\} \$4 == "UseOrLose-exact-payload-v3"',
         nsis_script,
         re.S,
     )
+    # v4 is classified separately from v3, and only the matching location is
+    # accepted as evidence; a mismatched or unknown marker refuses.
+    assert re.search(r'\$\{ElseIf\} \$4 == "\$\{OWNERSHIP\}"', nsis_script)
+    # The product mutex is acquired before any state inspection.
+    assert nsis_script.index("Call AcquireProductMutex") < nsis_script.index('StrCpy $R9 "Ownership"')
+    # The stage is prepared and verified before the unregistered proof.
+    assert nsis_script.index("Call PreparePayloadStage") < nsis_script.index("!insertmacro VerifyRecoveryTree")
+    # The unregistered proof retains verified bytes and publishes only
+    # missing files; a second full-tree proof runs after publication.
+    assert nsis_script.index("!insertmacro PublishPayload") < nsis_script.index("!insertmacro ReleaseRecoveryHandles")
+    # UninstallerSha256 is recorded before Ownership, and Ownership is the
+    # final core registration write, before any shortcut publication.
+    assert nsis_script.index("UninstallerSha256") < nsis_script.index(
+        'WriteRegStr HKLM "${PRODUCT_REG_KEY}" "Ownership"'
+    )
+    assert nsis_script.index('WriteRegStr HKLM "${PRODUCT_REG_KEY}" "Ownership"') < nsis_script.index(
+        "!insertmacro InstallShortcut"
+    )
+    # The v4 upgrade path pins a read handle across ExecWait and removes the
+    # prior uninstaller through a re-verified DELETE handle; the in-place
+    # child runs with /UPGRADE and skips self-removal.
+    assert re.search(r"ExecWait .*/S /UPGRADE _\?=\$INSTDIR", nsis_script)
+    assert re.search(r"SetFileInformationByHandle\(p R3, i 4, \*i 1, i 1\)", nsis_script)
+    assert "/UPGRADE" in nsis_script
+    # No extraction or uninstaller generation happens inside the live tree.
+    assert nsis_script.count("WriteUninstaller") == 1
+    assert 'WriteUninstaller "$0\\Uninstall.exe"' in nsis_script
+    assert 'SetOutPath "$INSTDIR"' not in nsis_script
+    assert "SetOverwrite" not in nsis_script and "CopyFiles" not in nsis_script
+
+
+def test_nsis_recovery_identity_helpers_are_shared_by_uninstaller(nsis_script):
+    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text()
+    # Released Windows APIs only: no executable lookup in PATH.
+    assert "nsExec" not in identity and "ExecWait" not in identity
+    # Strict 64-bit REG_SZ reads distinguish absent from unreadable.
+    assert "RegOpenKeyExW(i 0x80000002" in identity
+    assert "KEY_WOW64" in identity or "0x0101" in identity
+    assert re.search(r"\$\{If\} \$2 <> 1", identity)  # REG_SZ only
+    # Verified opens never follow reparse points and share reads only.
+    assert "0x02200000" in identity and "0x00200000" in identity
+    # Files must be regular, singly linked, stream-clean disk objects.
+    assert "GetFileType" in identity and "0x450" in identity
+    assert "FindFirstStreamW" in identity and "::$$DATA" in identity
+    # Hashing is streaming bcrypt SHA-256 with an exact byte count.
+    assert 'bcrypt::BCryptOpenAlgorithmProvider(*i .r0, w "SHA256"' in identity
+    assert "ReadFile(p R9, p r3, i 1048576" in identity
+    # Owner/DACL checks trust only SYSTEM, Administrators, TrustedInstaller.
+    for sid in ("S-1-5-18", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"):
+        assert sid in identity
+    assert "GetSecurityInfo" in identity and "GetExplicitEntriesFromAclW" in identity
+    assert "0xD0156" in identity  # mapped file/directory write bits
+    # Both scopes are instantiated.
+    assert '!insertmacro ReadProductValue ""' in nsis_script
+    assert '!insertmacro ReadProductValue "un."' in nsis_script
+    assert '!insertmacro HashOpenFile "un."' in nsis_script
+
+
+def test_nsis_fixture_pause_is_compile_time_only_and_version_gated(nsis_script):
+    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text()
+    assert "!ifdef I140_TEST_PAUSE" in identity
+    assert '!if "${VERSION}" != "9.140.0"' in identity
+    assert '!error "I140_TEST_PAUSE is a test-fixture-only define' in identity
+    assert "Local\\UseOrLose-I140-${POINT}-arm" in identity
+    assert "WaitForSingleObject(p R0, i 3000)" in identity
+    # The release workflow never compiles with the fixture define.
+    workflow = (ROOT / ".github" / "workflows" / "distribution.yml").read_text()
+    assert "I140_TEST_PAUSE" not in workflow
+    # Fixture artifacts are not part of the release artifact upload.
+    windows_job = workflow.split("  windows:\n")[1].split("\n  linux:\n")[0]
+    assert "I140" not in windows_job
+
+
+@pytest.mark.skipif(
+    not shutil.which("makensis"),
+    reason="NSIS is not installed; install released NSIS (Debian/Ubuntu 'nsis') for compile evidence",
+)
+def test_nsis_fixture_compiles_with_makensis(tmp_path):
+    module = _load_packaging_module()
+    bundle = _fake_bundle(module, tmp_path, "windows")
+    (bundle / "_internal" / "nested").mkdir()
+    (bundle / "_internal" / "nested" / "runtime file.dll").write_bytes(b"runtime")
+    payload = tmp_path / "payload.nsh"
+    module.write_nsis_payload(bundle, payload)
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    script = ROOT / "installer" / "windows" / "UseOrLose.nsi"
+    result = subprocess.run(
+        [
+            "makensis",
+            "-WX",
+            "-DVERSION=9.140.0",
+            "-DNUMERIC_VERSION=9.140.0.0",
+            f"-DSOURCE_DIR={bundle}",
+            f"-DOUTPUT_DIR={output_dir}",
+            f"-DPAYLOAD_INCLUDE={payload}",
+            str(script),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (output_dir / "UseOrLose-Setup-9.140.0-Windows-x64.exe").is_file()
+    # The fixture define is gated to the fixture version: 9.140.1 must fail.
+    gated = subprocess.run(
+        [
+            "makensis",
+            "-DI140_TEST_PAUSE",
+            "-DVERSION=9.140.1",
+            "-DNUMERIC_VERSION=9.140.1.0",
+            f"-DSOURCE_DIR={bundle}",
+            f"-DOUTPUT_DIR={output_dir}",
+            f"-DPAYLOAD_INCLUDE={payload}",
+            str(script),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert gated.returncode != 0 and "I140_TEST_PAUSE" in gated.stdout + gated.stderr
+    paused = subprocess.run(
+        [
+            "makensis",
+            "-WX",
+            "-DI140_TEST_PAUSE",
+            "-DVERSION=9.140.0",
+            "-DNUMERIC_VERSION=9.140.0.0",
+            f"-DSOURCE_DIR={bundle}",
+            f"-DOUTPUT_DIR={output_dir}",
+            f"-DPAYLOAD_INCLUDE={payload}",
+            str(script),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert paused.returncode == 0, paused.stdout + paused.stderr
 
 
 @pytest.mark.parametrize("name", ["Uninstall.exe", "$INSTDIR.txt"])
@@ -495,7 +697,7 @@ def test_linux_bootstrap_shows_archive_download_progress_for_interactive_termina
     assert "--progress-bar" in bootstrap
     assert 'download_archive "$TEMP_DIR/$ARCHIVE_NAME"' in bootstrap
     archive_download = bootstrap.index("download_archive() {")
-    checksum_download = bootstrap.index('curl -fsSL --retry 3 --output "$TEMP_DIR/$checksum_name"')
+    checksum_download = bootstrap.index('download_checksum "$TEMP_DIR/$checksum_name"')
     assert archive_download < checksum_download
 
 
@@ -512,6 +714,8 @@ def test_bootstrap_installs_local_verified_release_without_python(tmp_path: Path
         [
             str(BOOTSTRAP),
             "--unattended",
+            "--version",
+            "1.2.1.1",
             "--asset-base-url",
             artifacts.as_uri(),
             "--install-root",
@@ -528,7 +732,7 @@ def test_bootstrap_installs_local_verified_release_without_python(tmp_path: Path
     assert (install_root / "current").is_symlink()
     assert (bin_dir / "use-or-lose").is_symlink()
     assert (bin_dir / "UseOrLoseCalendar").is_symlink()
-    assert (install_root / "releases" / "1.1.1" / "use-or-lose").is_file()
+    assert (install_root / "releases" / "1.2.1.1" / "use-or-lose").is_file()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Linux bootstrap is exercised on POSIX hosts")
@@ -551,6 +755,8 @@ def test_bootstrap_migrates_legacy_useorlose_command_wrappers(tmp_path: Path) ->
         [
             str(BOOTSTRAP),
             "--unattended",
+            "--version",
+            "1.2.1.1",
             "--asset-base-url",
             artifacts.as_uri(),
             "--install-root",
@@ -587,6 +793,8 @@ def test_bootstrap_preserves_unrelated_regular_commands(tmp_path: Path) -> None:
         [
             str(BOOTSTRAP),
             "--unattended",
+            "--version",
+            "1.2.1.1",
             "--asset-base-url",
             artifacts.as_uri(),
             "--install-root",
@@ -622,6 +830,8 @@ def test_bootstrap_preserves_unrelated_command_links(tmp_path: Path) -> None:
         [
             str(BOOTSTRAP),
             "--unattended",
+            "--version",
+            "1.2.1.1",
             "--asset-base-url",
             artifacts.as_uri(),
             "--install-root",
@@ -647,7 +857,7 @@ def test_bootstrap_checksum_failure_does_not_create_install_root(tmp_path: Path)
     bundle = _fake_bundle(module, tmp_path / "bundle")
     artifacts = tmp_path / "assets"
     _stable_linux_assets(module, bundle, artifacts)
-    archive = artifacts / "UseOrLose-1.1.1-Linux-x86_64.tar.gz"
+    archive = artifacts / "UseOrLose-1.2.1.1-Linux-x86_64.tar.gz"
     checksum = archive.with_name(archive.name + ".sha256")
     checksum.write_text(f"{'0' * 64}  {archive.name}\n", encoding="utf-8")
     install_root = tmp_path / "must-not-exist"
@@ -656,6 +866,8 @@ def test_bootstrap_checksum_failure_does_not_create_install_root(tmp_path: Path)
         [
             str(BOOTSTRAP),
             "--unattended",
+            "--version",
+            "1.2.1.1",
             "--asset-base-url",
             artifacts.as_uri(),
             "--install-root",
@@ -670,3 +882,300 @@ def test_bootstrap_checksum_failure_does_not_create_install_root(tmp_path: Path)
 
     assert result.returncode != 0
     assert not install_root.exists()
+
+
+CURL_SHIM = """#!/usr/bin/env bash
+# Model curl for Use or Lose bootstrap tests: one modeled discovery redirect
+# and exact local asset files. Never touches the network; non-HTTPS requests
+# (the file:// override used by Distribution and the tests) are handed to the
+# real curl unchanged.
+log() { printf '%s\\n' "$*" >> "${CURL_SHIM_LOG:?}"; }
+url=""
+output=""
+format=""
+args=("$@")
+for ((i = 0; i < $#; i++)); do
+  case "${args[$i]}" in
+    -o|--output) i=$((i + 1)); output="${args[$i]}" ;;
+    -w) i=$((i + 1)); format="${args[$i]}" ;;
+    -*) : ;;
+    *) url="${args[$i]}" ;;
+  esac
+done
+[[ -n "$url" ]] || { log "NO-URL"; exit 23; }
+if [[ "$url" != "https://"* ]]; then
+  exec "${CURL_SHIM_REAL:-/usr/bin/curl}" "$@"
+fi
+log "REQ $url"
+if [[ -n "$format" ]]; then
+  if [[ -n "${CURL_SHIM_FAIL:-}" ]]; then
+    log "DISCOVERY-FAIL $url"
+    exit "${CURL_SHIM_FAIL}"
+  fi
+  printf '%s' "${CURL_SHIM_RESPONSE:-302 https://github.com/joshua-guthrie/use-or-lose/releases/tag/v1.2.1.1}"
+  exit 0
+fi
+version="${CURL_SHIM_VERSION:-1.2.1.1}"
+base="https://github.com/joshua-guthrie/use-or-lose/releases/download/v${version}"
+archive="UseOrLose-${version}-Linux-x86_64.tar.gz"
+case "$url" in
+  "$base/$archive") : ;;
+  "$base/$archive.sha256") : ;;
+  *)
+    log "UNKNOWN-URL $url"
+    exit 22
+    ;;
+esac
+[[ -n "$output" ]] || { log "NO-OUTPUT $url"; exit 23; }
+src="${CURL_SHIM_ASSETS:?}/${url##*/}"
+[[ -f "$src" ]] || { log "MISSING-ASSET $url"; exit 22; }
+cp "$src" "$output"
+exit 0
+"""
+
+
+def _curl_shim_env(tmp_path, assets: Path, response=None, version="1.2.1.1", fail=None):
+    shim_dir = tmp_path / "shim"
+    shim_dir.mkdir(exist_ok=True)
+    shim = shim_dir / "curl"
+    shim.write_text(CURL_SHIM, encoding="utf-8")
+    shim.chmod(0o755)
+    log = tmp_path / "curl.log"
+    env = {
+        **os.environ,
+        "PATH": f"{shim_dir}{os.pathsep}{os.environ['PATH']}",
+        "CURL_SHIM_LOG": str(log),
+        "CURL_SHIM_ASSETS": str(assets),
+        "CURL_SHIM_VERSION": version,
+        "CURL_SHIM_REAL": shutil.which("curl") or "/usr/bin/curl",
+    }
+    if response is not None:
+        env["CURL_SHIM_RESPONSE"] = response
+    if fail is not None:
+        env["CURL_SHIM_FAIL"] = str(fail)
+    return env, log
+
+
+def _bootstrap_args(bootstrap: Path, install: Path, bin_dir: Path, extra=()):
+    return [str(bootstrap), "--unattended", "--install-root", str(install), "--bin-dir", str(bin_dir), *extra]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux bootstrap")
+def test_linux_discovery_resolves_latest_once_and_pins_both_downloads(tmp_path: Path) -> None:
+    package = _load_packaging_module()
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    older = _fake_bundle(package, tmp_path / "older", version="1.1.1")
+    newer = _fake_bundle(package, tmp_path / "newer", version="1.2.1.1")
+    package.create_linux_archive(older, assets, "1.1.1")
+    archive, checksum = package.create_linux_archive(newer, assets, "1.2.1.1")
+    env, log = _curl_shim_env(tmp_path, assets)
+    install = tmp_path / "install"
+
+    result = subprocess.run(
+        _bootstrap_args(BOOTSTRAP, install, tmp_path / "bin"), capture_output=True, text=True, env=env
+    )
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    entries = log.read_text().splitlines()
+    # Exactly one discovery, then only the resolved tag's two assets.
+    assert entries.count("REQ https://github.com/joshua-guthrie/use-or-lose/releases/latest") == 1
+    downloads = [
+        line.split()[-1].rsplit("/", 1)[-1]
+        for line in entries
+        if line.startswith("REQ https://github.com/joshua-guthrie/use-or-lose/releases/download")
+    ]
+    assert downloads == ["UseOrLose-1.2.1.1-Linux-x86_64.tar.gz", "UseOrLose-1.2.1.1-Linux-x86_64.tar.gz.sha256"]
+    assert (install / "current").is_symlink()
+    assert (install / "current").resolve() == install / "releases" / "1.2.1.1"
+    assert not (install / "releases" / "1.1.1").exists()
+    cli = subprocess.run([str(install / "current" / "use-or-lose"), "--version"], capture_output=True, text=True)
+    assert cli.stdout.strip() == "useorlose 1.2.1.1"
+    # The served checksum is exactly the digest of this run's archive bytes.
+    assert (
+        checksum.read_text(encoding="utf-8") == f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n"
+    )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux bootstrap")
+def test_linux_explicit_version_skips_discovery_entirely(tmp_path: Path) -> None:
+    package = _load_packaging_module()
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    version = "1.2.1.1.dev0+gabcdef01"
+    bundle = _fake_bundle(package, tmp_path / "bundle", version=version)
+    package.create_linux_archive(bundle, assets, version)
+    env, log = _curl_shim_env(tmp_path, assets)
+    install = tmp_path / "install"
+
+    result = subprocess.run(
+        _bootstrap_args(
+            BOOTSTRAP, install, tmp_path / "bin", ["--version", f"v{version}", "--asset-base-url", assets.as_uri()]
+        ),
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    # The file:// override serves the assets; not one discovery request ran.
+    assert not log.exists() or log.read_text() == ""
+    assert (install / "current").resolve() == install / "releases" / version
+    assert (install / "releases" / version / "VERSION").read_text() == f"{version}\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux bootstrap")
+@pytest.mark.parametrize(
+    "response",
+    [
+        "200 https://github.com/joshua-guthrie/use-or-lose/releases/tag/v1.2.1.1",  # not a redirect
+        "304 https://github.com/joshua-guthrie/use-or-lose/releases/tag/v1.2.1.1",  # unsupported status
+        "302 https://evil.example.com/releases/tag/v1.2.1.1",  # foreign host
+        "302 https://github.com/evil-repo/use-or-lose/releases/tag/v1.2.1.1",  # foreign repository
+        "302 https://github.com/joshua-guthrie/use-or-lose/releases/tag/v1.2.1.1/extra",  # suffix
+        "302 https://github.com/joshua-guthrie/use-or-lose/releases/tag/v1.2.1.1?q=1",  # query
+        "302 https://github.com/joshua-guthrie/use-or-lose/releases/tag/v1.2.1.1#frag",  # fragment
+        "302 https://github.com/joshua-guthrie/use-or-lose/releases/tag/vbeta",  # non-numeric tag
+        "302 https://github.com/joshua-guthrie/use-or-lose/releases/tag/v",  # empty tag
+        "302 https://github.com/joshua-guthrie/use-or-lose/releases/tag/v1.2.1.1 ",  # trailing space
+        "302",  # blank redirect
+        "200",  # blank non-redirect
+    ],
+)
+def test_linux_discovery_refuses_invalid_redirects(tmp_path: Path, response: str) -> None:
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    env, _ = _curl_shim_env(tmp_path, assets, response=response)
+    install = tmp_path / "install"
+
+    result = subprocess.run(
+        _bootstrap_args(BOOTSTRAP, install, tmp_path / "bin"), capture_output=True, text=True, env=env
+    )
+
+    assert result.returncode != 0, response
+    assert (
+        "Could not find the current stable Use or Lose release. Check your connection or use --version VERSION."
+        in result.stderr
+    )
+    assert not (install / "current").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux bootstrap")
+def test_linux_discovery_network_failure_exits_without_activating(tmp_path: Path) -> None:
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    env, _ = _curl_shim_env(tmp_path, assets, fail=28)  # modeled timeout
+    install = tmp_path / "install"
+
+    result = subprocess.run(
+        _bootstrap_args(BOOTSTRAP, install, tmp_path / "bin"), capture_output=True, text=True, env=env
+    )
+
+    assert result.returncode != 0
+    assert "Could not find the current stable Use or Lose release" in result.stderr
+    assert not (install / "current").exists()
+
+
+def _seed_current_install(install: Path) -> None:
+    """A pre-existing activated release that failed attempts must preserve."""
+    release = install / "releases" / "9.9.9"
+    release.mkdir(parents=True)
+    (release / "use-or-lose").write_text("existing", encoding="utf-8")
+    (install / "current").symlink_to(release, target_is_directory=True)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux bootstrap")
+@pytest.mark.parametrize(
+    "case", ["wrong-name", "two-rows", "short-digest", "wrong-digest", "version-mismatch", "missing-asset"]
+)
+def test_linux_asset_verification_failures_leave_current_unchanged(tmp_path: Path, case: str) -> None:
+    package = _load_packaging_module()
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    newer = _fake_bundle(package, tmp_path / "newer", version="1.2.1.1")
+    archive, _ = package.create_linux_archive(newer, assets, "1.2.1.1")
+    checksum = assets / "UseOrLose-1.2.1.1-Linux-x86_64.tar.gz.sha256"
+    if case == "wrong-name":
+        checksum.write_text(f"{'0' * 64}  UseOrLose-OTHER-Linux-x86_64.tar.gz\n", encoding="utf-8")
+    elif case == "two-rows":
+        checksum.write_text(f"{'a' * 64}  {archive.name}\n{'b' * 64}  {archive.name}\n", encoding="utf-8")
+    elif case == "short-digest":
+        checksum.write_text(f"{'0' * 63}  {archive.name}\n", encoding="utf-8")
+    elif case == "wrong-digest":
+        checksum.write_text(f"{'0' * 64}  {archive.name}\n", encoding="utf-8")
+    elif case == "version-mismatch":
+        # The archive bytes identify 1.1.1 while the resolved release is
+        # 1.2.1.1; its own checksum is correct, so only the VERSION gate can
+        # catch it.
+        older = _fake_bundle(package, tmp_path / "older", version="1.1.1")
+        older_archive, _ = package.create_linux_archive(older, assets, "1.1.1")
+        import os as _os
+
+        _os.replace(older_archive, archive)
+        checksum.write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n", encoding="utf-8")
+    elif case == "missing-asset":
+        checksum.unlink()
+        archive.unlink()
+    env, _ = _curl_shim_env(tmp_path, assets)
+    install = tmp_path / "install"
+    bin_dir = tmp_path / "bin"
+    _seed_current_install(install)
+
+    result = subprocess.run(_bootstrap_args(BOOTSTRAP, install, bin_dir), capture_output=True, text=True, env=env)
+
+    assert result.returncode != 0, case
+    assert (install / "current").resolve() == install / "releases" / "9.9.9"
+    assert not (install / "releases" / "1.2.1.1").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux bootstrap")
+@pytest.mark.parametrize(
+    "version,message",
+    [
+        ("", "non-empty value"),
+        ("v", "non-empty value"),
+        ("1.2;3", "Invalid --version"),
+        ("1.2 3", "Invalid --version"),
+        ("-1.2", "Invalid --version"),
+    ],
+)
+def test_linux_explicit_version_validation_rejects_bad_values(tmp_path: Path, version: str, message: str) -> None:
+    result = subprocess.run(
+        [
+            str(BOOTSTRAP),
+            "--unattended",
+            "--version",
+            version,
+            "--install-root",
+            str(tmp_path / "install"),
+            "--bin-dir",
+            str(tmp_path / "bin"),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert not (tmp_path / "install").exists()
+
+
+def test_linux_bootstrap_copies_stay_byte_identical_and_describe_discovery() -> None:
+    bootstrap = BOOTSTRAP.read_text(encoding="utf-8")
+    compatibility = (ROOT / "installers" / "install.sh").read_text(encoding="utf-8")
+    assert bootstrap == compatibility
+    assert "CURRENT_RELEASE_VERSION" not in bootstrap
+    assert "current stable Use or Lose release" in bootstrap
+    assert "master build" not in bootstrap
+    assert "resolve_latest_version() {" in bootstrap
+    assert "--proto '=https'" in bootstrap
+    assert "--connect-timeout 10 --max-time 30 --retry 3" in bootstrap
+    assert "releases/latest" in bootstrap and "-L" not in bootstrap.split("releases/latest")[0].split("\n")[-1]
+    assert bootstrap.count("https://github.com/${REPOSITORY}/releases/latest") == 1
+    assert (
+        "Could not find the current stable Use or Lose release. Check your connection or use --version VERSION."
+        in bootstrap
+    )
+    assert "verify_checksum_row" in bootstrap
+    assert "sha256sum --check --strict" in bootstrap
+    assert "must contain exactly one row" in bootstrap
+    assert "--proto-redir '=https'" in bootstrap

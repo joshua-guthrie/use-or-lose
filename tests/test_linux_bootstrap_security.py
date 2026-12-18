@@ -25,6 +25,8 @@ def test_bootstrap_reinstalls_verified_bytes_before_running_existing_release(tmp
         [
             str(BOOTSTRAP),
             "--unattended",
+            "--version",
+            "1.2.1.1",
             "--asset-base-url",
             assets.as_uri(),
             "--install-root",
@@ -54,6 +56,8 @@ def test_bootstrap_rejects_escaping_bundle_link_before_installation(tmp_path):
         [
             str(BOOTSTRAP),
             "--unattended",
+            "--version",
+            "1.2.1.1",
             "--asset-base-url",
             assets.as_uri(),
             "--install-root",
