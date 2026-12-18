@@ -266,7 +266,11 @@ class MonthReportShareTest : CalendarUiTestBase() {
             .assertTextFits("95.00", maxLines = 1)
         // I145-03: Today's balances keep their " h" suffix, scoped to their
         // own rows, with Leave Type | Balance headers and no period columns.
+        // Each row's count runs while the row is visible: content that
+        // scrolls out of the viewport is unplaced again (zero bounds), so
+        // geometry checks must not run after scrolling past the row.
         scrollUntilDisplayed("month_report_today_header")
+        composeRule.assertRowCellsDoNotOverlap("month_report_today_header", 2)
         composeRule.rowTextNode("month_report_today_header", "Leave Type")
             .assertTextFits("Leave Type", maxLines = 2)
         composeRule.rowTextNode("month_report_today_header", "Balance")
@@ -274,16 +278,19 @@ class MonthReportShareTest : CalendarUiTestBase() {
         // A long label lives in its own Today row (the first, admin) and
         // wraps at most twice.
         scrollUntilDisplayed("month_report_today_row_admin")
+        composeRule.assertRowCellsDoNotOverlap("month_report_today_row_admin", 2)
         composeRule.rowTextNode("month_report_today_row_admin", "Administrative leave")
             .assertTextFits("Administrative leave", maxLines = 2)
         composeRule.rowTextNode("month_report_today_row_admin", "0.00 h")
             .assertTextFits("0.00 h", maxLines = 1)
         scrollUntilDisplayed("month_report_today_row_annual")
+        composeRule.assertRowCellsDoNotOverlap("month_report_today_row_annual", 2)
         composeRule.rowTextNode("month_report_today_row_annual", "Annual leave")
             .assertTextFits("Annual leave", maxLines = 2)
         composeRule.rowTextNode("month_report_today_row_annual", "90.00 h")
             .assertTextFits("90.00 h", maxLines = 1)
         scrollUntilDisplayed("month_report_today_row_sick")
+        composeRule.assertRowCellsDoNotOverlap("month_report_today_row_sick", 2)
         composeRule.rowTextNode("month_report_today_row_sick", "20.00 h")
             .assertTextFits("20.00 h", maxLines = 1)
         // No Earned/Used/At Close columns under Today.
@@ -296,10 +303,6 @@ class MonthReportShareTest : CalendarUiTestBase() {
                 ).fetchSemanticsNodes().isEmpty(),
             )
         }
-        // A14 alignment: header and rows are nonoverlapping two-cell rows.
-        composeRule.assertRowCellsDoNotOverlap("month_report_today_header", 2)
-        composeRule.assertRowCellsDoNotOverlap("month_report_today_row_annual", 2)
-        composeRule.assertRowCellsDoNotOverlap("month_report_today_row_sick", 2)
         // The accessibility tree for the TalkBack announcement review: the
         // figure cells carry their category/metric/amount descriptions.
         device.dumpWindowHierarchy(
