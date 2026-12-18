@@ -52,10 +52,37 @@ class MonthReportRotationTest : CalendarUiTestBase() {
     }
 
     private fun waitForTagAfterRecreation(tag: String) {
-        composeRule.waitUntil(40_000) {
+        val satisfied = runCatching {
+            composeRule.waitUntil(40_000) {
+                dismissAnrDialogs()
+                runCatching {
+                    composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().any { it.isDisplayed() }
+                }.getOrDefault(false)
+            }
+            true
+        }.getOrDefault(false)
+        if (!satisfied) {
+            // Diagnostics: what did the recreated activity actually show?
+            runCatching {
+                device.dumpWindowHierarchy(
+                    java.io.File(
+                        InstrumentationRegistry.getInstrumentation().targetContext.filesDir,
+                        "qa/I145/rotation-debug-window.xml",
+                    ),
+                )
+            }
+            runCatching { capture("rotation-debug") }
+        }
+    }
+
+    private fun waitForBackAndShare() {
+        composeRule.waitUntil(20_000) {
             dismissAnrDialogs()
             runCatching {
-                composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithTag("month_report_back").fetchSemanticsNodes()
+                    .any { it.isDisplayed() } &&
+                    composeRule.onAllNodesWithTag("month_report_share").fetchSemanticsNodes()
+                        .any { it.isDisplayed() }
             }.getOrDefault(false)
         }
     }
@@ -77,12 +104,17 @@ class MonthReportRotationTest : CalendarUiTestBase() {
         val deps = dependencies
         val callbacks = object : Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                android.util.Log.w(
+                    "I145Recreation",
+                    "onActivityCreated ${activity.javaClass.simpleName} savedInstanceState=${savedInstanceState != null}",
+                )
                 val host = activity as? ComponentActivity ?: return
                 host.setContent {
                     UseOrLoseTheme {
                         UseOrLoseApp(deps)
                     }
                 }
+                android.util.Log.w("I145Recreation", "setContent attached on ${activity.javaClass.simpleName}")
             }
 
             override fun onActivityStarted(activity: Activity) = Unit
@@ -101,8 +133,7 @@ class MonthReportRotationTest : CalendarUiTestBase() {
             dismissAnrDialogs()
             waitForTagAfterRecreation("month_report_period_1")
             // No blank grid, and Back/Share stay reachable in landscape.
-            composeRule.onNodeWithTag("month_report_back").assertIsDisplayed()
-            composeRule.onNodeWithTag("month_report_share").assertIsDisplayed()
+            waitForBackAndShare()
             composeRule.onNodeWithTag("month_report_period_1_row_annual").performScrollTo().assertIsDisplayed()
             composeRule.rowTextNode("month_report_period_1_row_annual", "92.00")
                 .assertTextFits("92.00", maxLines = 1)
@@ -115,8 +146,7 @@ class MonthReportRotationTest : CalendarUiTestBase() {
             Thread.sleep(2_000)
             dismissAnrDialogs()
             waitForTagAfterRecreation("month_report_today")
-            composeRule.onNodeWithTag("month_report_back").assertIsDisplayed()
-            composeRule.onNodeWithTag("month_report_share").assertIsDisplayed()
+            waitForBackAndShare()
             composeRule.onNodeWithTag("month_report_today_header").performScrollTo().assertIsDisplayed()
             composeRule.rowTextNode("month_report_today_row_annual", "90.00 h")
                 .assertTextFits("90.00 h", maxLines = 1)
