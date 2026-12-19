@@ -122,7 +122,7 @@
       ${EndIf}
       StrCpy $R0 -1
     ${Else}
-      System::Call '*$R1(&i44 w .R2)'
+      System::Call '*$R1(&v44 w .R2)'
       StrCpy $R3 1
     ${EndIf}
   ${Else}
@@ -151,7 +151,7 @@
     ${EndIf}
     Goto ${DONE}
   ${EndIf}
-  System::Call '*$R1(&i44 w .R2)'
+  System::Call '*$R1(&v44 w .R2)'
   Goto ${LOOP}
 !macroend
 
