@@ -530,9 +530,11 @@ Section "Use or Lose application files" SEC_CORE
     ClearErrors
     ExecWait '"$INSTDIR\Uninstall.exe" /S /UPGRADE _?=$INSTDIR' $R7
     ${If} ${Errors}
-    ${OrIf} $R7 <> 0
       System::Call 'kernel32::CloseHandle(p r5)'
-      !insertmacro Refuse "Could not remove the previous Use or Lose payload. Close the application and retry."
+      !insertmacro Refuse "Could not remove the previous Use or Lose payload (the uninstaller could not be started). Close the application and retry."
+    ${ElseIf} $R7 <> 0
+      System::Call 'kernel32::CloseHandle(p r5)'
+      !insertmacro Refuse "Could not remove the previous Use or Lose payload (uninstaller exit $R7). Close the application and retry."
     ${EndIf}
     System::Call 'kernel32::CloseHandle(p r5)'
     StrCpy $R9 "$INSTDIR\Uninstall.exe"
