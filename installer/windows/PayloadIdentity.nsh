@@ -553,7 +553,9 @@
 !macro CheckProtectedObject PREFIX
   Function ${PREFIX}CheckProtectedObject
     ; in:  $R8 = open handle, $R9 = path, $R7 = 1 directory | 0 file
-    ; out: $R7 = 1 verified | 2 unacceptable | 3 internal failure
+    ; out: $R7 = 1 verified; any other value refuses, coded by stage:
+    ; 2 dir attrs, 4 file attrs/links, 6 file type, 8/10/14 streams,
+    ; 16 owner/DACL unacceptable, 18 owner/DACL internal failure
     Push $0
     Push $1
     Push $2
@@ -815,8 +817,14 @@
     ${EndIf}
     System::Call '*$0(i .r4)'   ; $4 = entry count
     System::Call '*$1(i .r5)'   ; $5 = entry list base
+    ; The GetSecurityInfo out-pointer holder buffers are all consumed now
+    ; (DACL lives in $6, descriptor in $7), so free all four here: the
+    ; entry loop below reuses $2/$3 as member targets, and a later free
+    ; would release an ACE value instead of a buffer address (review F1).
     System::Free $0
     System::Free $1
+    System::Free $2
+    System::Free $3
     ; Stash the list base, DACL and descriptor in a scratch block so every
     ; register can serve as a member target in the entry loop below.
     System::Alloc 12

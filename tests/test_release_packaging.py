@@ -432,6 +432,12 @@ def test_nsis_owner_and_dacl_proof_is_enabled_and_uses_explicit_buffers():
     # The verified directory open must carry READ_CONTROL so the
     # owner/DACL proof can read security information through the handle.
     assert "CreateFileW(w R9, i 0x20000" in identity
+    # Review nits (F1/F2): every GetSecurityInfo holder buffer is freed on
+    # every path (the pair the entry loop would clobber is freed right
+    # after its final read), and the object check documents its full
+    # refusal-code series.
+    assert "entry loop below reuses $2/$3 as member targets" in identity
+    assert "16 owner/DACL unacceptable, 18 owner/DACL internal failure" in identity
     # The proof never clobbers the caller's R registers: no R-register
     # destination appears anywhere in its body ($R5/$R6 carry the staged
     # uninstaller size/digest through publication), and the body never
