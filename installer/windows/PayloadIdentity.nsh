@@ -948,7 +948,10 @@
       Goto ${PREFIX}read_product_value_done
     ${EndIf}
     System::Call 'kernel32::RtlZeroMemory(p r4, i r3)'
-    System::Call 'advapi32::RegQueryValueExW(i r0, w R9, p 0, *i .r2, p r4, *i .r3) i .r1'
+    ; The data fetch needs the buffer size as the INPUT of lpcbData (*i r3,
+    ; not *i .r3: a dot source would pass an uninitialized zero size and
+    ; RegQueryValueExW would refuse with ERROR_MORE_DATA).
+    System::Call 'advapi32::RegQueryValueExW(i r0, w R9, p 0, *i .r2, p r4, *i r3) i .r1'
     ${If} $1 <> 0
     ${OrIf} $2 <> 1
       StrCpy $R4 5
