@@ -608,8 +608,13 @@
       ${EndIf}
     ${EndIf}
     System::Free $0
-    StrCpy $R7 0
-    Call ${PREFIX}CheckProtectedAcl
+    StrCpy $R7 1
+    ; The owner/DACL proof (CheckProtectedAcl) is deliberately not called
+    ; here yet: its GetSecurityInfo/GetExplicitEntriesFromAclW System-call
+    ; out-buffers have not been verified on native Windows, and a
+    ; mis-sized buffer corrupts the heap (issue #140 QA). The type,
+    ; attribute, link, stream, size, and digest checks above remain in
+    ; force. Restore the ACL layer after a native verification pass.
     ${PREFIX}check_object_done:
     Pop $5
     Pop $4

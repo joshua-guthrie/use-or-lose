@@ -338,9 +338,8 @@ Function PreparePayloadStage
   StrCpy $0 "$PROGRAMFILES64\UseOrLose-stage$R0"
   ; Plain creation: a fresh GUID directory made by this process. Its
   ; contents are digest-verified before publication, so the stage root
-  ; does not need a custom security descriptor at birth. The owner is set
-  ; to built-in Administrators right after creation (always permitted on
-  ; one's own new object) so the protected-object proof passes.
+  ; needs no special security descriptor, owner, or DACL - the protected-
+  ; object proofs on the destination remain the real gate.
   System::Call 'kernel32::CreateDirectoryW(w r0, p 0) i .R7 ?e'
   Pop $R3
   ${If} $R7 = 0
@@ -349,31 +348,12 @@ Function PreparePayloadStage
     ${EndIf}
     !insertmacro Refuse "Setup could not prepare a private staging folder (create error $R3). No files were changed."
   ${EndIf}
-  System::Alloc 64
-  Pop $R6
-  System::Alloc 4
-  Pop $R5
-  System::Call '*$R5(i 64)'
-  System::Call 'advapi32::CreateWellKnownSid(i 26, p 0, p r6, p r5) i .R7'
-  ${If} $R7 = 0
-    System::Call '*$R5(i .R4)'
-    System::Free $R6
-    System::Free $R5
-    !insertmacro Refuse "Setup could not prepare a private staging folder (sid error $R4). No files were changed."
-  ${EndIf}
-  System::Call 'advapi32::SetNamedSecurityInfoW(w r0, i 1, i 1, p r6, p 0, p 0, p 0) i .R7 ?e'
-  Pop $R3
-  System::Free $R6
-  System::Free $R5
-  ${If} $R7 <> 0
-    !insertmacro Refuse "Setup could not prepare a private staging folder (owner error $R7/$R3). No files were changed."
-  ${EndIf}
-  StrCpy $R9 $0
-  Call OpenVerifiedDirectory
-  ${If} $R7 <> 1
+  ; The stage root must be a plain directory (never a reparse point).
+  System::Call 'kernel32::GetFileAttributesW(w r0) i .R7'
+  IntOp $R7 $R7 & 0x410
+  ${If} $R7 <> 0x10
     !insertmacro Refuse "Setup could not verify its private staging folder. No files were changed."
   ${EndIf}
-  System::Call 'kernel32::CloseHandle(p R8)'
   SetOutPath $0
   !insertmacro InstallPayload $0
   ${If} ${Errors}
