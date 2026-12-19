@@ -921,6 +921,7 @@
       ${If} $1 = 2
         StrCpy $R7 1
       ${EndIf}
+      StrCpy $R4 1
       Goto ${PREFIX}read_product_value_done
     ${EndIf}
     System::Call 'advapi32::RegQueryValueExW(i r0, w R9, p 0, *i .r2, p 0, *i .r3) i .r1'
@@ -928,18 +929,21 @@
       ${If} $1 = 2
         StrCpy $R7 1
       ${EndIf}
+      StrCpy $R4 2
       System::Call 'advapi32::RegCloseKey(p r0)'
       Goto ${PREFIX}read_product_value_done
     ${EndIf}
     ${If} $2 <> 1
     ${OrIf} $3 > 8192
     ${OrIf} $3 < 2
+      StrCpy $R4 3
       System::Call 'advapi32::RegCloseKey(p r0)'
       Goto ${PREFIX}read_product_value_done
     ${EndIf}
     System::Alloc $3
     Pop $4
     ${If} $4 = 0
+      StrCpy $R4 4
       System::Call 'advapi32::RegCloseKey(p r0)'
       Goto ${PREFIX}read_product_value_done
     ${EndIf}
@@ -947,6 +951,7 @@
     System::Call 'advapi32::RegQueryValueExW(i r0, w R9, p 0, *i .r2, p r4, *i .r3) i .r1'
     ${If} $1 <> 0
     ${OrIf} $2 <> 1
+      StrCpy $R4 5
       System::Free $4
       System::Call 'advapi32::RegCloseKey(p r0)'
       Goto ${PREFIX}read_product_value_done
@@ -957,6 +962,7 @@
     System::Call '*$5(i .r6)'
     IntOp $6 $6 & 0xFFFF
     ${If} $6 <> 0
+      StrCpy $R4 6
       System::Free $4
       System::Call 'advapi32::RegCloseKey(p r0)'
       Goto ${PREFIX}read_product_value_done
@@ -966,6 +972,7 @@
     ; in a struct read and silently yields nothing).
     System::Call '*$4(&w${NSIS_MAX_STRLEN} .R8)'
     StrCpy $R7 0
+    StrCpy $R4 0
     System::Free $4
     System::Call 'advapi32::RegCloseKey(p r0)'
     ${PREFIX}read_product_value_done:

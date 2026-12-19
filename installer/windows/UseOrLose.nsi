@@ -418,13 +418,15 @@ Section "Use or Lose application files" SEC_CORE
   Call ReadProductValue
   StrCpy $4 $R8
   StrCpy $5 $R7
+  StrCpy $1 $R4
   StrCpy $R9 "InstallLocation"
   Call ReadProductValue
   StrCpy $3 $R8
   StrCpy $6 $R7
+  StrCpy $2 $R4
   ${If} $5 = 2
   ${OrIf} $6 = 2
-    !insertmacro Refuse "Setup cannot read the existing Use or Lose registration. No files were changed."
+    !insertmacro Refuse "Setup cannot read the existing Use or Lose registration (Ownership status $5 detail $1, InstallLocation status $6 detail $2). No files were changed."
   ${EndIf}
   StrCpy $8 0
   ${If} $4 == ""
