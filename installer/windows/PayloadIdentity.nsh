@@ -694,6 +694,46 @@
   Pop $R0
 !macroend
 
+; Append one diagnostic line to the shared refusal log without aborting.
+; Silent runs (CI, management tools) print that log on failure, so every
+; ACL refusal path names its exact stage.
+!macro AclRefuseDetail TEXT
+  Push $0
+  FileOpen $0 "$TEMP\UseOrLose-setup-refusal.txt" a
+  FileWrite $0 "${TEXT}$\r$\n"
+  FileClose $0
+  Pop $0
+!macroend
+
+; Diagnostic detail for the owner path: convert the untrusted owner SID to
+; its string form and append it to the refusal log. Explicit buffers and
+; the bounded WCHAR array read only; runs solely on the refusal path.
+!macro AclRefuseOwnerDetail SIDVAR
+  Push $R0
+  Push $R1
+  Push $R2
+  System::Alloc 4
+  Pop $R0
+  ${If} $R0 P<> 0
+    System::Call 'kernel32::RtlZeroMemory(p R0, i 4)'
+    System::Call 'advapi32::ConvertSidToStringSidW(p ${SIDVAR}, p R0) i .R1'
+    ${If} $R1 <> 0
+      System::Call '*$R0(p .R2)'
+      System::Call '*$R2(&w256 .R1)'
+      Push $0
+      FileOpen $0 "$TEMP\UseOrLose-setup-refusal.txt" a
+      FileWrite $0 "ACL proof refused (owner $R1)$\r$\n"
+      FileClose $0
+      Pop $0
+      System::Call 'kernel32::LocalFree(p R2)'
+    ${EndIf}
+    System::Free $R0
+  ${EndIf}
+  Pop $R2
+  Pop $R1
+  Pop $R0
+!macroend
+
 !macro CheckProtectedAcl PREFIX
   Function ${PREFIX}CheckProtectedAcl
     ; in:  $R8 = open handle (held by the caller of ${PREFIX}CheckProtectedObject)
@@ -738,6 +778,7 @@
     System::Call 'kernel32::RtlZeroMemory(p r3, i 4)'
     System::Call 'advapi32::GetSecurityInfo(p R8, i 1, i 7, p r0, p r1, p r2, p 0, p r3) i .r4'
     ${If} $4 <> 0
+      !insertmacro AclRefuseDetail "ACL proof failed (security-info error $4)"
       Goto ${PREFIX}check_acl_free_buffers
     ${EndIf}
     ; Read each returned pointer out of its buffer.
@@ -748,6 +789,7 @@
     StrCpy $R7 2
     ; A NULL DACL grants everything to everyone.
     ${If} $6 P= 0
+      !insertmacro AclRefuseDetail "ACL proof refused (null dacl)"
       Goto ${PREFIX}check_acl_free_buffers_sd
     ${EndIf}
     ; The owner must be SYSTEM, Administrators or TrustedInstaller. The
@@ -758,6 +800,7 @@
     !insertmacro SidIsTrusted "S-1-5-32-544" r4 $8
     !insertmacro SidIsTrusted "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464" r4 $8
     ${If} $8 = 0
+      !insertmacro AclRefuseOwnerDetail r4
       Goto ${PREFIX}check_acl_free_buffers_sd
     ${EndIf}
     ; Materialize the ACL as explicit entries. The count and list-pointer
@@ -766,6 +809,8 @@
     System::Call 'kernel32::RtlZeroMemory(p r1, i 4)'
     System::Call 'advapi32::GetExplicitEntriesFromAclW(p r6, p r0, p r1) i .r4'
     ${If} $4 <> 0
+      !insertmacro AclRefuseDetail "ACL proof failed (entries error $4)"
+      StrCpy $R7 3
       Goto ${PREFIX}check_acl_free_buffers_sd
     ${EndIf}
     System::Call '*$0(i .r4)'   ; $4 = entry count
@@ -837,11 +882,7 @@
     Goto ${PREFIX}check_acl_loop
     ${PREFIX}check_acl_refuse:
     StrCpy $R7 2
-    Push $0
-    FileOpen $0 "$TEMP\UseOrLose-setup-refusal.txt" a
-    FileWrite $0 "ACL proof refused (mask $1, mode $2, form $6)$\r$\n"
-    FileClose $0
-    Pop $0
+    !insertmacro AclRefuseDetail "ACL proof refused (mask $1, mode $2, form $6)"
     ${PREFIX}check_acl_entries_done:
     System::Call '*$8(i .r5, i .r6, i .r7)'
     System::Free $8
