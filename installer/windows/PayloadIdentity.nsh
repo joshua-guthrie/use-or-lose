@@ -22,8 +22,9 @@
 !macro Refuse REASON
   DetailPrint "${REASON}"
   ; Diagnostic trail: silent runs (CI, management tools) cannot see the
-  ; MessageBox, so the reason is also written to a temp file.
-  FileOpen $0 "$TEMP\UseOrLose-setup-refusal.txt" w
+  ; MessageBox, so the reason is also written to a temp file. Append, so a
+  ; parent setup run does not erase its child uninstaller's refusal.
+  FileOpen $0 "$TEMP\UseOrLose-setup-refusal.txt" a
   FileWrite $0 "${REASON}$\r$\n"
   FileClose $0
   MessageBox MB_OK|MB_ICONSTOP "${REASON}" /SD IDOK
