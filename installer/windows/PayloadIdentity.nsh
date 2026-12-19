@@ -186,7 +186,7 @@
       ${If} $R8 S!= "${DIGEST}"
       ${OrIf} $R7 <> ${SIZE}
         System::Call 'kernel32::CloseHandle(p r0)'
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder (hash $R8 size $R7 vs ${DIGEST}/${SIZE}). No files were changed."
       ${EndIf}
       IntOp $1 $9 + ${OFFSET}
       System::Call '*$1(i r0)'
@@ -230,7 +230,7 @@
       ${If} $R8 S!= $R6
       ${OrIf} $R7 <> $R5
         System::Call 'kernel32::CloseHandle(p r0)'
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder (hash $R8 vs $R6, size $R7 vs $R5). No files were changed."
       ${EndIf}
       IntOp $1 $9 + ${PAYLOAD_UNINSTALLER_SLOT}
       System::Call '*$1(i r0)'

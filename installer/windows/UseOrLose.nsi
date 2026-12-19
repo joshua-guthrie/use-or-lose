@@ -377,7 +377,7 @@ Function PreparePayloadStage
   Pop $R3
   ${If} $R8 == ""
     System::Call 'kernel32::CloseHandle(p R3)'
-    !insertmacro Refuse "Could not verify the Use or Lose uninstaller."
+    !insertmacro Refuse "Could not verify the Use or Lose uninstaller (hash marker: $R8)."
   ${EndIf}
   StrCpy $R5 $R7
   StrCpy $R6 $R8
