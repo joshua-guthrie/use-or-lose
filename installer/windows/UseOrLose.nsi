@@ -557,7 +557,10 @@ Section "Use or Lose application files" SEC_CORE
     !insertmacro CreatePayloadDirectories
     !insertmacro PublishPayload $0
     !insertmacro PublishUninstaller "$0\Uninstall.exe"
-    !insertmacro VerifyRecoveryTree
+    ; Row-only post-publish verification: the folder is registered and
+    ; owned, so confirm this build's payload bytes landed without refusing
+    ; unrelated user files (which the upgrade deliberately leaves alone).
+    !insertmacro VerifyPayloadTree
   ${EndIf}
 
   ; 6. Registration. The stable registry key is reused across releases, so

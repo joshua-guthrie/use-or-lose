@@ -273,6 +273,30 @@
   System::Call 'kernel32::CloseHandle(p R3)'
 !macroend
 
+; Post-publish row verification for a registered upgrade: open each installed
+; payload file through the verified protected open, hash it, and compare the
+; exact size and SHA-256. Unlike the recovery tree, this never enumerates the
+; directory and never refuses an entry that matches no row: the folder is
+; already registered and owned, and unrelated user files are left alone.
+!macro VerifyPayloadRow FILEPATH SIZE DIGEST
+  StrCpy $R9 "${FILEPATH}"
+  StrCpy $R7 0
+  Call OpenProtectedFile
+  ${If} $R7 <> 1
+    !insertmacro Refuse "Setup cannot verify the installed Use or Lose application payload (${FILEPATH}). No files were changed."
+  ${EndIf}
+  Push $R8
+  StrCpy $R9 $R8
+  Call HashOpenFile
+  Pop $R3
+  ${If} $R8 S!= "${DIGEST}"
+  ${OrIf} $R7 <> ${SIZE}
+    System::Call 'kernel32::CloseHandle(p R3)'
+    !insertmacro Refuse "Setup cannot verify the installed Use or Lose application payload (${FILEPATH}: hash $R8 size $R7 vs ${DIGEST}/${SIZE}). No files were changed."
+  ${EndIf}
+  System::Call 'kernel32::CloseHandle(p R3)'
+!macroend
+
 !macro PublishRow STAGEFILE DESTFILE SIZE DIGEST OFFSET
   IntOp $5 $9 + ${OFFSET}
   System::Call '*$5(i .R4)'
