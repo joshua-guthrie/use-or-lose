@@ -259,7 +259,7 @@
   ${If} $R8 S!= "${DIGEST}"
   ${OrIf} $R7 <> ${SIZE}
     System::Call 'kernel32::CloseHandle(p R3)'
-    !insertmacro Refuse "Could not verify the prepared Use or Lose application payload. No files were changed."
+    !insertmacro Refuse "Could not verify the prepared Use or Lose application payload (hash $R8 size $R7 vs ${DIGEST}/${SIZE}). No files were changed."
   ${EndIf}
   System::Call 'kernel32::CloseHandle(p R3)'
 !macroend
@@ -277,7 +277,7 @@
     ${If} $R8 S!= "${DIGEST}"
     ${OrIf} $R7 <> ${SIZE}
       System::Call 'kernel32::CloseHandle(p R3)'
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder (publish hash $R8 size $R7 vs ${DIGEST}/${SIZE}). No files were changed."
     ${EndIf}
   ${Else}
     ; The slot was vacant at verification; it must still be vacant.
