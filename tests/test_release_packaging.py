@@ -386,7 +386,7 @@ def test_nsis_recovery_identity_helpers_are_shared_by_uninstaller(nsis_script):
     assert "0x02200000" in identity and "0x00200000" in identity
     # Files must be regular, singly linked, stream-clean disk objects.
     assert "GetFileType" in identity and "0x450" in identity
-    assert "FindFirstStreamW" in identity and "::$$DATA" in identity
+    assert "FindFirstStreamW" in identity and "FindNextStreamW" in identity
     # Hashing is streaming bcrypt SHA-256 with an exact byte count.
     assert 'bcrypt::BCryptOpenAlgorithmProvider(*i .r0, w "SHA256"' in identity
     assert "ReadFile(p R9, p r3, i 1048576" in identity
