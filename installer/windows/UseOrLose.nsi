@@ -369,7 +369,7 @@ Function PreparePayloadStage
   StrCpy $R7 0
   Call OpenProtectedFile
   ${If} $R7 <> 1
-    !insertmacro Refuse "Could not verify the Use or Lose uninstaller."
+    !insertmacro Refuse "Could not verify the Use or Lose uninstaller (check code $R7)."
   ${EndIf}
   Push $R8
   StrCpy $R9 $R8

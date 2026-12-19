@@ -549,14 +549,14 @@
     ${Else}
       ${If} $2 <> 0
       ${OrIf} $4 <> 1
-        StrCpy $R7 2
+        StrCpy $R7 4
         Goto ${PREFIX}check_object_done
       ${EndIf}
     ${EndIf}
     ; Only real disk objects; pipes, character devices and the like are refused.
     System::Call 'kernel32::GetFileType(p R8) i .r1'
     ${If} $1 <> 1
-      StrCpy $R7 2
+      StrCpy $R7 6
       Goto ${PREFIX}check_object_done
     ${EndIf}
     ; Streams. Only the documented no-stream/end results are benign.
@@ -577,7 +577,7 @@
       ${Else}
         ; a disk file always carries ::$DATA; no stream is ambiguous
         System::Free $0
-        StrCpy $R7 2
+        StrCpy $R7 8
         Goto ${PREFIX}check_object_done
       ${EndIf}
     ${Else}
@@ -585,7 +585,7 @@
         ; any stream on a directory is a refusal
         System::Call 'kernel32::FindClose(p r1)'
         System::Free $0
-        StrCpy $R7 2
+        StrCpy $R7 10
         Goto ${PREFIX}check_object_done
       ${EndIf}
       ; the first stream must be exactly the default data stream
@@ -593,7 +593,7 @@
       ${If} $3 != "::$$DATA"
         System::Call 'kernel32::FindClose(p r1)'
         System::Free $0
-        StrCpy $R7 2
+        StrCpy $R7 12
         Goto ${PREFIX}check_object_done
       ${EndIf}
       ; and no further streams may exist
@@ -603,7 +603,7 @@
       ${If} $4 <> 0
       ${OrIf} $5 <> 38
         System::Free $0
-        StrCpy $R7 2
+        StrCpy $R7 14
         Goto ${PREFIX}check_object_done
       ${EndIf}
     ${EndIf}
