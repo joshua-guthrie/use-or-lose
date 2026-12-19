@@ -177,6 +177,21 @@ def test_month_report_matches_reference_figures(files: dict[str, dict]) -> None:
     _assert_unchanged(files)
 
 
+def test_month_report_computes_the_payday_when_the_store_does_not_store_one(files: dict[str, dict]) -> None:
+    """Issue #154: stores whose pay periods carry no pay_date still get a
+    real payday on the month report (end date plus the default offset)."""
+    stripped = deepcopy(files)
+    for period in stripped["leave_years/2026.json"]["pay_periods"]:
+        period.pop("pay_date", None)
+    result = read(
+        stripped,
+        {"operation": "month_report", "year": 2026, "month": 1},
+        local_date=LOCAL_DATE,
+    )["result"]
+    assert result["periods"][0]["payday"] == "2026-01-30"
+    assert result["periods"][1]["payday"] == "2026-02-13"
+
+
 def test_month_report_rejects_a_bad_month(files: dict[str, dict]) -> None:
     with pytest.raises(ReadApiError):
         read(files, {"operation": "month_report", "year": 2026, "month": 13}, local_date=LOCAL_DATE)

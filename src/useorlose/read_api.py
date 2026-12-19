@@ -690,7 +690,10 @@ def month_report(files: Mapping[str, Any], request: Mapping[str, Any], *, local_
                 "number": period.get("pay_period_number"),
                 "start": start.isoformat(),
                 "end": end.isoformat(),
-                "payday": str(period.get("pay_date", "")),
+                # Issue #154: compute the pay date instead of reading the
+                # raw (usually absent) field, so stores without a stored
+                # pay_date still show a real payday on the month report.
+                "payday": pay_period_pay_date(period) or "",
                 "earned": {category: earned.get(category, 0.0) for category in categories},
                 "used": {category: used.get(category, 0.0) for category in categories},
                 "close": {category: float(closing.get(category, 0.0)) for category in categories},
