@@ -355,14 +355,11 @@
       System::Call 'kernel32::CloseHandle(p R3)'
       !insertmacro Refuse "Could not verify the prepared Use or Lose uninstaller. No files were changed."
     ${EndIf}
-    System::Call 'kernel32::FlushFileBuffers(p R3) i .R7'
     System::Call 'kernel32::CloseHandle(p R3)'
+    System::Call 'kernel32::MoveFileExW(w "${STAGEFILE}", w "$INSTDIR\Uninstall.exe", i 0x8) i .R7 ?e'
+    Pop $R4
     ${If} $R7 = 0
-      !insertmacro Refuse "Setup could not finish publishing the Use or Lose uninstaller. Run setup again to complete the installation."
-    ${EndIf}
-    System::Call 'kernel32::MoveFileExW(w "${STAGEFILE}", w "$INSTDIR\Uninstall.exe", i 0x8) i .R7'
-    ${If} $R7 = 0
-      !insertmacro Refuse "Setup could not finish publishing the Use or Lose uninstaller. Run setup again to complete the installation."
+      !insertmacro Refuse "Setup could not finish publishing the Use or Lose uninstaller (move error $R4). Run setup again to complete the installation."
     ${EndIf}
   ${EndIf}
 !macroend
