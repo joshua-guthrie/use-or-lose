@@ -160,8 +160,11 @@ jobs:
           Set-Content -Path $unrelated -Value "unrelated file"
           $unrelatedHash = (Get-FileHash $unrelated).Hash
           $upgrade = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
-          if ($upgrade.ExitCode -ne 0 -or (Get-FileHash $unrelated).Hash -ne $unrelatedHash) {
-            throw "Upgrade failed or changed an unrelated file"
+          $upgradeHash = (Get-FileHash $unrelated).Hash
+          if ($upgrade.ExitCode -ne 0 -or $upgradeHash -ne $unrelatedHash) {
+            $refusalLog = Join-Path $env:TEMP "UseOrLose-setup-refusal.txt"
+            $reason = if (Test-Path $refusalLog) { Get-Content $refusalLog -Raw } else { "no refusal log" }
+            throw "Upgrade failed (exit $($upgrade.ExitCode), unrelated hash $upgradeHash vs $unrelatedHash). Refusal reason: $reason"
           }
 
           $uninstall = Start-Process -FilePath "$installDir\Uninstall.exe" -ArgumentList "/S" -Wait -PassThru
