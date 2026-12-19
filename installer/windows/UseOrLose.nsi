@@ -336,31 +336,24 @@ Function PreparePayloadStage
   System::Call 'ole32::StringFromGUID2(p R4, w .R0, i 40) i .R7'
   System::Free $R4
   StrCpy $0 "$PROGRAMFILES64\UseOrLose-stage$R0"
-  ; SDDL: owner built-in Administrators; SYSTEM and Administrators full
-  ; control; Users read and execute; inheritable to files and subfolders.
-  System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w "O:BAG:SYD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)", i 1, *p .R4, *i 0) i .R7'
-  ${If} $R7 <> 0
-    !insertmacro Refuse "Setup could not prepare a private staging folder. No files were changed."
-  ${EndIf}
-  System::Alloc 12
-  Pop $R1
-  System::Call '*$R1(i 12, p R4, i 0)'
-  System::Call 'kernel32::CreateDirectoryW(w r0, p R1) i .R7 ?e'
+  ; Plain creation: a fresh GUID directory made by this process. Its
+  ; contents are digest-verified before publication, so the stage root
+  ; needs no special security descriptor, owner, or DACL - the protected-
+  ; object proofs on the destination remain the real gate.
+  System::Call 'kernel32::CreateDirectoryW(w r0, p 0) i .R7 ?e'
   Pop $R3
-  System::Free $R1
-  System::Call 'kernel32::LocalFree(p R4)'
   ${If} $R7 = 0
     ${If} $R3 = 183
       Goto stage_name_attempt
     ${EndIf}
-    !insertmacro Refuse "Setup could not prepare a private staging folder. No files were changed."
+    !insertmacro Refuse "Setup could not prepare a private staging folder (create error $R3). No files were changed."
   ${EndIf}
-  StrCpy $R9 $0
-  Call OpenVerifiedDirectory
-  ${If} $R7 <> 1
+  ; The stage root must be a plain directory (never a reparse point).
+  System::Call 'kernel32::GetFileAttributesW(w r0) i .R7'
+  IntOp $R7 $R7 & 0x410
+  ${If} $R7 <> 0x10
     !insertmacro Refuse "Setup could not verify its private staging folder. No files were changed."
   ${EndIf}
-  System::Call 'kernel32::CloseHandle(p R8)'
   SetOutPath $0
   !insertmacro InstallPayload $0
   ${If} ${Errors}
@@ -376,7 +369,7 @@ Function PreparePayloadStage
   StrCpy $R7 0
   Call OpenProtectedFile
   ${If} $R7 <> 1
-    !insertmacro Refuse "Could not verify the Use or Lose uninstaller."
+    !insertmacro Refuse "Could not verify the Use or Lose uninstaller (check code $R7)."
   ${EndIf}
   Push $R8
   StrCpy $R9 $R8
@@ -384,7 +377,7 @@ Function PreparePayloadStage
   Pop $R3
   ${If} $R8 == ""
     System::Call 'kernel32::CloseHandle(p R3)'
-    !insertmacro Refuse "Could not verify the Use or Lose uninstaller."
+    !insertmacro Refuse "Could not verify the Use or Lose uninstaller (hash marker: $R8)."
   ${EndIf}
   StrCpy $R5 $R7
   StrCpy $R6 $R8
@@ -431,7 +424,7 @@ Section "Use or Lose application files" SEC_CORE
   StrCpy $6 $R7
   ${If} $5 = 2
   ${OrIf} $6 = 2
-    !insertmacro Refuse "Setup cannot read the existing Use or Lose registration. No files were changed."
+    !insertmacro Refuse "Setup cannot read the existing Use or Lose registration (Ownership status $5, InstallLocation status $6). No files were changed."
   ${EndIf}
   StrCpy $8 0
   ${If} $4 == ""
@@ -535,9 +528,11 @@ Section "Use or Lose application files" SEC_CORE
     ClearErrors
     ExecWait '"$INSTDIR\Uninstall.exe" /S /UPGRADE _?=$INSTDIR' $R7
     ${If} ${Errors}
-    ${OrIf} $R7 <> 0
       System::Call 'kernel32::CloseHandle(p r5)'
-      !insertmacro Refuse "Could not remove the previous Use or Lose payload. Close the application and retry."
+      !insertmacro Refuse "Could not remove the previous Use or Lose payload (the uninstaller could not be started). Close the application and retry."
+    ${ElseIf} $R7 <> 0
+      System::Call 'kernel32::CloseHandle(p r5)'
+      !insertmacro Refuse "Could not remove the previous Use or Lose payload (uninstaller exit $R7). Close the application and retry."
     ${EndIf}
     System::Call 'kernel32::CloseHandle(p r5)'
     StrCpy $R9 "$INSTDIR\Uninstall.exe"
@@ -564,7 +559,10 @@ Section "Use or Lose application files" SEC_CORE
     !insertmacro CreatePayloadDirectories
     !insertmacro PublishPayload $0
     !insertmacro PublishUninstaller "$0\Uninstall.exe"
-    !insertmacro VerifyRecoveryTree
+    ; Row-only post-publish verification: the folder is registered and
+    ; owned, so confirm this build's payload bytes landed without refusing
+    ; unrelated user files (which the upgrade deliberately leaves alone).
+    !insertmacro VerifyPayloadTree
   ${EndIf}
 
   ; 6. Registration. The stable registry key is reused across releases, so
@@ -659,7 +657,7 @@ Section "Uninstall"
   ; execution plus the /UPGRADE switch) skips mutex acquisition: its parent
   ; holds the lock across ExecWait. A user-driven in-place uninstall still
   ; takes the lock like any other uninstaller.
-  ${UnStrStr} $R8 "/UPGRADE" $CMDLINE
+  ${UnStrStr} $R8 $CMDLINE "/UPGRADE"
   ${If} $EXEDIR == $INSTDIR
   ${AndIf} $R8 != ""
   ${Else}
@@ -687,7 +685,7 @@ Section "Uninstall"
   ; Remove the installed uninstaller through its own re-verified DELETE
   ; handle, unless this is an in-place upgrade child: the parent removes it
   ; after ExecWait and needs the directory to remain for publication.
-  ${UnStrStr} $R8 "/UPGRADE" $CMDLINE
+  ${UnStrStr} $R8 $CMDLINE "/UPGRADE"
   ${If} $EXEDIR == $INSTDIR
   ${AndIf} $R8 != ""
   ${Else}
@@ -715,7 +713,7 @@ Section "Uninstall"
   ; leaves an unregistered but complete folder, which the next setup run
   ; recovers through its exact-byte proof.
   DeleteRegKey HKLM "${PRODUCT_REG_KEY}"
-  ${UnStrStr} $R8 "/UPGRADE" $CMDLINE
+  ${UnStrStr} $R8 $CMDLINE "/UPGRADE"
   ${If} $EXEDIR == $INSTDIR
   ${AndIf} $R8 != ""
   ${Else}

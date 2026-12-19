@@ -200,12 +200,21 @@ def write_nsis_payload(bundle_dir: Path, output: Path) -> None:
     def publish_body() -> list[str]:
         # Compile-time-only fixture fault points around the first publication
         # row; they expand to nothing unless I140_TEST_PAUSE is defined.
+        # The destination directories do not exist on a fresh install, so
+        # create them before the first move (MoveFileExW does not).
+        create_dirs = []
+        for directory in (Path(), *directories):
+            if directory.parts:
+                create_dirs.append('  CreateDirectory "$INSTDIR\\' + "\\".join(directory.parts) + '"')
+            else:
+                create_dirs.append('  CreateDirectory "$INSTDIR"')
         rows = [
             f'  !insertmacro PublishRow "${{SCRATCH_ROOT}}\\{row(path)}" "$INSTDIR\\{row(path)}" {size} "{digest}" {4 * index}'
             for index, (path, size, digest) in enumerate(files)
         ]
         if rows:
             return [
+                *create_dirs,
                 '  !insertmacro I140TestPause "before-slot-move"',
                 rows[0],
                 '  !insertmacro I140TestPause "subset-published"',
@@ -222,6 +231,9 @@ def write_nsis_payload(bundle_dir: Path, output: Path) -> None:
         "VerifyStagedPayload": [
             f'  !insertmacro VerifyStagedRow "${{SCRATCH_ROOT}}\\{row(path)}" {size} "{digest}"'
             for path, size, digest in files
+        ],
+        "VerifyPayloadTree": [
+            f'  !insertmacro VerifyPayloadRow "$INSTDIR\\{row(path)}" {size} "{digest}"' for path, size, digest in files
         ],
         "PublishPayload": publish_body(),
         "RemovePayloadFiles": [
@@ -298,8 +310,9 @@ def write_nsis_payload(bundle_dir: Path, output: Path) -> None:
                 body.append(f'    !insertmacro RecoveryFileRow {full} "{path.name}" {size} "{digest}" {4 * file_index}')
         if not parent.parts:
             body.append('    !insertmacro RecoveryUninstallerRow "$INSTDIR\\Uninstall.exe"')
+        parent_label = "\\".join(parent.parts) if parent.parts else "$INSTDIR"
         body += [
-            "    !insertmacro RecoveryUnmatchedCheck",
+            f'    !insertmacro RecoveryUnmatchedCheck "{parent_label}"',
             f"    !insertmacro RecoveryAdvance recovery_enum_{index} recovery_done_{index}",
             f"    recovery_done_{index}:",
             "    !insertmacro EndRecoveryParent",

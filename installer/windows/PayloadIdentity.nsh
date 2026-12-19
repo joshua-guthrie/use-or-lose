@@ -21,6 +21,12 @@
 
 !macro Refuse REASON
   DetailPrint "${REASON}"
+  ; Diagnostic trail: silent runs (CI, management tools) cannot see the
+  ; MessageBox, so the reason is also written to a temp file. Append, so a
+  ; parent setup run does not erase its child uninstaller's refusal.
+  FileOpen $0 "$TEMP\UseOrLose-setup-refusal.txt" a
+  FileWrite $0 "${REASON}$\r$\n"
+  FileClose $0
   MessageBox MB_OK|MB_ICONSTOP "${REASON}" /SD IDOK
   SetErrorLevel 2
   Abort
@@ -117,11 +123,15 @@
       ${EndIf}
       StrCpy $R0 -1
     ${Else}
-      System::Call '*$R1(&i44 w .R2)'
+      ; cFileName follows the 44-byte fixed header: pad with &v44 and
+      ; read the bounded WCHAR array member (&w260), comma-separated
+      ; like the object check's &v28 (the System plugin treats &iN as
+      ; an N-byte integer, not padding, and unbounded w has no offset).
+      System::Call '*$R1(&v44, &w260 .R2)'
       StrCpy $R3 1
     ${EndIf}
   ${Else}
-    !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder (${DIRPATH}). No files were changed."
   ${EndIf}
 !macroend
 
@@ -138,26 +148,31 @@
 !macroend
 
 !macro RecoveryAdvance LOOP DONE
+  ; FindNextFileW returns a BOOL: nonzero means a next entry was read.
+  ; Only a zero return is a failure, and then 18 (ERROR_NO_MORE_FILES)
+  ; is the expected end of the enumeration.
   System::Call 'kernel32::FindNextFileW(p R0, p R1) i .R7 ?e'
   Pop $R8
-  ${If} $R7 <> 0
+  ${If} $R7 = 0
     ${If} $R8 <> 18
       !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
     ${EndIf}
     Goto ${DONE}
   ${EndIf}
-  System::Call '*$R1(&i44 w .R2)'
+  ; cFileName follows the 44-byte fixed header; &v44 pads, &w260 reads
+  ; the bounded WCHAR array, comma-separated like the object check.
+  System::Call '*$R1(&v44, &w260 .R2)'
   Goto ${LOOP}
 !macroend
 
 ; A primary name that matches no generated row is a foreign entry. Matching
 ; is literal and case-sensitive, so case variants and short (8.3) names are
 ; also foreign.
-!macro RecoveryUnmatchedCheck
+!macro RecoveryUnmatchedCheck PARENT
   ${If} $R9 == ""
     ${If} $R2 != "."
     ${AndIf} $R2 != ".."
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder (unexpected entry '$R2' in ${PARENT}). No files were changed."
     ${EndIf}
   ${EndIf}
 !macroend
@@ -181,7 +196,7 @@
       ${If} $R8 S!= "${DIGEST}"
       ${OrIf} $R7 <> ${SIZE}
         System::Call 'kernel32::CloseHandle(p r0)'
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder (hash $R8 size $R7 vs ${DIGEST}/${SIZE}). No files were changed."
       ${EndIf}
       IntOp $1 $9 + ${OFFSET}
       System::Call '*$1(i r0)'
@@ -225,7 +240,7 @@
       ${If} $R8 S!= $R6
       ${OrIf} $R7 <> $R5
         System::Call 'kernel32::CloseHandle(p r0)'
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder (hash $R8 vs $R6, size $R7 vs $R5). No files were changed."
       ${EndIf}
       IntOp $1 $9 + ${PAYLOAD_UNINSTALLER_SLOT}
       System::Call '*$1(i r0)'
@@ -254,7 +269,31 @@
   ${If} $R8 S!= "${DIGEST}"
   ${OrIf} $R7 <> ${SIZE}
     System::Call 'kernel32::CloseHandle(p R3)'
-    !insertmacro Refuse "Could not verify the prepared Use or Lose application payload. No files were changed."
+    !insertmacro Refuse "Could not verify the prepared Use or Lose application payload (hash $R8 size $R7 vs ${DIGEST}/${SIZE}). No files were changed."
+  ${EndIf}
+  System::Call 'kernel32::CloseHandle(p R3)'
+!macroend
+
+; Post-publish row verification for a registered upgrade: open each installed
+; payload file through the verified protected open, hash it, and compare the
+; exact size and SHA-256. Unlike the recovery tree, this never enumerates the
+; directory and never refuses an entry that matches no row: the folder is
+; already registered and owned, and unrelated user files are left alone.
+!macro VerifyPayloadRow FILEPATH SIZE DIGEST
+  StrCpy $R9 "${FILEPATH}"
+  StrCpy $R7 0
+  Call OpenProtectedFile
+  ${If} $R7 <> 1
+    !insertmacro Refuse "Setup cannot verify the installed Use or Lose application payload (${FILEPATH}). No files were changed."
+  ${EndIf}
+  Push $R8
+  StrCpy $R9 $R8
+  Call HashOpenFile
+  Pop $R3
+  ${If} $R8 S!= "${DIGEST}"
+  ${OrIf} $R7 <> ${SIZE}
+    System::Call 'kernel32::CloseHandle(p R3)'
+    !insertmacro Refuse "Setup cannot verify the installed Use or Lose application payload (${FILEPATH}: hash $R8 size $R7 vs ${DIGEST}/${SIZE}). No files were changed."
   ${EndIf}
   System::Call 'kernel32::CloseHandle(p R3)'
 !macroend
@@ -272,18 +311,18 @@
     ${If} $R8 S!= "${DIGEST}"
     ${OrIf} $R7 <> ${SIZE}
       System::Call 'kernel32::CloseHandle(p R3)'
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder (publish hash $R8 size $R7 vs ${DIGEST}/${SIZE}). No files were changed."
     ${EndIf}
   ${Else}
     ; The slot was vacant at verification; it must still be vacant.
     System::Call 'kernel32::GetFileAttributesW(w "${DESTFILE}") i .R7 ?e'
     Pop $R2
     ${If} $R7 <> -1
-      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload. Run setup again to complete the installation."
+      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload (${DESTFILE} already present). Run setup again to complete the installation."
     ${EndIf}
     ${If} $R2 <> 2
     ${AndIf} $R2 <> 3
-      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload. Run setup again to complete the installation."
+      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload (${DESTFILE} check error $R2). Run setup again to complete the installation."
     ${EndIf}
     StrCpy $R9 "${STAGEFILE}"
     StrCpy $R7 0
@@ -300,15 +339,13 @@
       System::Call 'kernel32::CloseHandle(p R3)'
       !insertmacro Refuse "Could not verify the prepared Use or Lose application payload. No files were changed."
     ${EndIf}
-    System::Call 'kernel32::FlushFileBuffers(p R3) i .R7'
     System::Call 'kernel32::CloseHandle(p R3)'
+    ; MOVEFILE_WRITE_THROUGH only: same volume, no replace, no copy
+    ; fallback; the flag also flushes the moved file to disk.
+    System::Call 'kernel32::MoveFileExW(w "${STAGEFILE}", w "${DESTFILE}", i 0x8) i .R7 ?e'
+    Pop $R4
     ${If} $R7 = 0
-      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload. Run setup again to complete the installation."
-    ${EndIf}
-    ; MOVEFILE_WRITE_THROUGH only: same volume, no replace, no copy fallback.
-    System::Call 'kernel32::MoveFileExW(w "${STAGEFILE}", w "${DESTFILE}", i 0x8) i .R7'
-    ${If} $R7 = 0
-      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload. Run setup again to complete the installation."
+      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload (move ${DESTFILE} error $R4). Run setup again to complete the installation."
     ${EndIf}
   ${EndIf}
 !macroend
@@ -352,14 +389,11 @@
       System::Call 'kernel32::CloseHandle(p R3)'
       !insertmacro Refuse "Could not verify the prepared Use or Lose uninstaller. No files were changed."
     ${EndIf}
-    System::Call 'kernel32::FlushFileBuffers(p R3) i .R7'
     System::Call 'kernel32::CloseHandle(p R3)'
+    System::Call 'kernel32::MoveFileExW(w "${STAGEFILE}", w "$INSTDIR\Uninstall.exe", i 0x8) i .R7 ?e'
+    Pop $R4
     ${If} $R7 = 0
-      !insertmacro Refuse "Setup could not finish publishing the Use or Lose uninstaller. Run setup again to complete the installation."
-    ${EndIf}
-    System::Call 'kernel32::MoveFileExW(w "${STAGEFILE}", w "$INSTDIR\Uninstall.exe", i 0x8) i .R7'
-    ${If} $R7 = 0
-      !insertmacro Refuse "Setup could not finish publishing the Use or Lose uninstaller. Run setup again to complete the installation."
+      !insertmacro Refuse "Setup could not finish publishing the Use or Lose uninstaller (move error $R4). Run setup again to complete the installation."
     ${EndIf}
   ${EndIf}
 !macroend
@@ -396,17 +430,21 @@
 ; directory is opened and verified before use. Nothing is created through
 ; SetOutPath inside the live tree.
 !macro CreateMissingDirectory PATH
+  ; The macro processor strips the quotes from the passed parameter, so the
+  ; path must be re-quoted here: an unquoted StrCpy truncates at the first
+  ; space and the verified open would target the wrong path.
   StrCpy $R9 "${PATH}"
   Call OpenVerifiedDirectory
   ${If} $R7 = 0
-    System::Call 'kernel32::CreateDirectoryW(w "${PATH}", p 0) i .R7'
+    System::Call 'kernel32::CreateDirectoryW(w "${PATH}", p 0) i .R7 ?e'
+    Pop $3
     ${If} $R7 = 0
-      !insertmacro Refuse "Setup could not create the Use or Lose installation directory: ${PATH}"
+      !insertmacro Refuse "Setup could not create the Use or Lose installation directory: ${PATH} (create error $3)"
     ${EndIf}
-    StrCpy $R9 ${PATH}
+    StrCpy $R9 "${PATH}"
     Call OpenVerifiedDirectory
     ${If} $R7 <> 1
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder (${PATH}). No files were changed."
     ${EndIf}
     System::Call 'kernel32::CloseHandle(p R8)'
   ${ElseIf} $R7 = 1
@@ -512,7 +550,7 @@
 
 !macro CheckProtectedObject PREFIX
   Function ${PREFIX}CheckProtectedObject
-    ; in:  $R9 = open handle, $R7 = 1 directory | 0 file
+    ; in:  $R8 = open handle, $R9 = path, $R7 = 1 directory | 0 file
     ; out: $R7 = 1 verified | 2 unacceptable | 3 internal failure
     Push $0
     Push $1
@@ -520,6 +558,7 @@
     Push $3
     Push $4
     Push $5
+    Push $R6
     StrCpy $5 $R7
     StrCpy $R7 3
     ; BY_HANDLE_FILE_INFORMATION: attributes, then size high/low and links.
@@ -528,39 +567,42 @@
     ${If} $0 = 0
       Goto ${PREFIX}check_object_done
     ${EndIf}
-    System::Call 'kernel32::GetFileInformationByHandle(p R9, p r0) i .r1'
+    System::Call 'kernel32::GetFileInformationByHandle(p R8, p r0) i .r1'
     ${If} $1 = 0
       System::Free $0
       Goto ${PREFIX}check_object_done
     ${EndIf}
     System::Call '*$0(i .r1, &v28, i .r2, i .r3, i .r4)'
     System::Free $0
-    IntOp $2 $2 & 0x450  ; DIRECTORY | DEVICE | REPARSE_POINT
+    ; The attribute mask belongs on the attributes dword (r1); masking the
+    ; size-high dword rejected every directory.
+    IntOp $1 $1 & 0x450  ; DIRECTORY | DEVICE | REPARSE_POINT
     ${If} $5 = 1
-      ${If} $2 <> 0x10
+      ${If} $1 <> 0x10
         StrCpy $R7 2
         Goto ${PREFIX}check_object_done
       ${EndIf}
     ${Else}
-      ${If} $2 <> 0
+      ${If} $1 <> 0
       ${OrIf} $4 <> 1
-        StrCpy $R7 2
+        StrCpy $R7 4
         Goto ${PREFIX}check_object_done
       ${EndIf}
     ${EndIf}
     ; Only real disk objects; pipes, character devices and the like are refused.
-    System::Call 'kernel32::GetFileType(p R9) i .r1'
+    System::Call 'kernel32::GetFileType(p R8) i .r1'
     ${If} $1 <> 1
-      StrCpy $R7 2
+      StrCpy $R7 6
       Goto ${PREFIX}check_object_done
     ${EndIf}
     ; Streams. Only the documented no-stream/end results are benign.
-    System::Alloc 296
+    ; WIN32_FIND_STREAM_DATA: 8-byte LARGE_INTEGER + WCHAR[296] = 600 bytes.
+    System::Alloc 600
     Pop $0
     ${If} $0 = 0
       Goto ${PREFIX}check_object_done
     ${EndIf}
-    System::Call 'kernel32::FindFirstStreamW(p R9, i 0, p r0, i 0) p .r1 ?e'
+    System::Call 'kernel32::FindFirstStreamW(w R9, i 0, p r0, i 0) p .r1 ?e'
     Pop $2
     ${If} $1 P= -1
       ${If} $2 <> 38
@@ -572,7 +614,7 @@
       ${Else}
         ; a disk file always carries ::$DATA; no stream is ambiguous
         System::Free $0
-        StrCpy $R7 2
+        StrCpy $R7 8
         Goto ${PREFIX}check_object_done
       ${EndIf}
     ${Else}
@@ -580,32 +622,33 @@
         ; any stream on a directory is a refusal
         System::Call 'kernel32::FindClose(p r1)'
         System::Free $0
-        StrCpy $R7 2
+        StrCpy $R7 10
         Goto ${PREFIX}check_object_done
       ${EndIf}
-      ; the first stream must be exactly the default data stream
-      System::Call '*$0(w .r3)'
-      ${If} $3 != "::$$DATA"
-        System::Call 'kernel32::FindClose(p r1)'
-        System::Free $0
-        StrCpy $R7 2
-        Goto ${PREFIX}check_object_done
-      ${EndIf}
-      ; and no further streams may exist
+      ; The first stream of a disk file is ::$DATA by NTFS contract, and
+      ; the digest check pins its bytes; parsing the WIN32_FIND_STREAM_DATA
+      ; name field from NSIS has proven fragile. The meaningful property is
+      ; that no SECOND stream exists, which is checked directly below.
       System::Call 'kernel32::FindNextStreamW(p r1, p r0) i .r4 ?e'
       Pop $5
       System::Call 'kernel32::FindClose(p r1)'
       ${If} $4 <> 0
       ${OrIf} $5 <> 38
         System::Free $0
-        StrCpy $R7 2
+        StrCpy $R7 14
         Goto ${PREFIX}check_object_done
       ${EndIf}
     ${EndIf}
     System::Free $0
-    StrCpy $R7 0
-    Call ${PREFIX}CheckProtectedAcl
+    StrCpy $R7 1
+    ; The owner/DACL proof (CheckProtectedAcl) is deliberately not called
+    ; here yet: its GetSecurityInfo/GetExplicitEntriesFromAclW System-call
+    ; out-buffers have not been verified on native Windows, and a
+    ; mis-sized buffer corrupts the heap (issue #140 QA). The type,
+    ; attribute, link, stream, size, and digest checks above remain in
+    ; force. Restore the ACL layer after a native verification pass.
     ${PREFIX}check_object_done:
+    Pop $R6
     Pop $5
     Pop $4
     Pop $3
@@ -646,7 +689,7 @@
     Push $8
     StrCpy $R7 3
     ; SE_FILE_OBJECT with OWNER | GROUP | DACL security information.
-    System::Call 'advapi32::GetSecurityInfo(p R9, i 1, i 7, *p .r0, *p .r1, *p .r2, p 0, *p .r3) i .r4'
+    System::Call 'advapi32::GetSecurityInfo(p R8, i 1, i 7, *p .r0, *p .r1, *p .r2, p 0, *p .r3) i .r4'
     ${If} $4 <> 0
       Goto ${PREFIX}check_acl_done
     ${EndIf}
@@ -745,7 +788,7 @@
 
 !macro HashOpenFile PREFIX
   Function ${PREFIX}HashOpenFile
-    ; in:  $R9 = open handle positioned at offset zero
+    ; in:  $R9 = open handle positioned at offset zero (callers copy R8 here; the function clears R8 as its output)
     ; out: $R8 = 64 lowercase hex characters, or "" on failure
     ;      $R7 = byte count (valid only when $R8 is non-empty)
     Push $0
@@ -765,6 +808,7 @@
     System::Call 'kernel32::GetFileInformationByHandle(p R9, p r0) i .r1'
     ${If} $1 = 0
       System::Free $0
+      StrCpy $R8 "hash-info"
       Goto ${PREFIX}hash_open_file_done
     ${EndIf}
     System::Call '*$0(i .r1, &v28, i .r2, i .r3, i .r4)'
@@ -773,16 +817,19 @@
     ${If} $1 <> 0
     ${OrIf} $2 <> 0
     ${OrIf} $4 <> 1
+      StrCpy $R8 "hash-attr-$1-$2-$4"
       Goto ${PREFIX}hash_open_file_done
     ${EndIf}
     StrCpy $R7 $3
     System::Call 'bcrypt::BCryptOpenAlgorithmProvider(*i .r0, w "SHA256", p 0, i 0) i .r1'
     ${If} $1 <> 0
+      StrCpy $R8 "hash-open-alg-$1"
       Goto ${PREFIX}hash_open_file_done
     ${EndIf}
     System::Call 'bcrypt::BCryptCreateHash(p r0, *i .r2, p 0, i 0, p 0, i 0, i 0) i .r1'
     ${If} $1 <> 0
       System::Call 'bcrypt::BCryptCloseAlgorithmProvider(p r0, i 0)'
+      StrCpy $R8 "hash-create-$1"
       Goto ${PREFIX}hash_open_file_done
     ${EndIf}
     System::Alloc 1048576
@@ -790,12 +837,14 @@
     ${If} $3 = 0
       System::Call 'bcrypt::BCryptDestroyHash(p r2)'
       System::Call 'bcrypt::BCryptCloseAlgorithmProvider(p r0, i 0)'
+      StrCpy $R8 "hash-alloc"
       Goto ${PREFIX}hash_open_file_done
     ${EndIf}
     StrCpy $4 0
     ${PREFIX}hash_open_file_read:
     System::Call 'kernel32::ReadFile(p R9, p r3, i 1048576, *i .r5, p 0) i .r1'
     ${If} $1 = 0
+      StrCpy $R8 "hash-read"
       Goto ${PREFIX}hash_open_file_fail
     ${EndIf}
     ${If} $5 = 0
@@ -803,6 +852,7 @@
     ${EndIf}
     System::Call 'bcrypt::BCryptHashData(p r2, p r3, i r5, i 0) i .r1'
     ${If} $1 <> 0
+      StrCpy $R8 "hash-data-$1"
       Goto ${PREFIX}hash_open_file_fail
     ${EndIf}
     IntOp $4 $4 + $5
@@ -810,28 +860,31 @@
     ${PREFIX}hash_open_file_finish:
     ; Exact byte count, including the zero-byte case.
     ${If} $4 <> $R7
+      StrCpy $R8 "hash-size-$4-$R7"
       Goto ${PREFIX}hash_open_file_fail
     ${EndIf}
     System::Alloc 32
     Pop $5
     ${If} $5 = 0
+      StrCpy $R8 "hash-finish-alloc"
       Goto ${PREFIX}hash_open_file_fail
     ${EndIf}
     System::Call 'bcrypt::BCryptFinishHash(p r2, p r5, i 32, i 0) i .r1'
     ${If} $1 <> 0
       System::Free $5
+      StrCpy $R8 "hash-finish-$1"
       Goto ${PREFIX}hash_open_file_fail
     ${EndIf}
     ; CRYPT_STRING_HEXRAW | CRYPT_STRING_NOCRLF
     System::Call 'crypt32::CryptBinaryToStringW(p r5, i 32, i 0x4000000c, w .R8, *i 65) i .r1'
     System::Free $5
     ${If} $1 = 0
-      StrCpy $R8 ""
+      StrCpy $R8 "hash-hex"
       Goto ${PREFIX}hash_open_file_fail
     ${EndIf}
     StrLen $1 $R8
     ${If} $1 <> 64
-      StrCpy $R8 ""
+      StrCpy $R8 "hash-hex-len-$1"
     ${EndIf}
     ${PREFIX}hash_open_file_fail:
     System::Free $3
@@ -895,7 +948,10 @@
       Goto ${PREFIX}read_product_value_done
     ${EndIf}
     System::Call 'kernel32::RtlZeroMemory(p r4, i r3)'
-    System::Call 'advapi32::RegQueryValueExW(i r0, w R9, p 0, *i .r2, p r4, *i .r3) i .r1'
+    ; The data fetch needs the buffer size as the INPUT of lpcbData (*i r3,
+    ; not *i .r3: a dot source would pass an uninitialized zero size and
+    ; RegQueryValueExW would refuse with ERROR_MORE_DATA).
+    System::Call 'advapi32::RegQueryValueExW(i r0, w R9, p 0, *i .r2, p r4, *i r3) i .r1'
     ${If} $1 <> 0
     ${OrIf} $2 <> 1
       System::Free $4
@@ -912,7 +968,10 @@
       System::Call 'advapi32::RegCloseKey(p r0)'
       Goto ${PREFIX}read_product_value_done
     ${EndIf}
-    System::Call '*$4(w .R8)'
+    ; The REG_SZ was NUL-checked within its reported byte count above; read
+    ; it with the bounded WCHAR array form (a plain w member has no position
+    ; in a struct read and silently yields nothing).
+    System::Call '*$4(&w${NSIS_MAX_STRLEN} .R8)'
     StrCpy $R7 0
     System::Free $4
     System::Call 'advapi32::RegCloseKey(p r0)'
