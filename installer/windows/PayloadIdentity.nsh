@@ -788,11 +788,13 @@
     StrCpy $R7 $3
     System::Call 'bcrypt::BCryptOpenAlgorithmProvider(*i .r0, w "SHA256", p 0, i 0) i .r1'
     ${If} $1 <> 0
+      StrCpy $R8 "hash-open-alg-$1"
       Goto ${PREFIX}hash_open_file_done
     ${EndIf}
     System::Call 'bcrypt::BCryptCreateHash(p r0, *i .r2, p 0, i 0, p 0, i 0, i 0) i .r1'
     ${If} $1 <> 0
       System::Call 'bcrypt::BCryptCloseAlgorithmProvider(p r0, i 0)'
+      StrCpy $R8 "hash-create-$1"
       Goto ${PREFIX}hash_open_file_done
     ${EndIf}
     System::Alloc 1048576
@@ -800,12 +802,14 @@
     ${If} $3 = 0
       System::Call 'bcrypt::BCryptDestroyHash(p r2)'
       System::Call 'bcrypt::BCryptCloseAlgorithmProvider(p r0, i 0)'
+      StrCpy $R8 "hash-alloc"
       Goto ${PREFIX}hash_open_file_done
     ${EndIf}
     StrCpy $4 0
     ${PREFIX}hash_open_file_read:
     System::Call 'kernel32::ReadFile(p R9, p r3, i 1048576, *i .r5, p 0) i .r1'
     ${If} $1 = 0
+      StrCpy $R8 "hash-read"
       Goto ${PREFIX}hash_open_file_fail
     ${EndIf}
     ${If} $5 = 0
@@ -813,6 +817,7 @@
     ${EndIf}
     System::Call 'bcrypt::BCryptHashData(p r2, p r3, i r5, i 0) i .r1'
     ${If} $1 <> 0
+      StrCpy $R8 "hash-data-$1"
       Goto ${PREFIX}hash_open_file_fail
     ${EndIf}
     IntOp $4 $4 + $5
@@ -820,28 +825,31 @@
     ${PREFIX}hash_open_file_finish:
     ; Exact byte count, including the zero-byte case.
     ${If} $4 <> $R7
+      StrCpy $R8 "hash-size-$4-$R7"
       Goto ${PREFIX}hash_open_file_fail
     ${EndIf}
     System::Alloc 32
     Pop $5
     ${If} $5 = 0
+      StrCpy $R8 "hash-finish-alloc"
       Goto ${PREFIX}hash_open_file_fail
     ${EndIf}
     System::Call 'bcrypt::BCryptFinishHash(p r2, p r5, i 32, i 0) i .r1'
     ${If} $1 <> 0
       System::Free $5
+      StrCpy $R8 "hash-finish-$1"
       Goto ${PREFIX}hash_open_file_fail
     ${EndIf}
     ; CRYPT_STRING_HEXRAW | CRYPT_STRING_NOCRLF
     System::Call 'crypt32::CryptBinaryToStringW(p r5, i 32, i 0x4000000c, w .R8, *i 65) i .r1'
     System::Free $5
     ${If} $1 = 0
-      StrCpy $R8 ""
+      StrCpy $R8 "hash-hex"
       Goto ${PREFIX}hash_open_file_fail
     ${EndIf}
     StrLen $1 $R8
     ${If} $1 <> 64
-      StrCpy $R8 ""
+      StrCpy $R8 "hash-hex-len-$1"
     ${EndIf}
     ${PREFIX}hash_open_file_fail:
     System::Free $3
