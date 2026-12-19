@@ -111,14 +111,14 @@
     System::Alloc 592
     Pop $R1
     ${If} $R1 = 0
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [A]. No files were changed."
     ${EndIf}
     System::Call 'kernel32::FindFirstFileW(w "${SEARCHPATH}", p R1) p .R0 ?e'
     Pop $R7
     ${If} $R0 P= -1
       ${If} $R7 <> 2
       ${AndIf} $R7 <> 3
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder [B]. No files were changed."
       ${EndIf}
       StrCpy $R0 -1
     ${Else}
@@ -126,7 +126,7 @@
       StrCpy $R3 1
     ${EndIf}
   ${Else}
-    !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder [C]. No files were changed."
   ${EndIf}
 !macroend
 
@@ -147,7 +147,7 @@
   Pop $R8
   ${If} $R7 <> 0
     ${If} $R8 <> 18
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [D]. No files were changed."
     ${EndIf}
     Goto ${DONE}
   ${EndIf}
@@ -162,7 +162,7 @@
   ${If} $R9 == ""
     ${If} $R2 != "."
     ${AndIf} $R2 != ".."
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [E]. No files were changed."
     ${EndIf}
   ${EndIf}
 !macroend
@@ -177,7 +177,7 @@
       StrCpy $R7 0
       Call OpenProtectedFile
       ${If} $R7 <> 1
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder [F]. No files were changed."
       ${EndIf}
       Push $R8
       StrCpy $R9 $R8
@@ -203,7 +203,7 @@
       StrCpy $R9 "${FILEPATH}"
       Call OpenVerifiedDirectory
       ${If} $R7 <> 1
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder [G]. No files were changed."
       ${EndIf}
       System::Call 'kernel32::CloseHandle(p R8)'
       Call VerifyRecoveryDirectory_${NEXT}
@@ -221,7 +221,7 @@
       StrCpy $R7 0
       Call OpenProtectedFile
       ${If} $R7 <> 1
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder [H]. No files were changed."
       ${EndIf}
       Push $R8
       StrCpy $R9 $R8
@@ -328,7 +328,7 @@
     ${If} $R8 S!= $R6
     ${OrIf} $R7 <> $R5
       System::Call 'kernel32::CloseHandle(p R3)'
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [I]. No files were changed."
     ${EndIf}
   ${Else}
     System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\Uninstall.exe") i .R7 ?e'
@@ -406,13 +406,13 @@
     StrCpy $R9 ${PATH}
     Call OpenVerifiedDirectory
     ${If} $R7 <> 1
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [J]. No files were changed."
     ${EndIf}
     System::Call 'kernel32::CloseHandle(p R8)'
   ${ElseIf} $R7 = 1
     System::Call 'kernel32::CloseHandle(p R8)'
   ${Else}
-    !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder [K]. No files were changed."
   ${EndIf}
 !macroend
 
