@@ -659,7 +659,7 @@ Section "Uninstall"
   ; execution plus the /UPGRADE switch) skips mutex acquisition: its parent
   ; holds the lock across ExecWait. A user-driven in-place uninstall still
   ; takes the lock like any other uninstaller.
-  ${UnStrStr} $R8 "/UPGRADE" $CMDLINE
+  ${UnStrStr} $R8 $CMDLINE "/UPGRADE"
   ${If} $EXEDIR == $INSTDIR
   ${AndIf} $R8 != ""
   ${Else}
@@ -687,7 +687,7 @@ Section "Uninstall"
   ; Remove the installed uninstaller through its own re-verified DELETE
   ; handle, unless this is an in-place upgrade child: the parent removes it
   ; after ExecWait and needs the directory to remain for publication.
-  ${UnStrStr} $R8 "/UPGRADE" $CMDLINE
+  ${UnStrStr} $R8 $CMDLINE "/UPGRADE"
   ${If} $EXEDIR == $INSTDIR
   ${AndIf} $R8 != ""
   ${Else}
@@ -715,7 +715,7 @@ Section "Uninstall"
   ; leaves an unregistered but complete folder, which the next setup run
   ; recovers through its exact-byte proof.
   DeleteRegKey HKLM "${PRODUCT_REG_KEY}"
-  ${UnStrStr} $R8 "/UPGRADE" $CMDLINE
+  ${UnStrStr} $R8 $CMDLINE "/UPGRADE"
   ${If} $EXEDIR == $INSTDIR
   ${AndIf} $R8 != ""
   ${Else}
