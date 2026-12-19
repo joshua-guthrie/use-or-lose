@@ -440,7 +440,7 @@
     StrCpy $R9 ${PATH}
     Call OpenVerifiedDirectory
     ${If} $R7 <> 1
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [J]. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [J: ${PATH} status $R7]. No files were changed."
     ${EndIf}
     System::Call 'kernel32::CloseHandle(p R8)'
   ${ElseIf} $R7 = 1
