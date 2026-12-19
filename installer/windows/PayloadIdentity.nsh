@@ -485,8 +485,10 @@
     Push $0
     Push $1
     StrCpy $R8 0
-    ; OPEN_EXISTING with BACKUP_SEMANTICS and OPEN_REPARSE_POINT, share read only
-    System::Call 'kernel32::CreateFileW(w R9, i 0, i 1, p 0, i 3, i 0x02200000, p 0) p .R8 ?e'
+    ; OPEN_EXISTING with BACKUP_SEMANTICS and OPEN_REPARSE_POINT, share read
+    ; only. READ_CONTROL is requested so the protected-object proof can read
+    ; the owner/DACL through the handle (GetSecurityInfo, issue #156).
+    System::Call 'kernel32::CreateFileW(w R9, i 0x20000, i 1, p 0, i 3, i 0x02200000, p 0) p .R8 ?e'
     Pop $0
     ${If} $R8 P= -1
       StrCpy $R8 0
@@ -640,13 +642,18 @@
       ${EndIf}
     ${EndIf}
     System::Free $0
-    StrCpy $R7 1
-    ; The owner/DACL proof (CheckProtectedAcl) is deliberately not called
-    ; here yet: its GetSecurityInfo/GetExplicitEntriesFromAclW System-call
-    ; out-buffers have not been verified on native Windows, and a
-    ; mis-sized buffer corrupts the heap (issue #140 QA). The type,
-    ; attribute, link, stream, size, and digest checks above remain in
-    ; force. Restore the ACL layer after a native verification pass.
+    ; The owner/DACL proof (issue #156): a protected destination must be
+    ; owned by SYSTEM, Administrators or TrustedInstaller, and its DACL
+    ; must grant write-capable access only to that same trust set. The
+    ; verdict maps onto the refusal-code series: 16 = owner/DACL
+    ; unacceptable, 18 = internal API failure.
+    StrCpy $R7 0
+    Call ${PREFIX}CheckProtectedAcl
+    ${If} $R7 = 2
+      StrCpy $R7 16
+    ${ElseIf} $R7 <> 1
+      StrCpy $R7 18
+    ${EndIf}
     ${PREFIX}check_object_done:
     Pop $R6
     Pop $5
@@ -661,23 +668,42 @@
 !macro SidIsTrusted SIDSTR TRUSTEEVAR FLAGVAR
   Push $R0
   Push $R1
-  System::Call 'advapi32::ConvertStringSidToSidW(w "${SIDSTR}", *p .r0) i .r1'
-  ${If} $1 <> 0
-    System::Call 'advapi32::EqualSid(p ${TRUSTEEVAR}, p r0) i .r1'
-    ${If} $1 <> 0
-      StrCpy ${FLAGVAR} 1
+  Push $R2
+  ; The converted SID pointer lands in an explicit 4-byte buffer. The
+  ; plugin's implicit *p destination form is pointer-sized only, and the
+  ; ACL layer no longer relies on it (the 1.3.1 heap-corruption class,
+  ; issue #156). Only $R0-$R2 are touched, and they are saved/restored, so
+  ; the caller's registers - including its trustee pointer - survive.
+  System::Alloc 4
+  Pop $R0
+  ${If} $R0 P<> 0
+    System::Call 'kernel32::RtlZeroMemory(p R0, i 4)'
+    System::Call 'advapi32::ConvertStringSidToSidW(w "${SIDSTR}", p R0) i .R1'
+    ${If} $R1 <> 0
+      System::Call '*$R0(i .R2)'
+      System::Call 'advapi32::EqualSid(p ${TRUSTEEVAR}, p R2) i .R1'
+      ${If} $R1 <> 0
+        StrCpy ${FLAGVAR} 1
+      ${EndIf}
+      System::Call 'kernel32::LocalFree(p R2)'
     ${EndIf}
-    System::Call 'kernel32::LocalFree(p r0)'
+    System::Free $R0
   ${EndIf}
+  Pop $R2
   Pop $R1
   Pop $R0
 !macroend
 
 !macro CheckProtectedAcl PREFIX
   Function ${PREFIX}CheckProtectedAcl
-    ; in:  $R9 = open handle
+    ; in:  $R8 = open handle (held by the caller of ${PREFIX}CheckProtectedObject)
     ; out: $R7 = 1 acceptable | 2 unacceptable | 3 internal failure
-    ; clobbers $R0-$R6
+    ; Only $0-$9 are used internally, so the caller's R registers - most
+    ; importantly $R5/$R6, which carry the staged uninstaller size/digest -
+    ; survive intact. Every System::Call in this function uses explicit
+    ; buffers; the implicit *p/*i destination forms that mis-sized buffers
+    ; and corrupted the heap in the 1.3.1 disabled layer are gone
+    ; (issue #156).
     Push $0
     Push $1
     Push $2
@@ -687,89 +713,170 @@
     Push $6
     Push $7
     Push $8
+    Push $9
     StrCpy $R7 3
-    ; SE_FILE_OBJECT with OWNER | GROUP | DACL security information.
-    System::Call 'advapi32::GetSecurityInfo(p R8, i 1, i 7, *p .r0, *p .r1, *p .r2, p 0, *p .r3) i .r4'
-    ${If} $4 <> 0
-      Goto ${PREFIX}check_acl_done
+    ; SE_FILE_OBJECT (1) with OWNER | GROUP | DACL (7) security information.
+    ; Four explicit 4-byte buffers receive the owner, group, DACL and
+    ; descriptor pointers.
+    System::Alloc 4
+    Pop $0
+    System::Alloc 4
+    Pop $1
+    System::Alloc 4
+    Pop $2
+    System::Alloc 4
+    Pop $3
+    ${If} $0 = 0
+    ${OrIf} $1 = 0
+    ${OrIf} $2 = 0
+    ${OrIf} $3 = 0
+      Goto ${PREFIX}check_acl_free_buffers
     ${EndIf}
+    System::Call 'kernel32::RtlZeroMemory(p r0, i 4)'
+    System::Call 'kernel32::RtlZeroMemory(p r1, i 4)'
+    System::Call 'kernel32::RtlZeroMemory(p r2, i 4)'
+    System::Call 'kernel32::RtlZeroMemory(p r3, i 4)'
+    System::Call 'advapi32::GetSecurityInfo(p R8, i 1, i 7, p r0, p r1, p r2, p 0, p r3) i .r4'
+    ${If} $4 <> 0
+      Goto ${PREFIX}check_acl_free_buffers
+    ${EndIf}
+    ; Read each returned pointer out of its buffer.
+    System::Call '*$0(i .r4)'   ; $4 = owner SID
+    System::Call '*$1(i .r5)'   ; $5 = group SID
+    System::Call '*$2(i .r6)'   ; $6 = DACL
+    System::Call '*$3(i .r7)'   ; $7 = security descriptor (LocalFree at exit)
     StrCpy $R7 2
-    ; A NULL DACL grants everything to everyone; an unreadable owner fails.
-    ${If} $2 P= 0
-      Goto ${PREFIX}check_acl_free
+    ; A NULL DACL grants everything to everyone.
+    ${If} $6 P= 0
+      Goto ${PREFIX}check_acl_free_buffers_sd
     ${EndIf}
+    ; The owner must be SYSTEM, Administrators or TrustedInstaller. The
+    ; owner pointer stays in $4 while SidIsTrusted runs: that macro only
+    ; ever touches $R0-$R2, which it saves and restores itself.
     StrCpy $8 0
-    !insertmacro SidIsTrusted "S-1-5-18" r0 $8
-    !insertmacro SidIsTrusted "S-1-5-32-544" r0 $8
-    !insertmacro SidIsTrusted "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464" r0 $8
+    !insertmacro SidIsTrusted "S-1-5-18" r4 $8
+    !insertmacro SidIsTrusted "S-1-5-32-544" r4 $8
+    !insertmacro SidIsTrusted "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464" r4 $8
     ${If} $8 = 0
-      Goto ${PREFIX}check_acl_free
+      Goto ${PREFIX}check_acl_free_buffers_sd
     ${EndIf}
-    ; Materialize the ACL as explicit entries and check every applicable
-    ; allow ACE: only SYSTEM, Administrators and TrustedInstaller may hold
-    ; write-capable grants; deny ACEs reduce access and are fine.
-    System::Call 'advapi32::GetExplicitEntriesFromAclW(p r2, *i .r5, *p .r6) i .r4'
+    ; Materialize the ACL as explicit entries. The count and list-pointer
+    ; buffers re-zero the GetSecurityInfo buffers $0/$1 (still allocated).
+    System::Call 'kernel32::RtlZeroMemory(p r0, i 4)'
+    System::Call 'kernel32::RtlZeroMemory(p r1, i 4)'
+    System::Call 'advapi32::GetExplicitEntriesFromAclW(p r6, p r0, p r1) i .r4'
     ${If} $4 <> 0
-      Goto ${PREFIX}check_acl_free
+      Goto ${PREFIX}check_acl_free_buffers_sd
     ${EndIf}
-    StrCpy $7 0
+    System::Call '*$0(i .r4)'   ; $4 = entry count
+    System::Call '*$1(i .r5)'   ; $5 = entry list base
+    System::Free $0
+    System::Free $1
+    ; Stash the list base, DACL and descriptor in a scratch block so every
+    ; register can serve as a member target in the entry loop below.
+    System::Alloc 12
+    Pop $8
+    ${If} $8 = 0
+      StrCpy $R7 3
+      Goto ${PREFIX}check_acl_free_list_sd
+    ${EndIf}
+    System::Call '*$8(i r5, i r6, i r7)'
+    IntOp $0 $4 * 32
+    IntOp $0 $0 + $5      ; $0 = one past the last entry
+    StrCpy $9 $5          ; $9 = current entry pointer
     ${PREFIX}check_acl_loop:
-    ${If} $7 >= $5
+    ${If} $9 U>= $0
       Goto ${PREFIX}check_acl_entries_done
     ${EndIf}
-    IntOp $0 $7 * 32
-    IntOp $0 $0 + $6
-    System::Call '*$0(i .R0, i .R1, i .R2, p .R3, i .R4, i .R5, i .R6, p .R7)'
-    ${If} $R1 = 0
-      ; GRANT_ACCESS. Inherit-only ACEs do not grant on this object; the
-      ; actual child ACLs are checked separately.
-      IntOp $R8 $R2 & 8
-      ${If} $R8 <> 0
-        Goto ${PREFIX}check_acl_next
-      ${EndIf}
-      ${If} $R5 <> 0
-      ${OrIf} $R3 P<> 0
-      ${OrIf} $R4 <> 0
+    ; EXPLICIT_ACCESS is 32 bytes on x86: permissions, mode, inheritance,
+    ; then TRUSTEE (multiple-trustee pointer, operation, form, type, name).
+    ; The members use the documented i/p forms with dot destinations and
+    ; &v4 padding for the unused TrusteeType dword - no plain w member.
+    System::Call '*$9(i .r1, i .r2, i .r3, p .r4, i .r5, i .r6, &v4, p .r7)'
+    ${If} $2 = 1
+      ; GRANT_ACCESS. A non-SID trustee form, a multiple trustee, or a
+      ; nonzero multiple-trustee operation is unsupported: fail closed.
+      ${If} $6 <> 0
+      ${OrIf} $4 P<> 0
+      ${OrIf} $5 <> 0
         Goto ${PREFIX}check_acl_refuse
       ${EndIf}
-      StrCpy $R8 0
-      !insertmacro SidIsTrusted "S-1-5-18" R7 $R8
-      !insertmacro SidIsTrusted "S-1-5-32-544" R7 $R8
-      !insertmacro SidIsTrusted "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464" R7 $R8
-      ${If} $R8 = 0
+      ; Inherit-only ACEs do not grant on this object; the child objects
+      ; are checked when they are themselves opened.
+      IntOp $4 $3 & 8
+      ${If} $4 <> 0
+        Goto ${PREFIX}check_acl_next
+      ${EndIf}
+      StrCpy $4 0
+      !insertmacro SidIsTrusted "S-1-5-18" r7 $4
+      !insertmacro SidIsTrusted "S-1-5-32-544" r7 $4
+      !insertmacro SidIsTrusted "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464" r7 $4
+      ${If} $4 = 0
         ; An untrusted trustee may not hold any write-capable grant:
         ; generic ALL/WRITE or the mapped file/directory write bits.
-        IntOp $R8 $R0 & 0x10000000
-        ${If} $R8 <> 0
+        IntOp $4 $1 & 0x10000000
+        ${If} $4 <> 0
           Goto ${PREFIX}check_acl_refuse
         ${EndIf}
-        IntOp $R8 $R0 & 0x40000000
-        ${If} $R8 <> 0
+        IntOp $4 $1 & 0x40000000
+        ${If} $4 <> 0
           Goto ${PREFIX}check_acl_refuse
         ${EndIf}
-        IntOp $R8 $R0 & 0xD0156
-        ${If} $R8 <> 0
+        IntOp $4 $1 & 0xD0156
+        ${If} $4 <> 0
           Goto ${PREFIX}check_acl_refuse
         ${EndIf}
       ${EndIf}
-    ${ElseIf} $R1 <> 1
-      ; SET_ACCESS, REVOKE_ACCESS and audit modes are unsupported: fail closed
+    ${ElseIf} $2 <> 3
+      ; DENY_ACCESS (3) reduces access and is fine; any other mode fails
+      ; closed.
       Goto ${PREFIX}check_acl_refuse
     ${EndIf}
     ${PREFIX}check_acl_next:
-    IntOp $7 $7 + 1
+    IntOp $9 $9 + 32
     Goto ${PREFIX}check_acl_loop
     ${PREFIX}check_acl_refuse:
     StrCpy $R7 2
-    Goto ${PREFIX}check_acl_free_list
+    Push $0
+    FileOpen $0 "$TEMP\UseOrLose-setup-refusal.txt" a
+    FileWrite $0 "ACL proof refused (mask $1, mode $2, form $6)$\r$\n"
+    FileClose $0
+    Pop $0
     ${PREFIX}check_acl_entries_done:
-    StrCpy $R7 1
-    ${PREFIX}check_acl_free_list:
-    System::Call 'kernel32::LocalFree(p r6)'
-    ${PREFIX}check_acl_free:
-    System::Call 'kernel32::LocalFree(p r3)'
+    System::Call '*$8(i .r5, i .r6, i .r7)'
+    System::Free $8
+    ${If} $R7 <> 2
+      StrCpy $R7 1
+    ${EndIf}
+    System::Call 'kernel32::LocalFree(p r5)'
+    Goto ${PREFIX}check_acl_free_sd
+    ${PREFIX}check_acl_free_list_sd:
+    System::Call 'kernel32::LocalFree(p r5)'
+    ${PREFIX}check_acl_free_sd:
+    System::Call 'kernel32::LocalFree(p r7)'
     Goto ${PREFIX}check_acl_done
+    ${PREFIX}check_acl_free_buffers_sd:
+    System::Free $0
+    System::Free $1
+    System::Free $2
+    System::Free $3
+    System::Call 'kernel32::LocalFree(p r7)'
+    Goto ${PREFIX}check_acl_done
+    ${PREFIX}check_acl_free_buffers:
+    ${If} $0 P<> 0
+      System::Free $0
+    ${EndIf}
+    ${If} $1 P<> 0
+      System::Free $1
+    ${EndIf}
+    ${If} $2 P<> 0
+      System::Free $2
+    ${EndIf}
+    ${If} $3 P<> 0
+      System::Free $3
+    ${EndIf}
     ${PREFIX}check_acl_done:
+    Pop $9
     Pop $8
     Pop $7
     Pop $6
