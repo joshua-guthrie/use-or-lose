@@ -401,6 +401,52 @@ def test_nsis_recovery_identity_helpers_are_shared_by_uninstaller(nsis_script):
     assert '!insertmacro HashOpenFile "un."' in nsis_script
 
 
+def test_nsis_owner_and_dacl_proof_is_enabled_and_uses_explicit_buffers():
+    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text()
+    # The disabled-era comment is gone and both the installer and the
+    # uninstaller scope call the proof.
+    assert "deliberately not called" not in identity
+    assert identity.count("Call ${PREFIX}CheckProtectedAcl") == 1
+    script = (ROOT / "installer" / "windows" / "UseOrLose.nsi").read_text()
+    assert '!insertmacro CheckProtectedAcl ""' in script
+    assert '!insertmacro CheckProtectedAcl "un."' in script
+    # The ACL verdict maps onto the refusal-code series: 16 = owner/DACL
+    # unacceptable, 18 = internal API failure (after 2/4/6/8/10/14).
+    assert "StrCpy $R7 16" in identity
+    assert "StrCpy $R7 18" in identity
+    # Every ACL API call uses explicit buffers with plain pointer
+    # parameters; the implicit *p/*i destination forms that mis-sized
+    # buffers and corrupted the heap in the 1.3.1 disabled layer are gone.
+    assert "GetSecurityInfo(p R8, i 1, i 7, p r0, p r1, p r2, p 0, p r3)" in identity
+    assert "GetExplicitEntriesFromAclW(p r6, p r0, p r1)" in identity
+    assert 'ConvertStringSidToSidW(w "${SIDSTR}", p R0)' in identity
+    assert "System::Call '*$9(i .r1, i .r2, i .r3, p .r4, i .r5, i .r6, &v4, p .r7)'" in identity
+    # GetExplicitEntriesFromAclW reports GRANT_ACCESS (1) for allow ACEs
+    # and DENY_ACCESS (3) for deny ACEs; only those two modes can pass.
+    assert "${If} $2 = 1" in identity
+    assert "${ElseIf} $2 <> 3" in identity
+    # The verdict is set at the loop-exit and refuse sites; the shared
+    # cleanup never rewrites $R7 (the first re-enablement kept the
+    # assume-unacceptable value 2 on a clean pass, issue #156).
+    assert "StrCpy $R7 1\n      Goto ${PREFIX}check_acl_entries_done" in identity
+    # The verified directory open must carry READ_CONTROL so the
+    # owner/DACL proof can read security information through the handle.
+    assert "CreateFileW(w R9, i 0x20000" in identity
+    # Review nits (F1/F2): every GetSecurityInfo holder buffer is freed on
+    # every path (the pair the entry loop would clobber is freed right
+    # after its final read), and the object check documents its full
+    # refusal-code series.
+    assert "entry loop below reuses $2/$3 as member targets" in identity
+    assert "16 owner/DACL unacceptable, 18 owner/DACL internal failure" in identity
+    # The proof never clobbers the caller's R registers: no R-register
+    # destination appears anywhere in its body ($R5/$R6 carry the staged
+    # uninstaller size/digest through publication), and the body never
+    # rewrites the verdict in its cleanup ladder.
+    acl_body = identity.split("!macro CheckProtectedAcl ")[1].split("!macroend")[0]
+    assert ".R" not in acl_body
+    assert "${If} $R7 <> 2" not in acl_body
+
+
 def test_nsis_fixture_pause_is_compile_time_only_and_version_gated(nsis_script):
     identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text()
     assert "!ifdef I140_TEST_PAUSE" in identity
