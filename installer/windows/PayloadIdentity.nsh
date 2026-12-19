@@ -112,14 +112,14 @@
     System::Alloc 592
     Pop $R1
     ${If} $R1 = 0
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [A]. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
     ${EndIf}
     System::Call 'kernel32::FindFirstFileW(w "${SEARCHPATH}", p R1) p .R0 ?e'
     Pop $R7
     ${If} $R0 P= -1
       ${If} $R7 <> 2
       ${AndIf} $R7 <> 3
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder [B]. No files were changed."
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
       ${EndIf}
       StrCpy $R0 -1
     ${Else}
@@ -131,7 +131,7 @@
       StrCpy $R3 1
     ${EndIf}
   ${Else}
-    !insertmacro Refuse "Setup cannot verify the files already in the installation folder [C: ${DIRPATH} code $R7 attrs $7]. No files were changed."
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder (${DIRPATH}). No files were changed."
   ${EndIf}
 !macroend
 
@@ -155,7 +155,7 @@
   Pop $R8
   ${If} $R7 = 0
     ${If} $R8 <> 18
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [D]. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
     ${EndIf}
     Goto ${DONE}
   ${EndIf}
@@ -172,7 +172,7 @@
   ${If} $R9 == ""
     ${If} $R2 != "."
     ${AndIf} $R2 != ".."
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [E: '$R2' in ${PARENT}]. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder (unexpected entry '$R2' in ${PARENT}). No files were changed."
     ${EndIf}
   ${EndIf}
 !macroend
@@ -187,7 +187,7 @@
       StrCpy $R7 0
       Call OpenProtectedFile
       ${If} $R7 <> 1
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder [F]. No files were changed."
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
       ${EndIf}
       Push $R8
       StrCpy $R9 $R8
@@ -213,7 +213,7 @@
       StrCpy $R9 "${FILEPATH}"
       Call OpenVerifiedDirectory
       ${If} $R7 <> 1
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder [G]. No files were changed."
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
       ${EndIf}
       System::Call 'kernel32::CloseHandle(p R8)'
       Call VerifyRecoveryDirectory_${NEXT}
@@ -231,7 +231,7 @@
       StrCpy $R7 0
       Call OpenProtectedFile
       ${If} $R7 <> 1
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder [H]. No files were changed."
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
       ${EndIf}
       Push $R8
       StrCpy $R9 $R8
@@ -362,7 +362,7 @@
     ${If} $R8 S!= $R6
     ${OrIf} $R7 <> $R5
       System::Call 'kernel32::CloseHandle(p R3)'
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [I]. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
     ${EndIf}
   ${Else}
     System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\Uninstall.exe") i .R7 ?e'
@@ -444,15 +444,13 @@
     StrCpy $R9 "${PATH}"
     Call OpenVerifiedDirectory
     ${If} $R7 <> 1
-      System::Call 'kernel32::CreateFileW(w "${PATH}", i 0, i 1, p 0, i 3, i 0x02200000, p 0) p .R8 ?e'
-      Pop $2
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [J: ${PATH} status $R7 probe $2]. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder (${PATH}). No files were changed."
     ${EndIf}
     System::Call 'kernel32::CloseHandle(p R8)'
   ${ElseIf} $R7 = 1
     System::Call 'kernel32::CloseHandle(p R8)'
   ${Else}
-    !insertmacro Refuse "Setup cannot verify the files already in the installation folder [K]. No files were changed."
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
   ${EndIf}
 !macroend
 
@@ -576,7 +574,6 @@
     ${EndIf}
     System::Call '*$0(i .r1, &v28, i .r2, i .r3, i .r4)'
     System::Free $0
-    StrCpy $7 $1  ; raw attributes, for refusal diagnostics
     ; The attribute mask belongs on the attributes dword (r1); masking the
     ; size-high dword rejected every directory.
     IntOp $1 $1 & 0x450  ; DIRECTORY | DEVICE | REPARSE_POINT
@@ -928,7 +925,6 @@
       ${If} $1 = 2
         StrCpy $R7 1
       ${EndIf}
-      StrCpy $R4 1
       Goto ${PREFIX}read_product_value_done
     ${EndIf}
     System::Call 'advapi32::RegQueryValueExW(i r0, w R9, p 0, *i .r2, p 0, *i .r3) i .r1'
@@ -936,21 +932,18 @@
       ${If} $1 = 2
         StrCpy $R7 1
       ${EndIf}
-      StrCpy $R4 2
       System::Call 'advapi32::RegCloseKey(p r0)'
       Goto ${PREFIX}read_product_value_done
     ${EndIf}
     ${If} $2 <> 1
     ${OrIf} $3 > 8192
     ${OrIf} $3 < 2
-      StrCpy $R4 3
       System::Call 'advapi32::RegCloseKey(p r0)'
       Goto ${PREFIX}read_product_value_done
     ${EndIf}
     System::Alloc $3
     Pop $4
     ${If} $4 = 0
-      StrCpy $R4 4
       System::Call 'advapi32::RegCloseKey(p r0)'
       Goto ${PREFIX}read_product_value_done
     ${EndIf}
@@ -961,7 +954,6 @@
     System::Call 'advapi32::RegQueryValueExW(i r0, w R9, p 0, *i .r2, p r4, *i r3) i .r1'
     ${If} $1 <> 0
     ${OrIf} $2 <> 1
-      StrCpy $R4 5
       System::Free $4
       System::Call 'advapi32::RegCloseKey(p r0)'
       Goto ${PREFIX}read_product_value_done
@@ -972,7 +964,6 @@
     System::Call '*$5(i .r6)'
     IntOp $6 $6 & 0xFFFF
     ${If} $6 <> 0
-      StrCpy $R4 6
       System::Free $4
       System::Call 'advapi32::RegCloseKey(p r0)'
       Goto ${PREFIX}read_product_value_done
@@ -982,7 +973,6 @@
     ; in a struct read and silently yields nothing).
     System::Call '*$4(&w${NSIS_MAX_STRLEN} .R8)'
     StrCpy $R7 0
-    StrCpy $R4 0
     System::Free $4
     System::Call 'advapi32::RegCloseKey(p r0)'
     ${PREFIX}read_product_value_done:
