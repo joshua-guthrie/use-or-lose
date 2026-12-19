@@ -122,8 +122,11 @@
       ${EndIf}
       StrCpy $R0 -1
     ${Else}
-      IntOp $R8 $R1 + 44  ; cFileName follows the 44-byte fixed header
-      System::Call '*$R8(w .R2)'  ; read the wide name from that address
+      ; cFileName follows the 44-byte fixed header: pad with &v44 and
+      ; read the bounded WCHAR array member (&w260), comma-separated
+      ; like the object check's &v28 (the System plugin treats &iN as
+      ; an N-byte integer, not padding, and unbounded w has no offset).
+      System::Call '*$R1(&v44, &w260 .R2)'
       StrCpy $R3 1
     ${EndIf}
   ${Else}
@@ -152,8 +155,9 @@
     ${EndIf}
     Goto ${DONE}
   ${EndIf}
-  IntOp $R8 $R1 + 44  ; cFileName follows the 44-byte fixed header
-  System::Call '*$R8(w .R2)'  ; read the wide name from that address
+  ; cFileName follows the 44-byte fixed header; &v44 pads, &w260 reads
+  ; the bounded WCHAR array, comma-separated like the object check.
+  System::Call '*$R1(&v44, &w260 .R2)'
   Goto ${LOOP}
 !macroend
 
