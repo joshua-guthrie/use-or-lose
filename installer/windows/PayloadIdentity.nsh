@@ -771,6 +771,7 @@
     System::Call 'kernel32::GetFileInformationByHandle(p R8, p r0) i .r1'
     ${If} $1 = 0
       System::Free $0
+      StrCpy $R8 "hash-info"
       Goto ${PREFIX}hash_open_file_done
     ${EndIf}
     System::Call '*$0(i .r1, &v28, i .r2, i .r3, i .r4)'
@@ -779,6 +780,7 @@
     ${If} $1 <> 0
     ${OrIf} $2 <> 0
     ${OrIf} $4 <> 1
+      StrCpy $R8 "hash-attr-$1-$2-$4"
       Goto ${PREFIX}hash_open_file_done
     ${EndIf}
     StrCpy $R7 $3
