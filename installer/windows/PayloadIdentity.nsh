@@ -126,7 +126,7 @@
       StrCpy $R3 1
     ${EndIf}
   ${Else}
-    !insertmacro Refuse "Setup cannot verify the files already in the installation folder [C: ${DIRPATH} code $R7 attrs $R6]. No files were changed."
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder [C: ${DIRPATH} code $R7 attrs $7]. No files were changed."
   ${EndIf}
 !macroend
 
@@ -520,6 +520,7 @@
     Push $3
     Push $4
     Push $5
+    Push $R6
     StrCpy $5 $R7
     StrCpy $R7 3
     ; BY_HANDLE_FILE_INFORMATION: attributes, then size high/low and links.
@@ -535,7 +536,7 @@
     ${EndIf}
     System::Call '*$0(i .r1, &v28, i .r2, i .r3, i .r4)'
     System::Free $0
-    StrCpy $R6 $1  ; raw attributes, for refusal diagnostics
+    StrCpy $7 $1  ; raw attributes, for refusal diagnostics
     IntOp $2 $2 & 0x450  ; DIRECTORY | DEVICE | REPARSE_POINT
     ${If} $5 = 1
       ${If} $2 <> 0x10
@@ -608,6 +609,7 @@
     ; attribute, link, stream, size, and digest checks above remain in
     ; force. Restore the ACL layer after a native verification pass.
     ${PREFIX}check_object_done:
+    Pop $R6
     Pop $5
     Pop $4
     Pop $3
