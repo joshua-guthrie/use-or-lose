@@ -349,13 +349,22 @@ Function PreparePayloadStage
     ${EndIf}
     !insertmacro Refuse "Setup could not prepare a private staging folder (create error $R3). No files were changed."
   ${EndIf}
-  System::Call 'advapi32::CreateWellKnownSid(i 26, p 0, *p .R6, *i .R5) i .R7'
+  System::Alloc 64
+  Pop $R6
+  System::Alloc 4
+  Pop $R5
+  System::Call '*$R5(i 64)'
+  System::Call 'advapi32::CreateWellKnownSid(i 26, p 0, p r6, p r5) i .R7'
   ${If} $R7 = 0
-    !insertmacro Refuse "Setup could not prepare a private staging folder (sid error $R5). No files were changed."
+    System::Call '*$R5(i .R4)'
+    System::Free $R6
+    System::Free $R5
+    !insertmacro Refuse "Setup could not prepare a private staging folder (sid error $R4). No files were changed."
   ${EndIf}
-  System::Call 'advapi32::SetNamedSecurityInfoW(w r0, i 1, i 1, p R6, p 0, p 0, p 0) i .R7 ?e'
+  System::Call 'advapi32::SetNamedSecurityInfoW(w r0, i 1, i 1, p r6, p 0, p 0, p 0) i .R7 ?e'
   Pop $R3
-  System::Call 'advapi32::LocalFree(p R6)'
+  System::Free $R6
+  System::Free $R5
   ${If} $R7 <> 0
     !insertmacro Refuse "Setup could not prepare a private staging folder (owner error $R7/$R3). No files were changed."
   ${EndIf}
