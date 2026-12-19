@@ -147,9 +147,12 @@
 !macroend
 
 !macro RecoveryAdvance LOOP DONE
+  ; FindNextFileW returns a BOOL: nonzero means a next entry was read.
+  ; Only a zero return is a failure, and then 18 (ERROR_NO_MORE_FILES)
+  ; is the expected end of the enumeration.
   System::Call 'kernel32::FindNextFileW(p R0, p R1) i .R7 ?e'
   Pop $R8
-  ${If} $R7 <> 0
+  ${If} $R7 = 0
     ${If} $R8 <> 18
       !insertmacro Refuse "Setup cannot verify the files already in the installation folder [D]. No files were changed."
     ${EndIf}
