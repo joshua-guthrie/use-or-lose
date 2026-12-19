@@ -430,6 +430,9 @@
 ; directory is opened and verified before use. Nothing is created through
 ; SetOutPath inside the live tree.
 !macro CreateMissingDirectory PATH
+  ; The macro processor strips the quotes from the passed parameter, so the
+  ; path must be re-quoted here: an unquoted StrCpy truncates at the first
+  ; space and the verified open would target the wrong path.
   StrCpy $R9 "${PATH}"
   Call OpenVerifiedDirectory
   ${If} $R7 = 0
@@ -438,7 +441,7 @@
     ${If} $R7 = 0
       !insertmacro Refuse "Setup could not create the Use or Lose installation directory: ${PATH} (create error $3)"
     ${EndIf}
-    StrCpy $R9 ${PATH}
+    StrCpy $R9 "${PATH}"
     Call OpenVerifiedDirectory
     ${If} $R7 <> 1
       System::Call 'kernel32::CreateFileW(w "${PATH}", i 0, i 1, p 0, i 3, i 0x02200000, p 0) p .R8 ?e'
