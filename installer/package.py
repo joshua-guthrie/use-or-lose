@@ -233,8 +233,7 @@ def write_nsis_payload(bundle_dir: Path, output: Path) -> None:
             for path, size, digest in files
         ],
         "VerifyPayloadTree": [
-            f'  !insertmacro VerifyPayloadRow "$INSTDIR\\{row(path)}" {size} "{digest}"'
-            for path, size, digest in files
+            f'  !insertmacro VerifyPayloadRow "$INSTDIR\\{row(path)}" {size} "{digest}"' for path, size, digest in files
         ],
         "PublishPayload": publish_body(),
         "RemovePayloadFiles": [
