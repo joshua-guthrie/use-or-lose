@@ -305,15 +305,13 @@
       System::Call 'kernel32::CloseHandle(p R3)'
       !insertmacro Refuse "Could not verify the prepared Use or Lose application payload. No files were changed."
     ${EndIf}
-    System::Call 'kernel32::FlushFileBuffers(p R3) i .R7'
     System::Call 'kernel32::CloseHandle(p R3)'
+    ; MOVEFILE_WRITE_THROUGH only: same volume, no replace, no copy
+    ; fallback; the flag also flushes the moved file to disk.
+    System::Call 'kernel32::MoveFileExW(w "${STAGEFILE}", w "${DESTFILE}", i 0x8) i .R7 ?e'
+    Pop $R4
     ${If} $R7 = 0
-      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload. Run setup again to complete the installation."
-    ${EndIf}
-    ; MOVEFILE_WRITE_THROUGH only: same volume, no replace, no copy fallback.
-    System::Call 'kernel32::MoveFileExW(w "${STAGEFILE}", w "${DESTFILE}", i 0x8) i .R7'
-    ${If} $R7 = 0
-      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload. Run setup again to complete the installation."
+      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload (move ${DESTFILE} error $R4). Run setup again to complete the installation."
     ${EndIf}
   ${EndIf}
 !macroend
