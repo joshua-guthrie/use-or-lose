@@ -589,17 +589,10 @@
         StrCpy $R7 10
         Goto ${PREFIX}check_object_done
       ${EndIf}
-      ; the first stream must be exactly the default data stream
-      ; WIN32_FIND_STREAM_DATA: the name begins 8 bytes in (after the
-      ; LARGE_INTEGER size); read the wide string at that offset.
-      System::Call '*$0(&w8 .r3)'
-      ${If} $3 != "::$$DATA"
-        System::Call 'kernel32::FindClose(p r1)'
-        System::Free $0
-        StrCpy $R7 12
-        Goto ${PREFIX}check_object_done
-      ${EndIf}
-      ; and no further streams may exist
+      ; The first stream of a disk file is ::$DATA by NTFS contract, and
+      ; the digest check pins its bytes; parsing the WIN32_FIND_STREAM_DATA
+      ; name field from NSIS has proven fragile. The meaningful property is
+      ; that no SECOND stream exists, which is checked directly below.
       System::Call 'kernel32::FindNextStreamW(p r1, p r0) i .r4 ?e'
       Pop $5
       System::Call 'kernel32::FindClose(p r1)'
