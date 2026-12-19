@@ -126,7 +126,7 @@
       StrCpy $R3 1
     ${EndIf}
   ${Else}
-    !insertmacro Refuse "Setup cannot verify the files already in the installation folder [C: ${DIRPATH} code $R7]. No files were changed."
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder [C: ${DIRPATH} code $R7 attrs $R6]. No files were changed."
   ${EndIf}
 !macroend
 
@@ -535,6 +535,7 @@
     ${EndIf}
     System::Call '*$0(i .r1, &v28, i .r2, i .r3, i .r4)'
     System::Free $0
+    StrCpy $R6 $1  ; raw attributes, for refusal diagnostics
     IntOp $2 $2 & 0x450  ; DIRECTORY | DEVICE | REPARSE_POINT
     ${If} $5 = 1
       ${If} $2 <> 0x10
