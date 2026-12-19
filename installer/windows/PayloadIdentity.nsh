@@ -751,7 +751,7 @@
 
 !macro HashOpenFile PREFIX
   Function ${PREFIX}HashOpenFile
-    ; in:  $R8 = open handle positioned at offset zero
+    ; in:  $R9 = open handle positioned at offset zero (callers copy R8 here; the function clears R8 as its output)
     ; out: $R8 = 64 lowercase hex characters, or "" on failure
     ;      $R7 = byte count (valid only when $R8 is non-empty)
     Push $0
@@ -768,7 +768,7 @@
     ${If} $0 = 0
       Goto ${PREFIX}hash_open_file_done
     ${EndIf}
-    System::Call 'kernel32::GetFileInformationByHandle(p R8, p r0) i .r1'
+    System::Call 'kernel32::GetFileInformationByHandle(p R9, p r0) i .r1'
     ${If} $1 = 0
       System::Free $0
       StrCpy $R8 "hash-info"
@@ -805,7 +805,7 @@
     ${EndIf}
     StrCpy $4 0
     ${PREFIX}hash_open_file_read:
-    System::Call 'kernel32::ReadFile(p R8, p r3, i 1048576, *i .r5, p 0) i .r1'
+    System::Call 'kernel32::ReadFile(p R9, p r3, i 1048576, *i .r5, p 0) i .r1'
     ${If} $1 = 0
       StrCpy $R8 "hash-read"
       Goto ${PREFIX}hash_open_file_fail
