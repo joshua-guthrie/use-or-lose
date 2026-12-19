@@ -590,8 +590,8 @@
       ${EndIf}
       ; the first stream must be exactly the default data stream
       ; WIN32_FIND_STREAM_DATA: the name begins 8 bytes in (after the
-      ; LARGE_INTEGER size); read it at that offset.
-      System::Call '*$0(&l8, w .r3)'
+      ; LARGE_INTEGER size); read the wide string at that offset.
+      System::Call '*$0(&w8 .r3)'
       ${If} $3 != "::$$DATA"
         System::Call 'kernel32::FindClose(p r1)'
         System::Free $0
