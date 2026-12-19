@@ -537,14 +537,16 @@
     System::Call '*$0(i .r1, &v28, i .r2, i .r3, i .r4)'
     System::Free $0
     StrCpy $7 $1  ; raw attributes, for refusal diagnostics
-    IntOp $2 $2 & 0x450  ; DIRECTORY | DEVICE | REPARSE_POINT
+    ; The attribute mask belongs on the attributes dword (r1); masking the
+    ; size-high dword rejected every directory.
+    IntOp $1 $1 & 0x450  ; DIRECTORY | DEVICE | REPARSE_POINT
     ${If} $5 = 1
-      ${If} $2 <> 0x10
+      ${If} $1 <> 0x10
         StrCpy $R7 2
         Goto ${PREFIX}check_object_done
       ${EndIf}
     ${Else}
-      ${If} $2 <> 0
+      ${If} $1 <> 0
       ${OrIf} $4 <> 1
         StrCpy $R7 4
         Goto ${PREFIX}check_object_done
