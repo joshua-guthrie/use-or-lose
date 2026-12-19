@@ -560,7 +560,8 @@
       Goto ${PREFIX}check_object_done
     ${EndIf}
     ; Streams. Only the documented no-stream/end results are benign.
-    System::Alloc 296
+    ; WIN32_FIND_STREAM_DATA: 8-byte LARGE_INTEGER + WCHAR[296] = 600 bytes.
+    System::Alloc 600
     Pop $0
     ${If} $0 = 0
       Goto ${PREFIX}check_object_done
