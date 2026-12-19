@@ -158,11 +158,11 @@
 ; A primary name that matches no generated row is a foreign entry. Matching
 ; is literal and case-sensitive, so case variants and short (8.3) names are
 ; also foreign.
-!macro RecoveryUnmatchedCheck
+!macro RecoveryUnmatchedCheck PARENT
   ${If} $R9 == ""
     ${If} $R2 != "."
     ${AndIf} $R2 != ".."
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [E]. No files were changed."
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [E: '$R2' in ${PARENT}]. No files were changed."
     ${EndIf}
   ${EndIf}
 !macroend

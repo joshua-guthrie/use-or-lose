@@ -307,8 +307,9 @@ def write_nsis_payload(bundle_dir: Path, output: Path) -> None:
                 body.append(f'    !insertmacro RecoveryFileRow {full} "{path.name}" {size} "{digest}" {4 * file_index}')
         if not parent.parts:
             body.append('    !insertmacro RecoveryUninstallerRow "$INSTDIR\\Uninstall.exe"')
+        parent_label = "\\".join(parent.parts) if parent.parts else "$INSTDIR"
         body += [
-            "    !insertmacro RecoveryUnmatchedCheck",
+            f'    !insertmacro RecoveryUnmatchedCheck "{parent_label}"',
             f"    !insertmacro RecoveryAdvance recovery_enum_{index} recovery_done_{index}",
             f"    recovery_done_{index}:",
             "    !insertmacro EndRecoveryParent",
