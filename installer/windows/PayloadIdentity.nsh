@@ -961,7 +961,10 @@
       System::Call 'advapi32::RegCloseKey(p r0)'
       Goto ${PREFIX}read_product_value_done
     ${EndIf}
-    System::Call '*$4(w .R8)'
+    ; The REG_SZ was NUL-checked within its reported byte count above; read
+    ; it with the bounded WCHAR array form (a plain w member has no position
+    ; in a struct read and silently yields nothing).
+    System::Call '*$4(&w${NSIS_MAX_STRLEN} .R8)'
     StrCpy $R7 0
     System::Free $4
     System::Call 'advapi32::RegCloseKey(p r0)'
