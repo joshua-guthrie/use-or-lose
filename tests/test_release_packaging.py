@@ -425,14 +425,20 @@ def test_nsis_owner_and_dacl_proof_is_enabled_and_uses_explicit_buffers():
     # and DENY_ACCESS (3) for deny ACEs; only those two modes can pass.
     assert "${If} $2 = 1" in identity
     assert "${ElseIf} $2 <> 3" in identity
+    # The verdict is set at the loop-exit and refuse sites; the shared
+    # cleanup never rewrites $R7 (the first re-enablement kept the
+    # assume-unacceptable value 2 on a clean pass, issue #156).
+    assert "StrCpy $R7 1\n      Goto ${PREFIX}check_acl_entries_done" in identity
     # The verified directory open must carry READ_CONTROL so the
     # owner/DACL proof can read security information through the handle.
     assert "CreateFileW(w R9, i 0x20000" in identity
     # The proof never clobbers the caller's R registers: no R-register
     # destination appears anywhere in its body ($R5/$R6 carry the staged
-    # uninstaller size/digest through publication).
+    # uninstaller size/digest through publication), and the body never
+    # rewrites the verdict in its cleanup ladder.
     acl_body = identity.split("!macro CheckProtectedAcl ")[1].split("!macroend")[0]
     assert ".R" not in acl_body
+    assert "${If} $R7 <> 2" not in acl_body
 
 
 def test_nsis_fixture_pause_is_compile_time_only_and_version_gated(nsis_script):

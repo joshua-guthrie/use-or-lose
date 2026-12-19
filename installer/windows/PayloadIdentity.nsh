@@ -831,6 +831,11 @@
     StrCpy $9 $5          ; $9 = current entry pointer
     ${PREFIX}check_acl_loop:
     ${If} $9 U>= $0
+      ; A complete pass over every applicable entry: acceptable. The
+      ; verdict is set here, not in the shared cleanup below, because $R7
+      ; still carries the assume-unacceptable value 2 through the loop
+      ; (issue #156: the first re-enablement incorrectly kept it).
+      StrCpy $R7 1
       Goto ${PREFIX}check_acl_entries_done
     ${EndIf}
     ; EXPLICIT_ACCESS is 32 bytes on x86: permissions, mode, inheritance,
@@ -886,9 +891,6 @@
     ${PREFIX}check_acl_entries_done:
     System::Call '*$8(i .r5, i .r6, i .r7)'
     System::Free $8
-    ${If} $R7 <> 2
-      StrCpy $R7 1
-    ${EndIf}
     System::Call 'kernel32::LocalFree(p r5)'
     Goto ${PREFIX}check_acl_free_sd
     ${PREFIX}check_acl_free_list_sd:
