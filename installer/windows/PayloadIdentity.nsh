@@ -433,14 +433,17 @@
   StrCpy $R9 "${PATH}"
   Call OpenVerifiedDirectory
   ${If} $R7 = 0
-    System::Call 'kernel32::CreateDirectoryW(w "${PATH}", p 0) i .R7'
+    System::Call 'kernel32::CreateDirectoryW(w "${PATH}", p 0) i .R7 ?e'
+    Pop $3
     ${If} $R7 = 0
-      !insertmacro Refuse "Setup could not create the Use or Lose installation directory: ${PATH}"
+      !insertmacro Refuse "Setup could not create the Use or Lose installation directory: ${PATH} (create error $3)"
     ${EndIf}
     StrCpy $R9 ${PATH}
     Call OpenVerifiedDirectory
     ${If} $R7 <> 1
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [J: ${PATH} status $R7]. No files were changed."
+      System::Call 'kernel32::CreateFileW(w "${PATH}", i 0, i 1, p 0, i 3, i 0x02200000, p 0) p .R8 ?e'
+      Pop $2
+      !insertmacro Refuse "Setup cannot verify the files already in the installation folder [J: ${PATH} status $R7 probe $2]. No files were changed."
     ${EndIf}
     System::Call 'kernel32::CloseHandle(p R8)'
   ${ElseIf} $R7 = 1
