@@ -122,7 +122,8 @@
       ${EndIf}
       StrCpy $R0 -1
     ${Else}
-      System::Call '*$R1(&v44 w .R2)'
+      IntOp $R8 $R1 + 44  ; cFileName follows the 44-byte fixed header
+      System::Call '*$R8(w .R2)'  ; read the wide name from that address
       StrCpy $R3 1
     ${EndIf}
   ${Else}
@@ -151,7 +152,8 @@
     ${EndIf}
     Goto ${DONE}
   ${EndIf}
-  System::Call '*$R1(&v44 w .R2)'
+  IntOp $R8 $R1 + 44  ; cFileName follows the 44-byte fixed header
+  System::Call '*$R8(w .R2)'  ; read the wide name from that address
   Goto ${LOOP}
 !macroend
 
