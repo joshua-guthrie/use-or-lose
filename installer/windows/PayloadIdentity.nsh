@@ -517,7 +517,7 @@
 
 !macro CheckProtectedObject PREFIX
   Function ${PREFIX}CheckProtectedObject
-    ; in:  $R8 = open handle, $R7 = 1 directory | 0 file
+    ; in:  $R8 = open handle, $R9 = path, $R7 = 1 directory | 0 file
     ; out: $R7 = 1 verified | 2 unacceptable | 3 internal failure
     Push $0
     Push $1
@@ -565,7 +565,7 @@
     ${If} $0 = 0
       Goto ${PREFIX}check_object_done
     ${EndIf}
-    System::Call 'kernel32::FindFirstStreamW(p R8, i 0, p r0, i 0) p .r1 ?e'
+    System::Call 'kernel32::FindFirstStreamW(w R9, i 0, p r0, i 0) p .r1 ?e'
     Pop $2
     ${If} $1 P= -1
       ${If} $2 <> 38
