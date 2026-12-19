@@ -126,7 +126,7 @@
       StrCpy $R3 1
     ${EndIf}
   ${Else}
-    !insertmacro Refuse "Setup cannot verify the files already in the installation folder [C]. No files were changed."
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder [C: ${DIRPATH} code $R7]. No files were changed."
   ${EndIf}
 !macroend
 
