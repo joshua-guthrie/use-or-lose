@@ -284,11 +284,11 @@
     System::Call 'kernel32::GetFileAttributesW(w "${DESTFILE}") i .R7 ?e'
     Pop $R2
     ${If} $R7 <> -1
-      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload. Run setup again to complete the installation."
+      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload (${DESTFILE} already present). Run setup again to complete the installation."
     ${EndIf}
     ${If} $R2 <> 2
     ${AndIf} $R2 <> 3
-      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload. Run setup again to complete the installation."
+      !insertmacro Refuse "Setup could not finish publishing the Use or Lose application payload (${DESTFILE} check error $R2). Run setup again to complete the installation."
     ${EndIf}
     StrCpy $R9 "${STAGEFILE}"
     StrCpy $R7 0
