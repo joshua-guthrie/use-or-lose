@@ -116,7 +116,7 @@ class SplashScreenTest {
         composeRule.onNodeWithTag("splash_terms_link").assertIsDisplayed()
         composeRule.onNodeWithText("Additional Terms of Use").assertIsDisplayed()
         composeRule.onNodeWithTag("splash_website_link").assertIsDisplayed()
-        composeRule.onNodeWithText("useorloseapp.com").assertIsDisplayed()
+        composeRule.onNodeWithText("https://useorloseapp.com").assertIsDisplayed()
         composeRule.onNodeWithText(
             "This project is not associated with or endorsed by the U.S. federal government.",
         ).assertIsDisplayed()
