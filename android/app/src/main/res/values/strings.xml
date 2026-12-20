@@ -545,7 +545,7 @@
     <string name="splash_tagline">An Interactive\nFederal Leave Calendar</string>
     <string name="splash_author">Joshua Guthrie</string>
     <string name="splash_version">Version %1$s</string>
-    <string name="splash_website">useorlose.app</string>
+    <string name="splash_website">useorloseapp.com</string>
     <string name="splash_disclaimer">This project is not associated with or endorsed by the U.S. federal government.</string>
     <string name="splash_ok">OK</string>
     <!-- Issue #106: license screen. -->

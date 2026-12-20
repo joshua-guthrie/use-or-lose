@@ -12,7 +12,7 @@
 | Tagline | An Interactive Federal Leave Calendar |
 | Author | Joshua Guthrie |
 | Version | Version 0.1.0 in the mockups; show the installed app's version in production |
-| Website | **useorlose.app**, linking to `https://useorlose.app/` |
+| Website | **useorloseapp.com**, linking to `https://useorloseapp.com/` |
 | Disclaimer | This project is not associated with or endorsed by the U.S. federal government. |
 | Dismiss button | **OK** |
 

@@ -56,7 +56,7 @@ import kotlinx.coroutines.awaitCancellation
  * Issue #103 splash, approved candidate 01 — Centered mark: the standalone
  * calendar-and-flip-flops mark centered in a tinted circle, the app name and
  * the two-line tagline underneath on a plain background, and the design
- * doc's copy table (author, installed version, useorlose.app link, federal
+ * doc's copy table (author, installed version, useorloseapp.com link, federal
  * disclaimer) above the pinned OK button. See
  * assets/Splash Screen Designs/splash-design.md for the approved copy,
  * theme roles and launch notes.
@@ -94,7 +94,7 @@ import kotlinx.coroutines.awaitCancellation
  * overlay is open, so the two overlays are mutually exclusive.
  */
 
-internal const val SPLASH_WEBSITE_URL = "https://useorlose.app/"
+internal const val SPLASH_WEBSITE_URL = "https://useorloseapp.com/"
 
 /** Default self-dismissal after three seconds of foreground display. */
 internal const val SPLASH_AUTO_DISMISS_MILLIS = 3_000L
