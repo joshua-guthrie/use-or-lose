@@ -758,7 +758,10 @@ def test_windows_container_replaced_by_junction_after_enumeration_is_refused(mon
     finally:
         locking._snapshot_observer.reset(token)
     assert state["swapped"]
-    assert parsed, "the parser was never reached"
+    # Two valid protection orders prove the outside body was never read:
+    # the parser ran only on the pinned originals, OR the refusal fired
+    # before any parse (fail-early — the stronger guarantee, seen natively
+    # when the swapped-in junction reports DELETE_PENDING at the first open).
     assert not any("outside-marker" in json.dumps(value) for _relative, value in parsed)
 
 
