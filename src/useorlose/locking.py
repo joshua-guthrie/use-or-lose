@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import os
+import re
 import stat
 import sys
 import time
@@ -43,11 +44,410 @@ _calendar_selection = ContextVar("calendar_selection", default=None)
 _snapshot_observer = ContextVar("snapshot_observer", default=None)
 Recovery = Literal["import", "reconciliation"]
 
+# --- Windows native constants (values only; the bindings load lazily on
+# Windows). Every value follows the Microsoft API references in the R3
+# correction for issue #161. None of these is used on POSIX. ---
+_STATUS_OBJECT_NAME_NOT_FOUND = 0xC0000034 - (1 << 32)
+_STATUS_OBJECT_PATH_NOT_FOUND = 0xC000003A - (1 << 32)
+_STATUS_NO_SUCH_FILE = 0xC000000F - (1 << 32)
+_FILE_TRAVERSE = 0x00000020
+_FILE_LIST_DIRECTORY = 0x00000001
+_FILE_READ_ATTRIBUTES = 0x00000080
+_FILE_GENERIC_READ = 0x00120089
+_FILE_SHARE_READ = 0x00000001
+_FILE_SHARE_WRITE = 0x00000002
+_FILE_SHARE_DELETE = 0x00000004
+_OBJ_CASE_INSENSITIVE = 0x00000040
+_OBJ_DONT_REPARSE = 0x10000000
+_FILE_OPEN_REPARSE_POINT = 0x00200000
+_FILE_SYNCHRONOUS_IO_NONALERT = 0x00000020
+_OPEN_EXISTING = 3
+_FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+_FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+_FILE_TYPE_DISK = 1
+_ERROR_NO_MORE_FILES = 18
+_FILE_ATTRIBUTE_DIRECTORY = 0x00000010
+_IO_REPARSE_TAG_SYMLINK = 0xA000000C
+_FILE_ATTRIBUTE_TAG_INFO = 9
+_FILE_ID_INFO = 18
+_FILE_BASIC_INFO = 0
+_FILE_ID_EXTD_DIRECTORY_INFO = 19
+_FILE_ID_EXTD_DIRECTORY_RESTART_INFO = 20
+_FILE_NAME_NORMALIZED = 0x0
+_VOLUME_NAME_GUID = 0x1
+_VOLUME_ROOT_PATTERN = re.compile(
+    r"^\\\\\?\\Volume\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}\\$"
+)
+_win_bindings_cache = None
+
 
 def _observe(point: str) -> None:
     observer = _snapshot_observer.get()
     if observer is not None:
         observer(point)
+
+
+def _win_bindings():
+    """Build and cache the Windows native bindings (loaded only on Windows).
+
+    The structures use explicit pointer-sized fields (``c_void_p`` for
+    HANDLE and the IO_STATUS_BLOCK status union, ``c_size_t`` for
+    ULONG_PTR) so the layouts are correct on both 32- and 64-bit Windows.
+    All Win32 prototypes set ``argtypes``/``restype``, and ``kernel32`` is
+    loaded with ``use_last_error=True``. Per the R3 correction these
+    bindings are the only Windows authority for the snapshot opens.
+    """
+    global _win_bindings_cache
+    if _win_bindings_cache is not None:
+        return _win_bindings_cache
+    if os.name != "nt":  # pragma: no cover - the Windows branches never run elsewhere
+        raise RuntimeError("Windows-only snapshot helper used on a non-Windows host")
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    class _UnicodeString(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.USHORT),
+            ("MaximumLength", wintypes.USHORT),
+            ("Buffer", ctypes.c_void_p),
+        ]
+
+    class _ObjectAttributes(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.ULONG),
+            ("RootDirectory", ctypes.c_void_p),
+            ("ObjectName", ctypes.POINTER(_UnicodeString)),
+            ("Attributes", wintypes.ULONG),
+            ("SecurityDescriptor", ctypes.c_void_p),
+            ("SecurityQualityOfService", ctypes.c_void_p),
+        ]
+
+    class _IoStatusBlock(ctypes.Structure):
+        class _Status(ctypes.Union):
+            _fields_ = [("Status", ctypes.c_long), ("Pointer", ctypes.c_void_p)]
+
+        _fields_ = [("u", _Status), ("Information", ctypes.c_size_t)]
+
+    class _FileId128(ctypes.Structure):
+        _fields_ = [("high", ctypes.c_uint64), ("low", ctypes.c_uint64)]
+
+    class _FileIdInfo(ctypes.Structure):
+        _fields_ = [("VolumeSerialNumber", ctypes.c_uint64), ("FileId", _FileId128)]
+
+    class _FileAttributeTagInfo(ctypes.Structure):
+        _fields_ = [("FileAttributes", wintypes.ULONG), ("ReparseTag", wintypes.ULONG)]
+
+    class _FileBasicInfo(ctypes.Structure):
+        _fields_ = [
+            ("CreationTime", ctypes.c_longlong),
+            ("LastAccessTime", ctypes.c_longlong),
+            ("LastWriteTime", ctypes.c_longlong),
+            ("ChangeTime", ctypes.c_longlong),
+            ("FileAttributes", wintypes.ULONG),
+            ("_padding", wintypes.ULONG),
+        ]
+
+    class _FileIdExtdDirInfo(ctypes.Structure):
+        _fields_ = [
+            ("NextEntryOffset", wintypes.ULONG),
+            ("FileIndex", wintypes.ULONG),
+            ("CreationTime", ctypes.c_longlong),
+            ("LastAccessTime", ctypes.c_longlong),
+            ("LastWriteTime", ctypes.c_longlong),
+            ("ChangeTime", ctypes.c_longlong),
+            ("EndOfFile", ctypes.c_longlong),
+            ("AllocationSize", ctypes.c_longlong),
+            ("FileAttributes", wintypes.ULONG),
+            ("FileNameLength", wintypes.ULONG),
+            ("EaSize", wintypes.ULONG),
+            ("ReparsePointTag", wintypes.ULONG),
+            ("FileId", _FileId128),
+        ]
+
+    ntdll = ctypes.WinDLL("ntdll")
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    ntdll.NtOpenFile.argtypes = [
+        ctypes.POINTER(ctypes.c_void_p),
+        wintypes.ULONG,
+        ctypes.POINTER(_ObjectAttributes),
+        ctypes.POINTER(_IoStatusBlock),
+        wintypes.ULONG,
+        wintypes.ULONG,
+    ]
+    ntdll.NtOpenFile.restype = ctypes.c_long
+    ntdll.RtlNtStatusToDosError.argtypes = [ctypes.c_long]
+    ntdll.RtlNtStatusToDosError.restype = wintypes.ULONG
+
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+    ]
+    kernel32.CreateFileW.restype = ctypes.c_void_p
+    kernel32.GetFinalPathNameByHandleW.argtypes = [ctypes.c_void_p, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+    kernel32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
+    kernel32.GetFileType.argtypes = [ctypes.c_void_p]
+    kernel32.GetFileType.restype = wintypes.DWORD
+    kernel32.GetFileInformationByHandleEx.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel32.GetFileInformationByHandleEx.restype = wintypes.BOOL
+
+    class Bindings:
+        pass
+
+    bindings = Bindings()
+    bindings.ctypes = ctypes
+    bindings.msvcrt = msvcrt
+    bindings.ntdll = ntdll
+    bindings.kernel32 = kernel32
+    bindings.UnicodeString = _UnicodeString
+    bindings.ObjectAttributes = _ObjectAttributes
+    bindings.IoStatusBlock = _IoStatusBlock
+    bindings.FileIdInfo = _FileIdInfo
+    bindings.FileAttributeTagInfo = _FileAttributeTagInfo
+    bindings.FileBasicInfo = _FileBasicInfo
+    bindings.FileIdExtdDirInfo = _FileIdExtdDirInfo
+    bindings.INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+    _win_bindings_cache = bindings
+    return bindings
+
+
+def _win_snapshot_open_at(parent_fd: int, name: str, *, access: int, share_delete: bool = True):
+    """Open one existing component relative to a verified directory handle.
+
+    The object manager resolves the single nonempty ``name`` against the
+    parent handle with ``OBJ_DONT_REPARSE`` and opens with
+    ``FILE_OPEN_REPARSE_POINT``, so no intermediate directory can redirect
+    the lookup and any reparse entry that opens successfully is rejected by
+    ``_win_snapshot_info`` afterwards. Returns a C descriptor adopted with
+    ``open_osfhandle`` (``os.close`` owns it), or ``None`` when the name is
+    genuinely missing. These are open-existing calls, never create/truncate.
+    """
+    bindings = _win_bindings()
+    if not name or "/" in name or "\\" in name or ":" in name or "\x00" in name or name in (".", ".."):
+        raise ValueError(f"Unsafe relative open name: {name!r}")
+    encoded = (bindings.ctypes.c_wchar * (len(name) + 1))()
+    encoded.value = name
+    unicode_string = bindings.UnicodeString()
+    unicode_string.Length = len(name) * 2
+    unicode_string.MaximumLength = unicode_string.Length
+    unicode_string.Buffer = bindings.ctypes.cast(encoded, bindings.ctypes.c_void_p)
+    attributes = bindings.ObjectAttributes()
+    attributes.Length = bindings.ctypes.sizeof(bindings.ObjectAttributes)
+    attributes.RootDirectory = bindings.ctypes.c_void_p(bindings.msvcrt.get_osfhandle(parent_fd))
+    attributes.ObjectName = bindings.ctypes.pointer(unicode_string)
+    attributes.Attributes = _OBJ_CASE_INSENSITIVE | _OBJ_DONT_REPARSE
+    handle = bindings.ctypes.c_void_p()
+    status_block = bindings.IoStatusBlock()
+    status = bindings.ntdll.NtOpenFile(
+        bindings.ctypes.byref(handle),
+        access,
+        bindings.ctypes.byref(attributes),
+        bindings.ctypes.byref(status_block),
+        _FILE_SHARE_READ | _FILE_SHARE_WRITE | (_FILE_SHARE_DELETE if share_delete else 0),
+        _FILE_OPEN_REPARSE_POINT | _FILE_SYNCHRONOUS_IO_NONALERT,
+    )
+    if status < 0:
+        if status in (_STATUS_OBJECT_NAME_NOT_FOUND, _STATUS_OBJECT_PATH_NOT_FOUND, _STATUS_NO_SUCH_FILE):
+            return None
+        raise OSError(
+            bindings.ntdll.RtlNtStatusToDosError(status),
+            f"Native open refused {name!r} (NTSTATUS {status:#010x})",
+        )
+    if not handle.value:
+        raise ValueError(f"Native open refused {name!r}: reparse or unsupported entry (NTSTATUS {status:#010x})")
+    return bindings.msvcrt.open_osfhandle(handle.value, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
+
+
+def _win_snapshot_info(fd: int, *, kind: str, label: str) -> tuple:
+    """Verify one opened entry's type, reparse state and identity.
+
+    Requires ``FILE_TYPE_DISK``, rejects every reparse tag through
+    ``FileAttributeTagInfo`` (distinguishing symbolic links), requires the
+    directory bit precisely for directories, and pins the full nonzero
+    128-bit file ID plus volume serial (``FileIdInfo``) and the creation
+    time (``FileBasicInfo``). Refuses missing or ambiguous identity.
+    """
+    bindings = _win_bindings()
+    handle = bindings.msvcrt.get_osfhandle(fd)
+    if bindings.kernel32.GetFileType(handle) != _FILE_TYPE_DISK:
+        raise ValueError(f"{label} must be an ordinary disk entry")
+    tag_info = bindings.FileAttributeTagInfo()
+    if not bindings.kernel32.GetFileInformationByHandleEx(
+        handle, _FILE_ATTRIBUTE_TAG_INFO, bindings.ctypes.byref(tag_info), bindings.ctypes.sizeof(tag_info)
+    ):
+        raise OSError(bindings.ctypes.get_last_error(), f"Could not inspect {label}")
+    if tag_info.ReparseTag:
+        if tag_info.ReparseTag == _IO_REPARSE_TAG_SYMLINK:
+            raise ValueError(f"{label} must not be a symbolic link")
+        raise ValueError(f"{label} must not be a reparse point (tag {tag_info.ReparseTag:#010x})")
+    is_directory = bool(tag_info.FileAttributes & _FILE_ATTRIBUTE_DIRECTORY)
+    if kind == "directory" and not is_directory:
+        raise ValueError(f"{label} must be a real directory")
+    if kind == "file" and is_directory:
+        raise ValueError(f"{label} must be an ordinary file")
+    file_id = bindings.FileIdInfo()
+    if not bindings.kernel32.GetFileInformationByHandleEx(
+        handle, _FILE_ID_INFO, bindings.ctypes.byref(file_id), bindings.ctypes.sizeof(file_id)
+    ):
+        raise OSError(bindings.ctypes.get_last_error(), f"Could not establish the identity of {label}")
+    if not file_id.FileId.high and not file_id.FileId.low:
+        raise ValueError(f"Could not establish the identity of {label}")
+    basic = bindings.FileBasicInfo()
+    if not bindings.kernel32.GetFileInformationByHandleEx(
+        handle, _FILE_BASIC_INFO, bindings.ctypes.byref(basic), bindings.ctypes.sizeof(basic)
+    ):
+        raise OSError(bindings.ctypes.get_last_error(), f"Could not establish the creation time of {label}")
+    return (file_id.VolumeSerialNumber, file_id.FileId.high, file_id.FileId.low, basic.CreationTime)
+
+
+def _win_volume_root_path(bindings, volume_fd: int, base: Path) -> str:
+    """Require the opened handle to be a local volume root, not a path below it."""
+    handle = bindings.msvcrt.get_osfhandle(volume_fd)
+    flags = _FILE_NAME_NORMALIZED | _VOLUME_NAME_GUID
+    required = bindings.kernel32.GetFinalPathNameByHandleW(handle, None, 0, flags)
+    if required == 0:
+        raise OSError(
+            bindings.ctypes.get_last_error(), f"Could not identify the volume of the selected data folder: {base}"
+        )
+    buffer = bindings.ctypes.create_unicode_buffer(required + 2)
+    written = bindings.kernel32.GetFinalPathNameByHandleW(handle, buffer, required + 2, flags)
+    if written == 0 or written > required:
+        raise OSError(
+            bindings.ctypes.get_last_error(), f"Could not identify the volume of the selected data folder: {base}"
+        )
+    path = buffer[:written]
+    if _VOLUME_ROOT_PATTERN.match(path) is None:
+        raise ValueError(
+            f"Select a local data folder; the selected path resolves to a non-local or redirected volume: {base}"
+        )
+    return path
+
+
+def _win_snapshot_walk(base: Path, stack: ExitStack):
+    """Pin the selected root and its ancestor chain (Windows snapshot).
+
+    Opens the absolute drive root through ``CreateFileW`` and verifies via
+    ``GetFinalPathNameByHandleW`` that the handle is that local volume root
+    itself, then walks each remaining lexical component with no-follow
+    relative opens, refusing any reparse entry. The selected name is never
+    resolved here (an intentionally selected explicit alias already resolved
+    once at the selection boundary). Returns ``(parent_fd, root_fd,
+    chain_pin)``: the direct parent descriptor, the pinned root descriptor
+    (``None`` when absent) and a chain pin holding the volume GUID, every
+    verified component pin and the first missing component index. Handles
+    are registered on the caller's ExitStack. Refuses network, mapped,
+    device or substituted anchors.
+    """
+    bindings = _win_bindings()
+    absolute = Path(base).absolute()
+    drive = absolute.drive
+    if not drive:
+        raise ValueError(f"Select a local data folder; the selected path has no local drive root: {base}")
+    volume_handle = bindings.kernel32.CreateFileW(
+        drive + "\\",
+        _FILE_READ_ATTRIBUTES | _FILE_TRAVERSE,
+        _FILE_SHARE_READ | _FILE_SHARE_WRITE | _FILE_SHARE_DELETE,
+        None,
+        _OPEN_EXISTING,
+        _FILE_FLAG_BACKUP_SEMANTICS | _FILE_FLAG_OPEN_REPARSE_POINT,
+        None,
+    )
+    if not volume_handle or volume_handle == bindings.INVALID_HANDLE_VALUE:
+        raise OSError(
+            bindings.ctypes.get_last_error(), f"Could not open the volume root of the selected data folder: {base}"
+        )
+    volume_fd = bindings.msvcrt.open_osfhandle(volume_handle, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
+    stack.callback(os.close, volume_fd)
+    volume_path = _win_volume_root_path(bindings, volume_fd, base)
+    components = absolute.parts[1:]
+    last = len(components) - 1
+    pins: list = [volume_path]
+    current = volume_fd
+    parent_fd = None
+    root_fd = None
+    missing = None
+    for index, component in enumerate(components):
+        # Ancestors need FILE_READ_ATTRIBUTES alongside FILE_TRAVERSE so the
+        # identity queries below (and the fstat-based session stamp) work;
+        # the access stays metadata-only, never data or listing.
+        fd = _win_snapshot_open_at(current, component, access=_FILE_TRAVERSE | _FILE_READ_ATTRIBUTES, share_delete=True)
+        if fd is None:
+            missing = index
+            break
+        stack.callback(os.close, fd)
+        pins.append(_win_snapshot_info(fd, kind="directory", label=f"Selected data folder component {component!r}"))
+        current = fd
+        if index == last - 1:
+            parent_fd = fd
+        elif index == last:
+            root_fd = fd
+    if not components:
+        root_fd = volume_fd
+    if root_fd is not None and parent_fd is None and last == 0:
+        # The selected root sits directly on the volume root: its parent is
+        # the volume itself, matching the existing SessionIdentity stamp.
+        parent_fd = volume_fd
+    return parent_fd, root_fd, (tuple(pins), missing)
+
+
+def _win_session_identity(parent_fd: int | None, root_fd: int | None) -> SessionIdentity:
+    """Reproduce the existing SessionIdentity stamp from verified handles."""
+    parent_pin = None if parent_fd is None else _pin_of(os.fstat(parent_fd))
+    root_pin = None if root_fd is None else _pin_of(os.fstat(root_fd))
+    return SessionIdentity(parent_pin, root_pin)
+
+
+def _verify_win_snapshot_selection(base: Path, parent_fd: int | None, root_fd: int | None, selection: Selection):
+    """Verify (or pin) the desktop selection from the walked Windows chain."""
+    from .cross_year import AccountingError
+
+    if not selection.default:
+        return None
+    if selection.write_error is not None:
+        raise AccountingError("DEFAULT_STORE_WRITE_REFUSED", selection.write_error or RESELECT_FOLDER)
+    try:
+        identity = _win_session_identity(parent_fd, root_fd)
+    except ValueError as exc:
+        raise AccountingError("UNSAFE_DEFAULT_STORE", str(exc)) from exc
+    if selection.session is not None and identity.encode() != selection.session.stamp:
+        raise _write_refused()
+    return identity
+
+
+def _verify_win_snapshot_gate(gate: "_SnapshotGate") -> None:
+    """Windows: a fresh guarded walk must reproduce the pinned chain."""
+    from .cross_year import AccountingError
+
+    with ExitStack() as stack:
+        parent_fd, root_fd, chain_pin = _win_snapshot_walk(gate.base, stack)
+        if chain_pin != gate.chain_pin:
+            raise AccountingError("STORE_CHANGED", "The selected data folder changed while reading; retry the command.")
+        identity = _win_session_identity(parent_fd, root_fd)
+        if gate.entry_identity is not None and identity != gate.entry_identity:
+            raise _write_refused()
+
+
+def _recheck_snapshot_leaf(base: Path, root_fd: int, leaf_pin: tuple) -> None:
+    """Windows: the locked leaf name must still be the verified object."""
+    from .cross_year import AccountingError
+
+    fd = _win_snapshot_open_at(root_fd, LEAF_LOCK, access=_FILE_READ_ATTRIBUTES, share_delete=False)
+    now = None
+    if fd is not None:
+        try:
+            now = _win_snapshot_info(fd, kind="file", label="Datastore lock")
+        except (ValueError, OSError):
+            now = "invalid"
+        finally:
+            os.close(fd)
+    if now != leaf_pin:
+        raise AccountingError("STORE_CHANGED", "The datastore lock changed while reading; retry the command.")
 
 
 def _check_pending_operations(base: Path, recovery: Recovery | None) -> None:
@@ -177,11 +577,13 @@ def datastore_read_lock(
 
     Without ``selection`` this is the ordinary preview path and behaves exactly
     as before. With ``selection`` (the desktop snapshot adapter, issue #161)
-    the selected store is verified under the namespace gate, the root directory
-    is pinned through a no-follow handle, the existing ``.useorlose.lock`` is
-    shared through a validated handle on the same OS lock protocol as
-    ``datastore_lock``, and both pending journals are refused. The yielded
-    gate carries the pinned root for the snapshot copy.
+    the selected store is verified, the root directory is pinned through a
+    no-follow handle, the existing ``.useorlose.lock`` is shared through a
+    validated handle on the same OS lock protocol as ``datastore_lock``, and
+    both pending journals are refused. On Windows the verification and every
+    open go through the native ``_win_snapshot_*`` helpers (local volume
+    roots only); on POSIX the namespace gate and ``dir_fd`` opens apply. The
+    yielded gate carries the pinned root for the snapshot copy.
     """
     requested = Path(data_dir).absolute()
     if selection is not None:
@@ -192,9 +594,9 @@ def datastore_read_lock(
         lexical = selected is not None and requested == selected[0]
         base = requested if lexical else requested.resolve()
     before = None if lexical else current_root_stamp(base)
-    with store_namespace(base) as parent:
-        check_current_root(base, before)
-        if selection is None:
+    if selection is None:
+        with store_namespace(base) as parent:
+            check_current_root(base, before)
             session = _session_write.get()
             expected = session[1] if session is not None and requested == session[0] else None
 
@@ -210,7 +612,42 @@ def datastore_read_lock(
                 recheck()
                 _check_pending_operations(base, recovery)
                 yield
-            return
+        return
+    if os.name == "nt":
+        with ExitStack() as stack:
+            parent_fd, root_fd, chain_pin = _win_snapshot_walk(base, stack)
+            entry = _verify_win_snapshot_selection(base, parent_fd, root_fd, selection)
+            leaf_fd = leaf_pin = None
+            if root_fd is not None:
+                leaf = _open_snapshot_leaf(base, root_fd)
+                if leaf is not None:
+                    leaf_fd, leaf_pin = leaf
+                    stack.callback(os.close, leaf_fd)
+            if leaf_fd is not None:
+                _acquire_shared_leaf(leaf_fd)
+                # Register the unlock only after successful acquisition.
+                stack.callback(portalocker.unlock, leaf_fd)
+                _recheck_snapshot_leaf(base, root_fd, leaf_pin)
+            _observe("leaf_decision")
+            gate = _SnapshotGate(
+                base=base,
+                parent=parent_fd,
+                root=root_fd,
+                root_pin=None,
+                leaf_present=leaf_fd is not None,
+                leaf_fd=leaf_fd,
+                leaf_pin=leaf_pin,
+                entry_identity=entry,
+                selection=selection,
+                chain_pin=chain_pin,
+            )
+            gate.verify_selection()
+            if root_fd is not None:
+                _check_pending_snapshot_operations(base, root_fd)
+            yield gate
+        return
+    with store_namespace(base) as parent:
+        check_current_root(base, before)
         entry = _verify_snapshot_selection(base, parent, selection)
         root_fd, root_pin = _open_snapshot_root(base, parent)
         leaf_fd = _open_snapshot_leaf(base, root_fd) if root_fd is not None else None
@@ -226,8 +663,10 @@ def datastore_read_lock(
                 root_pin=root_pin,
                 leaf_present=leaf_fd is not None,
                 leaf_fd=leaf_fd,
+                leaf_pin=None,
                 entry_identity=entry,
                 selection=selection,
+                chain_pin=None,
             )
             gate.verify_selection()
             if root_fd is not None:
@@ -255,8 +694,13 @@ class _SnapshotGate:
     leaf_fd: int | None
     entry_identity: SessionIdentity | None
     selection: Selection
+    leaf_pin: tuple | None = None
+    chain_pin: tuple | None = None
 
     def verify_selection(self) -> None:
+        if os.name == "nt":
+            _verify_win_snapshot_gate(self)
+            return
         current = _verify_snapshot_selection(self.base, self.parent, self.selection)
         if current != self.entry_identity:
             raise _write_refused()
@@ -332,8 +776,26 @@ def _open_snapshot_root(base: Path, parent: int | None) -> tuple[int | None, tup
         raise
 
 
-def _open_snapshot_leaf(base: Path, root_fd: int) -> int | None:
-    """Open and validate the existing lock leaf; ``None`` when it is absent."""
+def _open_snapshot_leaf(base: Path, root_fd: int):
+    """Open and validate the existing lock leaf; ``None`` when it is absent.
+
+    Windows returns ``(fd, native_pin)`` (opened through
+    ``_win_snapshot_open_at`` against the pinned root, with the pin recorded
+    before any lock attempt); POSIX returns the validated ``fd`` alone.
+    """
+    if os.name == "nt":
+        try:
+            fd = _win_snapshot_open_at(root_fd, LEAF_LOCK, access=_FILE_GENERIC_READ, share_delete=False)
+        except (ValueError, OSError) as exc:
+            raise ValueError(f"Datastore lock must be an ordinary file: {exc}") from exc
+        if fd is None:
+            return None
+        try:
+            pin = _win_snapshot_info(fd, kind="file", label="Datastore lock")
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd, pin
     flags = os.O_RDONLY | os.O_NOFOLLOW | (0 if os.name == "nt" else os.O_NONBLOCK)
     try:
         if os.name != "nt":
@@ -374,10 +836,38 @@ def _acquire_shared_leaf(fd: int) -> None:
 
 
 def _check_pending_snapshot_operations(base: Path, root_fd: int) -> None:
-    """Refuse both pending journals with no-follow presence on the pinned root."""
+    """Refuse both pending journals with no-follow presence on the pinned root.
+
+    Windows uses metadata-only native opens against the pinned root: any
+    final entry type (including a dangling link, directory or reparse entry)
+    counts as present, and a native refusal on a journal name also prevents
+    reading with the existing recovery guidance. Neither journal body is ever
+    read.
+    """
     from .cross_year import RECONCILIATION_JOURNAL, AccountingError
     from .import_storage import JOURNAL
 
+    if os.name == "nt":
+        guidance = {
+            JOURNAL: "Interrupted backup import; run import-data --recover",
+            RECONCILIATION_JOURNAL: "Interrupted reconciliation; run carryover-reconcile --recover",
+        }
+        present = {}
+        for name in (JOURNAL, RECONCILIATION_JOURNAL):
+            try:
+                fd = _win_snapshot_open_at(root_fd, name, access=_FILE_READ_ATTRIBUTES, share_delete=True)
+            except (ValueError, OSError):
+                raise AccountingError("RECOVERY_REQUIRED", guidance[name]) from None
+            present[name] = fd is not None
+            if fd is not None:
+                os.close(fd)
+        if present[JOURNAL] and present[RECONCILIATION_JOURNAL]:
+            raise AccountingError("RECOVERY_REQUIRED", "Both recovery journals exist. Keep both for inspection.")
+        if present[JOURNAL]:
+            raise AccountingError("RECOVERY_REQUIRED", guidance[JOURNAL])
+        if present[RECONCILIATION_JOURNAL]:
+            raise AccountingError("RECOVERY_REQUIRED", guidance[RECONCILIATION_JOURNAL])
+        return
     present = {
         name: (_stat_at(root_fd, name) if os.name != "nt" else _stat_path(base / name)) is not None
         for name in (JOURNAL, RECONCILIATION_JOURNAL)

@@ -422,10 +422,7 @@ def test_cli_guard_flag_without_an_inherited_session_refuses(monkeypatch, tmp_pa
 
 def test_cli_explicit_alias_resolves_once(tmp_path, calendar_store):
     alias = tmp_path / "selected-alias"
-    try:
-        alias.symlink_to(calendar_store, target_is_directory=True)
-    except OSError as exc:
-        pytest.skip(f"host denied directory symlink creation: {exc}")
+    _link_or_skip(alias, calendar_store, directory=True)
     result, output = _cli_run(
         tmp_path, "calendar", "--year", "2026", "--month", "1", "--today", FROZEN_DAY, "--data-dir", str(alias)
     )
@@ -471,13 +468,34 @@ def test_cli_mcp_directory_is_used_and_explicit_wins(monkeypatch, tmp_path, cale
 
 
 def _link_or_skip(path: Path, target: Path, *, directory: bool = False) -> None:
+    """Create a test link, or report a real platform/capability denial.
+
+    A skip is only for an established capability denial (for example Windows
+    without the symbolic-link privilege); it names the operation and the
+    native error so the Windows acceptance run can investigate it.
+    """
+    operation = "directory symlink" if directory else "file symlink"
     try:
         if directory:
             path.symlink_to(target, target_is_directory=True)
         else:
             path.symlink_to(target)
     except OSError as exc:
-        pytest.skip(f"host denied symlink creation: {exc}")
+        pytest.skip(f"host denied {operation} creation at {path} (operation: symlink; native error: {exc})")
+
+
+def _junction_or_fail(path: Path, target: Path) -> None:
+    """Create a directory junction on Windows; a failure is investigated, not skipped."""
+    try:
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(path), str(target)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        stderr = getattr(exc, "stderr", "") or str(exc)
+        pytest.fail(f"junction creation failed on the Windows host — investigate, do not skip: {stderr}")
 
 
 @pytest.mark.parametrize(
@@ -491,14 +509,22 @@ def _link_or_skip(path: Path, target: Path, *, directory: bool = False) -> None:
     ],
 )
 def test_links_in_every_recognized_location_are_refused(calendar_store, tmp_path, relative, kind):
-    outside = tmp_path / "outside.json"
-    outside.write_text("{this is not valid json", encoding="utf-8")  # never read: the link itself must refuse first
+    if kind == "file":
+        outside = tmp_path / "outside.json"
+        outside.write_text("{this is not valid json", encoding="utf-8")  # never read: the link must refuse first
+    else:
+        outside = tmp_path / "outside-dir"
+        outside.mkdir()
+        marker = outside / "2026.json"
+        marker.write_text(json.dumps({"outside-marker": True}), encoding="utf-8")
     destination = calendar_store / relative
     if kind == "file":
         destination.unlink()
     else:
         shutil.rmtree(destination)
     _link_or_skip(destination, outside, directory=(kind == "container"))
+    before_link = os.readlink(destination)
+    before_inventory = _inventory(calendar_store)
     result, output = _cli_run(
         tmp_path,
         "calendar",
@@ -513,10 +539,19 @@ def test_links_in_every_recognized_location_are_refused(calendar_store, tmp_path
     )
     assert result.exit_code == 2, result.output
     assert relative in result.output
-    assert "symbolic link" in result.output
+    if kind == "file":
+        assert "symbolic link" in result.output
+    else:
+        # Windows junctions report as reparse points, POSIX as links.
+        assert "symbolic link" in result.output or "reparse" in result.output
     assert not (output / "use-or-lose-2026-01.png").exists()
-    assert os.readlink(destination) == os.fspath(outside)
-    assert outside.read_text(encoding="utf-8") == "{this is not valid json"
+    # The link value and the outside content are untouched after the refusal.
+    assert os.readlink(destination) == before_link
+    if kind == "container":
+        assert json.loads(marker.read_text(encoding="utf-8")) == {"outside-marker": True}
+    else:
+        assert outside.read_text(encoding="utf-8") == "{this is not valid json"
+    assert _inventory(calendar_store) == before_inventory
 
 
 def test_wrong_type_container_is_refused(calendar_store):
@@ -574,6 +609,40 @@ def test_unreadable_input_is_refused_with_the_relative_name(calendar_store):
         ledger.chmod(0o644)
 
 
+@pytest.mark.skipif(
+    os.name != "nt",
+    reason="Windows share-mode denial; the POSIX unreadable case is covered by the chmod test above. "
+    "Candidate-bound native Windows run required (see android/implementation/passdowns/I161.md).",
+)
+def test_windows_unreadable_data_is_refused(calendar_store):
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+    ]
+    kernel32.CreateFileW.restype = ctypes.c_void_p
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    path = calendar_store / "leave_years" / "2026.json"
+    # GENERIC_READ with share mode 0: every later open requesting read sharing
+    # is denied with a sharing violation.
+    handle = kernel32.CreateFileW(str(path), 0x80000000, 0, None, 3, 0, None)
+    assert handle and handle != ctypes.c_void_p(-1).value
+    try:
+        with pytest.raises(OSError, match="leave_years/2026.json"):
+            read_desktop_snapshot(calendar_store)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 @pytest.mark.parametrize(
     ("content", "match"),
     [
@@ -593,26 +662,84 @@ def test_invalid_store_json_is_refused_with_the_relative_name(calendar_store, co
     assert match in message
 
 
-@pytest.mark.skipif(
-    os.name != "nt",
-    reason="NTFS junction/reparse refusal needs a native Windows host; this Linux host cannot create junctions. "
-    "Candidate-bound native Windows run required (see android/implementation/passdowns/I161.md).",
+_WINDOWS_NATIVE_SKIP = (
+    "Windows-native junction/reparse, share-mode and identity proof requires a native Windows host; "
+    "this Linux host cannot create junctions. Candidate-bound native Windows run required "
+    "(see android/implementation/passdowns/I161.md)."
 )
+
+
+@pytest.mark.skipif(os.name != "nt", reason=_WINDOWS_NATIVE_SKIP)
 def test_windows_junction_container_is_refused(calendar_store, tmp_path):
     target = tmp_path / "junction-target"
     target.mkdir()
+    (target / "2026.json").write_text(json.dumps({"outside-marker": True}), encoding="utf-8")
     shutil.rmtree(calendar_store / "leave_years")
-    try:
-        subprocess.run(
-            ["cmd", "/c", "mklink", "/J", str(calendar_store / "leave_years"), str(target)],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except subprocess.CalledProcessError as exc:
-        pytest.skip(f"host denied junction creation: {exc.stderr}")
-    with pytest.raises(ValueError, match="must be a real directory"):
+    _junction_or_fail(calendar_store / "leave_years", target)
+    with pytest.raises(ValueError, match="reparse"):
         read_desktop_snapshot(calendar_store)
+
+
+@pytest.mark.skipif(os.name != "nt", reason=_WINDOWS_NATIVE_SKIP)
+def test_windows_junction_above_the_selected_root_is_refused(tmp_path):
+    """A junction in an ancestor invalidates an unresolved default selection."""
+    from useorlose.default_store import DefaultSession, Selection
+
+    parent = tmp_path / "data"
+    parent.mkdir()
+    outside = tmp_path / "outside-root"
+    outside.mkdir()
+    junction = parent / "mid"
+    _junction_or_fail(junction, outside)
+    leaf = junction / "use-or-lose"
+    leaf.mkdir(parents=True)
+    (leaf / "leave_years").mkdir()
+    (leaf / "leave_years" / "2026.json").write_text(json.dumps({"outside-marker": True}), encoding="utf-8")
+    selection = Selection(leaf, default=True, session=DefaultSession("placeholder-stamp"))
+    with pytest.raises((ValueError, AccountingError), match="reparse"):
+        read_desktop_snapshot(leaf, selection=selection)
+
+
+@pytest.mark.skipif(os.name != "nt", reason=_WINDOWS_NATIVE_SKIP)
+def test_windows_container_replaced_by_junction_after_enumeration_is_refused(monkeypatch, calendar_store, tmp_path):
+    """A pinned container swapped for a junction after enumeration must refuse.
+
+    The reader keeps the original container handle through the copy, so the
+    outside body is never parsed (proved by instrumenting parser entry) and
+    the acceptance reopen by name refuses the junction.
+    """
+    import useorlose.snapshot_reader as reader_module
+
+    outside = tmp_path / "outside-junction"
+    outside.mkdir()
+    (outside / "2026.json").write_text(json.dumps({"outside-marker": True}), encoding="utf-8")
+    (outside / "federal_holidays_2026.json").write_text(json.dumps({"outside-marker": True}), encoding="utf-8")
+    parsed = []
+    original_parse = reader_module._parse_json_fd
+
+    def instrumented(fd, relative):
+        value = original_parse(fd, relative)
+        parsed.append((relative, value))
+        return value
+
+    monkeypatch.setattr(reader_module, "_parse_json_fd", instrumented)
+    state = {"swapped": False}
+
+    def observer(point):
+        if point == "container_enumerated" and not state["swapped"]:
+            state["swapped"] = True
+            shutil.rmtree(calendar_store / "leave_years")
+            _junction_or_fail(calendar_store / "leave_years", outside)
+
+    token = locking._snapshot_observer.set(observer)
+    try:
+        with pytest.raises(AccountingError, match="retry the command"):
+            read_desktop_snapshot(calendar_store)
+    finally:
+        locking._snapshot_observer.reset(token)
+    assert state["swapped"]
+    assert parsed, "the parser was never reached"
+    assert not any("outside-marker" in json.dumps(value) for _relative, value in parsed)
 
 
 def test_checked_file_replaced_after_copy_is_refused(calendar_store):
@@ -638,6 +765,9 @@ def test_checked_file_replaced_after_copy_is_refused(calendar_store):
 def test_explicit_root_replaced_after_pinning_is_refused_or_os_prevented(calendar_store, tmp_path):
     renamed = tmp_path / "renamed-root"
     state = {"prevented": False}
+    # Capture the expected data BEFORE the barrier, so a refusal after a
+    # successful rename can never be confused with OS prevention.
+    expected = {relative: json.loads((calendar_store / relative).read_text(encoding="utf-8")) for relative in CANONICAL}
 
     def observer(point):
         if point == "snapshot_copied":
@@ -645,8 +775,10 @@ def test_explicit_root_replaced_after_pinning_is_refused_or_os_prevented(calenda
                 calendar_store.rename(renamed)
                 shutil.copytree(renamed, calendar_store)
             except OSError:
-                # The OS itself prevented replacement while the root was pinned.
-                state["prevented"] = True
+                # Only a verified rename denial with the original still in
+                # place counts as OS prevention.
+                if calendar_store.exists() and not renamed.exists():
+                    state["prevented"] = True
 
     token = locking._snapshot_observer.set(observer)
     try:
@@ -656,10 +788,7 @@ def test_explicit_root_replaced_after_pinning_is_refused_or_os_prevented(calenda
             assert not state["prevented"]
             assert "retry the command" in str(exc)
         else:
-            assert state["prevented"]
-            expected = {
-                relative: json.loads((renamed / relative).read_text(encoding="utf-8")) for relative in CANONICAL
-            }
+            assert state["prevented"] and calendar_store.exists()
             assert snapshot == expected
     finally:
         locking._snapshot_observer.reset(token)
@@ -678,7 +807,7 @@ JOURNALS = {
 def _plant_journal(store: Path, journal: str, *, dangling_link: bool = False, directory: bool = False) -> None:
     path = store / journal
     if dangling_link:
-        path.symlink_to(store / "does-not-exist.json")
+        _link_or_skip(path, store / "does-not-exist.json")
     elif directory:
         path.mkdir()
     else:
@@ -1038,26 +1167,31 @@ def test_existing_leaf_wait_reader_receives_the_complete_writer_state(tmp_path):
     store = _marker_store(tmp_path, 1, "Probe-1")
     ready, release, signal_file = tmp_path / "ready", tmp_path / "release", tmp_path / "contended"
     writer = _spawn_writer(store, ready, release)
-    reader = subprocess.Popen(
-        [sys.executable, "-c", READER_WAIT, str(store), str(signal_file)],
-        env=_child_env(),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
     try:
+        # The reader starts only after the writer's ready acknowledgement,
+        # so the writer is already mid-transaction with the leaf held.
         _wait_for(ready, writer)
-        _wait_for(signal_file, reader)
-        release.touch()  # the writer replaces the second file and exits
-        stdout, stderr = reader.communicate(timeout=120)
-        assert reader.returncode == 0, stderr
-        payload = json.loads(stdout.strip())
-        assert (payload["tx"], payload["holiday"]) == (2.0, "Probe-2")
-        assert payload["digest"] == _sha256_bytes(_direct_month_png(_parsed_store(store)))
+        reader = subprocess.Popen(
+            [sys.executable, "-c", READER_WAIT, str(store), str(signal_file)],
+            env=_child_env(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            _wait_for(signal_file, reader)
+            release.touch()  # the writer replaces the second file and exits
+            stdout, stderr = reader.communicate(timeout=120)
+            assert reader.returncode == 0, stderr
+            payload = json.loads(stdout.strip())
+            assert (payload["tx"], payload["holiday"]) == (2.0, "Probe-2")
+            assert payload["digest"] == _sha256_bytes(_direct_month_png(_parsed_store(store)))
+        finally:
+            release.touch()
+            if reader.poll() is None:
+                reader.communicate(timeout=30)
     finally:
         release.touch()
-        if reader.poll() is None:
-            reader.communicate(timeout=30)
         writer.communicate(timeout=60)
         assert writer.returncode == 0
 
