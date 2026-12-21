@@ -498,6 +498,24 @@ def _junction_or_fail(path: Path, target: Path) -> None:
         pytest.fail(f"junction creation failed on the Windows host — investigate, do not skip: {stderr}")
 
 
+def test_win_link_status_classifies_the_refusal_families():
+    """The NTSTATUS classifier names each refusal cause (issue #161).
+
+    The observed Windows values arrive as negative signed c_long results:
+    a file symlink and a directory junction both fail a no-follow relative
+    open inside the reparse family (0xC0000509-0xC000050F).
+    """
+    for status in (0xC0000509, 0xC000050B, 0xC000050F):
+        assert locking._win_link_status(status - (1 << 32)) == "symbolic link or reparse point"
+    assert locking._win_link_status(0x8000002E - (1 << 32)) == "symbolic link"
+    assert locking._win_link_status(0xC00000BA - (1 << 32)) == "directory"
+    assert locking._win_link_status(0xC0000056 - (1 << 32)) == "changed"
+    # Object-not-found and unrelated statuses keep the generic refusal.
+    assert locking._win_link_status(0xC0000034 - (1 << 32)) is None
+    assert locking._win_link_status(0xC0000043 - (1 << 32)) is None  # sharing violation
+    assert locking._win_link_status(0) is None
+
+
 @pytest.mark.parametrize(
     ("relative", "kind"),
     [

@@ -36,6 +36,7 @@ from .locking import (
     _pin_of,
     _reparse,
     _SnapshotGate,
+    _SnapshotOpenRefused,
     _stat_at,
     _stat_path,
     _win_bindings,
@@ -189,6 +190,10 @@ def _open_container(gate: _SnapshotGate, container: str):
                 directory=True,
                 call="container open",
             )
+        except _SnapshotOpenRefused as exc:
+            if exc.reason in ("symbolic link", "symbolic link or reparse point"):
+                raise ValueError(f"Store container {container!r} must not be {exc.reason}: {exc}") from exc
+            raise ValueError(f"Store container {container!r} must be a real directory: {exc}") from exc
         except (ValueError, OSError) as exc:
             raise ValueError(f"Store container {container!r} must be a real directory: {exc}") from exc
         if fd is None:
@@ -237,6 +242,16 @@ def _open_regular(gate: _SnapshotGate, dir_fd: int, name: str, relative: str) ->
             fd = _win_snapshot_open_at(
                 dir_fd, name, access=_FILE_GENERIC_READ, share_delete=True, directory=False, call="store file open"
             )
+        except _SnapshotOpenRefused as exc:
+            if exc.reason == "changed":
+                # STATUS_DELETE_PENDING: the pinned container was replaced
+                # while the snapshot copy held its handle (issue #161).
+                raise AccountingError(
+                    "STORE_CHANGED", f"Store file {relative!r} changed while opening; retry the command."
+                ) from exc
+            if exc.reason == "directory":
+                raise ValueError(f"Store file {relative!r} must be an ordinary file: {exc}") from exc
+            raise ValueError(f"Store file {relative!r} must not be {exc.reason}: {exc}") from exc
         except OSError as exc:
             raise OSError(exc.errno, f"Store file {relative!r} is unreadable: {exc}") from exc
         if fd is None:

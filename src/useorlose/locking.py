@@ -89,6 +89,16 @@ _FILE_TYPE_DISK = 1
 _ERROR_NO_MORE_FILES = 18
 _FILE_ATTRIBUTE_DIRECTORY = 0x00000010
 _IO_REPARSE_TAG_SYMLINK = 0xA000000C
+# NTSTATUS families classified into named refusals (see _win_link_status).
+# On a no-follow relative open a file symlink and a directory junction both
+# fail somewhere in the reparse-related family 0xC0000509-0xC000050F (the
+# observed value is STATUS_REPARSE_TAG_MISMATCH, 0xC000050B). NtOpenFile
+# returns these as negative signed c_long values, so the classifier converts.
+_STATUS_REPARSE_FIRST = 0xC0000509
+_STATUS_REPARSE_LAST = 0xC000050F
+_STATUS_STOPPED_ON_SYMLINK = 0x8000002E  # informational; surfaces handle-less
+_STATUS_FILE_IS_A_DIRECTORY = 0xC00000BA  # FILE_NON_DIRECTORY_FILE on a directory
+_STATUS_DELETE_PENDING = 0xC0000056  # an entry replaced while its handle is pinned
 _FILE_ATTRIBUTE_TAG_INFO = 9
 _FILE_ID_INFO = 18
 _FILE_BASIC_INFO = 0
@@ -257,6 +267,62 @@ def _win_bindings():
     return bindings
 
 
+class _SnapshotOpenRefused(ValueError):
+    """A guarded Windows snapshot open refused a classified entry (issue #161).
+
+    ``reason`` is the ``_win_link_status`` cause (``"symbolic link"``,
+    ``"symbolic link or reparse point"``, ``"directory"`` or ``"changed"``) so
+    each raise site can word its refusal precisely without matching message
+    text. A ``ValueError`` subclass so every existing ``ValueError`` handler
+    (CLI exit 2, GUI warning, journal refusal) keeps its exact behavior.
+    """
+
+    def __init__(self, message: str, reason: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+def _win_link_status(status: int) -> str | None:
+    """Classify a guarded relative-open NTSTATUS into a named refusal reason.
+
+    Returns ``None`` for statuses that keep the generic refusal. Otherwise
+    returns the cause: ``"symbolic link or reparse point"`` for the reparse
+    family 0xC0000509-0xC000050F (a file symlink and a directory junction
+    both fail a no-follow relative open somewhere in this family, so the
+    status alone cannot distinguish them), ``"symbolic link"`` for the
+    informational STATUS_STOPPED_ON_SYMLINK, ``"directory"`` for
+    STATUS_FILE_IS_A_DIRECTORY (a JSON-named directory or a directory lock
+    leaf), and ``"changed"`` for STATUS_DELETE_PENDING (an entry replaced
+    while its handle is pinned). Only the refusal wording depends on this;
+    the fail-closed refusal itself is unchanged.
+    """
+    if status < 0:
+        status += 1 << 32
+    if _STATUS_REPARSE_FIRST <= status <= _STATUS_REPARSE_LAST:
+        return "symbolic link or reparse point"
+    if status == _STATUS_STOPPED_ON_SYMLINK:
+        return "symbolic link"
+    if status == _STATUS_FILE_IS_A_DIRECTORY:
+        return "directory"
+    if status == _STATUS_DELETE_PENDING:
+        return "changed"
+    return None
+
+
+def _refuse_snapshot_open(call: str, name: str, status: int, reason: str) -> None:
+    """Raise the named-cause refusal for a classified guarded-open status."""
+    if reason == "changed":
+        detail = "the entry changed while opening"
+    elif reason == "directory":
+        detail = "it is a directory"
+    else:
+        detail = f"it is a {reason}"
+    raise _SnapshotOpenRefused(
+        f"{call} refused {name!r} for the snapshot: {detail} (NTSTATUS {status:#010x})",
+        reason,
+    )
+
+
 def _win_snapshot_open_at(
     parent_fd: int,
     name: str,
@@ -311,6 +377,11 @@ def _win_snapshot_open_at(
     if status < 0:
         if status in (_STATUS_OBJECT_NAME_NOT_FOUND, _STATUS_OBJECT_PATH_NOT_FOUND, _STATUS_NO_SUCH_FILE):
             return None
+        reason = _win_link_status(status)
+        if reason is not None:
+            # A link/reparse, wrong-type or replaced entry: refuse with the
+            # named cause instead of the generic translated error.
+            _refuse_snapshot_open(call, name, status, reason)
         raise OSError(
             bindings.ntdll.RtlNtStatusToDosError(status),
             f"{call} refused {name!r} for the snapshot (NTSTATUS {status:#010x})",
@@ -318,6 +389,9 @@ def _win_snapshot_open_at(
     if not handle.value:
         # OBJ_DONT_REPARSE stops the parse at a reparse entry: informational
         # status with no handle — refuse, never follow.
+        reason = _win_link_status(status)
+        if reason is not None:
+            _refuse_snapshot_open(call, name, status, reason)
         raise ValueError(
             f"{call} refused {name!r} for the snapshot: reparse or unsupported entry (NTSTATUS {status:#010x})"
         )
@@ -857,6 +931,10 @@ def _open_snapshot_leaf(base: Path, root_fd: int):
             fd = _win_snapshot_open_at(
                 root_fd, LEAF_LOCK, access=_FILE_GENERIC_READ, share_delete=False, directory=False, call="leaf open"
             )
+        except _SnapshotOpenRefused as exc:
+            if exc.reason in ("symbolic link", "symbolic link or reparse point"):
+                raise ValueError(f"Datastore lock must not be a symbolic link or reparse point: {exc}") from exc
+            raise ValueError(f"Datastore lock must be an ordinary file: {exc}") from exc
         except (ValueError, OSError) as exc:
             raise ValueError(f"Datastore lock must be an ordinary file: {exc}") from exc
         if fd is None:
