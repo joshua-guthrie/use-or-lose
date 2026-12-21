@@ -503,11 +503,13 @@ def test_win_link_status_classifies_the_refusal_families():
 
     The observed Windows values arrive as negative signed c_long results:
     a file symlink and a directory junction both fail a no-follow relative
-    open inside the reparse family (0xC0000509-0xC000050F).
+    open with STATUS_REPARSE_POINT_ENCOUNTERED (0xC000050B). Only that
+    evidenced status classifies as a link; neighbors like 0xC0000509 stay
+    generic.
     """
-    for status in (0xC0000509, 0xC000050B, 0xC000050F):
-        assert locking._win_link_status(status - (1 << 32)) == "symbolic link or reparse point"
-    assert locking._win_link_status(0x8000002E - (1 << 32)) == "symbolic link"
+    assert locking._win_link_status(0xC000050B - (1 << 32)) == "symbolic link or reparse point"
+    assert locking._win_link_status(0xC0000509 - (1 << 32)) is None
+    assert locking._win_link_status(0x8000002D - (1 << 32)) == "symbolic link"
     assert locking._win_link_status(0xC00000BA - (1 << 32)) == "directory"
     assert locking._win_link_status(0xC0000056 - (1 << 32)) == "changed"
     # Object-not-found and unrelated statuses keep the generic refusal.

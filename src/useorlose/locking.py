@@ -89,14 +89,13 @@ _FILE_TYPE_DISK = 1
 _ERROR_NO_MORE_FILES = 18
 _FILE_ATTRIBUTE_DIRECTORY = 0x00000010
 _IO_REPARSE_TAG_SYMLINK = 0xA000000C
-# NTSTATUS families classified into named refusals (see _win_link_status).
+# NTSTATUS values classified into named refusals (see _win_link_status).
 # On a no-follow relative open a file symlink and a directory junction both
-# fail somewhere in the reparse-related family 0xC0000509-0xC000050F (the
-# observed value is STATUS_REPARSE_TAG_MISMATCH, 0xC000050B). NtOpenFile
-# returns these as negative signed c_long values, so the classifier converts.
-_STATUS_REPARSE_FIRST = 0xC0000509
-_STATUS_REPARSE_LAST = 0xC000050F
-_STATUS_STOPPED_ON_SYMLINK = 0x8000002E  # informational; surfaces handle-less
+# stop with STATUS_REPARSE_POINT_ENCOUNTERED, 0xC000050B (OBJ_DONT_REPARSE
+# turns the link itself into the refusal). NtOpenFile returns these as
+# negative signed c_long values, so the classifier converts.
+_STATUS_REPARSE_POINT_ENCOUNTERED = 0xC000050B
+_STATUS_STOPPED_ON_SYMLINK = 0x8000002D  # informational; surfaces handle-less
 _STATUS_FILE_IS_A_DIRECTORY = 0xC00000BA  # FILE_NON_DIRECTORY_FILE on a directory
 _STATUS_DELETE_PENDING = 0xC0000056  # an entry replaced while its handle is pinned
 _FILE_ATTRIBUTE_TAG_INFO = 9
@@ -298,7 +297,7 @@ def _win_link_status(status: int) -> str | None:
     """
     if status < 0:
         status += 1 << 32
-    if _STATUS_REPARSE_FIRST <= status <= _STATUS_REPARSE_LAST:
+    if status == _STATUS_REPARSE_POINT_ENCOUNTERED:
         return "symbolic link or reparse point"
     if status == _STATUS_STOPPED_ON_SYMLINK:
         return "symbolic link"
@@ -318,7 +317,7 @@ def _refuse_snapshot_open(call: str, name: str, status: int, reason: str) -> Non
     else:
         detail = f"it is a {reason}"
     raise _SnapshotOpenRefused(
-        f"{call} refused {name!r} for the snapshot: {detail} (NTSTATUS {status:#010x})",
+        f"{call} refused {name!r} for the snapshot: {detail} (NTSTATUS {(status & 0xFFFFFFFF):#010x})",
         reason,
     )
 
