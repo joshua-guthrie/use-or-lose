@@ -44,7 +44,7 @@ def round_up_to_nearest_fifty(value: Decimal) -> Decimal:
 def round_up_to_hundred(value: Decimal) -> Decimal:
     if value <= 0:
         return Decimal("0")
-    return ((value + 99) // 100) * 100
+    return _ceiling_to_multiple(value, Decimal("100"))
 
 
 def y_tick_step(y_max: Decimal) -> Decimal:

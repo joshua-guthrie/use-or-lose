@@ -20,6 +20,7 @@ from useorlose.chart_style import draw_historical_and_future_line
 from useorlose.executable_search import is_executable, iter_executable_candidates
 from useorlose.exporting import export_file
 from useorlose.project_info import HELP_EPILOG
+from useorlose.report_format import round_up_to_hundred
 
 # Chart rendering constants (base dimensions)
 BASE_WIDTH = 1610
@@ -244,11 +245,6 @@ def sick_leave_balance_points(year: int, data_dir: Path | None = None):
     points = snapshot_balance_points(snapshot, "sick")
     opening = decimal_hours(snapshot.get("starting_balances", {}).get("sick", 0))
     return points, snapshot, max([opening, *(value for _, value in points)])
-
-
-def round_up_to_hundred(value: Decimal) -> Decimal:
-    """Round value up to the next hundred."""
-    return ((value + 99) // 100) * 100
 
 
 def y_to_px(value: Decimal, dims: ChartDimensions, y_max: Decimal) -> float:
