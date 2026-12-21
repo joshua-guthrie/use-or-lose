@@ -59,6 +59,7 @@ from useorlose.read_api import ReadApiError
 from useorlose.render import calendar_pdf_file_name, render_calendar_pdf, render_png
 from useorlose.report_data import ReportRequest, build_report, result_payload
 from useorlose.snapshot_reader import read_desktop_snapshot
+from useorlose.transaction_effects import DECREASE_DIRECTIONS
 
 from .backend import BackendError, BackendMissingError, BackendOptions, UseOrLoseBackend, find_analytics
 from .chart_windows import LeaveChartDialog
@@ -206,7 +207,10 @@ def _entry_value(entry: dict[str, Any]) -> DayValue | None:
     if not _nonzero(hours):
         return None
     direction = str(entry.get("direction", ""))
-    value = -hours if direction in {"used", "expired", "forfeited", "forced_decrease"} else hours
+    # The engine's shared direction set is the single sign authority: a
+    # paid_out payroll payout decreases the balance and must display as
+    # negative, never as newly earned hours (ACCT-012).
+    value = -hours if direction in DECREASE_DIRECTIONS else hours
     return DayValue(category, value)
 
 
@@ -236,6 +240,16 @@ def _day_comments_by_category(day: dict[str, Any]) -> dict[str, str]:
         if description and value.category not in comments:
             comments[value.category] = description
     return comments
+
+
+def _payout_movement_text(entry: dict[str, Any]) -> str:
+    """One read-only line for a payroll payout: its amount and description."""
+    hours = float(entry.get("hours", 0.0))
+    text = f"-{_fmt(hours)} h"
+    description = str(entry.get("description", "")).strip()
+    if description:
+        text += f" — {description}"
+    return text
 
 
 def _format_value_summary(value: Any) -> str:
@@ -375,6 +389,19 @@ class DayEditDialog(QDialog):
         self._edited_rounded_zeros: set[str] = set()
         values = _day_values_by_category(day)
         comments = _day_comments_by_category(day)
+        # Payroll payouts are reconciled dispositions, not ordinary Earn/Use
+        # input. Each one becomes a read-only movement line, and its category
+        # is locked on this date: no editable row and no Add choice, so a
+        # routine category-wide save can never replace a stored payout
+        # (owner decision A, issue #164). Other categories stay editable.
+        payout_entries = [
+            entry
+            for entry in day.get("entries", [])
+            if str(entry.get("direction", "")) == "paid_out"
+            and str(entry.get("category", "")) in CATEGORY_LABELS
+            and _nonzero(entry.get("hours", 0.0))
+        ]
+        payout_categories = {str(entry.get("category", "")) for entry in payout_entries}
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Choose Use or Earn for each leave category, then enter positive hours."))
@@ -384,7 +411,14 @@ class DayEditDialog(QDialog):
         parental_help.setWordWrap(True)
         layout.addWidget(parental_help)
         form = QFormLayout()
+        for entry in payout_entries:
+            payout_label = QLabel(_payout_movement_text(entry))
+            payout_label.setObjectName("payoutMovement")
+            payout_label.setWordWrap(True)
+            form.addRow(CATEGORY_LABELS[str(entry.get("category", ""))][1], payout_label)
         for category, (_, label) in CATEGORY_LABELS.items():
+            if category in payout_categories:
+                continue
             current = values.get(category, 0.0)
             if not _nonzero(current):
                 continue
@@ -395,7 +429,7 @@ class DayEditDialog(QDialog):
         self._initial_comments = self.comments()
         self.add_category = QComboBox()
         for category, (_, label) in CATEGORY_LABELS.items():
-            if category not in self.inputs:
+            if category not in self.inputs and category not in payout_categories:
                 self.add_category.addItem(label, category)
         add_button = QPushButton("Add Leave Category")
         add_button.clicked.connect(self._add_selected_category)
