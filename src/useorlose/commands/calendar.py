@@ -19,19 +19,6 @@ from ..cli_helpers import parse_iso_date
 from ..config import get_default_data_dir
 from ..exporting import export_file
 from ..render.calendar import calendar_pdf_file_name
-from ..storage import load_json
-
-
-def _load_store_files(data_dir: Path | None) -> dict:
-    base = get_default_data_dir(data_dir)
-    files: dict = {}
-    for path in sorted(base.rglob("*")):
-        if not path.is_file():
-            continue
-        relative = path.relative_to(base).as_posix()
-        if relative == "config.json" or relative.startswith("leave_years/") or relative.startswith("holiday_cache/"):
-            files[relative] = load_json(path)
-    return files
 
 
 def _validate(year: object, month: object, first_weekday: object, format: object) -> None:
@@ -75,10 +62,23 @@ def run_calendar(
     else:
         output_path = Path(f"use-or-lose-{year}-{month:02d}.png")
 
+    from ..cross_year import AccountingError
+    from ..locking import _calendar_selection
     from ..render import render_calendar
+    from ..snapshot_reader import read_desktop_snapshot
+
+    dispatch = _calendar_selection.get()
+    if dispatch is None:
+        # Direct callers outside the locked dispatch read the explicit path.
+        selected_base = get_default_data_dir(data_dir)
+        selection = None
+        publish_base = data_dir
+    else:
+        selected_base, selection = dispatch
+        publish_base = selected_base
 
     try:
-        files = _load_store_files(data_dir)
+        files = read_desktop_snapshot(selected_base, selection=selection)
         data = render_calendar(
             files,
             year,
@@ -87,6 +87,9 @@ def run_calendar(
             first_weekday=first_weekday,
             format=format,
         )
+    except AccountingError:
+        # Session and pending-recovery refusals keep the dispatcher's exit 8.
+        raise
     except FileNotFoundError as exc:
         console.print(f"[red]ERROR:[/red] {exc}")
         raise typer.Exit(code=1)
@@ -95,7 +98,7 @@ def run_calendar(
         raise typer.Exit(code=2)
 
     try:
-        with export_file(output_path, data_dir, overwrite=True) as destination:
+        with export_file(output_path, publish_base, overwrite=True) as destination:
             destination.write_bytes(data)
     except (OSError, ValueError) as exc:
         console.print(f"[red]ERROR:[/red] {exc}")
