@@ -141,6 +141,10 @@ def synchronize_expirations(
     before = deepcopy(leave_year)
     rules = expiration_rules(config)
     transactions = leave_year.setdefault("transactions", [])
+    # Rebuild from scratch: rows this engine generated before are removed
+    # and links it derived are cleared (next loop), so stale disposals or
+    # allocations can never survive a changed ledger or policy. Links the
+    # user set by hand are kept; only engine links are reset.
     transactions[:] = [tx for tx in transactions if tx.get("source") != "expiration-engine"]
     for tx in transactions:
         tx.pop("ppl_allocations", None)
@@ -173,6 +177,11 @@ def synchronize_expirations(
             continue
         if str(tx["date"]) <= as_of.isoformat():
             lots.append(tx)
+    # Deadline order is the FIFO order for ordinary lots: the allocation
+    # pass walks this sorted list, so lots that expire first are consumed
+    # first. PPL never reaches that chain (its own branch charges every lot
+    # in the event window), so this ordering cannot disturb PPL
+    # entitlements.
     lots.sort(
         key=lambda tx: (
             str(tx.get("expiration_date") or "9999-12-31"),
@@ -226,6 +235,9 @@ def synchronize_expirations(
             )
             continue
         needed = float(use["hours"])
+        # PPL usage charges every PPL lot whose inclusive window contains
+        # the use date — the event entitlement — rather than draining lots
+        # one at a time in deadline order like ordinary categories.
         if category == "ppl" and use["direction"] == "used":
             charged = needed * ppl_week / float(use.get("scheduled_weekly_hours", ppl_week))
             active = [
@@ -268,6 +280,9 @@ def synchronize_expirations(
             for lot in active:
                 remaining[str(lot["id"])] -= charged
             continue
+        # A lot stays eligible through its expiration_date itself: the
+        # deadline is inclusive, so usage on the last eligible day still
+        # counts and can never be pushed into the next day's disposal.
         eligible = [
             lot
             for lot in lots
@@ -347,6 +362,10 @@ def synchronize_expirations(
                 }
             )
     transactions.extend(additions)
+    # A lot that still holds hours past its inclusive deadline gets one
+    # generated disposal dated the day after the deadline. Rebuilding it on
+    # every run keeps the disposal in step with the lot's current remaining
+    # hours; the deadline day itself is never shadowed by the disposal.
     for lot in lots:
         lot_id = str(lot["id"])
         deadline = lot.get("expiration_date")
