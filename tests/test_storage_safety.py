@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import useorlose.storage as storage
-from useorlose.storage import atomic_write_json, backup_file, dump_store_json
+from useorlose.storage import atomic_write_json, backup_file, dump_store_json, remove_legacy_transaction_history
 
 
 @pytest.mark.parametrize(
@@ -122,3 +123,64 @@ def test_config_backup_stays_inside_data_directory(tmp_path: Path) -> None:
     assert backup.parent == data_dir / "backups"
     assert backup.read_text(encoding="utf-8") == config.read_text(encoding="utf-8")
     assert not (tmp_path / "backups").exists()
+
+
+def _legacy_store() -> dict:
+    """A mixed ledger exercising every legacy-field removal branch."""
+    return {
+        "leave_year": 2026,
+        "starting_balance_history": [{"annual": 10.0}],
+        "transactions": [
+            {"id": "a", "date": "2026-01-11", "void": True, "void_reason": "Entered twice"},
+            {"id": "b", "date": "2026-01-12", "direction": "voided", "hours": 1.0},
+            {
+                "id": "c",
+                "date": "2026-01-13",
+                "void": False,
+                "void_reason": "Kept after review",
+                "replaces_transaction_id": "old",
+                "correction_reason": "Typo",
+                "reconcile_history": [{"old": {"hours": 1.0}}],
+                "note": "unrelated field survives",
+                "hours": 2.0,
+            },
+            "not-a-dict",
+            {"id": "d", "date": "2026-01-14", "hours": 3.0, "note": "plain row"},
+        ],
+    }
+
+
+def test_remove_legacy_transaction_history_strips_and_retains_exactly():
+    data = _legacy_store()
+
+    changed = remove_legacy_transaction_history(data)
+
+    assert changed is True
+    assert "starting_balance_history" not in data
+    assert data["transactions"] == [
+        # void:true and direction:"voided" rows are removed.
+        # The void:false row is kept, minus every audit field.
+        {"id": "c", "date": "2026-01-13", "note": "unrelated field survives", "hours": 2.0},
+        # Non-dict rows are preserved untouched and in order.
+        "not-a-dict",
+        # Plain rows keep their unrelated fields.
+        {"id": "d", "date": "2026-01-14", "hours": 3.0, "note": "plain row"},
+    ]
+    for field in ("void", "void_reason", "replaces_transaction_id", "correction_reason", "reconcile_history"):
+        assert all(field not in row for row in data["transactions"] if isinstance(row, dict))
+
+
+def test_remove_legacy_transaction_history_returns_true_once_then_false():
+    data = _legacy_store()
+
+    assert remove_legacy_transaction_history(data) is True
+    after_first = deepcopy(data)
+    assert remove_legacy_transaction_history(data) is False
+    # The second pass changed nothing: no migration, no store write.
+    assert data == after_first
+
+
+def test_remove_legacy_transaction_history_without_transactions_or_fields_is_false():
+    assert remove_legacy_transaction_history({"leave_year": 2026}) is False
+    data = {"transactions": "not-a-list"}
+    assert remove_legacy_transaction_history(data) is False

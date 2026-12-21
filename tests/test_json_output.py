@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+import useorlose.cli_helpers as cli_helpers_module
+import useorlose.commands.balances as balances_module
 from useorlose.cli import (
     add,
     balance,
@@ -177,13 +179,28 @@ def test_loading_legacy_data_removes_voided_transactions(tmp_path: Path, capsys)
     assert activity["activity"]["used"]["annual"] == 4.0
 
 
-def test_balance_without_year_defaults_to_today_and_infers_leave_year(tmp_path: Path, capsys):
+def test_balance_without_year_defaults_to_today_and_infers_leave_year(tmp_path: Path, capsys, monkeypatch):
+    """TEST-129: pin the CLI balances clock at Feb 29, 2028 (a leap day).
+
+    The balance command reads ``today`` through ``commands.balances._date`` and
+    resolves the ``today`` keyword through ``cli_helpers.date``; both are
+    monkeypatched here so the read and the leave-year inference are frozen
+    together. No production clock hook exists or is added.
+    """
     data_dir = tmp_path / "data"
-    today = date.today()
+
+    class FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2028, 2, 29)
+
+    monkeypatch.setattr(balances_module, "_date", FrozenDate)
+    monkeypatch.setattr(cli_helpers_module, "date", FrozenDate)
+
     init_config(
-        year=today.year,
-        leave_year_start=today.isoformat(),
-        annual_accrual=6.0,
+        year=2028,
+        leave_year_start="2028-01-01",
+        annual_accrual=0.0,
         starting_balances={
             "annual": 10.0,
             "sick": 20.0,
@@ -196,15 +213,25 @@ def test_balance_without_year_defaults_to_today_and_infers_leave_year(tmp_path: 
         },
         data_dir=data_dir,
     )
+    # The covering leave year contains the frozen leap day (Jan 1, 2028 through
+    # Jan 12, 2029). init seeds the automatic accruals at creation: a zero
+    # annual rate keeps annual at its 10 h opening, and the four stored sick
+    # accruals through Feb 29 are part of the pinned ledger, not a surprise.
+    year_path = data_dir / "leave_years" / "2028.json"
+    before = year_path.read_bytes()
     capsys.readouterr()
 
     balance(json_output=True, data_dir=data_dir)
     balances = _json_output(capsys)
 
-    assert balances["year"] == today.year
-    assert balances["as_of"] == today.isoformat()
+    assert balances["year"] == 2028
+    assert balances["as_of"] == "2028-02-29"
     assert balances["balances"]["annual"] == 10.0
-    assert balances["automatic_accruals_posted_through"] == today.isoformat()
+    assert balances["balances"]["sick"] == 36.0  # 20 opening + 4 stored 4 h accruals
+    assert balances["automatic_accruals_posted"] == 0
+    assert balances["automatic_accruals_posted_through"] == "2028-02-29"
+    # A plain balance read never rewrites the datastore.
+    assert year_path.read_bytes() == before
 
 
 def test_balance_as_of_leave_year_end_keyword(tmp_path: Path, capsys):
