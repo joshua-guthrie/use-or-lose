@@ -3,16 +3,8 @@ name: Android CI
 on:
   push:
     branches: [ master, 'issue/**' ]
-    paths:
-      - 'android/**'
-      - 'src/useorlose/**'
-      - '.github/workflows/android-ci.yml'
   pull_request:
-    branches: [ master ]
-    paths:
-      - 'android/**'
-      - 'src/useorlose/**'
-      - '.github/workflows/android-ci.yml'
+    branches: [ master, 'release/**' ]
   workflow_dispatch:
 
 concurrency:
