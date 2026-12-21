@@ -107,8 +107,15 @@ def test_cumulative_usage_rejects_bad_category_sets():
 @pytest.mark.parametrize(
     "value,expected",
     [
+        (Decimal("-1"), Decimal("0")),
         (Decimal("0"), Decimal("0")),
         (Decimal("1"), Decimal("100")),
+        (Decimal("99.50"), Decimal("100")),
+        (Decimal("100"), Decimal("100")),
+        (Decimal("100.01"), Decimal("200")),
+        (Decimal("100.50"), Decimal("200")),
+        (Decimal("101"), Decimal("200")),
+        (Decimal("124"), Decimal("200")),
         (Decimal("240"), Decimal("300")),
         (Decimal("300"), Decimal("300")),
         (Decimal("301"), Decimal("400")),
@@ -116,8 +123,13 @@ def test_cumulative_usage_rejects_bad_category_sets():
 )
 def test_round_up_to_hundred(value, expected):
     from sick_leave_chart.chart import round_up_to_hundred
+    from useorlose.report_format import round_up_to_hundred as shared_round_up_to_hundred
 
     assert round_up_to_hundred(value) == expected
+    # Issue #160: the companion imports the shared helper - the same function
+    # object - so the two names can never disagree.
+    assert round_up_to_hundred is shared_round_up_to_hundred
+    assert shared_round_up_to_hundred(value) == round_up_to_hundred(value)
 
 
 def test_sick_helpers_share_the_common_geometry():

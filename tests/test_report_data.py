@@ -7,6 +7,8 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
+
 from useorlose.report_data import ReportRequest, build_report
 
 FIXTURES = Path(__file__).resolve().parents[1] / "android" / "qa" / "fixtures"
@@ -62,6 +64,83 @@ def test_balance_sick_rounds_up_to_hundred():
     assert result.y_step == Decimal("50")
     assert result.use_or_lose_threshold is None
     assert dict(result.points)["2026-01-24"] == "24.00"
+
+
+# Issue #160: the shared round-up-hundred boundary table. The ceiling is the
+# next multiple of 100 (or 0 for non-positive input); fractional overshoots
+# above a multiple of 100 still round up to the next multiple.
+_SHARED_ROUND_HUNDRED_BOUNDARIES = [
+    (Decimal("-1"), Decimal("0")),
+    (Decimal("0"), Decimal("0")),
+    (Decimal("1"), Decimal("100")),
+    (Decimal("99.50"), Decimal("100")),
+    (Decimal("100"), Decimal("100")),
+    (Decimal("100.01"), Decimal("200")),
+    (Decimal("100.50"), Decimal("200")),
+    (Decimal("101"), Decimal("200")),
+    (Decimal("124"), Decimal("200")),
+    (Decimal("240"), Decimal("300")),
+    (Decimal("300"), Decimal("300")),
+    (Decimal("301"), Decimal("400")),
+]
+
+
+@pytest.mark.parametrize("value,expected", _SHARED_ROUND_HUNDRED_BOUNDARIES)
+def test_round_up_to_hundred_shared_boundaries(value, expected):
+    from useorlose.report_format import round_up_to_hundred
+
+    assert round_up_to_hundred(value) == expected
+
+
+def test_sick_chart_y_max_covers_maximum_point():
+    # Issue #160: an approved 23.50 h sick use on Jan 25 drops the year-end
+    # balance to 100.50 h (20 + 26*4 - 23.50). The ceiling axis must be
+    # (0, 200) - not the old (0, 100) - so the final point is drawn inside
+    # the plot instead of being clamped to the plot top.
+    import io
+
+    from PIL import Image
+
+    from useorlose.render import render_png, render_png_hit_regions
+    from useorlose.report_data import result_payload
+
+    files = load_fixture("calendar-2026")
+    files["leave_years/2026.json"]["transactions"].append(
+        {
+            "id": "20260125-901",
+            "date": "2026-01-25",
+            "category": "sick",
+            "direction": "used",
+            "hours": 23.50,
+            "status": "approved",
+            "source": "manual",
+        }
+    )
+    result = build_report(
+        files,
+        ReportRequest(family="balance", year=2026, category="sick", cutoff="2027-01-09"),
+        local_date=FROZEN_DATE,
+    )
+
+    points = dict(result.points)
+    assert points["2026-01-24"] == "24.00"  # first point: 20 opening + 4 accrued
+    assert points["2027-01-09"] == "100.50"  # final point: 20 + 26*4 - 23.50
+    maximum = max(Decimal(value) for value in points.values())
+    assert maximum == Decimal("100.50")
+    assert result.y_axis == (0, 200)
+    assert all(Decimal("0") <= Decimal(value) <= Decimal("200") for value in points.values())
+
+    payload = result_payload(result, profile="balance-1610")
+    regions = render_png_hit_regions(payload)
+    final = next(region for region in regions if region["key"] == "period_end=2027-01-09")
+    # The final point's hit region is the diamond's box, centered at the last
+    # x position (1580) and the 100.50 h y position on a (0, 200) axis (515).
+    assert ((final["x0"] + final["x1"]) / 2, (final["y0"] + final["y1"]) / 2) == (1580, 515)
+
+    image = Image.open(io.BytesIO(render_png(payload))).convert("RGB")
+    # The blue diamond is drawn at that image position - inside the plot,
+    # not clamped to the plot top (y=122) by a too-small axis.
+    assert image.getpixel((1580, 515)) == (0x4F, 0x81, 0xBD)
 
 
 def test_comparison_year_over_year_clamps_leap_day():
