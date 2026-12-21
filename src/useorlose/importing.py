@@ -738,11 +738,19 @@ def plan_import(
         has_ledger = any(path.startswith("leave_years/") for path in sources)
         if restore_representation and not has_ledger:
             raise AccountingError("MISSING_LEDGER", "The backup must contain at least one leave year.")
+        # The archive and the live store are inputs only. Everything below
+        # runs on copies, and results collect in this plan's own writes map,
+        # so the current store and the supplied archive are never mutated:
+        # this function produces a proposal, and only the caller applies it.
         incoming = {path: deepcopy(value) for path, value in sources.items()}
         normalized = {path for path, value in incoming.items() if _normalize_ledger(path, value)}
         if strict_restore:
             for path, value in sources.items():
                 _validate_restore_source(path, value)
+        # First-use defaults are staged only after the caller verified the
+        # store is empty: the "empty" identity and an empty current map must
+        # both hold, and the backup must not already carry saved settings.
+        # A populated store never gets defaults silently layered onto it.
         if (
             first_use_defaults is not None
             and current_identity == "empty"
@@ -756,6 +764,8 @@ def plan_import(
         if restore_representation and "config.json" not in current and "config.json" not in incoming:
             raise AccountingError("MISSING_CONFIG", "The first restore needs saved settings or reviewed defaults.")
         _check_portable_paths(current, incoming)
+        # candidate is the proposed post-import store, built beside the real
+        # one. Every published write below is a deep copy into this proposal.
         candidate = dict(current)
         origins = {**current, **incoming}
         current_cache: dict[int, Snapshot] = {}
@@ -887,6 +897,10 @@ def plan_import(
                         if plan.write_origins[path] == "archive_verbatim"
                         else dump_store_json(payload)
                     )
+    # Accounting and validation failures become recorded conflicts instead
+    # of exceptions. A plan with conflicts or unresolved decisions publishes
+    # nothing: its staged writes are discarded below, so a bad preview can
+    # never reach the store.
     except AccountingError as exc:
         plan.block(exc.code, str(exc))
     except ValueError as exc:

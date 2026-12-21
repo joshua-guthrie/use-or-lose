@@ -162,11 +162,19 @@ def seasonality_series(
             else {"earned"}
         )
     )
+    # Eligibility is decided first, in this one pass, before any grouping
+    # happens. A row must pass its category, direction, date window, effect
+    # and hours checks to be admitted; the buckets built later only label
+    # admitted rows, so an ineligible row can never inflate a group total.
     for row in payload.get("transactions", []):
         if not isinstance(row, dict):
             warn("INVALID_TRANSACTION", "Source transaction is not an object.")
             continue
         source_category = row.get("category")
+        # FMLA tracking stays separate from generic leave use. "All Leave"
+        # skips fmla rows (a PPL absence already represents that FMLA
+        # consumption), and the fmla selection adds derived rows from ppl
+        # records — raw fmla tracking rows never enter generic used totals.
         if selection.category == "all":
             matches = source_category != "fmla"
         else:
@@ -187,6 +195,10 @@ def seasonality_series(
         except (ValueError, KeyError, TypeError) as exc:
             warn("INVALID_TRANSACTION", str(exc), row)
             continue
+        # Earned totals admit only genuine new credits. Carryover copies,
+        # openings and balance adjustments are dropped, and a row whose
+        # earning origin cannot be verified is excluded with a warning
+        # instead of being silently counted as newly earned.
         if activity == "earned":
             origin = _earning_origin(row, year, start.isoformat())
             if origin != "new":
@@ -218,6 +230,9 @@ def seasonality_series(
     for key in sorted(duplicates):
         warn("DUPLICATE_TRANSACTION_ID", f"Duplicate source ID {key}; excluded until corrected.", {"id": key})
     selected = [row for row in selected if row["transaction_id"] not in duplicates]
+    # A worked row that mirrors a same-day, same-amount earned row is likely
+    # one credit recorded twice. It is excluded (with a warning when no
+    # explicit link settles it) so a mirrored pair can never count twice.
     if category == "credit" and activity == "earned":
         earned = [row for row in selected if row["direction"] == "earned"]
         filtered = []
@@ -235,6 +250,9 @@ def seasonality_series(
             filtered.append(row)
         selected = filtered
     selected.sort(key=lambda row: (row["date"], row["transaction_id"]))
+    # The cutoff only labels time buckets; it never filters rows. Rows on or
+    # before the cutoff are "Thru Today" and later rows are future, and each
+    # admitted row lands in exactly one bucket either way.
     buckets = []
     if grouping == "month":
         cursor = start.replace(day=1)
