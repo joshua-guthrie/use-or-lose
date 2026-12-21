@@ -134,6 +134,11 @@ def fmla_report(
                 "message": "Historical tour is unverified; arithmetic assumes the configured weekly hours. Import agency-confirmed scheduled_weekly_hours for these events before relying on capacity.",
             }
         )
+    # Every qualifying use belongs to exactly one 12-month window. The
+    # window opens on the use's own date and stays eligible through the day
+    # before its first anniversary — both ends inclusive — and a use on or
+    # after that anniversary opens a fresh window instead of stretching the
+    # old one past its limit.
     for tx in history(ledger):
         if not transaction_is_effective(tx) or tx.get("direction") != "used" or tx["date"] > as_of.isoformat():
             continue
@@ -155,12 +160,24 @@ def fmla_report(
                 }
             )
         period = periods[-1]
+        # Each actual event is converted with its own recorded weekly tour.
+        # The configured tour is only a fallback for rows that never
+        # recorded one, and those rows were already flagged as unverified
+        # above.
         event_week = float(tx.get("scheduled_weekly_hours", week))
         if not isfinite(event_week) or event_week <= 0:
             raise ValueError("INVALID_PARENTAL_POLICY: event weekly hours must be positive")
         period["used_hours"] += hours
         period["used_weeks"] += hours / event_week
+        # Each PPL event is visited exactly once, so it contributes to FMLA
+        # once, in the single window containing its date, as derived (not
+        # explicit) consumption. Manual FMLA rows add to their own total;
+        # a day holding both only gets a warning further down.
         period["ppl_derived_hours" if tx["category"] == "ppl" else "explicit_used_hours"] += hours
+        # Only dated, past usage with a final status is confirmed. Planned,
+        # requested, unresolved or future usage stays provisional: it is
+        # included as an assumption, never reported as attendance that
+        # actually happened.
         confirmed = day <= today and tx.get("status") in {"worked", "submitted", "certified", "reconciled"}
         if not confirmed:
             period["provisional"] = True

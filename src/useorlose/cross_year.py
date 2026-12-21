@@ -303,6 +303,10 @@ def derive_carryover(
     source: dict, year: int, config: dict, *, start: str | None = None, pay_periods: int | None = None
 ) -> tuple[dict, dict]:
     validate_pay_periods(source)
+    # Carryover reads only the explicitly linked, immediately previous leave
+    # year: the destination year must be source + 1 and its start the day
+    # after the source ends. Anything else is refused here instead of being
+    # silently re-sourced from some other year.
     if year != int(source["leave_year"]) + 1:
         raise AccountingError("SOURCE_NOT_CONTIGUOUS", "Select the immediately previous leave year")
     boundary = date.fromisoformat(source["leave_year_end"]) + timedelta(days=1)
@@ -313,6 +317,10 @@ def derive_carryover(
         raise AccountingError("UNSUPPORTED_PAY_PERIODS", "Choose 26 or 27 pay periods")
     periods = generate_pay_periods(boundary, count)
     cutoff = date.fromisoformat(source["leave_year_end"])
+    # From here on, every check and change happens on a private copy. The
+    # supplied source snapshot is only read (and fingerprinted), never
+    # changed, so a refused or re-planned preview leaves the stored source
+    # exactly as it was.
     work = deepcopy(dict(source))
     work["entitlement_history"] = deepcopy(
         getattr(source, "entitlement_history", source.get("entitlement_history", []))
@@ -361,6 +369,10 @@ def derive_carryover(
         if policy.mode in {"usage_tracking", "noncarryable"}:
             category_results[category] = {"mode": policy.mode, "source_balance": balance, "opening": 0.0}
             continue
+        # A configured policy cap bounds what a category may carry into the
+        # new year. Negative caps are refused outright, and hours above a cap
+        # become a reported reduction in the summary, never a hidden extra
+        # credit.
         cap = rules.get(category, {}).get(policy.cap_key) if policy.cap_key else None
         if cap is not None:
             cap = _number(cap, f"{category} carryover cap")
@@ -385,6 +397,11 @@ def derive_carryover(
                         "message": "Undated opening retained numerically; expiration unknown",
                     }
                 )
+            # Every surviving lot keeps its provenance: the original earning
+            # (year, id, earned date, amount) and its past dispositions ride
+            # along into the new row. Duplicate or over-claimed origins are
+            # refused, and an undated opening remainder is kept numerically
+            # with a provenance warning instead of a made-up earning history.
             carried = 0.0
             origins = set()
             for lot in category_lots:
@@ -501,6 +518,11 @@ def derive_carryover(
                     (row["hours"] for row in transactions if row["category"] == "ppl"), default=0.0
                 )
         else:
+            # One generated row carries the category's entire (positive)
+            # opening. Its hours come from a balance that counts opening
+            # metadata once and skips mirrored opening rows, and the row is
+            # marked derived, so a mirrored opening can never turn into a
+            # second credit in the target ledger.
             openings[category] = opening
             if opening > EPSILON:
                 transactions.append(

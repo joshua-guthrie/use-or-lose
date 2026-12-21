@@ -12,6 +12,7 @@ import com.westmouthbay.useorlose.storage.StoreCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -114,15 +115,22 @@ class PreferencesViewModelTest {
         var latestChanges: JSONObject? = null
         var failOnPreview: CoreError? = null
         var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        var previewCalls = 0
+        @Volatile var viewCalls = 0
+        var viewGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
-        override suspend fun settingsView(store: StoreFiles): MaintenanceResult =
-            MaintenanceResult(emptyMap(), viewJson(config))
+        override suspend fun settingsView(store: StoreFiles): MaintenanceResult {
+            viewCalls += 1
+            if (viewCalls > 1) viewGate?.await()
+            return MaintenanceResult(emptyMap(), viewJson(config))
+        }
 
         override suspend fun previewSettings(
             store: StoreFiles,
             changes: JSONObject,
             today: LocalDate,
         ): MaintenanceResult {
+            previewCalls += 1
             gate?.await()
             failOnPreview?.let { throw it }
             latestChanges = changes
@@ -425,5 +433,71 @@ class PreferencesViewModelTest {
         gate.complete(Unit)
         vm.awaitIdle()
         assertTrue(vm.state.value.published)
+    }
+
+    @Test
+    fun duplicateReviewAndConfirmDuringSaveSendNothingAndBusySurvivesUntilReload() = runBlocking {
+        // TEST-134 (CR-S1): the review and confirm entry barriers hold while a
+        // confirmed save is in flight. The existing edit-during-preview
+        // (draftEditDuringPreviewInvalidatesTheResponse) and save-busy
+        // (draftEditDuringSaveDoesNotClearTheBusyState) tests cover the
+        // invalidate/edit halves; this one pins the duplicate Review/Confirm
+        // half with deterministic entry/release gates.
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val saveGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val settings = FakeSettings().apply {
+            viewGate = kotlinx.coroutines.CompletableDeferred()
+        }
+        val vm = PreferencesViewModel(
+            maintenance = settings,
+            store = coordinator,
+            timeSource = TimeSource.fixed("2026-10-01"),
+            providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+            saveGate = saveGate,
+        )
+        vm.begin()
+        vm.awaitIdle()
+        vm.onSetText("rules.annual.carryover_limit_hours", "360")
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals(PreferencesStep.REVIEW, vm.state.value.step)
+        assertEquals(1, settings.previewCalls)
+
+        // Park the save on its gate, then try a duplicate review and a
+        // duplicate confirm while the save is still in flight.
+        vm.onConfirm()
+        assertTrue(vm.state.value.loading)
+        val generationsBefore = File(root, "generations").listFiles()!!.size
+        vm.onPreview()
+        vm.onConfirm()
+        // Neither duplicate sent anything: one preview total, one review row,
+        // the busy state untouched and no publication happened yet.
+        assertEquals(1, settings.previewCalls)
+        assertEquals(1, vm.state.value.review.size)
+        assertEquals(PreferencesStep.REVIEW, vm.state.value.step)
+        assertTrue(vm.state.value.loading)
+        assertFalse(vm.state.value.published)
+
+        // Release the save. The publish runs and the form reload is then
+        // parked on the settings-view gate: busy must stay set the whole time.
+        saveGate.complete(Unit)
+        while (settings.viewCalls < 2) delay(1)
+        assertTrue(vm.state.value.published)
+        assertTrue(vm.state.value.loading)
+
+        // Release the reload; only then does busy clear and the fields show
+        // the current saved settings.
+        settings.viewGate?.complete(Unit)
+        vm.awaitIdle()
+
+        assertFalse(vm.state.value.loading)
+        assertEquals(1, settings.previewCalls)
+        assertEquals(generationsBefore + 1, File(root, "generations").listFiles()!!.size)
+        val saved = JSONObject((coordinator.open() as OpenResult.Ready).snapshot.files.getValue("config.json"))
+        assertEquals(360, saved.getJSONObject("rules").getJSONObject("annual").getInt("carryover_limit_hours"))
+        val reloaded = vm.state.value.fields.getValue("rules.annual.carryover_limit_hours")
+        assertEquals(360.0, reloaded.value)
+        assertEquals("override", reloaded.origin)
     }
 }
