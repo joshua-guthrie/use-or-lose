@@ -60,7 +60,15 @@ _FILE_SHARE_READ = 0x00000001
 _FILE_SHARE_WRITE = 0x00000002
 _FILE_SHARE_DELETE = 0x00000004
 _OBJ_CASE_INSENSITIVE = 0x00000040
-_OBJ_DONT_REPARSE = 0x10000000
+# OBJ_DONT_REPARSE: 0x1000 (OBJECT_ATTRIBUTES attribute bit), NOT 0x10000000 —
+# the wrong value made NtOpenFile return STATUS_INVALID_PARAMETER on every
+# relative open. With this bit the object manager stops the parse at a
+# reparse entry instead of following it.
+_OBJ_DONT_REPARSE = 0x00001000
+# SYNCHRONIZE access must be requested on every snapshot NtOpenFile: the
+# handle is used with waitable synchronization (portalocker on the leaf,
+# fstat/identity queries elsewhere), and Windows refuses the open without it.
+_SYNCHRONIZE = 0x00100000
 # CreateOptions bits. FILE_OPEN_REPARSE_POINT is deliberately NOT used: it is
 # mutually exclusive with OBJ_DONT_REPARSE (the combination fails every open
 # with STATUS_INVALID_PARAMETER), and this reader never opens a reparse
@@ -294,7 +302,7 @@ def _win_snapshot_open_at(
     status_block = bindings.IoStatusBlock()
     status = bindings.ntdll.NtOpenFile(
         bindings.ctypes.byref(handle),
-        access,
+        access | _SYNCHRONIZE,
         bindings.ctypes.byref(attributes),
         bindings.ctypes.byref(status_block),
         _FILE_SHARE_READ | _FILE_SHARE_WRITE | (_FILE_SHARE_DELETE if share_delete else 0),
