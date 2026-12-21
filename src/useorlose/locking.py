@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import errno
 import os
 import re
@@ -50,6 +51,7 @@ Recovery = Literal["import", "reconciliation"]
 _STATUS_OBJECT_NAME_NOT_FOUND = 0xC0000034 - (1 << 32)
 _STATUS_OBJECT_PATH_NOT_FOUND = 0xC000003A - (1 << 32)
 _STATUS_NO_SUCH_FILE = 0xC000000F - (1 << 32)
+# DesiredAccess bits.
 _FILE_TRAVERSE = 0x00000020
 _FILE_LIST_DIRECTORY = 0x00000001
 _FILE_READ_ATTRIBUTES = 0x00000080
@@ -59,10 +61,21 @@ _FILE_SHARE_WRITE = 0x00000002
 _FILE_SHARE_DELETE = 0x00000004
 _OBJ_CASE_INSENSITIVE = 0x00000040
 _OBJ_DONT_REPARSE = 0x10000000
-_FILE_OPEN_REPARSE_POINT = 0x00200000
+# CreateOptions bits. FILE_OPEN_REPARSE_POINT is deliberately NOT used: it is
+# mutually exclusive with OBJ_DONT_REPARSE (the combination fails every open
+# with STATUS_INVALID_PARAMETER), and this reader never opens a reparse
+# point itself — OBJ_DONT_REPARSE makes the open stop at the link, which the
+# caller then refuses.
 _FILE_SYNCHRONOUS_IO_NONALERT = 0x00000020
+_FILE_DIRECTORY_FILE = 0x00000001
+_FILE_NON_DIRECTORY_FILE = 0x00000040
 _OPEN_EXISTING = 3
 _FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+# The CreateFileW volume-root open keeps FILE_FLAG_OPEN_REPARSE_POINT: it is
+# a CreateFileW flag on an open that takes no OBJECT_ATTRIBUTES (so there is
+# no OBJ_DONT_REPARSE to conflict with), and the volume root must be pinned
+# as itself, never a redirected target. The NtOpenFile CreateOptions bit of
+# the same value is the one that is never combined with OBJ_DONT_REPARSE.
 _FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 _FILE_TYPE_DISK = 1
 _ERROR_NO_MORE_FILES = 18
@@ -81,6 +94,85 @@ _VOLUME_ROOT_PATTERN = re.compile(
 _win_bindings_cache = None
 
 
+# --- Windows native structure definitions (inert on POSIX; defined with
+# explicitly sized integer types so the 64-bit layouts are identical on
+# every platform and checkable by a Linux test). HANDLE and pointer fields
+# are pointer-sized ``c_void_p``; ULONG/DWORD fields are ``c_uint32``. ---
+class _WinUnicodeString(ctypes.Structure):
+    """UNICODE_STRING: byte counts plus a counted UTF-16 buffer."""
+
+    _fields_ = [
+        ("Length", ctypes.c_uint16),
+        ("MaximumLength", ctypes.c_uint16),
+        ("Buffer", ctypes.c_void_p),
+    ]
+
+
+class _WinObjectAttributes(ctypes.Structure):
+    """OBJECT_ATTRIBUTES with RootDirectory for handle-relative opens."""
+
+    _fields_ = [
+        ("Length", ctypes.c_uint32),
+        ("RootDirectory", ctypes.c_void_p),
+        ("ObjectName", ctypes.POINTER(_WinUnicodeString)),
+        ("Attributes", ctypes.c_uint32),
+        ("SecurityDescriptor", ctypes.c_void_p),
+        ("SecurityQualityOfService", ctypes.c_void_p),
+    ]
+
+
+class _WinIoStatusBlock(ctypes.Structure):
+    """IO_STATUS_BLOCK with a pointer-sized status union."""
+
+    class _Status(ctypes.Union):
+        _fields_ = [("Status", ctypes.c_long), ("Pointer", ctypes.c_void_p)]
+
+    _fields_ = [("u", _Status), ("Information", ctypes.c_size_t)]
+
+
+class _WinFileId128(ctypes.Structure):
+    _fields_ = [("high", ctypes.c_uint64), ("low", ctypes.c_uint64)]
+
+
+class _WinFileIdInfo(ctypes.Structure):
+    _fields_ = [("VolumeSerialNumber", ctypes.c_uint64), ("FileId", _WinFileId128)]
+
+
+class _WinFileAttributeTagInfo(ctypes.Structure):
+    _fields_ = [("FileAttributes", ctypes.c_uint32), ("ReparseTag", ctypes.c_uint32)]
+
+
+class _WinFileBasicInfo(ctypes.Structure):
+    _fields_ = [
+        ("CreationTime", ctypes.c_int64),
+        ("LastAccessTime", ctypes.c_int64),
+        ("LastWriteTime", ctypes.c_int64),
+        ("ChangeTime", ctypes.c_int64),
+        ("FileAttributes", ctypes.c_uint32),
+        ("_padding", ctypes.c_uint32),
+    ]
+
+
+class _WinFileIdExtdDirInfo(ctypes.Structure):
+    """FILE_ID_EXTD_DIR_INFO header; FileName bytes follow at its end."""
+
+    _fields_ = [
+        ("NextEntryOffset", ctypes.c_uint32),
+        ("FileIndex", ctypes.c_uint32),
+        ("CreationTime", ctypes.c_int64),
+        ("LastAccessTime", ctypes.c_int64),
+        ("LastWriteTime", ctypes.c_int64),
+        ("ChangeTime", ctypes.c_int64),
+        ("EndOfFile", ctypes.c_int64),
+        ("AllocationSize", ctypes.c_int64),
+        ("FileAttributes", ctypes.c_uint32),
+        ("FileNameLength", ctypes.c_uint32),
+        ("EaSize", ctypes.c_uint32),
+        ("ReparsePointTag", ctypes.c_uint32),
+        ("FileId", _WinFileId128),
+    ]
+
+
 def _observe(point: str) -> None:
     observer = _snapshot_observer.get()
     if observer is not None:
@@ -90,80 +182,20 @@ def _observe(point: str) -> None:
 def _win_bindings():
     """Build and cache the Windows native bindings (loaded only on Windows).
 
-    The structures use explicit pointer-sized fields (``c_void_p`` for
-    HANDLE and the IO_STATUS_BLOCK status union, ``c_size_t`` for
-    ULONG_PTR) so the layouts are correct on both 32- and 64-bit Windows.
-    All Win32 prototypes set ``argtypes``/``restype``, and ``kernel32`` is
-    loaded with ``use_last_error=True``. Per the R3 correction these
-    bindings are the only Windows authority for the snapshot opens.
+    The structure layouts live at module level with explicitly sized fields
+    (see ``_WinObjectAttributes`` and friends), so they are correct on both
+    32- and 64-bit Windows and checkable from any platform. All Win32
+    prototypes set ``argtypes``/``restype``, and ``kernel32`` is loaded with
+    ``use_last_error=True``. Per the R3 correction these bindings are the
+    only Windows authority for the snapshot opens.
     """
     global _win_bindings_cache
     if _win_bindings_cache is not None:
         return _win_bindings_cache
     if os.name != "nt":  # pragma: no cover - the Windows branches never run elsewhere
         raise RuntimeError("Windows-only snapshot helper used on a non-Windows host")
-    import ctypes
     import msvcrt
     from ctypes import wintypes
-
-    class _UnicodeString(ctypes.Structure):
-        _fields_ = [
-            ("Length", wintypes.USHORT),
-            ("MaximumLength", wintypes.USHORT),
-            ("Buffer", ctypes.c_void_p),
-        ]
-
-    class _ObjectAttributes(ctypes.Structure):
-        _fields_ = [
-            ("Length", wintypes.ULONG),
-            ("RootDirectory", ctypes.c_void_p),
-            ("ObjectName", ctypes.POINTER(_UnicodeString)),
-            ("Attributes", wintypes.ULONG),
-            ("SecurityDescriptor", ctypes.c_void_p),
-            ("SecurityQualityOfService", ctypes.c_void_p),
-        ]
-
-    class _IoStatusBlock(ctypes.Structure):
-        class _Status(ctypes.Union):
-            _fields_ = [("Status", ctypes.c_long), ("Pointer", ctypes.c_void_p)]
-
-        _fields_ = [("u", _Status), ("Information", ctypes.c_size_t)]
-
-    class _FileId128(ctypes.Structure):
-        _fields_ = [("high", ctypes.c_uint64), ("low", ctypes.c_uint64)]
-
-    class _FileIdInfo(ctypes.Structure):
-        _fields_ = [("VolumeSerialNumber", ctypes.c_uint64), ("FileId", _FileId128)]
-
-    class _FileAttributeTagInfo(ctypes.Structure):
-        _fields_ = [("FileAttributes", wintypes.ULONG), ("ReparseTag", wintypes.ULONG)]
-
-    class _FileBasicInfo(ctypes.Structure):
-        _fields_ = [
-            ("CreationTime", ctypes.c_longlong),
-            ("LastAccessTime", ctypes.c_longlong),
-            ("LastWriteTime", ctypes.c_longlong),
-            ("ChangeTime", ctypes.c_longlong),
-            ("FileAttributes", wintypes.ULONG),
-            ("_padding", wintypes.ULONG),
-        ]
-
-    class _FileIdExtdDirInfo(ctypes.Structure):
-        _fields_ = [
-            ("NextEntryOffset", wintypes.ULONG),
-            ("FileIndex", wintypes.ULONG),
-            ("CreationTime", ctypes.c_longlong),
-            ("LastAccessTime", ctypes.c_longlong),
-            ("LastWriteTime", ctypes.c_longlong),
-            ("ChangeTime", ctypes.c_longlong),
-            ("EndOfFile", ctypes.c_longlong),
-            ("AllocationSize", ctypes.c_longlong),
-            ("FileAttributes", wintypes.ULONG),
-            ("FileNameLength", wintypes.ULONG),
-            ("EaSize", wintypes.ULONG),
-            ("ReparsePointTag", wintypes.ULONG),
-            ("FileId", _FileId128),
-        ]
 
     ntdll = ctypes.WinDLL("ntdll")
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -171,8 +203,8 @@ def _win_bindings():
     ntdll.NtOpenFile.argtypes = [
         ctypes.POINTER(ctypes.c_void_p),
         wintypes.ULONG,
-        ctypes.POINTER(_ObjectAttributes),
-        ctypes.POINTER(_IoStatusBlock),
+        ctypes.POINTER(_WinObjectAttributes),
+        ctypes.POINTER(_WinIoStatusBlock),
         wintypes.ULONG,
         wintypes.ULONG,
     ]
@@ -205,28 +237,39 @@ def _win_bindings():
     bindings.msvcrt = msvcrt
     bindings.ntdll = ntdll
     bindings.kernel32 = kernel32
-    bindings.UnicodeString = _UnicodeString
-    bindings.ObjectAttributes = _ObjectAttributes
-    bindings.IoStatusBlock = _IoStatusBlock
-    bindings.FileIdInfo = _FileIdInfo
-    bindings.FileAttributeTagInfo = _FileAttributeTagInfo
-    bindings.FileBasicInfo = _FileBasicInfo
-    bindings.FileIdExtdDirInfo = _FileIdExtdDirInfo
+    bindings.UnicodeString = _WinUnicodeString
+    bindings.ObjectAttributes = _WinObjectAttributes
+    bindings.IoStatusBlock = _WinIoStatusBlock
+    bindings.FileIdInfo = _WinFileIdInfo
+    bindings.FileAttributeTagInfo = _WinFileAttributeTagInfo
+    bindings.FileBasicInfo = _WinFileBasicInfo
+    bindings.FileIdExtdDirInfo = _WinFileIdExtdDirInfo
     bindings.INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
     _win_bindings_cache = bindings
     return bindings
 
 
-def _win_snapshot_open_at(parent_fd: int, name: str, *, access: int, share_delete: bool = True):
+def _win_snapshot_open_at(
+    parent_fd: int,
+    name: str,
+    *,
+    access: int,
+    share_delete: bool = True,
+    directory: bool | None = None,
+    call: str = "NtOpenFile",
+):
     """Open one existing component relative to a verified directory handle.
 
     The object manager resolves the single nonempty ``name`` against the
-    parent handle with ``OBJ_DONT_REPARSE`` and opens with
-    ``FILE_OPEN_REPARSE_POINT``, so no intermediate directory can redirect
-    the lookup and any reparse entry that opens successfully is rejected by
-    ``_win_snapshot_info`` afterwards. Returns a C descriptor adopted with
-    ``open_osfhandle`` (``os.close`` owns it), or ``None`` when the name is
-    genuinely missing. These are open-existing calls, never create/truncate.
+    parent handle with ``OBJ_DONT_REPARSE`` only (never combined with
+    ``FILE_OPEN_REPARSE_POINT`` — the pair is mutually exclusive and fails
+    every open with STATUS_INVALID_PARAMETER). A reparse entry therefore
+    stops the open without a handle and is refused. ``directory`` adds
+    ``FILE_DIRECTORY_FILE``/``FILE_NON_DIRECTORY_FILE`` for the type-exact
+    opens. Returns a C descriptor adopted with ``open_osfhandle``
+    (``os.close`` owns it), or ``None`` when the name is genuinely missing.
+    These are open-existing calls, never create/truncate. ``call`` names the
+    NtOpenFile call site in diagnostics.
     """
     bindings = _win_bindings()
     if not name or "/" in name or "\\" in name or ":" in name or "\x00" in name or name in (".", ".."):
@@ -242,6 +285,11 @@ def _win_snapshot_open_at(parent_fd: int, name: str, *, access: int, share_delet
     attributes.RootDirectory = bindings.ctypes.c_void_p(bindings.msvcrt.get_osfhandle(parent_fd))
     attributes.ObjectName = bindings.ctypes.pointer(unicode_string)
     attributes.Attributes = _OBJ_CASE_INSENSITIVE | _OBJ_DONT_REPARSE
+    options = _FILE_SYNCHRONOUS_IO_NONALERT
+    if directory is True:
+        options |= _FILE_DIRECTORY_FILE
+    elif directory is False:
+        options |= _FILE_NON_DIRECTORY_FILE
     handle = bindings.ctypes.c_void_p()
     status_block = bindings.IoStatusBlock()
     status = bindings.ntdll.NtOpenFile(
@@ -250,17 +298,21 @@ def _win_snapshot_open_at(parent_fd: int, name: str, *, access: int, share_delet
         bindings.ctypes.byref(attributes),
         bindings.ctypes.byref(status_block),
         _FILE_SHARE_READ | _FILE_SHARE_WRITE | (_FILE_SHARE_DELETE if share_delete else 0),
-        _FILE_OPEN_REPARSE_POINT | _FILE_SYNCHRONOUS_IO_NONALERT,
+        options,
     )
     if status < 0:
         if status in (_STATUS_OBJECT_NAME_NOT_FOUND, _STATUS_OBJECT_PATH_NOT_FOUND, _STATUS_NO_SUCH_FILE):
             return None
         raise OSError(
             bindings.ntdll.RtlNtStatusToDosError(status),
-            f"Native open refused {name!r} (NTSTATUS {status:#010x})",
+            f"{call} refused {name!r} for the snapshot (NTSTATUS {status:#010x})",
         )
     if not handle.value:
-        raise ValueError(f"Native open refused {name!r}: reparse or unsupported entry (NTSTATUS {status:#010x})")
+        # OBJ_DONT_REPARSE stops the parse at a reparse entry: informational
+        # status with no handle — refuse, never follow.
+        raise ValueError(
+            f"{call} refused {name!r} for the snapshot: reparse or unsupported entry (NTSTATUS {status:#010x})"
+        )
     return bindings.msvcrt.open_osfhandle(handle.value, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
 
 
@@ -376,7 +428,14 @@ def _win_snapshot_walk(base: Path, stack: ExitStack):
         # Ancestors need FILE_READ_ATTRIBUTES alongside FILE_TRAVERSE so the
         # identity queries below (and the fstat-based session stamp) work;
         # the access stays metadata-only, never data or listing.
-        fd = _win_snapshot_open_at(current, component, access=_FILE_TRAVERSE | _FILE_READ_ATTRIBUTES, share_delete=True)
+        fd = _win_snapshot_open_at(
+            current,
+            component,
+            access=_FILE_TRAVERSE | _FILE_READ_ATTRIBUTES,
+            share_delete=True,
+            directory=True,
+            call="selected-folder walk",
+        )
         if fd is None:
             missing = index
             break
@@ -437,7 +496,9 @@ def _recheck_snapshot_leaf(base: Path, root_fd: int, leaf_pin: tuple) -> None:
     """Windows: the locked leaf name must still be the verified object."""
     from .cross_year import AccountingError
 
-    fd = _win_snapshot_open_at(root_fd, LEAF_LOCK, access=_FILE_READ_ATTRIBUTES, share_delete=False)
+    fd = _win_snapshot_open_at(
+        root_fd, LEAF_LOCK, access=_FILE_READ_ATTRIBUTES, share_delete=False, directory=False, call="leaf recheck"
+    )
     now = None
     if fd is not None:
         try:
@@ -785,7 +846,9 @@ def _open_snapshot_leaf(base: Path, root_fd: int):
     """
     if os.name == "nt":
         try:
-            fd = _win_snapshot_open_at(root_fd, LEAF_LOCK, access=_FILE_GENERIC_READ, share_delete=False)
+            fd = _win_snapshot_open_at(
+                root_fd, LEAF_LOCK, access=_FILE_GENERIC_READ, share_delete=False, directory=False, call="leaf open"
+            )
         except (ValueError, OSError) as exc:
             raise ValueError(f"Datastore lock must be an ordinary file: {exc}") from exc
         if fd is None:
@@ -855,7 +918,14 @@ def _check_pending_snapshot_operations(base: Path, root_fd: int) -> None:
         present = {}
         for name in (JOURNAL, RECONCILIATION_JOURNAL):
             try:
-                fd = _win_snapshot_open_at(root_fd, name, access=_FILE_READ_ATTRIBUTES, share_delete=True)
+                # Deliberately no ``directory`` flag: a pending journal may be
+                # a plain file, a dangling link, a directory or a reparse
+                # entry, and every one of those counts as present (the R3 #161
+                # correction). A native refusal on the single name also
+                # prevents reading with the existing recovery guidance.
+                fd = _win_snapshot_open_at(
+                    root_fd, name, access=_FILE_READ_ATTRIBUTES, share_delete=True, call="pending journal check"
+                )
             except (ValueError, OSError):
                 raise AccountingError("RECOVERY_REQUIRED", guidance[name]) from None
             present[name] = fd is not None

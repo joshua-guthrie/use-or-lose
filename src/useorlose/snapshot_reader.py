@@ -183,7 +183,11 @@ def _open_container(gate: _SnapshotGate, container: str):
     if _WINDOWS:
         try:
             fd = _win_snapshot_open_at(
-                gate.root, container, access=_FILE_TRAVERSE | _FILE_LIST_DIRECTORY | _FILE_READ_ATTRIBUTES
+                gate.root,
+                container,
+                access=_FILE_TRAVERSE | _FILE_LIST_DIRECTORY | _FILE_READ_ATTRIBUTES,
+                directory=True,
+                call="container open",
             )
         except (ValueError, OSError) as exc:
             raise ValueError(f"Store container {container!r} must be a real directory: {exc}") from exc
@@ -230,7 +234,9 @@ def _open_regular(gate: _SnapshotGate, dir_fd: int, name: str, relative: str) ->
     """Open one recognized file through a pinned directory, never a name alone."""
     if _WINDOWS:
         try:
-            fd = _win_snapshot_open_at(dir_fd, name, access=_FILE_GENERIC_READ, share_delete=True)
+            fd = _win_snapshot_open_at(
+                dir_fd, name, access=_FILE_GENERIC_READ, share_delete=True, directory=False, call="store file open"
+            )
         except OSError as exc:
             raise OSError(exc.errno, f"Store file {relative!r} is unreadable: {exc}") from exc
         if fd is None:
@@ -286,7 +292,9 @@ def _read_opened_json(
 
 def _verify_win_config_reopen(gate: _SnapshotGate, config_fd: int) -> tuple:
     """Windows: config.json must match a metadata reopen of the same name."""
-    reopen = _win_snapshot_open_at(gate.root, "config.json", access=_FILE_READ_ATTRIBUTES, share_delete=True)
+    reopen = _win_snapshot_open_at(
+        gate.root, "config.json", access=_FILE_READ_ATTRIBUTES, share_delete=True, directory=False, call="config reopen"
+    )
     if reopen is None:
         raise FileNotFoundError("Store file 'config.json' disappeared during the snapshot")
     try:
@@ -359,7 +367,9 @@ def _accept_windows(
     changed after discovery is an error, never an omitted key.
     """
     gate.verify_selection()
-    leaf_fd = _win_snapshot_open_at(gate.root, LEAF_LOCK, access=_FILE_READ_ATTRIBUTES, share_delete=False)
+    leaf_fd = _win_snapshot_open_at(
+        gate.root, LEAF_LOCK, access=_FILE_READ_ATTRIBUTES, share_delete=False, directory=False, call="leaf recheck"
+    )
     leaf_now = None
     if leaf_fd is not None:
         try:
@@ -375,21 +385,27 @@ def _accept_windows(
         raise AccountingError("STORE_CHANGED", _RETRY)
     for container, fd, pin in containers:
         now = _win_reopen_identity(
-            gate.root, container, access=_FILE_TRAVERSE | _FILE_LIST_DIRECTORY | _FILE_READ_ATTRIBUTES, kind="directory"
+            gate.root,
+            container,
+            access=_FILE_TRAVERSE | _FILE_LIST_DIRECTORY | _FILE_READ_ATTRIBUTES,
+            kind="directory",
+            directory=True,
         )
         if now != pin:
             raise AccountingError(
                 "STORE_CHANGED", f"Store container {container!r} changed while reading; retry the command."
             )
     for dir_fd, relative, name, pin in recognized:
-        now = _win_reopen_identity(dir_fd, name, access=_FILE_READ_ATTRIBUTES, kind="file")
+        now = _win_reopen_identity(dir_fd, name, access=_FILE_READ_ATTRIBUTES, kind="file", directory=False)
         if now != pin:
             raise AccountingError("STORE_CHANGED", f"Store file {relative!r} changed while reading; retry the command.")
 
 
-def _win_reopen_identity(parent_fd: int, name: str, *, access: int, kind: str):
+def _win_reopen_identity(parent_fd: int, name: str, *, access: int, kind: str, directory: bool):
     """Reopen one name relative to its pinned parent and re-verify it."""
-    fd = _win_snapshot_open_at(parent_fd, name, access=access, share_delete=True)
+    fd = _win_snapshot_open_at(
+        parent_fd, name, access=access, share_delete=True, directory=directory, call="acceptance reopen"
+    )
     if fd is None:
         return None
     try:
