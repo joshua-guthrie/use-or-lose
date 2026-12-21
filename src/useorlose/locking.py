@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import errno
 import os
+import stat
 import sys
+import time
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -18,6 +22,9 @@ from .default_store import (
     SESSION,
     SESSION_STAMP,
     SESSION_UPDATE,
+    DefaultSession,
+    Selection,
+    SessionIdentity,
     UnsafeStore,
     check_current_root,
     check_new_root,
@@ -30,7 +37,17 @@ from .default_store import (
 LEAF_LOCK = ".useorlose.lock"
 _selected_default = ContextVar("selected_default", default=None)
 _session_write = ContextVar("default_session_write", default=None)
+# The Calendar dispatch hands the resolved selection to ``run_calendar``.
+_calendar_selection = ContextVar("calendar_selection", default=None)
+# Test-only event points around the real locking, sampling and rendering.
+_snapshot_observer = ContextVar("snapshot_observer", default=None)
 Recovery = Literal["import", "reconciliation"]
+
+
+def _observe(point: str) -> None:
+    observer = _snapshot_observer.get()
+    if observer is not None:
+        observer(point)
 
 
 def _check_pending_operations(base: Path, recovery: Recovery | None) -> None:
@@ -150,30 +167,227 @@ def datastore_lock(data_dir: Path | str, timeout: float | None = None, *, recove
 
 
 @contextmanager
-def datastore_read_lock(data_dir: Path | str, *, recovery: Recovery | None = None):
-    """Share an existing lock without creating a datastore during a preview."""
+def datastore_read_lock(
+    data_dir: Path | str,
+    *,
+    recovery: Recovery | None = None,
+    selection: Selection | None = None,
+):
+    """Share an existing lock without creating a datastore during a preview.
+
+    Without ``selection`` this is the ordinary preview path and behaves exactly
+    as before. With ``selection`` (the desktop snapshot adapter, issue #161)
+    the selected store is verified under the namespace gate, the root directory
+    is pinned through a no-follow handle, the existing ``.useorlose.lock`` is
+    shared through a validated handle on the same OS lock protocol as
+    ``datastore_lock``, and both pending journals are refused. The yielded
+    gate carries the pinned root for the snapshot copy.
+    """
     requested = Path(data_dir).absolute()
-    selected = _selected_default.get()
-    lexical = selected is not None and requested == selected[0]
-    base = requested if lexical else requested.resolve()
+    if selection is not None:
+        base = selection.path
+        lexical = selection.default
+    else:
+        selected = _selected_default.get()
+        lexical = selected is not None and requested == selected[0]
+        base = requested if lexical else requested.resolve()
     before = None if lexical else current_root_stamp(base)
     with store_namespace(base) as parent:
         check_current_root(base, before)
-        session = _session_write.get()
-        expected = session[1] if session is not None and requested == session[0] else None
+        if selection is None:
+            session = _session_write.get()
+            expected = session[1] if session is not None and requested == session[0] else None
 
-        def recheck():
-            if expected is not None:
-                _verify_session(base, parent, expected.encode())
-            elif lexical:
-                _check_selected_root(base, default=selected[1])
+            def recheck():
+                if expected is not None:
+                    _verify_session(base, parent, expected.encode())
+                elif lexical:
+                    _check_selected_root(base, default=selected[1])
 
-        recheck()
-        with _leaf_lock(base / LEAF_LOCK, shared=True):
-            check_current_root(base, before)
             recheck()
-            _check_pending_operations(base, recovery)
-            yield
+            with _leaf_lock(base / LEAF_LOCK, shared=True):
+                check_current_root(base, before)
+                recheck()
+                _check_pending_operations(base, recovery)
+                yield
+            return
+        entry = _verify_snapshot_selection(base, parent, selection)
+        root_fd, root_pin = _open_snapshot_root(base, parent)
+        leaf_fd = _open_snapshot_leaf(base, root_fd) if root_fd is not None else None
+        try:
+            if leaf_fd is not None:
+                _acquire_shared_leaf(leaf_fd)
+            _observe("leaf_decision")
+            check_current_root(base, before)
+            gate = _SnapshotGate(
+                base=base,
+                parent=parent,
+                root=root_fd,
+                root_pin=root_pin,
+                leaf_present=leaf_fd is not None,
+                leaf_fd=leaf_fd,
+                entry_identity=entry,
+                selection=selection,
+            )
+            gate.verify_selection()
+            if root_fd is not None:
+                _check_pending_snapshot_operations(base, root_fd)
+            yield gate
+        finally:
+            if leaf_fd is not None:
+                try:
+                    portalocker.unlock(leaf_fd)
+                finally:
+                    os.close(leaf_fd)
+            if root_fd is not None:
+                os.close(root_fd)
+
+
+@dataclass
+class _SnapshotGate:
+    """The pinned coordination state handed to the snapshot copy (issue #161)."""
+
+    base: Path
+    parent: int | None
+    root: int | None
+    root_pin: tuple | None
+    leaf_present: bool
+    leaf_fd: int | None
+    entry_identity: SessionIdentity | None
+    selection: Selection
+
+    def verify_selection(self) -> None:
+        current = _verify_snapshot_selection(self.base, self.parent, self.selection)
+        if current != self.entry_identity:
+            raise _write_refused()
+
+
+def _verify_snapshot_selection(base: Path, parent: int | None, selection: Selection) -> SessionIdentity | None:
+    """Verify (or pin) the desktop selection under the namespace gate."""
+    from .cross_year import AccountingError
+
+    if not selection.default:
+        return None
+    if selection.write_error is not None:
+        raise AccountingError("DEFAULT_STORE_WRITE_REFUSED", selection.write_error or RESELECT_FOLDER)
+    if selection.session is not None:
+        return _verify_session(base, parent, selection.session.stamp)
+    # A standalone default CLI invocation has no previous GUI stamp: validate
+    # and pin the current name for this one operation.
+    try:
+        return session_identity(base, parent)
+    except UnsafeStore as exc:
+        raise AccountingError("UNSAFE_DEFAULT_STORE", str(exc)) from exc
+
+
+def _pin_of(info) -> tuple:
+    """The identity of an opened object: device, inode, creation time."""
+    return (info.st_dev, info.st_ino, getattr(info, "st_birthtime_ns", 0) or 0)
+
+
+def _reparse(info) -> bool:
+    return os.name == "nt" and bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _stat_at(fd: int, name: str):
+    """No-follow stat of ``name`` relative to a pinned directory; None if absent."""
+    try:
+        return os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+
+
+def _stat_path(path: Path):
+    """No-follow stat of an absolute path (final component only on Windows)."""
+    try:
+        return os.stat(path, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+
+
+def _open_snapshot_root(base: Path, parent: int | None) -> tuple[int | None, tuple | None]:
+    """Pin the selected root directory; ``(fd, identity)`` or ``(None, None)``."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        if parent is not None and os.name != "nt":
+            fd = os.open(base.name, flags, dir_fd=parent)
+        else:
+            fd = os.open(base, flags)
+    except FileNotFoundError:
+        return None, None
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise ValueError(f"Selected data folder must be a real directory, not a link: {base}") from exc
+        raise
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISDIR(info.st_mode) or _reparse(info):
+            raise ValueError(f"Selected data folder must be a real directory: {base}")
+        named = _stat_at(parent, base.name) if (parent is not None and os.name != "nt") else _stat_path(base)
+        if named is None or not os.path.samestat(named, info):
+            raise ValueError(f"Selected data folder changed while opening: {base}")
+        return fd, _pin_of(info)
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _open_snapshot_leaf(base: Path, root_fd: int) -> int | None:
+    """Open and validate the existing lock leaf; ``None`` when it is absent."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | (0 if os.name == "nt" else os.O_NONBLOCK)
+    try:
+        if os.name != "nt":
+            fd = os.open(LEAF_LOCK, flags, dir_fd=root_fd)
+        else:
+            fd = os.open(base / LEAF_LOCK, flags)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ValueError("Datastore lock must not be a symbolic link") from exc
+        raise
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or _reparse(info):
+            raise ValueError("Datastore lock must be an ordinary file")
+        named = _stat_at(root_fd, LEAF_LOCK) if os.name != "nt" else _stat_path(base / LEAF_LOCK)
+        if named is None or not os.path.samestat(named, info):
+            raise ValueError("Datastore lock changed while opening; retry the command.")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _acquire_shared_leaf(fd: int) -> None:
+    """Share the existing leaf with the same OS lock protocol as ``datastore_lock``."""
+    deadline = time.monotonic() + float(os.environ.get("FEDLEAVE_LOCK_TIMEOUT", "30"))
+    while True:
+        try:
+            portalocker.lock(fd, portalocker.LOCK_SH | portalocker.LOCK_NB)
+            return
+        except portalocker.exceptions.LockException:
+            _observe("leaf_contended")
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Datastore busy: lock wait timed out; retry the command.") from None
+            time.sleep(0.02)
+
+
+def _check_pending_snapshot_operations(base: Path, root_fd: int) -> None:
+    """Refuse both pending journals with no-follow presence on the pinned root."""
+    from .cross_year import RECONCILIATION_JOURNAL, AccountingError
+    from .import_storage import JOURNAL
+
+    present = {
+        name: (_stat_at(root_fd, name) if os.name != "nt" else _stat_path(base / name)) is not None
+        for name in (JOURNAL, RECONCILIATION_JOURNAL)
+    }
+    if present[JOURNAL] and present[RECONCILIATION_JOURNAL]:
+        raise AccountingError("RECOVERY_REQUIRED", "Both recovery journals exist. Keep both for inspection.")
+    if present[JOURNAL]:
+        raise AccountingError("RECOVERY_REQUIRED", "Interrupted backup import; run import-data --recover")
+    if present[RECONCILIATION_JOURNAL]:
+        raise AccountingError("RECOVERY_REQUIRED", "Interrupted reconciliation; run carryover-reconcile --recover")
 
 
 @contextmanager
@@ -232,6 +446,29 @@ class LockedCommand(TyperCommand):
             inherited = explicit is not None and os.environ.get(SESSION) == str(base)
             if ctx.find_root().params.get("require_default_session_v2") and not inherited:
                 raise _write_refused()
+            if ctx.info_name in {"calendar", "calendar-pdf"}:
+                # Calendar drawing is a pure read (issue #161 / CORE-002):
+                # resolve the selection once here, then let the command copy
+                # one locked snapshot instead of holding the whole-command
+                # leaf lock through rendering. No leaf or namespace lock is
+                # ever taken in dispatch on these names.
+                if inherited and not os.environ.get(SESSION_STAMP):
+                    raise _write_refused()
+                if not (default or inherited):
+                    base = base.resolve()
+                if inherited:
+                    selection = Selection(base, default=True, session=DefaultSession(os.environ[SESSION_STAMP]))
+                elif default:
+                    selection = Selection(base, default=True)
+                else:
+                    selection = Selection(base)
+                token = _calendar_selection.set((base, selection))
+                try:
+                    if "data_dir" in ctx.params:
+                        ctx.params["data_dir"] = base
+                    return super().invoke(ctx)
+                finally:
+                    _calendar_selection.reset(token)
             if not (default or inherited):
                 base = base.resolve()
             exporting = ctx.info_name == "export-data"
