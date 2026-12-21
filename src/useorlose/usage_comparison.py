@@ -7,8 +7,8 @@ year. Unknown categories and non-usage directions are simply not usage.
 
 This module is bridge-safe (stdlib + ``categories`` + ``transaction_effects``
 only): the ``days`` generator and ``source_identity`` metadata are inlined here
-so the Android bridge subset does not have to package the planning/history
-modules and their heavy transitive dependencies.
+so the Android bridge subset does not have to package the planning
+module and its heavy transitive dependencies.
 """
 
 from __future__ import annotations
