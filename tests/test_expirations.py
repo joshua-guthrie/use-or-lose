@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
+
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from useorlose.commands.expirations import expiration_extend
 from useorlose.config import Config
@@ -10,7 +13,9 @@ from useorlose.expirations import expiration_report, synchronize_expirations
 from useorlose.storage import write_json
 
 
-def _transaction(id: str, day: str, category: str, direction: str, hours: float) -> dict:
+def _transaction(
+    id: str, day: str, category: str, direction: str, hours: float, expiration_date: str | None = None
+) -> dict:
     return {
         "id": id,
         "date": day,
@@ -22,7 +27,7 @@ def _transaction(id: str, day: str, category: str, direction: str, hours: float)
         "source": "manual",
         "created_at": f"{day}T00:00:00",
         "updated_at": f"{day}T00:00:00",
-        "expiration_date": None,
+        "expiration_date": expiration_date,
         "expiration_pay_period": None,
         "earned_transaction_id": None,
     }
@@ -103,3 +108,104 @@ def test_expiration_extension_records_new_date_and_reason(tmp_path: Path) -> Non
     saved_lot = saved["transactions"][0]
     assert saved_lot["expiration_date"] == "2027-06-01"
     assert saved_lot["expiration_extension_reason"] == "Approved deployment extension"
+
+
+# --- TEST-123: bounded quarter-hour lot/use allocation invariants -----------
+
+
+_QUARTER_HOURS = st.integers(min_value=0, max_value=64).map(lambda quarters: quarters / 4)
+_TWO_COMP_DEADLINES = ("2026-08-01", "2026-12-01")
+_USE_DATES = st.dates(date(2026, 2, 1), date(2026, 8, 31)).map(lambda day: day.isoformat())
+
+
+@given(
+    st.lists(st.tuples(st.sampled_from(_TWO_COMP_DEADLINES), _QUARTER_HOURS), min_size=1, max_size=4),
+    st.lists(st.tuples(_USE_DATES, _QUARTER_HOURS), min_size=1, max_size=5),
+)
+@settings(max_examples=150, deadline=None)
+def test_fifo_allocations_never_exceed_grants_and_never_postdate_deadlines(lots, uses) -> None:
+    transactions = [
+        _transaction(f"lot{index}", "2026-01-20", "comp", "earned", hours, expiration_date=deadline)
+        for index, (deadline, hours) in enumerate(lots)
+    ]
+    transactions += [_transaction(f"use{index}", day, "comp", "used", hours) for index, (day, hours) in enumerate(uses)]
+    leave_year = _year(transactions)
+
+    state = synchronize_expirations(leave_year, Config().model_dump(), as_of=date(2026, 9, 1))
+
+    grants = {f"lot{index}": hours for index, (deadline, hours) in enumerate(lots)}
+    deadlines = {f"lot{index}": deadline for index, (deadline, hours) in enumerate(lots)}
+    allocated: dict[str, float] = {}
+    for row in state["allocations"]:
+        allocated[row["lot_id"]] = allocated.get(row["lot_id"], 0.0) + row["hours"]
+        # A lot can never be charged by a use dated after its (inclusive) deadline.
+        assert row["date"] <= deadlines[row["lot_id"]]
+    for lot_id, grant in grants.items():
+        assert allocated.get(lot_id, 0.0) <= grant + 1e-9, (lot_id, allocated.get(lot_id, 0.0), grant)
+        assert state["remaining"][lot_id] >= -1e-9
+
+
+def test_use_on_the_deadline_day_still_allocates_from_the_lot() -> None:
+    lot = _transaction("20260120-001", "2026-01-20", "comp", "earned", 4)
+    lot["expiration_date"] = "2026-08-01"
+    use = _transaction("20260801-001", "2026-08-01", "comp", "used", 3)
+    leave_year = _year([lot, use])
+
+    state = synchronize_expirations(leave_year, Config().model_dump(), as_of=date(2026, 9, 1))
+
+    assert [(row["lot_id"], row["hours"]) for row in state["allocations"]] == [("20260120-001", 3.0)]
+    assert state["remaining"]["20260120-001"] == 1.0
+    assert not state["warnings"]
+
+
+def test_use_after_the_deadline_never_draws_from_the_expired_lot() -> None:
+    lot = _transaction("20260120-001", "2026-01-20", "comp", "earned", 4)
+    lot["expiration_date"] = "2026-08-01"
+    before = _transaction("20260715-001", "2026-07-15", "comp", "used", 1)
+    after = _transaction("20260802-001", "2026-08-02", "comp", "used", 1)
+    leave_year = _year([lot, before, after])
+
+    state = synchronize_expirations(leave_year, Config().model_dump(), as_of=date(2026, 9, 1))
+
+    # The pre-deadline use allocated; the post-deadline use drew nothing from
+    # the expired lot and is reported as missing provenance.
+    assert [(row["lot_id"], row["hours"], row["date"]) for row in state["allocations"]] == [
+        ("20260120-001", 1.0, "2026-07-15")
+    ]
+    assert state["remaining"]["20260120-001"] == 3.0
+    missing = [warning for warning in state["warnings"] if warning["code"] == "MISSING_LOT_PROVENANCE"]
+    assert len(missing) == 1
+    assert missing[0]["transaction_id"] == "20260802-001"
+    assert missing[0]["hours"] == 1.0
+
+
+# --- TEST-131: expiration_report reminder buckets ---------------------------
+
+
+def test_expiration_report_buckets_cumulative_period_windows() -> None:
+    as_of = date(2026, 6, 1)
+    lots = [
+        _transaction("20260120-001", "2026-01-20", "comp", "earned", 1),
+        _transaction("20260120-002", "2026-01-20", "restored_annual", "earned", 2),
+        _transaction("20260120-003", "2026-01-20", "comp", "earned", 4),
+        _transaction("20260120-004", "2026-01-20", "restored_annual", "earned", 8),
+    ]
+    # Explicit stored deadlines 14/42/84/168 days ahead of the fixed as-of.
+    for lot, days in zip(lots, (14, 42, 84, 168)):
+        lot["expiration_date"] = (as_of + timedelta(days=days)).isoformat()
+    leave_year = _year(lots)
+
+    report = expiration_report(leave_year, Config().model_dump(), as_of=as_of)
+
+    assert report["as_of"] == "2026-06-01"
+    remaining_by_id = {row["transaction_id"]: row["remaining_hours"] for row in report["lots"]}
+    assert remaining_by_id == {
+        "20260120-001": 1.0,
+        "20260120-002": 2.0,
+        "20260120-003": 4.0,
+        "20260120-004": 8.0,
+    }
+    # 14/42/84/168 days = 1/3/6/12 pay periods; buckets are cumulative.
+    assert report["hours_expiring_within_pay_periods"] == {"1": 1.0, "3": 3.0, "6": 7.0, "12": 15.0}
+    # Every lot is active: none has reached its deadline yet.
+    assert report["earliest_expiration_date"] == "2026-06-15"
