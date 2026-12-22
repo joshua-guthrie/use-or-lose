@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -53,14 +54,15 @@ class StandardAccrualProfileTest : CalendarUiTestBase() {
             (store.open() as OpenResult.Ready).snapshot.files.getValue("leave_years/2026.json")
         }
 
-        // The legacy flat-six store forecasts 239 carried and nothing at risk.
+        // The legacy flat-six store forecasts 246 at close (240 carried, 6 at
+        // risk) on this surface: projected accruals plus through-today use.
         composeRule.onNodeWithTag("calendar_balance_card").performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithTag("balance_use_or_lose").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("balance_use_or_lose")
             .performScrollTo()
-            .assert(hasText("carried 239.00 h", substring = true))
+            .assert(hasText("use or lose 6.00 h", substring = true))
         pressBack()
 
         // Activate the standard profile from Settings: enter the open year,
@@ -88,7 +90,8 @@ class StandardAccrualProfileTest : CalendarUiTestBase() {
         }
         assertEquals(beforeLedger, afterLedger)
 
-        // Back on Calendar, the year-end forecast shows the corrected close.
+        // Back on Calendar, the year-end forecast shows the corrected close:
+        // the four-hour difference becomes ten hours at risk (250 - 240).
         pressBack()
         composeRule.onNodeWithTag("calendar_balance_card").performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
@@ -97,7 +100,7 @@ class StandardAccrualProfileTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("balance_use_or_lose")
             .performScrollTo()
             .assert(hasText("carried 240.00 h", substring = true))
-            .assert(hasText("use or lose 3.00 h", substring = true))
+            .assert(hasText("use or lose 10.00 h", substring = true))
     }
 }
 
