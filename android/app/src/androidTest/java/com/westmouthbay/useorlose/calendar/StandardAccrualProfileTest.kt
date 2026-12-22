@@ -69,6 +69,9 @@ class StandardAccrualProfileTest : CalendarUiTestBase() {
         // review, and save through the shared planner.
         openSettingsFromMenu()
         val field = "preferences_field_rules_annual_standard_schedule_from_leave_year"
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithTag(field).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag(field).performScrollTo().performTextClearance()
         composeRule.onNodeWithTag(field).performTextInput("2026")
         composeRule.onNodeWithTag("preferences_review").performScrollTo().performClick()

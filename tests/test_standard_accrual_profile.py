@@ -1058,6 +1058,56 @@ def test_android_accrual_change_keeps_the_standard_final_credit(tmp_path: Path):
     assert annual[-1]["hours"] == 10.0  # the profile survives the phone re-rate
 
 
+def test_android_probe_read_delivers_the_corrected_final_amount(tmp_path: Path):
+    """The Android read probe resolves the same corrected snapshot the
+    desktop read paths use, without editing useorlose_probe.py (the #178
+    reservation)."""
+    from pathlib import Path as _Path
+    from runpy import run_path
+
+    base = tmp_path / "data"
+    _legacy_store(base)
+    preview = json.loads(
+        _cli(base, "accrual-profile", "--from-year", "2026", "--preview", "--json", "--as-of", "2026-06-15")
+    )
+    _cli(
+        base,
+        "accrual-profile",
+        "--from-year",
+        "2026",
+        "--expected-fingerprint",
+        preview["preview_fingerprint"],
+        "--json",
+        "--as-of",
+        "2026-06-15",
+    )
+
+    probe = run_path(str(_Path(__file__).resolve().parents[1] / "android" / "bridge" / "src" / "useorlose_probe.py"))[
+        "call"
+    ]
+    files = {
+        name: path.read_text(encoding="utf-8")
+        for name, path in (
+            ("config.json", base / "config.json"),
+            ("leave_years/2026.json", base / "leave_years" / "2026.json"),
+        )
+    }
+    reply = json.loads(
+        probe(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "local_date": "2026-06-15",
+                    "files": files,
+                    "request": {"operation": "dated_balance", "as_of": "2027-01-09", "year": 2026},
+                }
+            )
+        )
+    )
+    assert reply["ok"], reply
+    assert reply["result"]["balances"]["annual"] == 160.0
+
+
 def test_activation_without_year_files_is_refused(tmp_path: Path):
     base = tmp_path / "data"
     base.mkdir(parents=True)
