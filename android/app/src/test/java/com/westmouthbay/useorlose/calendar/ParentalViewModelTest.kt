@@ -14,6 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -295,7 +296,6 @@ class ParentalViewModelTest {
         val store = publishedStore()
         val bridge = FakeBridge()
         val firstGate = CompletableDeferred<Unit>()
-        val secondDone = CompletableDeferred<Unit>()
         var firstCall = true
         bridge.onParental = { _, year, _, localDate ->
             if (firstCall) {
@@ -305,7 +305,7 @@ class ParentalViewModelTest {
                 firstGate.await()
                 result(year = 2026, available = 111.0)
             } else {
-                result(year = 2027, available = 222.0).also { secondDone.complete(Unit) }
+                result(year = 2027, available = 222.0)
             }
         }
         val vm = viewModel(store, bridge, TimeSource.fixed("2026-01-16"))
@@ -314,9 +314,15 @@ class ParentalViewModelTest {
         // A new selection arrives while the first load is still in flight.
         vm.begin(year = 2027, asOf = jan16)
 
-        // Wait only for the superseding selection, bounded so a regression
-        // fails this test in seconds instead of hanging the suite forever.
-        withTimeout(30_000) { secondDone.await() }
+        // Wait only for the superseding selection to publish, bounded so a
+        // regression fails this test in seconds instead of hanging the suite
+        // forever. Only the second load can publish here: the first is still
+        // suspended on the gate.
+        withTimeout(30_000) {
+            while (vm.state.value.result == null) {
+                delay(10)
+            }
+        }
         assertEquals(222.0, vm.state.value.result?.pplAvailableHours)
 
         // Now release the old load: it completes late, and the view model
