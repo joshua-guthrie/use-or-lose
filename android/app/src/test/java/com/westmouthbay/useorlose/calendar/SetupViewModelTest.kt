@@ -842,4 +842,53 @@ class SetupViewModelTest {
         assertTrue(File(root, "generations").exists())
         assertTrue(File(root, "generations").listFiles()?.isNotEmpty() == true)
     }
+
+    @Test
+    fun standardScheduleChoiceDefaultsOnAndFlowsIntoTheCreateRequest() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val bridge = FakeCreation()
+        var captured: ManualCreateRequest? = null
+        bridge.beforeManual = { captured = it }
+        val vm = viewModel(coordinator, bridge)
+        vm.begin(proposal(), resumeDate = null)
+        vm.awaitIdle()
+
+        // A fresh store offers the choice, defaulting to standard.
+        assertEquals(false, vm.state.value.storeHasConfig)
+        assertTrue(vm.state.value.standardSchedule)
+
+        vm.onStandardScheduleChanged(false)
+        assertFalse(vm.state.value.standardSchedule)
+
+        vm.onChooseStartOfYear()
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals(false, captured?.standardSchedule)
+
+        vm.onBackToMethod()
+        vm.onStandardScheduleChanged(true)
+        vm.onChooseStartOfYear()
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals(true, captured?.standardSchedule)
+    }
+
+    @Test
+    fun existingStoreHidesTheProfileChoiceAndKeepsItsConfig() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val existing = StoreCandidate()
+        existing.put("config.json", "{\"schema_version\":1,\"defaults\":{}}")
+        existing.put("leave_years/2026.json", testLedger(2026, "2026-01-11"))
+        assertTrue(runBlocking { coordinator.publish(existing, null, "base") } is PublishResult.Published)
+
+        val bridge = FakeCreation()
+        val vm = viewModel(coordinator, bridge)
+        vm.begin(proposal(), resumeDate = null)
+        vm.awaitIdle()
+
+        // The saved config governs an existing store: the choice is hidden.
+        assertEquals(true, vm.state.value.storeHasConfig)
+    }
 }

@@ -92,13 +92,26 @@ class SetupViewModel(
             )
         }
         // The carryover choice is offered when the adjacent source file
-        // exists; deeper schedule/policy validation happens at preview.
+        // exists; deeper schedule/policy validation happens at preview. The
+        // saved-config probe also decides whether the fresh-store schedule
+        // profile choice (D1) is offered: an existing store's config governs.
         launchRead {
-            val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
+            val opened = store.open()
+            val snapshot = (opened as? OpenResult.Ready)?.snapshot
             val available = snapshot?.files?.containsKey("leave_years/$sourceYear.json") == true
             _state.update {
-                if (it.year == proposal.year.toString()) it.copy(carryoverSourceYear = sourceYear.takeIf { available })
-                else it
+                if (it.year == proposal.year.toString()) {
+                    it.copy(
+                        carryoverSourceYear = sourceYear.takeIf { available },
+                        storeHasConfig = when (opened) {
+                            is OpenResult.Ready -> snapshot?.files?.containsKey("config.json")
+                            is OpenResult.Empty -> false
+                            else -> null
+                        },
+                    )
+                } else {
+                    it
+                }
             }
         }
         // A fresh-store schedule starts from the standard OPM calendar; try
@@ -133,6 +146,9 @@ class SetupViewModel(
     fun onAnnualAccrualChanged(value: String) = changeManualDraft { it.copy(annualAccrual = value) }
 
     fun onSickAccrualChanged(value: String) = changeManualDraft { it.copy(sickAccrual = value) }
+
+    /** The fresh-store schedule-profile choice (D1): standard or flat custom. */
+    fun onStandardScheduleChanged(value: Boolean) = changeManualDraft { it.copy(standardSchedule = value) }
 
     fun onOpeningChanged(category: String, value: String) = changeManualDraft {
         it.copy(openings = it.openings + (category to value))
@@ -386,6 +402,7 @@ class SetupViewModel(
                             targets = hours,
                             configJson = config,
                             timezone = timezone,
+                            standardSchedule = state.standardSchedule,
                         ),
                     )
                 } else {
@@ -399,6 +416,7 @@ class SetupViewModel(
                             balances = hours,
                             configJson = config,
                             timezone = timezone,
+                            standardSchedule = state.standardSchedule,
                         ),
                     )
                 }

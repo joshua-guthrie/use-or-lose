@@ -164,6 +164,9 @@ private fun MethodStep(viewModel: SetupViewModel, state: SetupUiState, onExit: (
         modifier = Modifier.padding(bottom = 8.dp),
     )
     ScheduleRows(viewModel, state)
+    if (state.storeHasConfig == false) {
+        ScheduleProfileRow(viewModel, state)
+    }
     SetupFieldRow(
         label = stringResource(R.string.setup_annual_accrual),
         value = state.annualAccrual,
@@ -251,6 +254,47 @@ private fun ScheduleRows(viewModel: SetupViewModel, state: SetupUiState) {
                 .testTag("setup_opm_note"),
         )
     }
+}
+
+@Composable
+private fun ScheduleProfileRow(viewModel: SetupViewModel, state: SetupUiState) {
+    Text(
+        text = stringResource(R.string.setup_schedule_profile),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(vertical = 4.dp),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterChip(
+            selected = state.standardSchedule,
+            onClick = { viewModel.onStandardScheduleChanged(true) },
+            label = { Text(stringResource(R.string.setup_standard_schedule)) },
+            modifier = Modifier
+                .padding(end = 4.dp)
+                .testTag("setup_standard_schedule"),
+        )
+        FilterChip(
+            selected = !state.standardSchedule,
+            onClick = { viewModel.onStandardScheduleChanged(false) },
+            label = { Text(stringResource(R.string.setup_custom_schedule)) },
+            modifier = Modifier.testTag("setup_custom_schedule"),
+        )
+    }
+    Text(
+        text = stringResource(
+            if (state.standardSchedule) {
+                R.string.setup_standard_schedule_body
+            } else {
+                R.string.setup_custom_schedule_body
+            },
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(vertical = 4.dp),
+    )
 }
 
 @Composable
@@ -562,6 +606,24 @@ private fun ReviewStep(
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.padding(bottom = 8.dp),
     )
+    if (state.storeHasConfig == false) {
+        Text(
+            text = stringResource(R.string.setup_review_schedule_profile),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        Text(
+            text = if (preview.standardSchedule) {
+                stringResource(R.string.setup_review_standard_schedule)
+            } else {
+                stringResource(R.string.setup_review_custom_schedule)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+    }
     when (state.previewKind) {
         SetupKind.MANUAL -> {
             Surface(

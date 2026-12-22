@@ -24,6 +24,13 @@ data class ManualCreateRequest(
     val balances: Map<String, Double>,
     val configJson: String?,
     val timezone: String,
+    /**
+     * The explicit schedule-profile choice: a fresh store's standard profile
+     * records the first covered leave year and credits 10 h in the six-hour
+     * tier's final period. An existing store's saved config governs; the
+     * bridge never silently edits it.
+     */
+    val standardSchedule: Boolean = true,
 )
 
 data class TodayCreateRequest(
@@ -36,6 +43,7 @@ data class TodayCreateRequest(
     val targets: Map<String, Double>,
     val configJson: String?,
     val timezone: String,
+    val standardSchedule: Boolean = true,
 )
 
 data class NextAccrual(
@@ -54,6 +62,8 @@ data class CreationPreview(
     val sickAccrual: Double,
     val openings: Map<String, Double>,
     val nextAccrual: NextAccrual?,
+    /** True when the created year is covered by the standard-schedule profile. */
+    val standardSchedule: Boolean = false,
 )
 
 data class CreationResult(
@@ -126,6 +136,7 @@ class CreationBridge() : CreationRead {
             .put("sick_accrual", request.sickAccrual)
             .put("balances", JSONObject(request.balances))
             .put("timezone", request.timezone)
+            .put("standard_schedule", request.standardSchedule)
             .apply { request.configJson?.let { put("config", it) } },
     )
 
@@ -140,6 +151,7 @@ class CreationBridge() : CreationRead {
             .put("today", request.today.toString())
             .put("balances", JSONObject(request.targets))
             .put("timezone", request.timezone)
+            .put("standard_schedule", request.standardSchedule)
             .apply { request.configJson?.let { put("config", it) } },
     )
 
@@ -303,6 +315,7 @@ class CreationBridge() : CreationRead {
                             sick = next.getDouble("sick"),
                         )
                     },
+                    standardSchedule = previewObject.optBoolean("standard_schedule", false),
                 ),
             )
         }

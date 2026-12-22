@@ -227,9 +227,7 @@ def test_pay_period_report_one_row_per_period_with_earned_used_balance_legacy_an
         (files, 156.0, 239.0),
         (standard_files, 160.0, 243.0),
     ):
-        result = build_report(
-            store_files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE
-        )
+        result = build_report(store_files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
 
         assert result.title == "Pay Period Report — 2026"
         # Issue #105: only the leave types with a non-zero balance at some point

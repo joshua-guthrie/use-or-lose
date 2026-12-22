@@ -213,9 +213,7 @@ def init(
     base = get_default_data_dir(data_dir)
     if standard_schedule and custom_schedule:
         report_error(
-            AccountingError(
-                "INVALID_OPTIONS", "Choose either --standard-schedule or --custom-schedule, not both"
-            ),
+            AccountingError("INVALID_OPTIONS", "Choose either --standard-schedule or --custom-schedule, not both"),
             json_output,
         )
     if from_year is not None:
@@ -264,9 +262,7 @@ def init(
         if standard_schedule:
             existing = load_config(base) if (base / "config.json").exists() else {}
             ledger_config = {**existing}
-            ledger_config.setdefault("rules", {}).setdefault("annual", {})[
-                "standard_schedule_from_leave_year"
-            ] = year
+            ledger_config.setdefault("rules", {}).setdefault("annual", {})["standard_schedule_from_leave_year"] = year
         else:
             ledger_config = load_config(base) if (base / "config.json").exists() else {}
         ledger = manual_ledger(

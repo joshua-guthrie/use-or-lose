@@ -1125,6 +1125,8 @@ def preflight_creation(base: Path, command: str, parameters: dict) -> None:
             parameters.get("manual")
             or any(value is not None for value in manual_values)
             or parameters.get("annual_accrual") is not None
+            or parameters.get("standard_schedule")
+            or parameters.get("custom_schedule")
         ):
             raise AccountingError(
                 "MIXED_INITIALIZATION_MODES", "--from-year cannot include manual options, even zero-valued flags"
@@ -1152,18 +1154,31 @@ def preflight_creation(base: Path, command: str, parameters: dict) -> None:
         if not start:
             raise AccountingError("MISSING_START_DATE", "Manual mode requires --leave-year-start")
         config = load_json(base / "config.json") if (base / "config.json").exists() else {}
+        ledger_config = config
+        if parameters.get("standard_schedule"):
+            # The profile choice is a fresh-setup feature; existing stores
+            # activate through the reviewed accrual-profile flow. Preflight
+            # mirrors the command so the reviewed fingerprint stays stable.
+            if (base / "config.json").exists():
+                raise AccountingError(
+                    "EXISTING_STORE",
+                    "--standard-schedule activates the profile for existing stores; "
+                    "use accrual-profile --from-year YEAR --preview instead",
+                )
+            ledger_config = deepcopy(config)
+            ledger_config.setdefault("rules", {}).setdefault("annual", {})["standard_schedule_from_leave_year"] = year
         balances = {
-            name[:-6]: 0 if value is None else value
+            name[:-6]: 0.0 if value is None else value
             for name, value in parameters.items()
             if name.endswith("_start") and name != "leave_year_start"
         }
         ledger = manual_ledger(
             year,
             parse_iso_date(start).isoformat(),
-            6 if parameters.get("annual_accrual") is None else parameters["annual_accrual"],
+            6.0 if parameters.get("annual_accrual") is None else parameters["annual_accrual"],
             balances,
             pay_periods=parameters.get("pay_periods"),
-            config=config,
+            config=ledger_config,
         )
         token = fingerprint({"ledger": ledger, "config": config})
     if expected is not None and expected != token:

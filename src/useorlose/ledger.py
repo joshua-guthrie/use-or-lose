@@ -556,13 +556,13 @@ def review_standard_final_period(leave_year: dict[str, Any], config: dict | None
         and row.get("direction") == "earned"
         and float(row.get("hours", 0.0)) == STANDARD_TIER_HOURS
     ]
-    ten_rows = [
-        row
-        for row in rows
-        if float(row.get("hours", 0.0)) == STANDARD_FINAL_PERIOD_HOURS
-    ]
+    ten_rows = [row for row in rows if float(row.get("hours", 0.0)) == STANDARD_FINAL_PERIOD_HOURS]
     if placeholders and len(rows) > 1:
-        return {"status": "ambiguous", "rows": rows, "message": "Final period has the flat-six accrual plus other annual credits."}
+        return {
+            "status": "ambiguous",
+            "rows": rows,
+            "message": "Final period has the flat-six accrual plus other annual credits.",
+        }
     if placeholders:
         return {
             "status": "correctable",
@@ -571,7 +571,11 @@ def review_standard_final_period(leave_year: dict[str, Any], config: dict | None
             "message": "The generated flat-six final accrual will read as 10 h; the stored file is unchanged.",
         }
     if not rows:
-        return {"status": "sparse", "rows": [], "message": "No annual credit rows in the final period; new rows post 10 h."}
+        return {
+            "status": "sparse",
+            "rows": [],
+            "message": "No annual credit rows in the final period; new rows post 10 h.",
+        }
     if len(rows) == len(ten_rows):
         return {"status": "already_ten", "rows": rows, "message": "The final period already records ten hours."}
     return {
@@ -581,9 +585,7 @@ def review_standard_final_period(leave_year: dict[str, Any], config: dict | None
     }
 
 
-def apply_standard_final_read_correction(
-    leave_year: dict[str, Any], config: dict | None
-) -> list[dict[str, Any]]:
+def apply_standard_final_read_correction(leave_year: dict[str, Any], config: dict | None) -> list[dict[str, Any]]:
     """Replace the flat-six final placeholder with 10 h in this copy only.
 
     The resolved snapshot owns the supplied copy; the stored yearly file is
@@ -693,9 +695,7 @@ def upsert_accrual_rate_change(
     }
 
 
-def ensure_automatic_accruals(
-    leave_year: dict[str, Any], through_date: str, *, config: dict | None = None
-) -> int:
+def ensure_automatic_accruals(leave_year: dict[str, Any], through_date: str, *, config: dict | None = None) -> int:
     """Add missing automatic annual/sick accrual transactions through a date.
 
     New rows post the credited amount for their actual period: with the

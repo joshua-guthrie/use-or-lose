@@ -94,6 +94,12 @@ class PreferencesViewModelTest {
                 entry(rules.getJSONObject("fmla").getString("history_complete_from"), "override")
             else entry(JSONObject.NULL, "default"),
         )
+        fields.put(
+            "rules.annual.standard_schedule_from_leave_year",
+            if (annual.has("standard_schedule_from_leave_year"))
+                entry(annual.getInt("standard_schedule_from_leave_year"), "override")
+            else entry(JSONObject.NULL, "default"),
+        )
         val readOnly = JSONObject()
             .put(
                 "rules",
@@ -164,6 +170,18 @@ class PreferencesViewModelTest {
                         updated.getJSONObject("rules").getJSONObject("fmla")
                             .put("history_complete_from", changes.getJSONObject(path).getString("value"))
                         after.put("value", changes.getJSONObject(path).getString("value")).put("origin", "override")
+                    }
+                    "rules.annual.standard_schedule_from_leave_year" -> when (op) {
+                        "set" -> {
+                            updated.getJSONObject("rules").getJSONObject("annual")
+                                .put("standard_schedule_from_leave_year", changes.getJSONObject(path).getInt("value"))
+                            after.put("value", changes.getJSONObject(path).getInt("value")).put("origin", "override")
+                        }
+                        "use_default" -> {
+                            updated.getJSONObject("rules").getJSONObject("annual")
+                                .remove("standard_schedule_from_leave_year")
+                            after.put("value", JSONObject.NULL).put("origin", "default")
+                        }
                     }
                 }
                 review.put(JSONObject().put("field", path).put("op", op).put("before", before).put("after", after))
@@ -433,6 +451,53 @@ class PreferencesViewModelTest {
         gate.complete(Unit)
         vm.awaitIdle()
         assertTrue(vm.state.value.published)
+    }
+
+    @Test
+    fun standardScheduleYearSetClearAndValidation() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val settings = FakeSettings()
+        val vm = viewModel(coordinator, settings)
+        vm.begin()
+        vm.awaitIdle()
+
+        val path = "rules.annual.standard_schedule_from_leave_year"
+        assertEquals(JSONObject.NULL, vm.state.value.fields.getValue(path).value)
+        assertEquals("default", vm.state.value.fields.getValue(path).origin)
+
+        // Invalid year text refuses with the shared year error and no preview.
+        vm.onSetText(path, "abc")
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals("SETTINGS_INVALID_YEAR", vm.state.value.error?.code)
+        assertEquals(PreferencesStep.FORM, vm.state.value.step)
+        assertEquals(0, settings.previewCalls)
+
+        vm.onSetText(path, "2026")
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals(PreferencesStep.REVIEW, vm.state.value.step)
+        assertEquals("set", vm.state.value.review[0].op)
+        assertEquals(2026, vm.state.value.review[0].after)
+
+        vm.onConfirm()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.published)
+        val saved = JSONObject((coordinator.open() as OpenResult.Ready).snapshot.files.getValue("config.json"))
+        assertEquals(2026, saved.getJSONObject("rules").getJSONObject("annual").getInt("standard_schedule_from_leave_year"))
+        assertEquals(2026, vm.state.value.fields.getValue(path).value)
+
+        // "Use default" removes the covered start through the same review.
+        vm.onUseDefault(path)
+        vm.onPreview()
+        vm.awaitIdle()
+        vm.onConfirm()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.published)
+        val cleared = JSONObject((coordinator.open() as OpenResult.Ready).snapshot.files.getValue("config.json"))
+        assertFalse(cleared.getJSONObject("rules").getJSONObject("annual").has("standard_schedule_from_leave_year"))
+        assertEquals(JSONObject.NULL, vm.state.value.fields.getValue(path).value)
     }
 
     @Test

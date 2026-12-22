@@ -15,7 +15,7 @@ from pathlib import Path
 import typer
 from typer.models import OptionInfo
 
-from ..accounting_settings import _open_leave_year, _STANDARD_SCHEDULE, plan_accounting_settings
+from ..accounting_settings import _STANDARD_SCHEDULE, _open_leave_year, plan_accounting_settings
 from ..cli_app import _print_json, app, console
 from ..cli_helpers import parse_iso_date
 from ..config import get_default_data_dir, load_config
@@ -75,9 +75,7 @@ def accrual_profile(
         if (from_year is None) == (not cancel_pending):
             raise AccountingError("INVALID_OPTIONS", "Provide exactly one of --from-year or --cancel-pending")
         if preview == (expected_fingerprint is not None):
-            raise AccountingError(
-                "INVALID_OPTIONS", "Provide exactly one of --preview or --expected-fingerprint"
-            )
+            raise AccountingError("INVALID_OPTIONS", "Provide exactly one of --preview or --expected-fingerprint")
         today = parse_iso_date(as_of)
         config, ledgers, open_year = _plan_state(base, today)
         if from_year is not None and (isinstance(from_year, bool) or from_year <= 0):

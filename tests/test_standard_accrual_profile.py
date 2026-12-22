@@ -14,13 +14,12 @@ from copy import deepcopy
 from datetime import date
 from pathlib import Path
 
-import pytest
 from typer.testing import CliRunner
 
 from useorlose.accounting_settings import _STANDARD_SCHEDULE, plan_accounting_settings
 from useorlose.cli import app
 from useorlose.config import init_config
-from useorlose.cross_year import derive_carryover, fingerprint, resolve_snapshot
+from useorlose.cross_year import derive_carryover, resolve_snapshot
 from useorlose.ledger import (
     calculate_balances,
     ensure_automatic_accruals,
@@ -61,8 +60,14 @@ def _canonical_tree(base: Path) -> dict[str, str]:
     }
 
 
-def _standard_store(base: Path, year: int = 2026, start: str = "2026-01-11", annual: float = 6.0,
-                    balances: dict | None = None, sick: float = 4.0) -> dict:
+def _standard_store(
+    base: Path,
+    year: int = 2026,
+    start: str = "2026-01-11",
+    annual: float = 6.0,
+    balances: dict | None = None,
+    sick: float = 4.0,
+) -> dict:
     init_config(
         year,
         start,
@@ -74,8 +79,9 @@ def _standard_store(base: Path, year: int = 2026, start: str = "2026-01-11", ann
     return load_json(base / "leave_years" / f"{year}.json")
 
 
-def _legacy_store(base: Path, year: int = 2026, start: str = "2026-01-11", annual: float = 6.0,
-                  balances: dict | None = None) -> dict:
+def _legacy_store(
+    base: Path, year: int = 2026, start: str = "2026-01-11", annual: float = 6.0, balances: dict | None = None
+) -> dict:
     init_config(
         year,
         start,
@@ -176,9 +182,21 @@ def test_e03_custom_four_hour_tier_never_bonuses(tmp_path: Path):
 
 def test_jul_8_anniversary_rate_change_closes_at_182(tmp_path: Path):
     base = tmp_path / "data"
-    ledger = _standard_store(base)
-    _cli(base, "accrual-change", "--year", "2026", "--as-of", "2026-07-12", "--category", "annual",
-         "--hours", "8", "--reason", "15-year service accrual")
+    _standard_store(base)
+    _cli(
+        base,
+        "accrual-change",
+        "--year",
+        "2026",
+        "--as-of",
+        "2026-07-12",
+        "--category",
+        "annual",
+        "--hours",
+        "8",
+        "--reason",
+        "15-year service accrual",
+    )
     updated = load_json(base / "leave_years" / "2026.json")
     annual = _annual_rows(updated)
     # PP1-13 at 6, PP14-26 at 8; no final bonus for an 8 h tier.
@@ -191,8 +209,20 @@ def test_jul_8_anniversary_rate_change_closes_at_182(tmp_path: Path):
 def test_midyear_4_to_6_tier_closes_at_134(tmp_path: Path):
     base = tmp_path / "data"
     _standard_store(base, annual=4.0)
-    _cli(base, "accrual-change", "--year", "2026", "--as-of", "2026-07-12", "--category", "annual",
-         "--hours", "6", "--reason", "3-year service anniversary")
+    _cli(
+        base,
+        "accrual-change",
+        "--year",
+        "2026",
+        "--as-of",
+        "2026-07-12",
+        "--category",
+        "annual",
+        "--hours",
+        "6",
+        "--reason",
+        "3-year service anniversary",
+    )
     updated = load_json(base / "leave_years" / "2026.json")
     annual = _annual_rows(updated)
     # 13 periods at 4, 12 at 6, and 10 in the final period.
@@ -203,18 +233,60 @@ def test_midyear_4_to_6_tier_closes_at_134(tmp_path: Path):
 def test_statutory_entry_must_start_a_pay_period_on_covered_year(tmp_path: Path):
     base = tmp_path / "data"
     _standard_store(base)
-    _cli(base, "accrual-change", "--year", "2026", "--as-of", "2026-07-13", "--category", "annual",
-         "--hours", "8", "--reason", "mid-period attempt", ok=False)
-    assert "first day of a pay period" in runner.invoke(
-        app, ["accrual-change", "--year", "2026", "--as-of", "2026-07-13", "--category", "annual",
-              "--hours", "8", "--reason", "x", "--data-dir", str(base)]
-    ).output
+    _cli(
+        base,
+        "accrual-change",
+        "--year",
+        "2026",
+        "--as-of",
+        "2026-07-13",
+        "--category",
+        "annual",
+        "--hours",
+        "8",
+        "--reason",
+        "mid-period attempt",
+        ok=False,
+    )
+    assert (
+        "first day of a pay period"
+        in runner.invoke(
+            app,
+            [
+                "accrual-change",
+                "--year",
+                "2026",
+                "--as-of",
+                "2026-07-13",
+                "--category",
+                "annual",
+                "--hours",
+                "8",
+                "--reason",
+                "x",
+                "--data-dir",
+                str(base),
+            ],
+        ).output
+    )
 
     # The same entry is fine on a legacy (custom) year with no profile.
     legacy = tmp_path / "legacy"
     _legacy_store(legacy)
-    _cli(legacy, "accrual-change", "--year", "2026", "--as-of", "2026-07-13", "--category", "annual",
-         "--hours", "8", "--reason", "custom keeps its date")
+    _cli(
+        legacy,
+        "accrual-change",
+        "--year",
+        "2026",
+        "--as-of",
+        "2026-07-13",
+        "--category",
+        "annual",
+        "--hours",
+        "8",
+        "--reason",
+        "custom keeps its date",
+    )
 
 
 # --- Activation of an existing store --------------------------------------------
@@ -233,8 +305,17 @@ def test_activation_preview_and_apply_rewrite_only_config(tmp_path: Path):
     assert payload["writes"] == ["config.json"]
     assert _canonical_tree(base) == before  # preview writes nothing
 
-    _cli(base, "accrual-profile", "--from-year", "2026", "--expected-fingerprint",
-         payload["preview_fingerprint"], "--json", "--as-of", "2026-06-15")
+    _cli(
+        base,
+        "accrual-profile",
+        "--from-year",
+        "2026",
+        "--expected-fingerprint",
+        payload["preview_fingerprint"],
+        "--json",
+        "--as-of",
+        "2026-06-15",
+    )
 
     config = load_json(base / "config.json")
     assert config["rules"]["annual"]["standard_schedule_from_leave_year"] == 2026
@@ -263,18 +344,34 @@ def test_activation_declines_write_nothing_on_stale_fingerprint(tmp_path: Path):
     preview = json.loads(
         _cli(base, "accrual-profile", "--from-year", "2026", "--preview", "--json", "--as-of", "2026-06-15")
     )
-    before = _canonical_tree(base)
 
     # Another edit between preview and apply makes the reviewed inputs stale.
     ledger["transactions"].append(
-        {"id": "20260620-001", "date": "2026-06-20", "category": "annual", "direction": "used",
-         "hours": 4.0, "status": "approved", "source": "manual"}
+        {
+            "id": "20260620-001",
+            "date": "2026-06-20",
+            "category": "annual",
+            "direction": "used",
+            "hours": 4.0,
+            "status": "approved",
+            "source": "manual",
+        }
     )
     write_json(base / "leave_years" / "2026.json", ledger)
     edited = _canonical_tree(base)
 
-    _cli(base, "accrual-profile", "--from-year", "2026", "--expected-fingerprint",
-         preview["preview_fingerprint"], "--json", "--as-of", "2026-06-15", ok=False)
+    _cli(
+        base,
+        "accrual-profile",
+        "--from-year",
+        "2026",
+        "--expected-fingerprint",
+        preview["preview_fingerprint"],
+        "--json",
+        "--as-of",
+        "2026-06-15",
+        ok=False,
+    )
     assert _canonical_tree(base) == edited  # the declined apply wrote nothing
     assert standard_schedule_from(load_json(base / "config.json")) is None
 
@@ -294,8 +391,9 @@ def test_activation_refuses_closed_years(tmp_path: Path):
     base = tmp_path / "data"
     _legacy_store(base, year=2025, start="2025-01-05")
     _legacy_store(base, year=2026, start="2026-01-11")
-    output = _cli(base, "accrual-profile", "--from-year", "2025", "--preview", "--json",
-                  "--as-of", "2026-06-15", ok=False)
+    output = _cli(
+        base, "accrual-profile", "--from-year", "2025", "--preview", "--json", "--as-of", "2026-06-15", ok=False
+    )
     assert "STANDARD_SCHEDULE_CLOSED" in output
 
 
@@ -307,8 +405,17 @@ def test_pending_activation_and_cancel_pending(tmp_path: Path):
         _cli(base, "accrual-profile", "--from-year", "2027", "--preview", "--json", "--as-of", "2026-06-15")
     )
     assert preview["status"] == "pending"
-    _cli(base, "accrual-profile", "--from-year", "2027", "--expected-fingerprint",
-         preview["preview_fingerprint"], "--json", "--as-of", "2026-06-15")
+    _cli(
+        base,
+        "accrual-profile",
+        "--from-year",
+        "2027",
+        "--expected-fingerprint",
+        preview["preview_fingerprint"],
+        "--json",
+        "--as-of",
+        "2026-06-15",
+    )
     config = load_json(base / "config.json")
     assert config["rules"]["annual"]["standard_schedule_from_leave_year"] == 2027
 
@@ -317,11 +424,20 @@ def test_pending_activation_and_cancel_pending(tmp_path: Path):
     assert _annual_rows(snapshot)[-1]["hours"] == 6.0
     assert calculate_balances(snapshot, until_date="2027-01-09")["annual"] == 156.0
 
-    cancel = json.loads(_cli(base, "accrual-profile", "--cancel-pending", "--preview", "--json",
-                             "--as-of", "2026-06-15"))
+    cancel = json.loads(
+        _cli(base, "accrual-profile", "--cancel-pending", "--preview", "--json", "--as-of", "2026-06-15")
+    )
     assert cancel["status"] == "cancelled"
-    _cli(base, "accrual-profile", "--cancel-pending", "--expected-fingerprint",
-         cancel["preview_fingerprint"], "--json", "--as-of", "2026-06-15")
+    _cli(
+        base,
+        "accrual-profile",
+        "--cancel-pending",
+        "--expected-fingerprint",
+        cancel["preview_fingerprint"],
+        "--json",
+        "--as-of",
+        "2026-06-15",
+    )
     assert standard_schedule_from(load_json(base / "config.json")) is None
 
     # Nothing left to cancel, and an effective setting cannot be cancelled.
@@ -330,8 +446,17 @@ def test_pending_activation_and_cancel_pending(tmp_path: Path):
     active = json.loads(
         _cli(base, "accrual-profile", "--from-year", "2026", "--preview", "--json", "--as-of", "2026-06-15")
     )
-    _cli(base, "accrual-profile", "--from-year", "2026", "--expected-fingerprint",
-         active["preview_fingerprint"], "--json", "--as-of", "2026-06-15")
+    _cli(
+        base,
+        "accrual-profile",
+        "--from-year",
+        "2026",
+        "--expected-fingerprint",
+        active["preview_fingerprint"],
+        "--json",
+        "--as-of",
+        "2026-06-15",
+    )
     _cli(base, "accrual-profile", "--cancel-pending", "--preview", "--json", "--as-of", "2026-06-15", ok=False)
 
 
@@ -357,8 +482,17 @@ def test_preexisting_posting_on_explicit_in_period_date_reads_one_credit(tmp_pat
         _cli(base, "accrual-profile", "--from-year", "2026", "--preview", "--json", "--as-of", "2026-06-15")
     )
     assert preview["final_period"]["status"] == "correctable"
-    _cli(base, "accrual-profile", "--from-year", "2026", "--expected-fingerprint",
-         preview["preview_fingerprint"], "--json", "--as-of", "2026-06-15")
+    _cli(
+        base,
+        "accrual-profile",
+        "--from-year",
+        "2026",
+        "--expected-fingerprint",
+        preview["preview_fingerprint"],
+        "--json",
+        "--as-of",
+        "2026-06-15",
+    )
     snapshot = resolve_snapshot(base, 2026)
     final = [row for row in snapshot["transactions"] if row.get("date") == "2027-01-05" and row["category"] == "annual"]
     assert len(final) == 1
@@ -389,27 +523,40 @@ def test_manual_plus_four_refuses_activation(tmp_path: Path):
     base = tmp_path / "data"
     ledger = _legacy_store(base)
     ledger["transactions"].append(
-        {"id": "20270108-001", "date": "2027-01-08", "category": "annual", "direction": "earned",
-         "hours": 4.0, "status": "approved", "source": "manual", "description": "final period makeup"}
+        {
+            "id": "20270108-001",
+            "date": "2027-01-08",
+            "category": "annual",
+            "direction": "earned",
+            "hours": 4.0,
+            "status": "approved",
+            "source": "manual",
+            "description": "final period makeup",
+        }
     )
     write_json(base / "leave_years" / "2026.json", ledger)
 
-    output = _cli(base, "accrual-profile", "--from-year", "2026", "--preview", "--json",
-                  "--as-of", "2026-06-15", ok=False)
+    output = _cli(
+        base, "accrual-profile", "--from-year", "2026", "--preview", "--json", "--as-of", "2026-06-15", ok=False
+    )
     assert "STANDARD_FINAL_AMBIGUOUS" in output
     assert standard_schedule_from(load_json(base / "config.json")) is None
 
     # The plan refuses through the shared settings surface too.
     config = load_json(base / "config.json")
     plan = plan_accounting_settings(
-        config, {_STANDARD_SCHEDULE: {"op": "set", "value": 2026}},
-        today=date(2026, 6, 15), ledgers={2026: load_json(base / "leave_years" / "2026.json")},
+        config,
+        {_STANDARD_SCHEDULE: {"op": "set", "value": 2026}},
+        today=date(2026, 6, 15),
+        ledgers={2026: load_json(base / "leave_years" / "2026.json")},
     )
     assert plan.errors[0].code == "STANDARD_FINAL_AMBIGUOUS"
     # Offering next year works: no review needed for a pending year.
     plan_next = plan_accounting_settings(
-        config, {_STANDARD_SCHEDULE: {"op": "set", "value": 2027}},
-        today=date(2026, 6, 15), ledgers={2026: load_json(base / "leave_years" / "2026.json")},
+        config,
+        {_STANDARD_SCHEDULE: {"op": "set", "value": 2027}},
+        today=date(2026, 6, 15),
+        ledgers={2026: load_json(base / "leave_years" / "2026.json")},
     )
     assert plan_next.errors == []
     assert plan_next.updated_config["rules"]["annual"]["standard_schedule_from_leave_year"] == 2027
@@ -419,7 +566,8 @@ def test_sparse_final_period_seeds_ten(tmp_path: Path):
     base = tmp_path / "data"
     ledger = _legacy_store(base)
     ledger["transactions"] = [
-        row for row in ledger["transactions"]
+        row
+        for row in ledger["transactions"]
         if not (row.get("date") == "2027-01-09" and row.get("category") == "annual")
     ]
     write_json(base / "leave_years" / "2026.json", ledger)
@@ -428,8 +576,17 @@ def test_sparse_final_period_seeds_ten(tmp_path: Path):
         _cli(base, "accrual-profile", "--from-year", "2026", "--preview", "--json", "--as-of", "2026-06-15")
     )
     assert preview["final_period"]["status"] == "sparse"
-    _cli(base, "accrual-profile", "--from-year", "2026", "--expected-fingerprint",
-         preview["preview_fingerprint"], "--json", "--as-of", "2026-06-15")
+    _cli(
+        base,
+        "accrual-profile",
+        "--from-year",
+        "2026",
+        "--expected-fingerprint",
+        preview["preview_fingerprint"],
+        "--json",
+        "--as-of",
+        "2026-06-15",
+    )
 
     # The projection synthesizes the missing final row at ten hours.
     snapshot = resolve_snapshot(base, 2026)
@@ -445,8 +602,7 @@ def test_sparse_final_period_seeds_ten(tmp_path: Path):
     stored_before = (base / "leave_years" / "2026.json").read_bytes()
     payload = read_snapshot_payload(2026, base)
     seeded = [
-        row for row in payload["transactions"]
-        if row.get("date") == "2027-01-09" and row.get("category") == "annual"
+        row for row in payload["transactions"] if row.get("date") == "2027-01-09" and row.get("category") == "annual"
     ]
     assert seeded and seeded[0]["hours"] == 10.0
     assert (base / "leave_years" / "2026.json").read_bytes() == stored_before
@@ -461,8 +617,17 @@ def test_85_hour_opening_closes_at_245_and_carries_240_with_five_loss(tmp_path: 
     preview = json.loads(
         _cli(base, "accrual-profile", "--from-year", "2026", "--preview", "--json", "--as-of", "2026-06-15")
     )
-    _cli(base, "accrual-profile", "--from-year", "2026", "--expected-fingerprint",
-         preview["preview_fingerprint"], "--json", "--as-of", "2026-06-15")
+    _cli(
+        base,
+        "accrual-profile",
+        "--from-year",
+        "2026",
+        "--expected-fingerprint",
+        preview["preview_fingerprint"],
+        "--json",
+        "--as-of",
+        "2026-06-15",
+    )
     snapshot = resolve_snapshot(base, 2026)
     assert calculate_balances(snapshot, until_date="2027-01-09")["annual"] == 245.0
 
@@ -484,8 +649,17 @@ def test_rollover_of_activated_source_uses_corrected_close(tmp_path: Path):
     preview = json.loads(
         _cli(base, "accrual-profile", "--from-year", "2026", "--preview", "--json", "--as-of", "2026-06-15")
     )
-    _cli(base, "accrual-profile", "--from-year", "2026", "--expected-fingerprint",
-         preview["preview_fingerprint"], "--json", "--as-of", "2026-06-15")
+    _cli(
+        base,
+        "accrual-profile",
+        "--from-year",
+        "2026",
+        "--expected-fingerprint",
+        preview["preview_fingerprint"],
+        "--json",
+        "--as-of",
+        "2026-06-15",
+    )
 
     result = json.loads(_cli(base, "rollover", "--from-year", "2026", "--to-year", "2027", "--preview", "--json"))
     assert result["opening_balances"]["annual"] == 240.0
@@ -493,8 +667,17 @@ def test_rollover_of_activated_source_uses_corrected_close(tmp_path: Path):
     assert reductions["annual"] == 5.0
 
     before = _tree(base)
-    _cli(base, "rollover", "--from-year", "2026", "--to-year", "2027", "--expected-fingerprint",
-         result["preview_fingerprint"], "--json")
+    _cli(
+        base,
+        "rollover",
+        "--from-year",
+        "2026",
+        "--to-year",
+        "2027",
+        "--expected-fingerprint",
+        result["preview_fingerprint"],
+        "--json",
+    )
     successor = load_json(base / "leave_years" / "2027.json")
     assert successor["annual_leave_accrual_hours"] == 6.0
     successor_annual = _annual_rows(successor)
@@ -522,8 +705,17 @@ def test_custom_tier_and_closed_legacy_bytes_are_untouched(tmp_path: Path):
     preview = json.loads(
         _cli(base2, "accrual-profile", "--from-year", "2026", "--preview", "--json", "--as-of", "2026-06-15")
     )
-    _cli(base2, "accrual-profile", "--from-year", "2026", "--expected-fingerprint",
-         preview["preview_fingerprint"], "--json", "--as-of", "2026-06-15")
+    _cli(
+        base2,
+        "accrual-profile",
+        "--from-year",
+        "2026",
+        "--expected-fingerprint",
+        preview["preview_fingerprint"],
+        "--json",
+        "--as-of",
+        "2026-06-15",
+    )
     before_2025 = (base2 / "leave_years" / "2025.json").read_bytes()
     closed = resolve_snapshot(base2, 2025)
     assert _annual_rows(closed)[-1]["hours"] == 6.0
@@ -587,26 +779,66 @@ def test_settings_plan_validates_value_and_activation(tmp_path: Path):
 
 def test_init_standard_and_custom_schedule_flags(tmp_path: Path):
     base = tmp_path / "data"
-    _cli(base, "init", "--year", "2026", "--leave-year-start", "2026-01-11", "--annual-accrual", "6",
-         "--standard-schedule")
+    _cli(
+        base,
+        "init",
+        "--year",
+        "2026",
+        "--leave-year-start",
+        "2026-01-11",
+        "--annual-accrual",
+        "6",
+        "--standard-schedule",
+    )
     config = load_json(base / "config.json")
     assert config["rules"]["annual"]["standard_schedule_from_leave_year"] == 2026
     assert _annual_rows(load_json(base / "leave_years" / "2026.json"))[-1]["hours"] == 10.0
 
     custom = tmp_path / "custom"
-    _cli(custom, "init", "--year", "2026", "--leave-year-start", "2026-01-11", "--annual-accrual", "6",
-         "--custom-schedule")
+    _cli(
+        custom,
+        "init",
+        "--year",
+        "2026",
+        "--leave-year-start",
+        "2026-01-11",
+        "--annual-accrual",
+        "6",
+        "--custom-schedule",
+    )
     custom_config = load_json(custom / "config.json")
     assert "standard_schedule_from_leave_year" not in custom_config["rules"]["annual"]
     assert _annual_rows(load_json(custom / "leave_years" / "2026.json"))[-1]["hours"] == 6.0
 
-    both = runner.invoke(app, ["init", "--year", "2026", "--leave-year-start", "2026-01-11",
-                               "--standard-schedule", "--custom-schedule", "--data-dir", str(tmp_path / "both")])
+    both = runner.invoke(
+        app,
+        [
+            "init",
+            "--year",
+            "2026",
+            "--leave-year-start",
+            "2026-01-11",
+            "--standard-schedule",
+            "--custom-schedule",
+            "--data-dir",
+            str(tmp_path / "both"),
+        ],
+    )
     assert both.exit_code != 0
 
     # Existing stores activate through the reviewed command, not through init.
-    _cli(base, "init", "--year", "2027", "--leave-year-start", "2027-01-10", "--annual-accrual", "6",
-         "--standard-schedule", ok=False)
+    _cli(
+        base,
+        "init",
+        "--year",
+        "2027",
+        "--leave-year-start",
+        "2027-01-10",
+        "--annual-accrual",
+        "6",
+        "--standard-schedule",
+        ok=False,
+    )
 
 
 # --- Pure helpers ----------------------------------------------------------------
@@ -643,14 +875,14 @@ def test_period_accrual_hours_separates_rate_from_credit():
 def test_review_standard_final_period_statuses(tmp_path: Path):
     base = tmp_path / "data"
     ledger = _legacy_store(base)
-    config = load_json(base / "config.json")
 
     active = {"rules": {"annual": {"standard_schedule_from_leave_year": 2026}}}
     assert review_standard_final_period(ledger, active)["status"] == "correctable"
 
     sparse = deepcopy(ledger)
     sparse["transactions"] = [
-        row for row in sparse["transactions"]
+        row
+        for row in sparse["transactions"]
         if not (row.get("date") == "2027-01-09" and row.get("category") == "annual")
     ]
     assert review_standard_final_period(sparse, active)["status"] == "sparse"
@@ -663,8 +895,15 @@ def test_review_standard_final_period_statuses(tmp_path: Path):
 
     ambiguous = deepcopy(ledger)
     ambiguous["transactions"].append(
-        {"id": "20270108-001", "date": "2027-01-08", "category": "annual", "direction": "earned",
-         "hours": 4.0, "status": "approved", "source": "manual"}
+        {
+            "id": "20270108-001",
+            "date": "2027-01-08",
+            "category": "annual",
+            "direction": "earned",
+            "hours": 4.0,
+            "status": "approved",
+            "source": "manual",
+        }
     )
     assert review_standard_final_period(ambiguous, active)["status"] == "ambiguous"
 
@@ -678,7 +917,8 @@ def test_ensure_automatic_accruals_honors_profile_for_new_rows(tmp_path: Path):
     # Drop the final period's annual row and re-seed with the profile active:
     # the new row posts ten using the existing row fields.
     ledger["transactions"] = [
-        row for row in ledger["transactions"]
+        row
+        for row in ledger["transactions"]
         if not (row.get("date") == "2027-01-09" and row.get("category") == "annual")
     ]
     config = {"rules": {"annual": {"standard_schedule_from_leave_year": 2026}}}
@@ -690,10 +930,139 @@ def test_ensure_automatic_accruals_honors_profile_for_new_rows(tmp_path: Path):
     assert rows[0]["status"] == "reconciled"
 
 
+# --- Android bridge parity ------------------------------------------------------
+
+
+def test_android_creation_bridge_propagates_the_standard_profile():
+    from android_bridge_support import bridge_call
+
+    standard = bridge_call(
+        "creation",
+        "manual_create",
+        year=2026,
+        leave_year_start="2026-01-11",
+        pay_periods=None,
+        annual_accrual=6.0,
+        sick_accrual=4.0,
+        balances={"annual": 0.0},
+        timezone="America/New_York",
+        standard_schedule=True,
+    )
+    assert standard["ok"], standard
+    config = json.loads(standard["result"]["files"]["config.json"])
+    assert config["rules"]["annual"]["standard_schedule_from_leave_year"] == 2026
+    assert standard["result"]["preview"]["standard_schedule"] is True
+    ledger = json.loads(standard["result"]["files"]["leave_years/2026.json"])
+    annual = [row for row in ledger["transactions"] if row["category"] == "annual" and row["source"] == "auto_accrual"]
+    assert annual[-1]["hours"] == 10.0
+
+    custom = bridge_call(
+        "creation",
+        "manual_create",
+        year=2026,
+        leave_year_start="2026-01-11",
+        pay_periods=None,
+        annual_accrual=6.0,
+        sick_accrual=4.0,
+        balances={"annual": 0.0},
+        timezone="America/New_York",
+        standard_schedule=False,
+    )
+    assert custom["ok"], custom
+    custom_config = json.loads(custom["result"]["files"]["config.json"])
+    assert "standard_schedule_from_leave_year" not in custom_config["rules"]["annual"]
+    assert custom["result"]["preview"]["standard_schedule"] is False
+    custom_ledger = json.loads(custom["result"]["files"]["leave_years/2026.json"])
+    custom_annual = [
+        row for row in custom_ledger["transactions"] if row["category"] == "annual" and row["source"] == "auto_accrual"
+    ]
+    assert custom_annual[-1]["hours"] == 6.0
+
+    today = bridge_call(
+        "creation",
+        "today_create",
+        year=2026,
+        leave_year_start="2026-01-11",
+        pay_periods=None,
+        annual_accrual=6.0,
+        sick_accrual=4.0,
+        today="2026-06-15",
+        balances={"annual": 100.0},
+        timezone="America/New_York",
+        standard_schedule=True,
+    )
+    assert today["ok"], today
+    today_config = json.loads(today["result"]["files"]["config.json"])
+    assert today_config["rules"]["annual"]["standard_schedule_from_leave_year"] == 2026
+    today_ledger = json.loads(today["result"]["files"]["leave_years/2026.json"])
+    today_annual = [
+        row for row in today_ledger["transactions"] if row["category"] == "annual" and row["source"] == "auto_accrual"
+    ]
+    assert today_annual[-1]["hours"] == 10.0
+
+
+def test_android_creation_keeps_an_existing_stores_profile_rule():
+    from android_bridge_support import bridge_call
+
+    # An existing store already covers 2025; creating 2026 must not rewrite
+    # the store's config, and the covered year still seeds ten.
+    existing_config = {
+        "schema_version": 1,
+        "rules": {"annual": {"standard_schedule_from_leave_year": 2025}},
+        "defaults": {"sick_leave_accrual_hours": 4.0, "time_increment_hours": 0.25},
+    }
+    created = bridge_call(
+        "creation",
+        "manual_create",
+        year=2026,
+        leave_year_start="2026-01-11",
+        pay_periods=None,
+        annual_accrual=6.0,
+        sick_accrual=4.0,
+        balances={"annual": 0.0},
+        timezone="America/New_York",
+        standard_schedule=False,
+        config=json.dumps(existing_config),
+    )
+    assert created["ok"], created
+    # No config file is returned: the existing store's config is untouched.
+    assert "config.json" not in created["result"]["files"]
+    assert created["result"]["preview"]["standard_schedule"] is True  # covered by the saved rule
+    ledger = json.loads(created["result"]["files"]["leave_years/2026.json"])
+    annual = [row for row in ledger["transactions"] if row["category"] == "annual" and row["source"] == "auto_accrual"]
+    assert annual[-1]["hours"] == 10.0
+
+
+def test_android_accrual_change_keeps_the_standard_final_credit(tmp_path: Path):
+    from android_bridge_support import bridge_call
+
+    base = tmp_path / "data"
+    _standard_store(base)
+    files = {
+        "config.json": (base / "config.json").read_text(encoding="utf-8"),
+        "leave_years/2026.json": (base / "leave_years" / "2026.json").read_text(encoding="utf-8"),
+    }
+    result = bridge_call(
+        "maintenance",
+        "accrual_change",
+        year=2026,
+        category="annual",
+        effective_date="2026-07-12",
+        hours=6.0,
+        reason="Reviewed re-rate",
+        files=files,
+    )
+    assert result["ok"], result
+    ledger = json.loads(result["result"]["files"]["leave_years/2026.json"])
+    annual = [row for row in ledger["transactions"] if row["category"] == "annual" and row["source"] == "auto_accrual"]
+    assert annual[-1]["hours"] == 10.0  # the profile survives the phone re-rate
+
+
 def test_activation_without_year_files_is_refused(tmp_path: Path):
     base = tmp_path / "data"
     base.mkdir(parents=True)
     (base / "config.json").write_text(json.dumps({"schema_version": 1}))
-    output = _cli(base, "accrual-profile", "--from-year", "2026", "--preview", "--json",
-                  "--as-of", "2026-06-15", ok=False)
+    output = _cli(
+        base, "accrual-profile", "--from-year", "2026", "--preview", "--json", "--as-of", "2026-06-15", ok=False
+    )
     assert "STANDARD_SCHEDULE_NO_OPEN_YEAR" in output

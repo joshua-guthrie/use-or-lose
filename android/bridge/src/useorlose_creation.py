@@ -58,7 +58,7 @@ def default_config(
     config.defaults.sick_leave_accrual_hours = float(sick_accrual)
     config.holidays.source_preference = "python_holidays"
     if standard_schedule_from_year is not None:
-        config.rules.annual.standard_schedule_from_leave_year = standard_schedule_from_year
+        config.rules["annual"]["standard_schedule_from_leave_year"] = standard_schedule_from_year
     return config.model_dump()
 
 
