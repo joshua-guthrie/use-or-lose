@@ -198,7 +198,6 @@ object BalancePresentation {
      * strings.xml entries (see [shortLabel]). Kept as a plain map so the
      * card and day surfaces never fall back to title-cased keys.
      */
-    /** "90.0" → "90", "2.25" → "2.25". */
     /** The full direction label for the editor ("Use", "Earn", "Worked"). */
     fun directionLabel(context: Context, direction: String): String = when (direction) {
         "used" -> context.getString(R.string.direction_use)
@@ -224,8 +223,17 @@ object BalancePresentation {
     }
 
     /** Two decimal places on every surface (owner directive, issue #26). */
-    fun formatHours(hours: Double): String =
-        String.format(java.util.Locale.US, "%.2f", hours)
+    fun formatHours(hours: Double): String {
+        // D4 (#183): round to the nearest hundredth with ties away from
+        // zero. BigDecimal.valueOf goes through the shortest decimal
+        // string of the Double, so 1.005 (which the binary Double stores
+        // slightly below) still rounds to "1.01" like the Python surfaces.
+        // A value that rounds to zero is displayed as positive zero.
+        val rounded = java.math.BigDecimal.valueOf(hours)
+            .setScale(2, java.math.RoundingMode.HALF_UP)
+        val normalized = if (rounded.signum() == 0) rounded.abs() else rounded
+        return normalized.toPlainString()
+    }
 
     /** "A -2.00" → "A −2.00", matching the two-decimal grid lines. */
     fun formatDisplayLine(line: String): String =
@@ -236,19 +244,35 @@ object BalancePresentation {
 
     /**
      * The calendar day-tile form of a grid line. The core sends two
-     * decimal places ("Cr +1.50"); the day tile shows one ("Cr +1.5") so
-     * the longer two- and three-letter abbreviations and their hours fit
-     * in one cell line instead of being clipped. Negative values keep the
-     * typographic minus from [formatDisplayLine]; every other surface
-     * keeps the two-decimal form. Lines that are not in the signed-hours
-     * shape pass through unchanged.
+     * decimal places ("Cr +1.50"); the day tile trims insignificant
+     * trailing zeros so the longer two- and three-letter abbreviations and
+     * their hours fit in one cell line instead of being clipped
+     * ("Cr +1.5", "A \u22128"). The value is first rounded to hundredths
+     * with ties away from zero (D4, issue #183) - the tile never rounds to
+     * tenths, so "Cr +1.25" stays "Cr +1.25" and "Cr +1.125" becomes
+     * "Cr +1.13". Negative values keep the typographic minus from
+     * [formatDisplayLine]; every other surface keeps the two-decimal form.
+     * Lines that are not in the signed-hours shape pass through unchanged.
      */
     fun formatDayTileLine(line: String): String {
         val normalized = formatDisplayLine(line)
         val match = DAY_TILE_LINE.matchEntire(normalized) ?: return normalized
         val (label, sign, digits) = match.destructured
-        val hours = digits.toDoubleOrNull() ?: return normalized
-        return "$label $sign${String.format(java.util.Locale.US, "%.1f", hours)}"
+        val hours = try {
+            // The core string is the exact original decimal representation,
+            // so parse it as a BigDecimal instead of a binary Double.
+            java.math.BigDecimal(digits)
+                .setScale(2, java.math.RoundingMode.HALF_UP)
+                .stripTrailingZeros()
+        } catch (_: NumberFormatException) {
+            return normalized
+        }
+        val zero = if (hours.signum() == 0) hours.abs() else hours
+        val text = zero.toPlainString()
+        // A magnitude that rounds to zero is positive zero, matching the
+        // shared signed formatter: the tile never displays "-0".
+        val displaySign = if (text == "0") "+" else sign
+        return "$label $displaySign$text"
     }
 
     /** The day-route value for one entry: "2 h used", "6 h earned". */

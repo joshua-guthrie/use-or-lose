@@ -22,6 +22,7 @@ from ..cross_year import (
     reconciliation_plan,
     recover_reconciliation,
 )
+from ..report_format import format_hours
 from ..storage import write_json
 
 
@@ -60,9 +61,11 @@ def create_from_previous(
             f"  {result['leave_year_start']} through {result['leave_year_end']} ({result['pay_period_count']} periods)"
         )
         for category, amount in result["opening_balances"].items():
-            console.print(f"  {category}: {amount:.2f}")
+            console.print(f"  {category}: {format_hours(amount)}")
         for adjustment in result["adjustments"]:
-            console.print(f"  Reduction: {adjustment['category']} {adjustment['hours']:.2f} ({adjustment['reason']})")
+            console.print(
+                f"  Reduction: {adjustment['category']} {format_hours(adjustment['hours'])} ({adjustment['reason']})"
+            )
         for warning in result["warnings"]:
             console.print(f"  {warning['code']}: {warning.get('message', '')}")
         console.print(f"Preview fingerprint: {result['preview_fingerprint']}")

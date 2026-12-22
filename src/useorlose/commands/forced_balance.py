@@ -11,6 +11,7 @@ from ..cli_app import _print_json, app, console
 from ..cli_helpers import get_leave_year_path, parse_iso_date, resolve_leave_year_for_date, sanitize_text
 from ..editing import force_balance_entry
 from ..ledger import TRANSACTION_CATEGORIES
+from ..report_format import format_hours, format_hours_signed
 from ..storage import write_json
 
 
@@ -78,4 +79,7 @@ def force_balance(
     if json_output:
         _print_json(result)
         return
-    console.print(f"Forced {category} balance to {hours:.2f} as of {effective_date} (adjustment {adjustment:+.2f}).")
+    console.print(
+        f"Forced {category} balance to {format_hours(hours)} as of {effective_date} "
+        f"(adjustment {format_hours_signed(adjustment)})."
+    )

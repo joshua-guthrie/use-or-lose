@@ -58,6 +58,7 @@ from useorlose.project_info import OFFICIAL_PROJECT_URL, OFFICIAL_USER_MANUAL_UR
 from useorlose.read_api import ReadApiError
 from useorlose.render import calendar_pdf_file_name, render_calendar_pdf, render_png
 from useorlose.report_data import ReportRequest, build_report, result_payload
+from useorlose.report_format import format_hours, format_hours_compact
 from useorlose.snapshot_reader import read_desktop_snapshot
 from useorlose.transaction_effects import DECREASE_DIRECTIONS
 
@@ -193,7 +194,8 @@ def _fmt(value: Any, *, signed: bool = False) -> str:
         return ""
     if not _nonzero(number):
         return ""
-    text = f"{abs(number):.2f}".rstrip("0").rstrip(".")
+    # D4 (#183): hour text rounds to hundredths with ties away from zero.
+    text = format_hours_compact(abs(number))
     if signed:
         return ("+" if number > 0 else "-") + text
     return text
@@ -259,7 +261,10 @@ def _format_value_summary(value: Any) -> str:
         number = float(value)
     except (TypeError, ValueError):
         return "0"
-    text = f"{abs(number):.2f}".rstrip("0").rstrip(".")
+    # D4 (#183): compact hour text rounds to hundredths, ties away from
+    # zero. A saved entry that still rounds to zero keeps its raw magnitude
+    # (e.g. "0.004 used") so the review dialog never claims a zero entry.
+    text = format_hours_compact(abs(number))
     if text == "0":
         text = f"{abs(number):g}"
     direction = "earned" if number > 0 else "used"
@@ -1044,14 +1049,16 @@ class StartYearDialog(QDialog):
                 f"{payload['leave_year_start']} through {payload['leave_year_end']} "
                 f"({payload['pay_period_count']} pay periods)"
             ]
-            lines.extend(f"{category}: {hours:.2f} hours" for category, hours in payload["opening_balances"].items())
             lines.extend(
-                f"Reduction: {row['category']} {row['hours']:.2f} hours ({row['reason']})"
+                f"{category}: {format_hours(hours)} hours" for category, hours in payload["opening_balances"].items()
+            )
+            lines.extend(
+                f"Reduction: {row['category']} {format_hours(row['hours'])} hours ({row['reason']})"
                 for row in payload.get("adjustments", [])
             )
             lines.extend(
                 f"Lot from {row.get('origin_leave_year')}: "
-                f"{row['hours']:.2f} hours, earned {row.get('original_earned_date')}, "
+                f"{format_hours(row['hours'])} hours, earned {row.get('original_earned_date')}, "
                 f"last eligible {row.get('expiration_date') or 'nonexpiring'}"
                 for row in payload.get("lots", [])
             )
@@ -1138,11 +1145,11 @@ class CarryoverReconciliationDialog(QDialog):
             lines.append(f"Leave year {row['leave_year']}: " + ("changes required" if row["changed"] else "unchanged"))
             for category in sorted(set(row["old_openings"]) | set(row["new_openings"])):
                 lines.append(
-                    f"  {category}: {row['old_openings'].get(category, 0):.2f} → {row['new_openings'].get(category, 0):.2f}"
+                    f"  {category}: {format_hours(row['old_openings'].get(category, 0))} → {format_hours(row['new_openings'].get(category, 0))}"
                 )
             for lot in row.get("new_lots", []):
                 lines.append(
-                    f"  Lot {lot.get('origin_key')}: {lot['hours']:.2f} hours, last eligible {lot.get('expiration_date') or 'nonexpiring'}"
+                    f"  Lot {lot.get('origin_key')}: {format_hours(lot['hours'])} hours, last eligible {lot.get('expiration_date') or 'nonexpiring'}"
                 )
             for lot_id in row.get("removed_lot_ids", []):
                 lines.append(f"  Removed generated lot: {lot_id}")
@@ -1336,7 +1343,7 @@ class ExpirationStatusDialog(QDialog):
         )
         for window in (payload.get("parental") or {}).get("ppl_windows", []):
             label = QLabel(
-                f"PPL source {window.get('source_leave_year') or '?'}: last use {window['last_eligible_usage_date']}; first ineligible {window['expiration_effective_date']}. Scheduled {window['scheduled_used_hours']:.2f} h; protected {window['protected_scheduled_hours']:.2f} h; potential unused loss {window['potential_unused_loss_hours']:.2f} h; expired unused {window['expired_unused_hours']:.2f} h."
+                f"PPL source {window.get('source_leave_year') or '?'}: last use {window['last_eligible_usage_date']}; first ineligible {window['expiration_effective_date']}. Scheduled {format_hours(window['scheduled_used_hours'])} h; protected {format_hours(window['protected_scheduled_hours'])} h; potential unused loss {format_hours(window['potential_unused_loss_hours'])} h; expired unused {format_hours(window['expired_unused_hours'])} h."
             )
             label.setWordWrap(True)
             layout.addWidget(label)
@@ -1348,12 +1355,12 @@ class ExpirationStatusDialog(QDialog):
                 for row in lots
                 if int(row.get("pay_periods_remaining", 0)) <= threshold
             )
-            summary.append(f"within {threshold} PP: {hours:.2f} h")
+            summary.append(f"within {threshold} PP: {format_hours(hours)} h")
         layout.addWidget(QLabel("    ".join(summary)))
         layout.addWidget(
             QLabel(
                 f"Expired/forfeited this leave year: "
-                f"{float(payload.get('expired_or_forfeited_this_leave_year', 0.0)):.2f} hours"
+                f"{format_hours(float(payload.get('expired_or_forfeited_this_leave_year', 0.0)))} hours"
             )
         )
         self.table = QTableWidget(len(lots), 8)
@@ -1382,11 +1389,11 @@ class ExpirationStatusDialog(QDialog):
             values = [
                 _category_display_text(str(row.get("category", ""))),
                 str(row.get("earned_date", "")),
-                f"{float(row.get('earned_hours', 0.0)):.2f}",
-                f"{float(row.get('remaining_hours', 0.0)):.2f}",
+                format_hours(float(row.get("earned_hours", 0.0))),
+                format_hours(float(row.get("remaining_hours", 0.0))),
                 str(row.get("expiration_date", "")),
                 str(row.get("pay_periods_remaining", "")),
-                f"{float(row.get('hours_per_pay_period_to_use', 0.0)):.2f}",
+                format_hours(float(row.get("hours_per_pay_period_to_use", 0.0))),
             ]
             for column, value in enumerate(values):
                 self.table.setItem(row_number, column, _table_item(value, alignments[column]))
@@ -2703,7 +2710,7 @@ class MainWindow(QMainWindow):
             self,
             "Force Leave Balance",
             f"{_category_display_text(str(result.get('category', '')))} was set to "
-            f"{float(result.get('forced_balance', 0.0)):.2f} hours as of {result.get('date', '')}.",
+            f"{format_hours(float(result.get('forced_balance', 0.0)))} hours as of {result.get('date', '')}.",
         )
         self.refresh()
 
@@ -2799,7 +2806,7 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(
             self,
             "Expiring Leave Reminder",
-            f"{total:.2f} hours are due to expire within {max(limits)} pay periods. "
+            f"{format_hours(total)} hours are due to expire within {max(limits)} pay periods. "
             "Open Tools > Expiring Leave Status for lot details.",
         )
         self.settings.last_expiration_reminder_date = today_text

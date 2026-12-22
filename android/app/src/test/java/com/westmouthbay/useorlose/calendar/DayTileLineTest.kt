@@ -4,42 +4,55 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Issue #35: calendar day tiles round their hours to one decimal place so
- * the longer two- and three-letter abbreviations and their values fit on
- * one line. Every other surface keeps the two-decimal formatting.
+ * Issue #183 (D4): day tiles keep the compact form introduced by issue
+ * #35 - insignificant trailing zeros are trimmed so the longer two- and
+ * three-letter abbreviations fit on one line - but the value is rounded to
+ * hundredths with ties away from zero first, and never to tenths. A value
+ * like 1.25 that cannot be trimmed stays at full hundredths precision.
  */
 class DayTileLineTest {
 
     @Test
-    fun twoAndThreeLetterAbbreviationsKeepTheirHoursAtOneDecimal() {
+    fun twoAndThreeLetterAbbreviationsTrimInsignificantZeros() {
         assertEquals("Cr +1.5", BalancePresentation.formatDayTileLine("Cr +1.50"))
-        assertEquals("Hol \u22128.0", BalancePresentation.formatDayTileLine("Hol -8.00"))
-        assertEquals("OT +0.0", BalancePresentation.formatDayTileLine("OT +0.00"))
+        assertEquals("Hol \u22128", BalancePresentation.formatDayTileLine("Hol -8.00"))
+        assertEquals("OT +0", BalancePresentation.formatDayTileLine("OT +0.00"))
     }
 
     @Test
-    fun longAbbreviationsKeepTheirFullHoursAtOneDecimal() {
+    fun longAbbreviationsTrimTheirWholeHourValues() {
         // The two longest frozen codes: five letters ("Admin") and three
-        // ("TOA"). The trailing zero must survive, unlike the pre-fix
-        // tiles that clipped "Admin -1.0" to "Admin -1.".
-        assertEquals("Admin \u22121.0", BalancePresentation.formatDayTileLine("Admin -1.00"))
-        assertEquals("TOA \u22123.0", BalancePresentation.formatDayTileLine("TOA -3.00"))
-        assertEquals("Court \u22121.0", BalancePresentation.formatDayTileLine("Court -1.00"))
+        // ("TOA"). A whole hour keeps no ".0" tail on the tile.
+        assertEquals("Admin \u22121", BalancePresentation.formatDayTileLine("Admin -1.00"))
+        assertEquals("TOA \u22123", BalancePresentation.formatDayTileLine("TOA -3.00"))
+        assertEquals("Court \u22121", BalancePresentation.formatDayTileLine("Court -1.00"))
     }
 
     @Test
-    fun singleLetterAbbreviationsAlsoShowOneDecimal() {
-        assertEquals("A \u22128.0", BalancePresentation.formatDayTileLine("A -8.00"))
-        assertEquals("S \u22123.0", BalancePresentation.formatDayTileLine("S -3.00"))
-        assertEquals("A +6.0", BalancePresentation.formatDayTileLine("A +6.00"))
-        assertEquals("S +4.0", BalancePresentation.formatDayTileLine("S +4.00"))
+    fun singleLetterAbbreviationsTrimInsignificantZeros() {
+        assertEquals("A \u22128", BalancePresentation.formatDayTileLine("A -8.00"))
+        assertEquals("S \u22123", BalancePresentation.formatDayTileLine("S -3.00"))
+        assertEquals("A +6", BalancePresentation.formatDayTileLine("A +6.00"))
+        assertEquals("S +4", BalancePresentation.formatDayTileLine("S +4.00"))
     }
 
     @Test
-    fun hoursRoundToTheNearestTenth() {
-        assertEquals("Cr +1.3", BalancePresentation.formatDayTileLine("Cr +1.25"))
-        assertEquals("A \u22121.3", BalancePresentation.formatDayTileLine("A -1.25"))
+    fun hoursNeverRoundToTenths() {
+        // D4 (#183): the tile keeps hundredths precision; it must not
+        // round 1.25 to "1.3" the way the old one-decimal tile did.
+        assertEquals("Cr +1.25", BalancePresentation.formatDayTileLine("Cr +1.25"))
+        assertEquals("A \u22121.25", BalancePresentation.formatDayTileLine("A -1.25"))
         assertEquals("A +188.1", BalancePresentation.formatDayTileLine("A +188.10"))
+    }
+
+    @Test
+    fun longerCoreDecimalsRoundToHundredthsAwayFromZero() {
+        // If the core ever sends more than two decimals, the tile rounds to
+        // hundredths with ties away from zero before trimming.
+        assertEquals("Cr +1.13", BalancePresentation.formatDayTileLine("Cr +1.125"))
+        assertEquals("A \u22121.01", BalancePresentation.formatDayTileLine("A -1.005"))
+        // A magnitude that rounds to zero is positive zero, never "-0".
+        assertEquals("A +0", BalancePresentation.formatDayTileLine("A -0.004"))
     }
 
     @Test

@@ -135,13 +135,14 @@ class CalendarScreenTest : CalendarUiTestBase() {
         setAppContent()
         waitForBalanceCard()
         // The tile's merged semantics carry the core display line
-        // (formatDayTileLine renders "H −8.0" with the typographic minus)
-        // and the spoken text; read them from the cell so a partially
-        // clipped grid row cannot produce a false "not displayed".
+        // (formatDayTileLine trims "H -8.00" to "H −8" with the typographic
+        // minus) and the spoken text; read them from the cell so a
+        // partially clipped grid row cannot produce a false "not
+        // displayed".
         runCatching { composeRule.onNodeWithTag("calendar_day_2026-01-21").performScrollTo() }
         val cell = composeRule.onNodeWithTag("calendar_day_2026-01-21").fetchSemanticsNode()
         val texts = cell.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
-        assertTrue("the holiday tile line is missing, got $texts", texts.contains("H \u22128.0"))
+        assertTrue("the holiday tile line is missing, got $texts", texts.contains("H \u22128"))
         val description = cell.config.getOrNull(SemanticsProperties.ContentDescription)
             ?.joinToString() ?: ""
         assertTrue(
@@ -161,14 +162,14 @@ class CalendarScreenTest : CalendarUiTestBase() {
     fun gridShowsMarkersAndActivityLines() {
         setAppContent()
         waitForBalanceCard()
-        // Day tiles round to one decimal place (issue #35); every other
-        // surface keeps two decimals.
-        composeRule.onNodeWithText("A \u22128.0").assertIsDisplayed()
-        composeRule.onNodeWithText("A \u22122.0").assertIsDisplayed()
-        composeRule.onNodeWithText("A \u22124.0").assertIsDisplayed()
-        composeRule.onNodeWithText("A +6.0").assertIsDisplayed()
-        composeRule.onNodeWithText("S +4.0").assertIsDisplayed()
-        composeRule.onNodeWithText("A \u22123.0").assertIsDisplayed()
+        // Day tiles trim insignificant zeros (issue #35) but never round
+        // to tenths (D4, #183); every other surface keeps two decimals.
+        composeRule.onNodeWithText("A \u22128").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22122").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22124").assertIsDisplayed()
+        composeRule.onNodeWithText("A +6").assertIsDisplayed()
+        composeRule.onNodeWithText("S +4").assertIsDisplayed()
+        composeRule.onNodeWithText("A \u22123").assertIsDisplayed()
         composeRule
             .onNodeWithContentDescription("Thursday, January 1, 2026. Holiday, New Year's Day")
             .assertIsDisplayed()
@@ -277,9 +278,9 @@ class CalendarScreenTest : CalendarUiTestBase() {
         )
         setAppContent()
         waitForBalanceCard()
-        assertTileLineDisplayed("A +6.0")
-        assertTileLineDisplayed("S +4.0")
-        assertTileLineDisplayed("A \u22121.3")
+        assertTileLineDisplayed("A +6")
+        assertTileLineDisplayed("S +4")
+        assertTileLineDisplayed("A \u22121.25")
         // Exactly three entries: the overflow line stays hidden.
         assertTrue(composeRule.onAllNodesWithText("+1").fetchSemanticsNodes().isEmpty())
         // The third line sits fully inside its day cell (no clipping). The
@@ -287,7 +288,7 @@ class CalendarScreenTest : CalendarUiTestBase() {
         // unmerged tree while the cell bounds come from the merged node.
         val cell = composeRule.onNodeWithTag("calendar_day_2026-01-24")
             .fetchSemanticsNode().boundsInRoot
-        val line = composeRule.onNodeWithText("A \u22121.3", useUnmergedTree = true)
+        val line = composeRule.onNodeWithText("A \u22121.25", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         assertTrue("third line clips below its cell: $line vs $cell", line.bottom <= cell.bottom)
         // Tapping still opens the day route with every entry.
@@ -306,9 +307,9 @@ class CalendarScreenTest : CalendarUiTestBase() {
         waitForBalanceCard()
         // Three lines plus "+1" for the fourth entry; the fourth line
         // itself stays hidden on the tile.
-        assertTileLineDisplayed("A +6.0")
-        assertTileLineDisplayed("S +4.0")
-        assertTileLineDisplayed("A \u22121.3")
+        assertTileLineDisplayed("A +6")
+        assertTileLineDisplayed("S +4")
+        assertTileLineDisplayed("A \u22121.25")
         assertTileLineDisplayed("+1")
         // The overflow line fits inside its cell (unmerged bounds, as the
         // cell merges its descendants), and keeps the issue #56 polish
@@ -341,14 +342,14 @@ class CalendarScreenTest : CalendarUiTestBase() {
         setAppContent()
         waitForBalanceCard()
         // The grid renders (the fixture annual line proves it)...
-        assertTileLineDisplayed("A \u22128.0")
+        assertTileLineDisplayed("A \u22128")
         // Evidence for the issue #143 visual review: the calendar page with
         // the two seeded categories.
         capture("issue143-01-calendar-grid")
         // ...the holiday line shows, the admin line does not.
-        assertTileLineDisplayed("H \u22128.0")
+        assertTileLineDisplayed("H \u22128")
         assertTrue(
-            composeRule.onAllNodesWithText("Admin \u22122.0", useUnmergedTree = true)
+            composeRule.onAllNodesWithText("Admin \u22122", useUnmergedTree = true)
                 .fetchSemanticsNodes().isEmpty(),
         )
         // The balance card keeps the tracked categories (its future shape

@@ -13,6 +13,7 @@ from ..cli_helpers import load_read_snapshot as load_leave_year
 from ..cli_helpers import parse_iso_date
 from ..config import get_default_data_dir, load_config
 from ..expirations import EXPIRING_CATEGORIES, expiration_report, expiration_rules, synchronize_expirations
+from ..report_format import format_hours
 from ..storage import load_json, write_json
 
 
@@ -97,13 +98,13 @@ def expirations(
     if report["earliest_expiration_date"]:
         console.print(f"Earliest expiration: {report['earliest_expiration_date']}")
     for threshold, hours in report["hours_expiring_within_pay_periods"].items():
-        console.print(f"Within {threshold} pay period(s): {hours:.2f} hours")
+        console.print(f"Within {threshold} pay period(s): {format_hours(hours)} hours")
     for row in rows:
         console.print(
-            f"{row['transaction_id']}  {row['category']}  {row['remaining_hours']:.2f} hours  "
+            f"{row['transaction_id']}  {row['category']}  {format_hours(row['remaining_hours'])} hours  "
             f"expires {row['expiration_date']} (PP {row.get('expiration_pay_period') or '?'} of "
             f"{row.get('expiration_pay_period_year')}; {row['pay_periods_remaining']} PP; "
-            f"{row['hours_per_pay_period_to_use']:.2f} hours/PP)"
+            f"{format_hours(row['hours_per_pay_period_to_use'])} hours/PP)"
         )
 
 
