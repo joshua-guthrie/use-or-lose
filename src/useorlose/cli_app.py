@@ -35,6 +35,8 @@ Primary commands:
     set-day     Authoritatively set signed leave values for one day
     accrual-change
                 Change automatic annual/sick accrual hours from a date forward
+    accrual-profile
+                Review and activate the standard-schedule annual accrual profile
     force-balance
                 Force one leave balance as of a date with an auditable adjustment
     check-for-updates
@@ -125,6 +127,16 @@ Command details and examples:
         Updates future automatic accrual transactions and records the change in accrual_rate_changes.
     Example:
         use-or-lose accrual-change --year 2026 --as-of 2026-07-12 --category annual --hours 6 --reason "15-year service accrual"
+
+    use-or-lose accrual-profile [--from-year YYYY | --cancel-pending] [--preview | --expected-fingerprint HASH] [--json] [--data-dir PATH] [--as-of YYYY-MM-DD|today]
+        Review and activate the standard-schedule annual accrual profile: 10 annual hours are
+        credited in the last full pay period of the covered six-hour tier. --from-year names the
+        first covered leave year (the currently open year or a later one). An already-seeded open
+        year only changes what reads show; the stored yearly file is never rewritten. --cancel-pending
+        removes a not-yet-effective setting. Preview first, then apply the same command with the
+        returned fingerprint via --expected-fingerprint instead of --preview.
+    Example:
+        use-or-lose accrual-profile --from-year 2026 --preview --json --data-dir ~/.local/share/use-or-lose
 
     use-or-lose force-balance --date YYYY-MM-DD|today --category CATEGORY --hours HOURS --comment TEXT [--json] [--data-dir PATH]
         Adds an auditable increase or decrease so the selected leave category has exactly HOURS on that date.

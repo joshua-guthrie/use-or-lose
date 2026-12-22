@@ -285,16 +285,23 @@ def change_accrual_rate(
     effective_date: str,
     hours_per_pay_period: float,
     reason: str,
+    config: dict | None = None,
 ) -> dict:
-    """Change one accrual rate from a date forward and reseed the rows."""
+    """Change one accrual rate from a date forward and reseed the rows.
+
+    The optional config carries the standard-schedule profile so re-rated and
+    reseeded rows keep the correct credited amount per period (ten hours in
+    the covered year's final full period).
+    """
     result = upsert_accrual_rate_change(
         ledger,
         category=category,
         effective_date=effective_date,
         hours_per_pay_period=hours_per_pay_period,
         reason=reason,
+        config=config,
     )
-    added = ensure_automatic_accruals(ledger, str(ledger["leave_year_end"]))
+    added = ensure_automatic_accruals(ledger, str(ledger["leave_year_end"]), config=config)
     return {**result, "automatic_accruals_posted": added}
 
 

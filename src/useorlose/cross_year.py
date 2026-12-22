@@ -48,9 +48,19 @@ class Snapshot(dict):
     entitlement_history: list[dict]
 
 
-def seed_accruals(ledger: dict) -> None:
-    """Generate reproducible preview records independent of the wall clock."""
-    ensure_automatic_accruals(ledger, str(ledger["leave_year_end"]))
+def seed_accruals(ledger: dict, *, config: dict | None = None) -> None:
+    """Generate reproducible preview records independent of the wall clock.
+
+    The optional config carries the standard-schedule profile so seeded rows
+    post the correct credited amount per period (ten hours in the final full
+    period of a covered six-hour tier). When omitted, a resolved ledger's own
+    attached policy context is used.
+    """
+    if config is None:
+        config = getattr(ledger, "config", None)
+        if not isinstance(config, dict):
+            config = ledger.get("snapshot_rules")
+    ensure_automatic_accruals(ledger, str(ledger["leave_year_end"]), config=config)
     for tx in ledger["transactions"]:
         if tx.get("source") == "auto_accrual":
             tx["created_at"] = tx["date"] + "T00:00:00"
@@ -237,6 +247,13 @@ def resolve_snapshot_from(
     rules = effective_rules(config)
     ledger = deepcopy(raw)
     remove_legacy_transaction_history(ledger)
+    # D1 read-side copy: a covered standard year's generated flat-six final
+    # placeholder reads as the single ten-hour credit in this resolved copy.
+    # The stored yearly file never changes; ambiguous extra rows surface as
+    # warnings for human review, never as a silent payroll reallocation.
+    from .ledger import apply_standard_final_read_correction
+
+    correction_warnings = apply_standard_final_read_correction(ledger, config)
     source_year = explicit_predecessor(ledger)
     warnings = []
     entitlement_history = []
@@ -265,6 +282,7 @@ def resolve_snapshot_from(
                 }
             )
     warnings.extend(opening_warnings(ledger))
+    warnings.extend(correction_warnings)
     for category, hours in ledger.get("starting_balances", {}).items():
         if float(hours) and rules.get(category, {}).get("expires"):
             warnings.append(
@@ -336,7 +354,7 @@ def derive_carryover(
         if not date.fromisoformat(source["leave_year_start"]) <= tx_date <= cutoff:
             if tx.get("source") != "expiration-engine":
                 raise AccountingError("INVALID_LEDGER", f"Transaction {tx['id']} is outside the leave year")
-    ensure_automatic_accruals(work, cutoff.isoformat())
+    ensure_automatic_accruals(work, cutoff.isoformat(), config=config)
     state = synchronize_expirations(work, config, as_of=cutoff, include_nonexpiring=True)
     conflicts = [w for w in state["warnings"] if w["code"] == "CONFLICTING_CARRYOVER"]
     if conflicts:
@@ -586,7 +604,7 @@ def derive_carryover(
             "rollover_completed_at": None,
         },
     }
-    seed_accruals(target)
+    seed_accruals(target, config=config)
     summary = {
         "initialization_mode": "carryover",
         "source_leave_year": source["leave_year"],
@@ -1087,7 +1105,7 @@ def manual_ledger(
             "rollover_completed_at": None,
         },
     }
-    seed_accruals(ledger)
+    seed_accruals(ledger, config=config)
     return ledger
 
 

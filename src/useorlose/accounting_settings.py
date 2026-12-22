@@ -30,6 +30,7 @@ _TOUR_FIELDS = tuple(
 _INCREMENT = "defaults.time_increment_hours"
 _ACCRUAL_FIELDS = ("defaults.annual_leave_accrual_hours", "defaults.sick_leave_accrual_hours")
 _HISTORY_START = "rules.fmla.history_complete_from"
+_STANDARD_SCHEDULE = "rules.annual.standard_schedule_from_leave_year"
 _FIELDS = (
     *_CAP_FIELDS,
     *_EXPIRY_FIELDS,
@@ -38,6 +39,7 @@ _FIELDS = (
     _INCREMENT,
     *_ACCRUAL_FIELDS,
     _HISTORY_START,
+    _STANDARD_SCHEDULE,
 )
 _WORKDAYS = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
 _CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
@@ -68,6 +70,14 @@ def _at(tree: Any, path: list[str]) -> Any:
 def _entry(config: dict, field: str, defaults: dict) -> dict:
     parts = field.split(".")
     value = _at(config, parts)
+    if field == _STANDARD_SCHEDULE:
+        from .ledger import standard_schedule_from
+
+        active = standard_schedule_from(config)
+        if active is not None:
+            return {"value": active, "origin": "override"}
+        # Absent or explicitly disabled: the legacy flat accrual rule.
+        return {"value": None, "origin": "override" if value is not _MISSING else "default"}
     if value is _MISSING:
         base = DEFAULT_RULES if parts[0] == "rules" else defaults
         return {"value": deepcopy(_at(base, parts[1:])), "origin": "default"}
@@ -129,6 +139,10 @@ def _valid_history_start(value: Any, today: date) -> bool:
 def _value_issue(field: str, value: Any, today: date) -> WriteIssue | None:
     if field in (*_CAP_FIELDS, *_ACCRUAL_FIELDS) and not (_valid_number(value) and value >= 0):
         return WriteIssue("SETTINGS_INVALID_HOURS", field, "Enter finite hours of zero or more.")
+    if field == _STANDARD_SCHEDULE and not (
+        isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 9998
+    ):
+        return WriteIssue("SETTINGS_INVALID_YEAR", field, "Choose a positive leave-year number.")
     if field == _INCREMENT and not (_valid_number(value) and value > 0):
         return WriteIssue("SETTINGS_INVALID_HOURS", field, "Enter a positive, finite time increment.")
     if field in (*_EXPIRY_FIELDS, *_EXTENSION_FIELDS) and type(value) is not bool:
@@ -227,6 +241,89 @@ def _has_approved_extensions(category: str, ledgers: Mapping[int, dict]) -> bool
     )
 
 
+def _open_leave_year(ledgers: Mapping[int, dict], today: date) -> int | None:
+    """The stored leave year whose actual schedule contains ``today``."""
+    for year, ledger in ledgers.items():
+        if not isinstance(ledger, dict):
+            continue
+        try:
+            start = date.fromisoformat(str(ledger.get("leave_year_start", "")))
+            end = date.fromisoformat(str(ledger.get("leave_year_end", "")))
+        except ValueError:
+            continue
+        if start <= today <= end:
+            return int(ledger.get("leave_year") or year)
+    return None
+
+
+def _standard_schedule_review(
+    original: dict | None,
+    updated: dict,
+    intent: Mapping[str, Any],
+    today: date,
+    ledgers: Mapping[int, dict],
+) -> WriteIssue | None:
+    """D1 activation review for the standard-schedule profile.
+
+    Activation may cover the currently open year (with a review of its final
+    period) or a later pending year, validated against the injected day and
+    the stored schedules, never calendar-year labels. Once a covered year has
+    begun, the covered start cannot move or be cleared retroactively; an
+    ambiguous final-period ledger refuses activation for that open year and
+    offers the next year instead.
+    """
+    from .ledger import review_standard_final_period, standard_schedule_from
+
+    op = intent.get("op")
+    current = standard_schedule_from(original)
+    open_year = _open_leave_year(ledgers, today)
+    if open_year is None:
+        return WriteIssue(
+            "STANDARD_SCHEDULE_NO_OPEN_YEAR",
+            _STANDARD_SCHEDULE,
+            "No stored leave year covers the selected day; the standard schedule cannot be activated.",
+        )
+    if op == "use_default":
+        if current is None:
+            return None
+        if current <= open_year:
+            return WriteIssue(
+                "STANDARD_SCHEDULE_CLOSED",
+                _STANDARD_SCHEDULE,
+                f"Standard schedule already started in leave year {current}; covered years cannot be un-licensed.",
+            )
+        return None
+    if op != "set":
+        return None
+    value = intent.get("value")
+    if not (isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 9998):
+        return WriteIssue("SETTINGS_INVALID_YEAR", _STANDARD_SCHEDULE, "Choose a positive leave-year number.")
+    if current is not None and current <= open_year:
+        if current == value:
+            return None
+        return WriteIssue(
+            "STANDARD_SCHEDULE_CLOSED",
+            _STANDARD_SCHEDULE,
+            f"Standard schedule already starts in leave year {current}; the covered start cannot move retroactively.",
+        )
+    if value < open_year:
+        return WriteIssue(
+            "STANDARD_SCHEDULE_CLOSED",
+            _STANDARD_SCHEDULE,
+            f"Leave year {value} has already closed; activate for the open year {open_year} or a later year. "
+            "History is left alone.",
+        )
+    if value == open_year and isinstance(ledgers.get(open_year), dict):
+        review = review_standard_final_period(ledgers[open_year], updated)
+        if review["status"] == "ambiguous":
+            return WriteIssue(
+                "STANDARD_FINAL_AMBIGUOUS",
+                _STANDARD_SCHEDULE,
+                "The final-period ledger needs review before activating this year; activate for the next year instead.",
+            )
+    return None
+
+
 def plan_accounting_settings(
     config: dict | None,
     changes: Mapping[str, dict],
@@ -248,6 +345,12 @@ def plan_accounting_settings(
         if field not in _FIELDS
     )
     invalid = {issue.field for issue in errors}
+    # The standard-schedule activation review runs after value validation so
+    # it can assume a well-formed intent and a staged config.
+    if _STANDARD_SCHEDULE in changes and _STANDARD_SCHEDULE not in invalid:
+        if issue := _standard_schedule_review(config, updated, changes[_STANDARD_SCHEDULE], today, ledgers):
+            errors.append(issue)
+            invalid.add(_STANDARD_SCHEDULE)
     after = accounting_settings_view(updated)
     review = [
         {"field": field, "op": changes[field]["op"], "before": before.fields[field], "after": after.fields[field]}

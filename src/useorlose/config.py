@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,11 @@ class AnnualRules(PureModel):
     carryover_limit_hours: float = 240.0
     track_use_or_lose: bool = True
     allow_restored_leave: bool = True
+    # H-3 / ACCT-001 (D1): the first leave year covered by the standard
+    # schedule profile. A positive leave-year number credits 10 annual hours
+    # in the covered year's final full pay period; absent or null keeps the
+    # legacy flat recurring rate.
+    standard_schedule_from_leave_year: int | None = None
 
 
 @dataclass(init=False)
@@ -197,11 +203,17 @@ def init_config(
     holiday_source: str = "python_holidays",
     holiday_ics_url: str = DEFAULT_OPM_ICS_URL,
     pay_period_count: int | None = None,
+    *,
+    standard_schedule: bool = False,
 ) -> None:
     """Create any missing configuration, leave-year, and holiday files.
 
     Existing files remain authoritative, so rerunning initialization repairs an
-    incomplete store without replacing user data.
+    incomplete store without replacing user data. ``standard_schedule`` records
+    this year as the first covered by the standard schedule profile (D1) and
+    seeds the final period's ten-hour credit; the profile rule is written only
+    for a fresh config — existing stores activate through the reviewed
+    ``accrual-profile`` flow, never implicitly here.
     """
     data_dir = get_default_data_dir(data_dir)
     config = Config()
@@ -222,8 +234,14 @@ def init_config(
     from .cross_year import AccountingError, manual_ledger
 
     existing_config = load_config(data_dir) if config_path.exists() else {}
+    ledger_config = deepcopy(existing_config)
+    if standard_schedule:
+        # The first covered year rides the same additive key the activation
+        # plan writes; older builds ignore unknown policy keys on re-save.
+        config.rules["annual"]["standard_schedule_from_leave_year"] = year
+        ledger_config.setdefault("rules", {}).setdefault("annual", {})["standard_schedule_from_leave_year"] = year
     leave_year_data = manual_ledger(
-        year, leave_year_start, annual_accrual, starting_balances, pay_periods=pay_period_count, config=existing_config
+        year, leave_year_start, annual_accrual, starting_balances, pay_periods=pay_period_count, config=ledger_config
     )
     year_file = data_dir / "leave_years" / f"{year}.json"
     holiday_cache_path = data_dir / "holiday_cache" / f"federal_holidays_{year}.json"

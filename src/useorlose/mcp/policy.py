@@ -22,6 +22,7 @@ CLASSIFICATIONS = {
     "carryover-reconcile": "conditional",
     "snapshot": "read",
     "accrual-change": "write",
+    "accrual-profile": "conditional",
     "activity": "read",
     "add": "write",
     "balance": "read",
@@ -117,7 +118,7 @@ def effects(command, values):
         return dict.fromkeys(result, False)
     if command.path == ("validate",):
         result["write"] = bool(values.get("apply"))
-    elif command.path in {("rollover",), ("carryover-reconcile",)}:
+    elif command.path in {("rollover",), ("carryover-reconcile",), ("accrual-profile",)}:
         result["write"] = result["high_impact"] = not values.get("preview", False)
     elif command.path == ("holidays",):
         action = values.get("action")

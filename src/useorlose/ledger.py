@@ -134,8 +134,12 @@ def calculate_balances(
     """Calculate category balances through a cutoff and optional projection.
 
     Projected automatic accruals already present in the ledger are counted once;
-    missing future accruals are synthesized only for the calculation.
+    missing future accruals are synthesized only for the calculation. The
+    standard-schedule read-side correction (D1) counts a covered year's
+    generated flat-six final placeholder as ten hours without touching the
+    stored ledger.
     """
+    config = _config_from_ledger(leave_year)
     expiration_state = None
     if hasattr(leave_year, "config") or "snapshot_rules" in leave_year:
         from .expirations import synchronize_expirations
@@ -172,6 +176,13 @@ def calculate_balances(
     if transaction_cutoff is None and include_projected:
         transaction_cutoff = projection_end
 
+    # Read-side correction only: a covered standard year's generated flat-six
+    # final placeholder counts as the single ten-hour credit. The row itself
+    # (here or in a resolved copy) keeps its posting date; stored bytes never
+    # change through a balance calculation.
+    placeholder = standard_final_placeholder(leave_year, config)
+    placeholder_id = placeholder.get("id") if placeholder is not None else None
+
     for transaction in leave_year.get("transactions", []):
         if not transaction_is_effective(transaction):
             continue
@@ -194,7 +205,10 @@ def calculate_balances(
         category = transaction["category"]
         if category not in totals:
             totals[category] = 0.0
-        totals[category] += signed_balance_effect(transaction)
+        if placeholder_id is not None and transaction.get("id") == placeholder_id:
+            totals[category] += STANDARD_FINAL_PERIOD_HOURS
+        else:
+            totals[category] += signed_balance_effect(transaction)
 
     if include_projected:
         pay_periods = leave_year.get("pay_periods", [])
@@ -211,7 +225,7 @@ def calculate_balances(
 
             for category in ("annual", "sick"):
                 if not _has_auto_accrual(leave_year, category, accrual_date.isoformat()):
-                    hours = accrual_hours_for_date(leave_year, category, accrual_date.isoformat())
+                    hours = period_accrual_hours(leave_year, category, pay_period, config=config)
                     if hours > 0:
                         totals[category] += hours
 
@@ -321,7 +335,12 @@ def _has_auto_accrual(leave_year: dict[str, Any], category: str, accrual_date: s
 
 
 def accrual_hours_for_date(leave_year: dict[str, Any], category: str, accrual_date: str) -> float:
-    """Return the latest accrual rate effective on a pay-period date."""
+    """Return the latest recurring accrual rate effective on a pay-period date.
+
+    This helper stays a pure recurring-rate lookup (D1): the standard-profile
+    final-period bonus is a credited-amount concern owned by
+    ``period_accrual_hours``, never folded into the rate itself.
+    """
     target = _parse_iso_date(accrual_date)
     if category == "annual":
         base_hours = float(leave_year.get("annual_leave_accrual_hours", 0.0))
@@ -347,6 +366,251 @@ def accrual_hours_for_date(leave_year: dict[str, Any], category: str, accrual_da
     return effective_changes[-1][1]
 
 
+# H-3 / ACCT-001 (D1): the credited amount in the final pay period of the
+# standard six-hour tier. Only the stored copy of an already-seeded year
+# keeps a six; generated rows and read-side copies use ten.
+STANDARD_FINAL_PERIOD_HOURS = 10.0
+STANDARD_TIER_HOURS = 6.0
+
+
+def standard_schedule_from(config: Any) -> int | None:
+    """Return the first covered leave year of the standard-schedule profile.
+
+    Only a positive integer in ``rules.annual.standard_schedule_from_leave_year``
+    activates the profile; absent, null, or non-integer values mean the legacy
+    flat accrual rule (an explicit null is the stored "disabled" form).
+    """
+    if not isinstance(config, dict):
+        return None
+    rules = config.get("rules")
+    if not isinstance(rules, dict):
+        return None
+    annual = rules.get("annual")
+    if not isinstance(annual, dict):
+        return None
+    value = annual.get("standard_schedule_from_leave_year")
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int) and 1 <= value <= 9998:
+        return value
+    return None
+
+
+def _config_from_ledger(leave_year: dict[str, Any]) -> dict | None:
+    """The effective policy context attached to a resolved ledger, if any."""
+    config = getattr(leave_year, "config", None)
+    if isinstance(config, dict):
+        return config
+    rules = leave_year.get("snapshot_rules")
+    if isinstance(rules, dict):
+        return rules
+    return None
+
+
+def _final_pay_period(leave_year: dict[str, Any]) -> dict[str, Any] | None:
+    """The last full recorded pay period of the leave year, or None."""
+    periods = leave_year.get("pay_periods")
+    if not isinstance(periods, list) or not periods:
+        return None
+    count = leave_year.get("pay_period_count") or len(periods)
+    for period in reversed(periods):
+        if str(period.get("pay_period_number")) == str(count):
+            return period
+    return periods[-1]
+
+
+def _is_final_period(leave_year: dict[str, Any], pay_period: dict[str, Any]) -> bool:
+    """True when the period is the year's last full recorded pay period.
+
+    A full final period is complete in the recorded schedule: its number is
+    the year's period count and its end is the recorded leave-year end. This
+    is the only period the standard six-hour tier over-credits (10 h).
+    """
+    final = _final_pay_period(leave_year)
+    if final is None:
+        return False
+    if str(final.get("pay_period_number")) != str(pay_period.get("pay_period_number")):
+        return False
+    return str(final.get("end_date")) == str(leave_year.get("leave_year_end"))
+
+
+def period_accrual_hours(
+    leave_year: dict[str, Any],
+    category: str,
+    pay_period: dict[str, Any],
+    *,
+    config: dict | None = None,
+) -> float:
+    """The credited amount for one actual pay period.
+
+    The recurring rate applies everywhere except the standard-schedule annual
+    six-hour tier: a covered leave year credits 10 h in its last full recorded
+    period, on that period's existing posting date (D1). The recurring rate at
+    the period's accrual date must be exactly the six-hour tier; a custom rate
+    of six without the profile is not the standard tier.
+    """
+    accrual_date = str(pay_period.get("accrual_date") or pay_period.get("end_date") or "")
+    recurring = accrual_hours_for_date(leave_year, category, accrual_date) if accrual_date else 0.0
+    if category != "annual" or recurring != STANDARD_TIER_HOURS:
+        return recurring
+    if config is None:
+        config = _config_from_ledger(leave_year)
+    from_year = standard_schedule_from(config)
+    if from_year is None or int(leave_year.get("leave_year") or 0) < from_year:
+        return recurring
+    if not _is_final_period(leave_year, pay_period):
+        return recurring
+    return STANDARD_FINAL_PERIOD_HOURS
+
+
+def standard_final_placeholder(leave_year: dict[str, Any], config: dict | None) -> dict[str, Any] | None:
+    """Locate a demonstrably generated flat-six final-period annual row.
+
+    Returns the stored auto-accrual annual row that posts six hours inside the
+    final pay period of a standard-profile covered year — the placeholder the
+    read-side replaces with the single ten-hour credit (D1). Non-canonical
+    in-period posting dates still identify the generated row; the correction
+    always keeps its existing date and never reallocates payroll between
+    dates. Returns None when the profile is off, the year is not covered, or
+    no such placeholder exists.
+    """
+    if config is None:
+        config = _config_from_ledger(leave_year)
+    from_year = standard_schedule_from(config)
+    if from_year is None or int(leave_year.get("leave_year") or 0) < from_year:
+        return None
+    final = _final_pay_period(leave_year)
+    if final is None:
+        return None
+    try:
+        start = _parse_iso_date(str(final.get("start_date", "")))
+        end = _parse_iso_date(str(final.get("end_date", "")))
+    except ValueError:
+        return None
+    for transaction in leave_year.get("transactions", []):
+        if not transaction_is_effective(transaction):
+            continue
+        if (
+            transaction.get("source") != "auto_accrual"
+            or transaction.get("category") != "annual"
+            or transaction.get("direction") != "earned"
+            or float(transaction.get("hours", 0.0)) != STANDARD_TIER_HOURS
+        ):
+            continue
+        try:
+            tx_date = _parse_iso_date(str(transaction.get("date", "")))
+        except ValueError:
+            continue
+        if start <= tx_date <= end:
+            return transaction
+    return None
+
+
+def _final_period_increase_rows(leave_year: dict[str, Any], config: dict | None) -> list[dict[str, Any]]:
+    """Effective annual increase rows inside the final period, for review."""
+    from_year = standard_schedule_from(config)
+    if from_year is None or int(leave_year.get("leave_year") or 0) < from_year:
+        return []
+    final = _final_pay_period(leave_year)
+    if final is None:
+        return []
+    try:
+        start = _parse_iso_date(str(final.get("start_date", "")))
+        end = _parse_iso_date(str(final.get("end_date", "")))
+    except ValueError:
+        return []
+    rows: list[dict[str, Any]] = []
+    for transaction in leave_year.get("transactions", []):
+        if not transaction_is_effective(transaction) or transaction.get("category") != "annual":
+            continue
+        if transaction.get("direction") == "starting_balance":
+            continue
+        try:
+            effect = direction_effect(transaction.get("direction", ""))
+        except ValueError:
+            continue
+        if effect is not BalanceEffect.INCREASE:
+            continue
+        try:
+            tx_date = _parse_iso_date(str(transaction.get("date", "")))
+        except ValueError:
+            continue
+        if start <= tx_date <= end:
+            rows.append(transaction)
+    return rows
+
+
+def review_standard_final_period(leave_year: dict[str, Any], config: dict | None) -> dict[str, Any]:
+    """Review the final-period annual rows of a covered open year (D1).
+
+    Returns a status report used by the activation review. The report never
+    changes the ledger; ambiguous rows must be reviewed by a person before
+    activation, so callers treat ``"ambiguous"`` as a refusal with the
+    offer to activate next year.
+    """
+    rows = _final_period_increase_rows(leave_year, config)
+    placeholders = [
+        row
+        for row in rows
+        if row.get("source") == "auto_accrual"
+        and row.get("direction") == "earned"
+        and float(row.get("hours", 0.0)) == STANDARD_TIER_HOURS
+    ]
+    ten_rows = [
+        row
+        for row in rows
+        if float(row.get("hours", 0.0)) == STANDARD_FINAL_PERIOD_HOURS
+    ]
+    if placeholders and len(rows) > 1:
+        return {"status": "ambiguous", "rows": rows, "message": "Final period has the flat-six accrual plus other annual credits."}
+    if placeholders:
+        return {
+            "status": "correctable",
+            "rows": rows,
+            "placeholder": placeholders[0],
+            "message": "The generated flat-six final accrual will read as 10 h; the stored file is unchanged.",
+        }
+    if not rows:
+        return {"status": "sparse", "rows": [], "message": "No annual credit rows in the final period; new rows post 10 h."}
+    if len(rows) == len(ten_rows):
+        return {"status": "already_ten", "rows": rows, "message": "The final period already records ten hours."}
+    return {
+        "status": "ambiguous",
+        "rows": rows,
+        "message": "The final-period ledger needs review before activation; activate next year instead.",
+    }
+
+
+def apply_standard_final_read_correction(
+    leave_year: dict[str, Any], config: dict | None
+) -> list[dict[str, Any]]:
+    """Replace the flat-six final placeholder with 10 h in this copy only.
+
+    The resolved snapshot owns the supplied copy; the stored yearly file is
+    never changed. Grandfathered or extra annual rows in the final period are
+    preserved as stored and reported as ambiguity warnings, never silently
+    reallocated. Returns the warnings to surface.
+    """
+    placeholder = standard_final_placeholder(leave_year, config)
+    if placeholder is None:
+        return []
+    placeholder["hours"] = STANDARD_FINAL_PERIOD_HOURS
+    rows = _final_period_increase_rows(leave_year, config)
+    extra = [row for row in rows if row is not placeholder]
+    if not extra:
+        return []
+    return [
+        {
+            "code": "STANDARD_FINAL_ADDITIONAL_ROWS",
+            "category": "annual",
+            "message": (
+                "The standard final-period credit was applied on top of other annual rows in the "
+                "final period; review them before relying on the year-end total."
+            ),
+        }
+    ]
+
+
 def upsert_accrual_rate_change(
     leave_year: dict[str, Any],
     *,
@@ -354,8 +618,16 @@ def upsert_accrual_rate_change(
     effective_date: str,
     hours_per_pay_period: float,
     reason: str = "",
+    config: dict | None = None,
 ) -> dict[str, Any]:
-    """Insert or replace an accrual-rate change and update later auto accruals."""
+    """Insert or replace an accrual-rate change and update later auto accruals.
+
+    The config parameter carries the standard-schedule profile so re-rated
+    rows keep the correct credited amount per period (the final period of a
+    covered six-hour tier stays ten hours).
+    """
+    if config is None:
+        config = _config_from_ledger(leave_year)
     if category not in {"annual", "sick"}:
         raise ValueError("Automatic accrual changes are supported only for annual and sick leave.")
     if hours_per_pay_period < 0:
@@ -382,6 +654,7 @@ def upsert_accrual_rate_change(
         )
     changes.sort(key=lambda item: (str(item.get("effective_date", "")), str(item.get("category", ""))))
 
+    periods = leave_year.get("pay_periods", [])
     updated_transactions = 0
     for transaction in leave_year.get("transactions", []):
         if (
@@ -394,7 +667,18 @@ def upsert_accrual_rate_change(
         tx_date = _parse_iso_date(str(transaction.get("date", "")))
         if tx_date < _parse_iso_date(effective):
             continue
-        new_hours = accrual_hours_for_date(leave_year, category, tx_date.isoformat())
+        period = next(
+            (
+                period
+                for period in periods
+                if str(period.get("accrual_date") or period.get("end_date")) == tx_date.isoformat()
+            ),
+            None,
+        )
+        if period is None:
+            new_hours = accrual_hours_for_date(leave_year, category, tx_date.isoformat())
+        else:
+            new_hours = period_accrual_hours(leave_year, category, period, config=config)
         if float(transaction.get("hours", 0.0)) != new_hours:
             transaction["hours"] = new_hours
             updated_transactions += 1
@@ -409,8 +693,17 @@ def upsert_accrual_rate_change(
     }
 
 
-def ensure_automatic_accruals(leave_year: dict[str, Any], through_date: str) -> int:
-    """Add missing automatic annual/sick accrual transactions through a date."""
+def ensure_automatic_accruals(
+    leave_year: dict[str, Any], through_date: str, *, config: dict | None = None
+) -> int:
+    """Add missing automatic annual/sick accrual transactions through a date.
+
+    New rows post the credited amount for their actual period: with the
+    standard-schedule profile active for the year, the final full period
+    credits ten annual hours (D1). Existing rows are never rewritten here.
+    """
+    if config is None:
+        config = _config_from_ledger(leave_year)
     cutoff = _parse_iso_date(through_date)
     existing_ids = [transaction.get("id", "") for transaction in leave_year.get("transactions", [])]
     added = 0
@@ -422,7 +715,7 @@ def ensure_automatic_accruals(leave_year: dict[str, Any], through_date: str) -> 
             continue
 
         for category in ("annual", "sick"):
-            hours = accrual_hours_for_date(leave_year, category, accrual_date)
+            hours = period_accrual_hours(leave_year, category, pay_period, config=config)
             if hours <= 0 or _has_auto_accrual(leave_year, category, accrual_date):
                 continue
             transaction = create_transaction(
