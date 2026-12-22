@@ -84,10 +84,31 @@ def _find_year(files: Mapping[str, Any], target: _date) -> int:
     raise ReadApiError("LEAVE_YEAR_NOT_FOUND", "as_of", f"No leave year covers {target.isoformat()}.")
 
 
-def _snapshot(files: Mapping[str, Any], year: int) -> dict[str, Any]:
+def _snapshot(files: Mapping[str, Any], year: int, *, today: str | None = None) -> dict[str, Any]:
+    """The linked-lineage snapshot for one leave year.
+
+    The resolver receives the caller's injected local day, never the Python
+    wall clock. A missing *selected* year keeps its typed
+    ``LEAVE_YEAR_NOT_FOUND``; only a missing linked *ancestor* becomes
+    ``MISSING_SOURCE_YEAR`` (carrying the resolver's missing year number),
+    and a malformed (non-object) ledger stays ``INVALID_SNAPSHOT``.
+    """
     config = _config(files)
+    # Selected-year lookup first, so the resolver can never turn a
+    # nonexistent selected year into a missing-source report.
+    _load_year(files, year)
+    resolver_today = _parse_iso_date(today) if today else None
+
+    def read_year(requested: int) -> dict[str, Any]:
+        try:
+            return _load_year(files, requested)
+        except ReadApiError as exc:
+            if exc.code == "LEAVE_YEAR_NOT_FOUND":
+                raise AccountingError("MISSING_SOURCE_YEAR", f"Leave year {requested} is missing.") from exc
+            raise
+
     try:
-        return resolve_snapshot_from(lambda requested: _load_year(files, requested), year, config)
+        return resolve_snapshot_from(read_year, year, config, today=resolver_today)
     except AccountingError as exc:
         raise ReadApiError(exc.code, "leave_year", str(exc)) from exc
 
@@ -107,10 +128,12 @@ def _parental_payload(ledger: dict[str, Any], as_of: str | None = None, *, local
         ledger, "entitlement_history", []
     ):
         return None
+    today = _parse_iso_date(local_date)
     return parental_report(
         ledger,
         getattr(ledger, "config", ledger.get("snapshot_rules")),
-        as_of=_parse_iso_date(as_of) if as_of else _parse_iso_date(local_date),
+        as_of=_parse_iso_date(as_of) if as_of else today,
+        today=today,
     )
 
 
@@ -290,7 +313,7 @@ def dated_balance(
         if year is None:
             target = local_date if as_of_raw is None or _is_leave_year_end_keyword(as_of_raw) else as_of_raw
             year = _find_year(files, _parse_date(target, "as_of", local_date))
-        leave_year = _snapshot(files, year)
+        leave_year = _snapshot(files, year, today=local_date)
     else:
         leave_year = snapshot
         year = request.get("year") if isinstance(request.get("year"), int) else leave_year.get("leave_year")
@@ -346,7 +369,7 @@ def pay_period(
         year = request.get("year")
         if year is None:
             year = _find_year(files, _date.fromisoformat(date_value))
-        leave_year = _snapshot(files, year)
+        leave_year = _snapshot(files, year, today=local_date)
     else:
         leave_year = snapshot
         year = request.get("year") if isinstance(request.get("year"), int) else leave_year.get("leave_year")
@@ -400,7 +423,7 @@ def day_activity(
         year = request.get("year")
         if year is None:
             year = _find_year(files, _date.fromisoformat(date_value))
-        leave_year = _snapshot(files, year)
+        leave_year = _snapshot(files, year, today=local_date)
     else:
         leave_year = snapshot
         year = request.get("year") if isinstance(request.get("year"), int) else leave_year.get("leave_year")
@@ -437,7 +460,7 @@ def month_view(
     month_start, month_end, calendar_start, calendar_end = _month_bounds(display_year, month)
 
     if snapshot is None:
-        leave_year = _snapshot(files, year)
+        leave_year = _snapshot(files, year, today=local_date)
     else:
         leave_year = snapshot
 
@@ -834,32 +857,41 @@ def reports(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date:
     }
 
 
-def parental(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
-    """The PPL windows and the FMLA summary (T-PARENT-01/02)."""
-    from .parental import parental_report
+def _parental_detail(year: int, report: dict[str, Any], leave_year: dict[str, Any]) -> dict[str, Any]:
+    """Map the shared parental report onto the detail DTO (T-PARENT-01/02).
 
-    year = request.get("year")
-    if not isinstance(year, int):
-        year = _find_year(files, _parse_date(local_date, "local_date", local_date))
-    ledger = _load_year(files, year)
-    config = _config(files)
-    as_of = request.get("as_of")
-    as_of_date = _parse_date(as_of, "as_of", local_date) if as_of else None
-    report = parental_report(ledger, config, as_of=as_of_date, today=_parse_date(local_date, "local_date", local_date))
+    The dated-balance route exposes the same report object, so this mapping
+    can only rename/carry values, never recompute them.
+    """
     windows = []
     for window in report.get("ppl_windows", []):
         windows.append(
             {
                 "source_leave_year": window.get("source_leave_year"),
-                "source_transaction_id": window.get("_source_transaction_id") or window.get("source_transaction_id"),
+                "source_transaction_id": window.get("transaction_id") or window.get("source_transaction_id"),
+                "earned_date": window.get("earned_date"),
+                "earned_hours": window.get("earned_hours"),
                 "scheduled_used_hours": window.get("scheduled_used_hours"),
                 "remaining_hours": window.get("remaining_hours"),
+                "available_hours": window.get("available_hours"),
+                "recorded_used_hours": window.get("recorded_used_hours"),
                 "last_eligible_usage_date": window.get("last_eligible_usage_date"),
                 "expiration_effective_date": window.get("expiration_effective_date"),
-                "earned_date": window.get("earned_date"),
+                "expired_unused_hours": window.get("expired_unused_hours"),
             }
         )
     fmla = report.get("fmla", {})
+    active_period = fmla.get("period")
+    physical_absence_hours = None
+    if active_period is not None:
+        # PPL contributions tagged physical_absence inside the same active
+        # FMLA window as derived_hours; explicit FMLA is tracking only and
+        # never counted here.
+        physical_absence_hours = sum(
+            float(row["hours"])
+            for row in fmla.get("contributions", [])
+            if row.get("physical_absence") and row.get("period_start") == active_period.get("start_date")
+        )
     return {
         "year": year,
         "as_of": report.get("as_of"),
@@ -868,12 +900,76 @@ def parental(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date
         "windows": windows,
         "fmla": {
             "remaining_hours": fmla.get("remaining_hours"),
-            "physical_absence_hours": fmla.get("physical_absence_hours"),
-            "derived_hours": fmla.get("derived_hours"),
-            "coverage": fmla.get("coverage"),
+            "used_hours": fmla.get("used_hours"),
+            "balance": fmla.get("balance"),
+            "confirmed_balance": fmla.get("confirmed_balance"),
+            "physical_absence_hours": physical_absence_hours,
+            "derived_hours": fmla.get("ppl_derived_hours"),
+            # The coverage slot reports the verified history status; it is
+            # never assumed "complete".
+            "coverage": fmla.get("history_status"),
+            "history_status": fmla.get("history_status"),
+            "history_complete_from": fmla.get("history_complete_from"),
+            "schedule_status": fmla.get("schedule_status"),
+            "confirmed_period": fmla.get("confirmed_period"),
+            "contributions": fmla.get("contributions"),
+            "scheduled_contributions": fmla.get("scheduled_contributions"),
         },
-        "warnings": report.get("warnings", []),
+        "warnings": [*getattr(leave_year, "warnings", []), *report.get("warnings", [])],
     }
+
+
+def _empty_parental_detail(year: int, as_of: str | None, leave_year: dict[str, Any]) -> dict[str, Any]:
+    """The detail shape for a store with no parental events at all: every
+    capacity is unknown (null), never a fabricated zero or a full grant."""
+    return {
+        "year": year,
+        "as_of": as_of,
+        "ppl_available_hours": None,
+        "ppl_usable_hours": None,
+        "windows": [],
+        "fmla": {
+            "remaining_hours": None,
+            "used_hours": None,
+            "balance": None,
+            "confirmed_balance": None,
+            "physical_absence_hours": None,
+            "derived_hours": None,
+            "coverage": None,
+            "history_status": None,
+            "history_complete_from": None,
+            "schedule_status": None,
+            "confirmed_period": None,
+            "contributions": [],
+            "scheduled_contributions": [],
+        },
+        "warnings": [*getattr(leave_year, "warnings", [])],
+    }
+
+
+def parental(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
+    """The PPL windows and the FMLA summary (T-PARENT-01/02).
+
+    This detail resolves the same linked-lineage snapshot and runs the same
+    ``parental_report`` invocation as ``dated_balance``, so the two screens
+    can never disagree. The injected local day drives confirmed-versus-
+    provisional status; the selected ``as_of`` only chooses the cutoff.
+    A missing linked source year raises the typed ``MISSING_SOURCE_YEAR``.
+    """
+    year = request.get("year")
+    if year is not None and (not isinstance(year, int) or isinstance(year, bool)):
+        raise ReadApiError("INVALID_REQUEST", "year", "year must be an integer.")
+    if year is None:
+        year = _find_year(files, _parse_date(local_date, "local_date", local_date))
+    leave_year = _snapshot(files, year, today=local_date)
+    as_of_raw = request.get("as_of")
+    if as_of_raw is not None:
+        _parse_date(as_of_raw, "as_of", local_date)  # Typed INVALID_DATE for bad input.
+    as_of = _resolve_date(as_of_raw, leave_year, default_today=True, local_date=local_date)
+    report = _parental_payload(leave_year, as_of, local_date=local_date)
+    if report is None:
+        return _empty_parental_detail(year, as_of, leave_year)
+    return _parental_detail(year, report, leave_year)
 
 
 def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
