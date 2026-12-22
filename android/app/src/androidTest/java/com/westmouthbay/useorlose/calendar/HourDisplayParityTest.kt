@@ -127,9 +127,11 @@ class HourDisplayParityTest {
         }
 
         // January 29: the negative tie, and the typographic-minus tile form.
+        // The entry's raw hours stay positive (the sign lives in the
+        // direction), so the negative tie is exercised by negating it.
         val day29 = monthDay(month, "2026-01-29")
         assertEquals(listOf("TOA -1.13"), day29.displayLines)
-        assertEquals("-1.13", BalancePresentation.formatHours(day29.entries[0].hours))
+        assertEquals("-1.13", BalancePresentation.formatHours(-day29.entries[0].hours))
         assertEquals("TOA \u22121.13", BalancePresentation.formatDayTileLine(day29.displayLines[0]))
 
         // The sum case: rows display 1.13 + 1.13 + 0.00 = 2.26, but the
