@@ -211,37 +211,62 @@ def test_cumulative_annual_and_annual_plus_sick():
     assert combined.summary["total_hours"] == 19.0
 
 
-def test_pay_period_report_one_row_per_period_with_earned_used_balance():
+def test_pay_period_report_one_row_per_period_with_earned_used_balance_legacy_and_standard():
+    """156 earned / 239 closing describes the legacy flat C fixture only.
+
+    A standard-profile scratch copy of the same stored bytes reads the
+    corrected final period: 160 earned / 243 closing (100 + 160 - 17). PP1
+    stays 6/92, sick still closes at 124, and the stored input rows are
+    untouched by the read.
+    """
     files = load_fixture("calendar-2026")
-    result = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
+    standard_files = copy.deepcopy(files)
+    standard_files["config.json"]["rules"]["annual"]["standard_schedule_from_leave_year"] = 2026
 
-    assert result.title == "Pay Period Report — 2026"
-    # Issue #105: only the leave types with a non-zero balance at some point
-    # in the year are shown, plus Annual and Sick always. The fixture's other
-    # seven earnable types are zero the entire year.
-    assert result.categories == ("annual", "sick")
-    assert len(result.periods) == 26
-    first = result.periods[0]
-    assert first["number"] == 1
-    assert first["start_date"] == "2026-01-11"
-    assert first["end_date"] == "2026-01-24"
-    # T-REP-MONTH-01 figures: annual 6 earned, 14 used, 92 close; sick 24 close.
-    assert first["earned"]["annual"] == 6.0
-    assert first["used"]["annual"] == 14.0
-    assert first["balance"]["annual"] == 92.0
-    assert first["earned"]["sick"] == 4.0
-    assert first["balance"]["sick"] == 24.0
+    for store_files, expected_earned, expected_close in (
+        (files, 156.0, 239.0),
+        (standard_files, 160.0, 243.0),
+    ):
+        result = build_report(
+            store_files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE
+        )
 
-    # The totals row: Earned/Used sum over the year, Bal is the ending balance.
-    assert result.totals["earned"]["annual"] == 156.0
-    assert result.totals["used"]["annual"] == 17.0
-    assert result.totals["balance"]["annual"] == 239.0  # 100 + 156 - 17
-    assert result.totals["balance"]["sick"] == 124.0  # 20 + 104 - 0
+        assert result.title == "Pay Period Report — 2026"
+        # Issue #105: only the leave types with a non-zero balance at some point
+        # in the year are shown, plus Annual and Sick always. The fixture's other
+        # seven earnable types are zero the entire year.
+        assert result.categories == ("annual", "sick")
+        assert len(result.periods) == 26
+        first = result.periods[0]
+        assert first["number"] == 1
+        assert first["start_date"] == "2026-01-11"
+        assert first["end_date"] == "2026-01-24"
+        # T-REP-MONTH-01 figures: annual 6 earned, 14 used, 92 close; sick 24 close.
+        assert first["earned"]["annual"] == 6.0
+        assert first["used"]["annual"] == 14.0
+        assert first["balance"]["annual"] == 92.0
+        assert first["earned"]["sick"] == 4.0
+        assert first["balance"]["sick"] == 24.0
 
-    # Issue #128: the carry-over row's opening balances come from the store's
-    # carried balances (annual 100, sick 20 in the fixture).
-    assert result.carryover["annual"] == 100.0
-    assert result.carryover["sick"] == 20.0
+        # The totals row: Earned/Used sum over the year, Bal is the ending balance.
+        assert result.totals["earned"]["annual"] == expected_earned
+        assert result.totals["used"]["annual"] == 17.0
+        assert result.totals["balance"]["annual"] == expected_close
+        assert result.totals["balance"]["sick"] == 124.0  # 20 + 104 - 0
+
+        # Issue #128: the carry-over row's opening balances come from the store's
+        # carried balances (annual 100, sick 20 in the fixture).
+        assert result.carryover["annual"] == 100.0
+        assert result.carryover["sick"] == 20.0
+
+    # The stored final-period row in the standard scratch copy is still the
+    # flat six: the read-side correction never mutates the input rows.
+    stored_final = next(
+        row
+        for row in standard_files["leave_years/2026.json"]["transactions"]
+        if row.get("category") == "annual" and row.get("date") == "2027-01-09"
+    )
+    assert stored_final["hours"] == 6.0
 
 
 def test_pay_period_report_carryover_reads_the_store_opening_balances():
