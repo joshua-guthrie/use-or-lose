@@ -106,7 +106,9 @@ class HourDisplayParityTest {
 
         // January 28: the E09 tie cases. The core sends the shared
         // Python-formatted lines; Kotlin must format the same raw hours to
-        // the same digits.
+        // the same digits. (The label itself is not part of the parity
+        // claim - Android labels come from string resources - so only the
+        // signed numeric suffix is compared.)
         val day28 = monthDay(month, "2026-01-28")
         assertEquals(
             listOf("TOA +1.13", "TOA +1.13", "TOA +0.00"),
@@ -116,10 +118,12 @@ class HourDisplayParityTest {
         for (index in day28.entries.indices) {
             val entry = day28.entries[index]
             val pythonLine = day28.displayLines[index]
-            val expected = "${BalancePresentation.shortLabel(
-                InstrumentationRegistry.getInstrumentation().targetContext, "time_off_award",
-            )} ${if (entry.direction == "used") "-" else "+"}${BalancePresentation.formatHours(entry.hours)}"
-            assertEquals("Kotlin and Python disagree on ${entry.hours}", expected, pythonLine)
+            val expected =
+                "${if (entry.direction == "used") "-" else "+"}${BalancePresentation.formatHours(entry.hours)}"
+            assertTrue(
+                "Kotlin and Python disagree on ${entry.hours}: line '$pythonLine'",
+                pythonLine.endsWith(expected),
+            )
         }
 
         // January 29: the negative tie, and the typographic-minus tile form.
