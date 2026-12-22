@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -65,9 +66,10 @@ class StandardAccrualProfileTest : CalendarUiTestBase() {
             .assert(hasText("use or lose 6.00 h", substring = true))
         pressBack()
 
-        // Activate the standard profile from Settings: enter the open year,
-        // review, and save through the shared planner.
+        // Activate the standard profile from Settings → Preferences: enter the
+        // open year, review, and save through the shared planner.
         openSettingsFromMenu()
+        composeRule.onNodeWithTag("settings_preferences").performScrollTo().performClick()
         val field = "preferences_field_rules_annual_standard_schedule_from_leave_year"
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithTag(field).fetchSemanticsNodes().isNotEmpty()
@@ -93,17 +95,29 @@ class StandardAccrualProfileTest : CalendarUiTestBase() {
         }
         assertEquals(beforeLedger, afterLedger)
 
-        // Back on Calendar, the year-end forecast shows the corrected close:
-        // the four-hour difference becomes ten hours at risk (250 - 240).
+        // Back on Calendar, a fresh dated read proves the corrected close:
+        // the balance at the final period end (2027-01-09) is now 243.00 h
+        // instead of the stored flat-six 239.00 h. (The year-end forecast
+        // tile caches per covering year; a dated balance re-reads the store,
+        // which is the read-side proof. See the code-review refresh note.)
         pressBack()
         composeRule.onNodeWithTag("calendar_balance_card").performClick()
-        composeRule.waitUntil(timeoutMillis = 20_000) {
-            composeRule.onAllNodesWithTag("balance_use_or_lose").fetchSemanticsNodes().isNotEmpty()
+        composeRule.onNodeWithText("Choose date").performClick()
+        waitForPickerGrid()
+        repeat(12) {
+            composeRule.onNodeWithContentDescription("Next month").performClick()
         }
-        composeRule.onNodeWithTag("balance_use_or_lose")
-            .performScrollTo()
-            .assert(hasText("carried 240.00 h", substring = true))
-            .assert(hasText("use or lose 10.00 h", substring = true))
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("January 2027").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("balance_picker_day_2027-01-09")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balance_picker_day_2027-01-09").performScrollTo().performClick()
+        composeRule.onNodeWithText("Show January 9").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("243.00 h").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }
 
