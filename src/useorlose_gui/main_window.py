@@ -196,6 +196,10 @@ def _fmt(value: Any, *, signed: bool = False) -> str:
         return ""
     # D4 (#183): hour text rounds to hundredths with ties away from zero.
     text = format_hours_compact(abs(number))
+    if text == "0":
+        # A magnitude that rounds to zero displays as positive zero; the
+        # raw signed quantity stays in the data (D4: never "-0").
+        return "+0" if signed else "0"
     if signed:
         return ("+" if number > 0 else "-") + text
     return text

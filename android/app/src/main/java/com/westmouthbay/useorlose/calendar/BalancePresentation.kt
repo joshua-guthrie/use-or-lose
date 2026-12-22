@@ -224,6 +224,11 @@ object BalancePresentation {
 
     /** Two decimal places on every surface (owner directive, issue #26). */
     fun formatHours(hours: Double): String {
+        // Non-finite doubles have no decimal quantity to round; keep the
+        // historical %f shape for them (JSON payloads never carry them).
+        if (hours.isNaN() || hours.isInfinite()) {
+            return String.format(java.util.Locale.US, "%.2f", hours)
+        }
         // D4 (#183): round to the nearest hundredth with ties away from
         // zero. BigDecimal.valueOf goes through the shortest decimal
         // string of the Double, so 1.005 (which the binary Double stores

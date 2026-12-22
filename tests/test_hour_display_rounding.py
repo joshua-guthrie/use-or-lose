@@ -345,6 +345,31 @@ def test_shared_month_layout_formats_hours_half_up():
     # Sub-hundredth magnitudes still display at hundredths (the renderer's
     # blank-cell threshold is a separate, stricter cutoff).
     assert _fmt(0.004) == "0.00"
+    # D4: a magnitude that rounds to zero never displays with a minus sign.
+    assert _fmt(-0.004) == "0.00"
+    assert _fmt(-0.004, signed=True) == "+0.00"
+
+
+def test_month_report_graphic_never_displays_a_negative_zero():
+    from useorlose_month_report_graphic.report import _fmt
+
+    assert _fmt(1.125) == "1.13"
+    assert _fmt(-1.125) == "-1.13"
+    assert _fmt(-0.004) == "0.00"
+    assert _fmt(-0.004, signed=True) == "+0.00"
+    assert _fmt(0.004) == "0.00"
+
+
+def test_gui_compact_fmt_never_displays_a_negative_zero():
+    from useorlose_gui.main_window import _fmt
+
+    # Unsigned _fmt shows the magnitude (callers add their own sign, e.g.
+    # the payout line prepends "-"); the signed form carries the raw sign.
+    assert _fmt(1.125) == "1.13"
+    assert _fmt(-1.125) == "1.13"
+    assert _fmt(-1.125, signed=True) == "-1.13"
+    assert _fmt(-0.004) == "0"
+    assert _fmt(-0.004, signed=True) == "+0"
 
 
 def test_shared_renderer_display_helpers_follow_the_rule():
@@ -358,3 +383,5 @@ def test_shared_renderer_display_helpers_follow_the_rule():
     assert pay_period_display(2.0) == "2"
     assert calendar_fmt(1.125) == "1.13"
     assert calendar_fmt(2.675) == "2.68"
+    # D4: no negative displayed zero from the PDF cell formatter either.
+    assert calendar_fmt(-0.004) == "0.00"

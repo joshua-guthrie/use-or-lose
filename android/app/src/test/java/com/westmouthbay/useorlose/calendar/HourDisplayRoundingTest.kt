@@ -49,4 +49,14 @@ class HourDisplayRoundingTest {
         assertEquals("A +0", BalancePresentation.formatDayTileLine("A -0.00"))
         assertEquals("Cr +0", BalancePresentation.formatDayTileLine("Cr +0.004"))
     }
+
+    @Test
+    fun nonFiniteDoublesKeepTheHistoricalShape() {
+        // JSON payloads never carry non-finite numbers; if one ever
+        // reaches the formatter it keeps the old %f shape instead of
+        // crashing the BigDecimal path.
+        assertEquals("NaN", BalancePresentation.formatHours(Double.NaN))
+        assertEquals("Infinity", BalancePresentation.formatHours(Double.POSITIVE_INFINITY))
+        assertEquals("-Infinity", BalancePresentation.formatHours(Double.NEGATIVE_INFINITY))
+    }
 }

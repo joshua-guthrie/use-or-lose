@@ -245,7 +245,7 @@ class TransactionDialog(QDialog):
 def _format_number(value: Any) -> str:
     if value is None:
         return "N/A"
-    if isinstance(value, (int, float)):
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
         # D4 (#183): hour text rounds to hundredths, ties away from zero,
         # with insignificant trailing zeros trimmed (never tenths).
         return format_hours_compact(value)
