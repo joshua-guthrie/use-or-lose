@@ -166,7 +166,9 @@ def build_e10_files():
         val builtins = python.getModule("builtins")
         val namespace = builtins.callAttr("dict")
         builtins.callAttr("exec", script, namespace)
-        val filesObject = namespace.callAttr(function)
+        // The builder is a value in the namespace dict: fetch it, then call
+        // it (callAttr would treat it as a dict method).
+        val filesObject = namespace.callAttr("get", function).call()
         val text = python.getModule("json").callAttr("dumps", filesObject).toString()
         val root = JSONObject(text)
         val result = mutableMapOf<String, String>()
