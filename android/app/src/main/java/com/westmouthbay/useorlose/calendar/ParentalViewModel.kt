@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.ParentalResult
+import com.westmouthbay.useorlose.core.TimeSource
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.StoreCoordinator
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +35,7 @@ data class ParentalUiState(
 class ParentalViewModel(
     private val bridge: com.westmouthbay.useorlose.core.CoreRead,
     private val store: StoreCoordinator,
+    private val timeSource: TimeSource,
     private val providedScope: CoroutineScope? = null,
 ) : ViewModel() {
 
@@ -43,6 +45,9 @@ class ParentalViewModel(
     val state: StateFlow<ParentalUiState> = _state.asStateFlow()
 
     private val trackedJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
+
+    /** Monotonic per-selection token: only the newest begin may publish. */
+    private var beginRequestId = 0
 
     private fun launchRead(block: suspend () -> Unit) {
         val job = scope.launch { block() }
@@ -62,24 +67,36 @@ class ParentalViewModel(
     }
 
     fun begin(year: Int, asOf: LocalDate) {
-        _state.update { it.copy(loading = true, error = null) }
+        val requestId = ++beginRequestId
+        // The injected device day is captured once per selection and drives
+        // confirmed-versus-planned status; asOf only chooses the cutoff.
+        val today = timeSource.today()
+        _state.update { it.copy(result = null, loading = true, error = null) }
         launchRead {
             val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
             if (snapshot == null) {
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
-                    )
+                if (requestId == beginRequestId) {
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
+                        )
+                    }
                 }
                 return@launchRead
             }
-            val result = runCatching { bridge.parental(snapshot, year, asOf, asOf) }
+            val result = runCatching { bridge.parental(snapshot, year, asOf, today) }
+            if (requestId != beginRequestId) {
+                // A newer selection superseded this load: never publish its
+                // now out-of-date result.
+                return@launchRead
+            }
             result.fold(
                 onSuccess = { parental ->
                     _state.update { it.copy(result = parental, loading = false, error = null) }
                 },
                 onFailure = { error ->
+                    // Typed failures clear any old result and show Unavailable.
                     _state.update { it.copy(result = null, loading = false, error = error.toCoreError()) }
                 },
             )
@@ -97,6 +114,7 @@ class ParentalViewModel(
                 ParentalViewModel(
                     bridge = dependencies.bridge,
                     store = dependencies.store,
+                    timeSource = dependencies.timeSource,
                 )
             }
         }

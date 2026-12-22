@@ -132,7 +132,7 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
             asOf: LocalDate,
             localDate: LocalDate,
         ): com.westmouthbay.useorlose.core.ParentalResult =
-            com.westmouthbay.useorlose.core.ParentalResult(year, null, null, emptyList(), null, null, null, emptyList())
+            com.westmouthbay.useorlose.core.ParentalResult(year, null, null, emptyList(), null, null, null, null, null, null, null, null, emptyList(), emptyList(), emptyList())
 
         override suspend fun yearEndBalance(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ACCT-003 (issue #178): parental lineage detail strings. -->
+<resources>
+    <!-- The linked prior leave year is missing, so capacity cannot be verified. -->
+    <string name="parental_unavailable_source">The required earlier leave year is missing from this device, so the PPL and FMLA numbers can\u2019t be confirmed.</string>
+    <!-- The selected year does not exist at all. -->
+    <string name="parental_unavailable_year">This leave year isn\u2019t on this device, so there are no PPL or FMLA numbers to show.</string>
+</resources>

@@ -29,7 +29,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
+import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.ParentalWarning
+
+/** The typed code for a missing linked source year (ACCT-003 / issue #178). */
+private const val MISSING_SOURCE_YEAR_CODE = "MISSING_SOURCE_YEAR"
 
 /**
  * The parental details (I12): the active PPL windows with their deadlines
@@ -80,8 +84,16 @@ fun ParentalScreen(
                 if (state.loading) {
                     CircularProgressIndicator(modifier = Modifier.padding(vertical = 12.dp).height(20.dp))
                 } else {
+                    val error = state.error
                     Text(
-                        text = state.error?.message ?: stringResource(R.string.parental_unavailable),
+                        text = when {
+                            error == null -> stringResource(R.string.parental_unavailable)
+                            error.code == CoreError.LEAVE_YEAR_NOT_FOUND ->
+                                stringResource(R.string.parental_unavailable_year)
+                            error.code == MISSING_SOURCE_YEAR_CODE ->
+                                stringResource(R.string.parental_unavailable_source)
+                            else -> error.message ?: stringResource(R.string.parental_unavailable)
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 12.dp),
