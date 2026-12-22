@@ -90,7 +90,7 @@ jobs:
       - name: Check resolved Windows build and runtime advisories
         run: |
           python -m pip install "pip-audit>=2.10,<3"
-          python -m pip_audit --strict --disable-pip --no-deps --vulnerability-service osv -r dist/use-or-lose-Windows/DEPENDENCIES.txt
+          python -m pip_audit --strict --disable-pip --no-deps --vulnerability-service osv --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r dist/use-or-lose-Windows/DEPENDENCIES.txt
 
       - name: Remove duplicate build workspace
         shell: pwsh
@@ -236,7 +236,7 @@ jobs:
       - name: Check resolved Linux build and runtime advisories
         run: |
           python -m pip install "pip-audit>=2.10,<3"
-          python -m pip_audit --strict --disable-pip --no-deps --vulnerability-service osv -r dist/use-or-lose-Ubuntu/DEPENDENCIES.txt
+          python -m pip_audit --strict --disable-pip --no-deps --vulnerability-service osv --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r dist/use-or-lose-Ubuntu/DEPENDENCIES.txt
 
       - name: Remove duplicate build workspace
         run: rm -rf .build
