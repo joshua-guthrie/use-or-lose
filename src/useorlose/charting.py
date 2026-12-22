@@ -11,7 +11,7 @@ import sys
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_FLOOR, Decimal
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -223,8 +223,17 @@ def decimal_hours(value: Any) -> Decimal:
 
 
 def format_hours(value: Decimal) -> str:
-    """Two decimal places on every surface (owner directive, issue #26)."""
-    return str(value.quantize(Decimal("0.01")))
+    """Two decimal places, ties away from zero (owner decision D4, #183).
+
+    Companion copy of ``useorlose.report_format.format_hours``; the chart
+    entry points keep their own copy so the standalone executables do not
+    import the shared report pipeline. Rounds to the nearest hundredth with
+    ties away from zero and never returns a negative zero.
+    """
+    rounded = value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if rounded == 0:
+        rounded = abs(rounded)
+    return str(rounded)
 
 
 def pay_period_end_date(period_data: Any) -> date:
@@ -381,7 +390,7 @@ def render_balance_chart(
     for y_value in y_labels:
         y = round(y_to_px(Decimal(y_value), dims))
         draw.line((dims.plot_left, y, dims.plot_right, y), fill=GRID_MAJOR, width=2)
-        label = f"{y_value:.2f}"
+        label = format_hours(Decimal(y_value))
         box = draw.textbbox((0, 0), label, font=tick_font)
         draw.text(
             (dims.plot_left - 22 - (box[2] - box[0]), y - (box[3] - box[1]) / 2 - 2),
@@ -495,7 +504,7 @@ def render_comparison_chart(
     for y_value in y_labels:
         y = round(y_to_px(Decimal(y_value), dims))
         draw.line((dims.plot_left, y, dims.plot_right, y), fill=GRID_MAJOR, width=2)
-        label = f"{y_value:.2f}"
+        label = format_hours(Decimal(y_value))
         box = draw.textbbox((0, 0), label, font=tick_font)
         draw.text(
             (dims.plot_left - 22 - (box[2] - box[0]), y - (box[3] - box[1]) / 2 - 2),

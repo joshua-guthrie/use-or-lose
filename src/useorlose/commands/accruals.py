@@ -16,6 +16,7 @@ from ..cli_helpers import (
     sanitize_text,
 )
 from ..editing import change_accrual_rate
+from ..report_format import format_hours
 from ..storage import write_json
 
 
@@ -101,7 +102,7 @@ def accrual_change(
 
     console.print(
         f"Changed {category} accrual for {year} as of {effective_date}: "
-        f"{result['previous_hours_per_pay_period']:.2f} -> {result['new_hours_per_pay_period']:.2f}"
+        f"{format_hours(result['previous_hours_per_pay_period'])} -> {format_hours(result['new_hours_per_pay_period'])}"
     )
     console.print(f"Updated {result['updated_auto_accrual_transactions']} automatic {category} accrual transactions.")
     if added_accruals:

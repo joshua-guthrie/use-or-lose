@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date as _date
 from decimal import Decimal
 
+from ..report_format import format_hours
 from ..report_labels import short_label
 from .pdf_writer import FONT_COURIER, FONT_HELVETICA, FONT_HELVETICA_BOLD, PdfCanvas, write_pdf
 from .profiles import (
@@ -239,7 +240,8 @@ def _fmt(value: object) -> str:
         return ""
     if abs(number) < 0.00001:
         return ""
-    return f"{abs(number):.2f}"
+    # D4 (#183): hour text rounds to hundredths with ties away from zero.
+    return format_hours(abs(number))
 
 
 def _format_generated(generated_at: str) -> str:

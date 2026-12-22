@@ -22,6 +22,7 @@ from useorlose.executable_search import is_executable, iter_executable_candidate
 from useorlose.exporting import export_file
 from useorlose.ledger import TRANSACTION_CATEGORIES
 from useorlose.project_info import HELP_EPILOG
+from useorlose.report_format import format_hours
 
 from . import __version__
 
@@ -332,7 +333,8 @@ def _fmt(value: Any, *, signed: bool = False) -> str:
         return ""
     if abs(number) < 0.00001:
         return ""
-    text = f"{abs(number):.2f}"
+    # D4 (#183): hour text rounds to hundredths with ties away from zero.
+    text = format_hours(abs(number))
     sign = ""
     if signed:
         sign = "+" if number > 0 else "-"

@@ -10,6 +10,7 @@ from ..cli_app import console, starting_balance_app
 from ..cli_helpers import get_leave_year_path, load_leave_year, sanitize_text
 from ..editing import correct_starting_balance
 from ..ledger import TRANSACTION_CATEGORIES
+from ..report_format import format_hours
 from ..storage import write_json
 
 
@@ -62,6 +63,6 @@ def starting_balance_set(
         console.print(f"[red]ERROR:[/red] Failed to write leave year: {exc}")
         raise typer.Exit(code=4)
 
-    console.print(f"Set {category} starting balance for {year}: {old_hours:.2f} -> {new_hours:.2f}")
+    console.print(f"Set {category} starting balance for {year}: {format_hours(old_hours)} -> {format_hours(new_hours)}")
     if carryover_updated:
-        console.print(f"Updated {category} carryover_from_previous_year to {new_hours:.2f}")
+        console.print(f"Updated {category} carryover_from_previous_year to {format_hours(new_hours)}")

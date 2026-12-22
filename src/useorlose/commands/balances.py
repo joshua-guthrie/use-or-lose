@@ -35,6 +35,7 @@ from ..read_api import (
 from ..read_api import (
     pay_period as read_pay_period,
 )
+from ..report_format import format_hours, format_hours_compact
 from ..storage import load_json
 
 
@@ -149,14 +150,16 @@ def balance(
 
     for category, amount in sorted(balances.items()):
         console.print(
-            f"  {category}: {amount:.2f}" if amount is not None else f"  {category}: N/A (history requires review)"
+            f"  {category}: {format_hours(amount)}"
+            if amount is not None
+            else f"  {category}: N/A (history requires review)"
         )
     if parental:
         for warning in parental["warnings"]:
             console.print(f"{warning['code']}: {warning['message']}")
         fmla = parental["fmla"]
-        remaining = "N/A" if fmla["remaining_hours"] is None else f"{fmla['remaining_hours']:.2f} h"
-        console.print(f"FMLA recorded usage: {fmla['used_hours']:.2f} h; remaining capacity: {remaining}")
+        remaining = "N/A" if fmla["remaining_hours"] is None else f"{format_hours(fmla['remaining_hours'])} h"
+        console.print(f"FMLA recorded usage: {format_hours(fmla['used_hours'])} h; remaining capacity: {remaining}")
         if fmla["period"]:
             period = fmla["period"]
             console.print(
@@ -171,9 +174,9 @@ def balance(
 
     if use_or_lose:
         console.print("")
-        console.print(f"Carryover limit: {use_or_lose_data['carryover_limit']:.2f}")
-        console.print(f"Projected annual carryover: {use_or_lose_data['annual_carryover']:.2f}")
-        console.print(f"Projected use-or-lose: {use_or_lose_data['use_or_lose']:.2f}")
+        console.print(f"Carryover limit: {format_hours(use_or_lose_data['carryover_limit'])}")
+        console.print(f"Projected annual carryover: {format_hours(use_or_lose_data['annual_carryover'])}")
+        console.print(f"Projected use-or-lose: {format_hours(use_or_lose_data['use_or_lose'])}")
 
 
 @app.command(name="use-or-lose")
@@ -260,7 +263,9 @@ def pay_period_summary(
                     earned = day_activity["earned"].get(category, 0.0)
                     used = day_activity["used"].get(category, 0.0)
                     net = day_activity["net"].get(category, 0.0)
-                    console.print(f"    {category}: earned={earned:.2f} used={used:.2f} net={net:.2f}")
+                    console.print(
+                        f"    {category}: earned={format_hours(earned)} used={format_hours(used)} net={format_hours(net)}"
+                    )
             else:
                 console.print(f"  {day}: no activity")
 
@@ -277,15 +282,17 @@ def pay_period_summary(
         worked = activity["worked"].get(category, 0.0)
         net = activity["net"].get(category, 0.0)
         if category == "overtime":
-            console.print(f"  {category}: worked={worked:.2f} net={net:.2f}")
+            console.print(f"  {category}: worked={format_hours(worked)} net={format_hours(net)}")
         else:
-            console.print(f"  {category}: earned={earned:.2f} used={used:.2f} net={net:.2f}")
+            console.print(
+                f"  {category}: earned={format_hours(earned)} used={format_hours(used)} net={format_hours(net)}"
+            )
 
     console.print("")
     console.print(f"Balances at end of pay period {pay_period.get('pay_period_number')}:")
     for category, amount in sorted(ending_balances.items()):
         if amount:
-            console.print(f"  {category}: {amount:.2f}")
+            console.print(f"  {category}: {format_hours(amount)}")
 
 
 @app.command(name="pay-periods")
@@ -356,13 +363,15 @@ def pay_periods_summary(
                 worked = activity["worked"].get(category, 0.0)
                 net = activity["net"].get(category, 0.0)
                 if category == "overtime":
-                    console.print(f"  {category}: worked={worked:.2f} net={net:.2f}")
+                    console.print(f"  {category}: worked={format_hours(worked)} net={format_hours(net)}")
                 else:
-                    console.print(f"  {category}: earned={earned:.2f} used={used:.2f} net={net:.2f}")
+                    console.print(
+                        f"  {category}: earned={format_hours(earned)} used={format_hours(used)} net={format_hours(net)}"
+                    )
         else:
             console.print("  no activity")
         nonzero_balances = {category: amount for category, amount in sorted(balances.items()) if amount}
-        balance_text = ", ".join(f"{category}={amount:.2f}" for category, amount in nonzero_balances.items())
+        balance_text = ", ".join(f"{category}={format_hours(amount)}" for category, amount in nonzero_balances.items())
         console.print(f"  ending balances: {balance_text or 'none'}")
 
     if json_output:
@@ -514,7 +523,7 @@ def daily_activity(
         earned = activity["earned"].get(category, 0.0)
         used = activity["used"].get(category, 0.0)
         net = activity["net"].get(category, 0.0)
-        console.print(f"  {category}: earned={earned:.2f} used={used:.2f} net={net:.2f}")
+        console.print(f"  {category}: earned={format_hours(earned)} used={format_hours(used)} net={format_hours(net)}")
 
 
 @app.command(name="compare-leave-balances")
@@ -576,5 +585,5 @@ def compare_leave_balances(
 
     console.print(f"{title} as of {resolved_as_of}:")
     for point in points:
-        display_value = f"{float(point['value']):.2f}".rstrip("0").rstrip(".")
+        display_value = format_hours_compact(point["value"])
         console.print(f"  {point['year']}\t{display_value}")

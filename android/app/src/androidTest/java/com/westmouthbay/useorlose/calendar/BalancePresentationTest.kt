@@ -130,17 +130,20 @@ class BalancePresentationTest {
     fun hourAndLineFormattingMatchesTheMockups() {
         assertEquals("90.00", BalancePresentation.formatHours(90.0))
         assertEquals("2.25", BalancePresentation.formatHours(2.25))
+        assertEquals("1.13", BalancePresentation.formatHours(1.125))
         assertEquals("A \u22128.00", BalancePresentation.formatDisplayLine("A -8.00"))
         assertEquals("S +4.50", BalancePresentation.formatDisplayLine("S +4.50"))
     }
 
     @Test
-    fun dayTileLinesRoundToOneDecimalWhileOtherSurfacesKeepTwo() {
-        // The day tile (issue #35): one decimal place so the longer
-        // abbreviations and their hours fit on one line.
+    fun dayTileLinesTrimInsignificantZerosButNeverRoundToTenths() {
+        // The day tile (issue #35): compact values so the longer
+        // abbreviations and their hours fit on one line. D4 (#183): the
+        // tile rounds to hundredths first, so it never rounds to tenths.
         assertEquals("Cr +1.5", BalancePresentation.formatDayTileLine("Cr +1.50"))
-        assertEquals("Hol \u22128.0", BalancePresentation.formatDayTileLine("Hol -8.00"))
-        assertEquals("A \u22128.0", BalancePresentation.formatDayTileLine("A -8.00"))
+        assertEquals("Hol \u22128", BalancePresentation.formatDayTileLine("Hol -8.00"))
+        assertEquals("A \u22128", BalancePresentation.formatDayTileLine("A -8.00"))
+        assertEquals("Cr +1.25", BalancePresentation.formatDayTileLine("Cr +1.25"))
         // The same value keeps two decimals on every other surface.
         assertEquals("8.00", BalancePresentation.formatHours(8.0))
         assertEquals("A \u22128.00", BalancePresentation.formatDisplayLine("A -8.00"))

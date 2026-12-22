@@ -10,6 +10,7 @@ from datetime import date as _date
 from decimal import Decimal
 
 from ...report_data import format_hours_signed
+from ...report_format import format_hours
 from ...report_labels import full_label, short_label
 from ...transaction_effects import signed_balance_effect
 from ..atlas import Atlas
@@ -45,7 +46,8 @@ def _fmt(value: object, *, signed: bool = False) -> str:
         return ""
     if abs(number) < 0.00001:
         return ""
-    text = f"{abs(number):.2f}"
+    # D4 (#183): hour text rounds to hundredths with ties away from zero.
+    text = format_hours(abs(number))
     sign = ""
     if signed:
         sign = "+" if number > 0 else "-"

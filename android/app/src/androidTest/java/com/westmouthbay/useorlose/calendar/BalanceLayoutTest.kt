@@ -434,9 +434,9 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         // the fake's tall balance card can push January 24 near the scroll
         // fold; scroll the cell into view when the grid scrolls.
         scrollJanuary24IntoView()
-        assertTileLineDisplayed("A +6.0")
-        assertTileLineDisplayed("A +4.0")
-        assertTileLineDisplayed("A +1.0")
+        assertTileLineDisplayed("A +6")
+        assertTileLineDisplayed("A +4")
+        assertTileLineDisplayed("A +1")
         assertTrue(composeRule.onAllNodesWithText("+1").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
         composeRule.onNodeWithText("Edit day").assertIsDisplayed()
@@ -455,9 +455,9 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
         // Three lines plus "+1" for the fourth entry; the fourth line
         // itself stays hidden on the tile and tapping still opens the day
         // route with every entry.
-        assertTileLineDisplayed("A +6.0")
-        assertTileLineDisplayed("A +4.0")
-        assertTileLineDisplayed("A +1.0")
+        assertTileLineDisplayed("A +6")
+        assertTileLineDisplayed("A +4")
+        assertTileLineDisplayed("A +1")
         assertTileLineDisplayed("+1")
         composeRule.onNodeWithTag("calendar_day_2026-01-24").performClick()
         composeRule.onNodeWithText("Edit day").assertIsDisplayed()
