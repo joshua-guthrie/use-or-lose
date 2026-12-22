@@ -488,7 +488,10 @@ class PreferencesViewModelTest {
         assertEquals(2026, saved.getJSONObject("rules").getJSONObject("annual").getInt("standard_schedule_from_leave_year"))
         assertEquals(2026, vm.state.value.fields.getValue(path).value)
 
-        // "Use default" removes the covered start through the same review.
+        // "Use default" removes the covered start through the same review
+        // (a fresh editor entry clears the published latch).
+        vm.begin()
+        vm.awaitIdle()
         vm.onUseDefault(path)
         vm.onPreview()
         vm.awaitIdle()
