@@ -8,6 +8,7 @@ landscape orientation for this screen.
 
 from __future__ import annotations
 
+from ...report_format import format_hours_compact
 from ...report_labels import full_label
 from ..atlas import Atlas
 from ..primitives import Framebuffer, HitRegion
@@ -44,9 +45,9 @@ def pay_period_height(period_count: int) -> int:
 
 
 def _display(value: float) -> str:
-    if abs(value - round(value)) < 1e-9:
-        return str(int(round(value)))
-    return f"{value:.2f}".rstrip("0").rstrip(".")
+    # D4 (#183): compact hour text - hundredths with ties away from zero,
+    # trailing zeros trimmed. Never rounds to tenths.
+    return format_hours_compact(value)
 
 
 def _subcolumn_width(group_count: int) -> float:

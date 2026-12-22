@@ -40,6 +40,7 @@ from useorlose.default_store import select_store
 from useorlose.executable_search import validate_backend
 from useorlose.exporting import export_file
 from useorlose.project_info import HELP_EPILOG
+from useorlose.report_format import format_hours_compact
 
 from .analytics import analyze_leave_year
 from .charts import (
@@ -244,8 +245,10 @@ class TransactionDialog(QDialog):
 def _format_number(value: Any) -> str:
     if value is None:
         return "N/A"
-    if isinstance(value, float):
-        return f"{value:.2f}".rstrip("0").rstrip(".")
+    if isinstance(value, (int, float)):
+        # D4 (#183): hour text rounds to hundredths, ties away from zero,
+        # with insignificant trailing zeros trimmed (never tenths).
+        return format_hours_compact(value)
     return str(value)
 
 

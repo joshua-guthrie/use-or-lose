@@ -33,7 +33,7 @@ class CalendarVisualCaptureTest : CalendarUiTestBase() {
     fun captureCalendarMainLight() {
         setAppContent()
         waitForBalanceCard()
-        composeRule.onNodeWithText("A \u22128.0").assertExists()
+        composeRule.onNodeWithText("A \u22128").assertExists()
         capture("calendar-main")
     }
 
@@ -219,7 +219,7 @@ class CalendarVisualCaptureTest : CalendarUiTestBase() {
         seedExtraTransaction("2026-01-24", "20260124-090", "annual", "used", 1.25)
         setAppContent()
         waitForBalanceCard()
-        composeRule.onNodeWithText("A \u22121.3").assertExists()
+        composeRule.onNodeWithText("A \u22121.25").assertExists()
         capture("calendar-three-entries")
     }
 
@@ -233,7 +233,7 @@ class CalendarVisualCaptureTest : CalendarUiTestBase() {
             }
         }
         waitForBalanceCard()
-        composeRule.onNodeWithText("A \u22121.3").assertExists()
+        composeRule.onNodeWithText("A \u22121.25").assertExists()
         capture("calendar-three-entries-dark")
     }
 
@@ -246,7 +246,7 @@ class CalendarVisualCaptureTest : CalendarUiTestBase() {
         seedExtraTransaction("2026-01-24", "20260124-090", "annual", "used", 1.25)
         setAppContent()
         waitForBalanceCard()
-        composeRule.onNodeWithText("A \u22121.3").assertExists()
+        composeRule.onNodeWithText("A \u22121.25").assertExists()
         runCatching {
             composeRule.onNodeWithTag("calendar_day_2026-01-24").performScrollTo()
         }

@@ -6,6 +6,7 @@ from datetime import date as _date
 from datetime import timedelta as _timedelta
 from math import ceil
 
+from ...report_format import format_hours_compact
 from ..atlas import Atlas
 from ..primitives import Framebuffer, HitRegion
 from ..profiles import (
@@ -39,9 +40,9 @@ def _float(row: dict, key: str) -> float:
 
 
 def _display(value: float) -> str:
-    if abs(value - round(value)) < 1e-9:
-        return str(int(round(value)))
-    return f"{value:.2f}".rstrip("0").rstrip(".")
+    # D4 (#183): compact hour text - hundredths with ties away from zero,
+    # trailing zeros trimmed. Never rounds to tenths.
+    return format_hours_compact(value)
 
 
 def _title(fb: Framebuffer, atlas: Atlas, title: str) -> None:

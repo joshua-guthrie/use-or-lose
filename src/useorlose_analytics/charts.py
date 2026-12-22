@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from useorlose.chart_style import BACKGROUND, BLUE, BORDER, GRID_MAJOR, RED, TEXT
 from useorlose.exporting import export_file, print_file_to_os
 from useorlose.render.analytics import render_cumulative_png, render_heatmap_png, render_horizontal_bars_png
+from useorlose.report_format import format_hours_compact
 
 SERIES_COLORS = [BLUE, "#82A9D1", RED, "#D99694", "#8064A2", "#4BACC6"]
 WIDTH = 1610
@@ -110,8 +111,10 @@ class ResponsivePixmapLabel(QLabel):
 def _display(value: Any) -> str:
     if value is None:
         return "N/A"
-    if isinstance(value, float):
-        return f"{value:.2f}".rstrip("0").rstrip(".")
+    if isinstance(value, (int, float)):
+        # D4 (#183): hour text rounds to hundredths, ties away from zero,
+        # with insignificant trailing zeros trimmed (never tenths).
+        return format_hours_compact(value)
     return str(value)
 
 

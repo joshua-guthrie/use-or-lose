@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from ...report_format import format_hours
 from ..atlas import Atlas
 from ..primitives import Framebuffer, HitRegion
 from ..profiles import BLUE, BORDER, GRID_MAJOR, GRID_MINOR, RED, TEXT
@@ -41,7 +42,7 @@ def _y_grid(fb: Framebuffer, atlas: Atlas, y_axis: tuple[int, int], y_step: Deci
         y = y_to_px(Decimal(value), Decimal(y_min), Decimal(y_max), PLOT_TOP, PLOT_BOTTOM)
         fb.hline(PLOT_LEFT, PLOT_RIGHT, y, GRID_MAJOR)
         fb.hline(PLOT_LEFT, PLOT_RIGHT, y, GRID_MAJOR)
-        label = f"{value:.2f}"
+        label = format_hours(Decimal(value))
         _w, h = atlas.measure(label, 22, "regular")
         atlas.draw_text(fb, PLOT_LEFT - 10, y - h // 2 - 2, label, 22, "regular", TEXT, anchor="rt")
 

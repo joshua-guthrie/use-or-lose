@@ -26,6 +26,7 @@ from .ledger import (
     ensure_automatic_accruals,
 )
 from .payperiods import normalize_pay_period, pay_period_pay_date
+from .report_format import format_hours_signed
 from .report_labels import DISPLAY_CATEGORY_LABELS as _DISPLAY_CATEGORY_LABELS
 from .transaction_effects import signed_balance_effect, transaction_is_effective, transaction_is_physical_absence
 
@@ -117,10 +118,10 @@ def _display_line(transaction: dict[str, Any]) -> str:
     category_value: Any = transaction.get("category")
     category = category_value if isinstance(category_value, str) else str(category_value)
     label = _DISPLAY_CATEGORY_LABELS.get(category, category)
-    signed_hours = signed_balance_effect(transaction)
-    hours = abs(signed_hours)
-    sign = "-" if signed_hours < 0 else "+"
-    return f"{label} {sign}{hours:.2f}"
+    # D4 (#183): one shared half-up formatter, so the day tile strings the
+    # core sends to Android match every desktop/CLI surface. The raw signed
+    # quantity lives in the JSON; this string is presentation only.
+    return f"{label} {format_hours_signed(signed_balance_effect(transaction))}"
 
 
 def _month_bounds(year: int, month: int) -> tuple[_date, _date, _date, _date]:
