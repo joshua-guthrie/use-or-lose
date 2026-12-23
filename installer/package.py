@@ -20,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = ROOT / "pyproject.toml"
+VERSION_FILE = ROOT / "VERSION"
 SAFE_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
 
 
@@ -39,11 +40,9 @@ def project_metadata() -> dict:
 
 def project_version() -> str:
     """Return the validated release version used in artifact names."""
-    version = project_metadata().get("version")
-    if not isinstance(version, str) or not version:
-        raise PackagingError("pyproject.toml does not declare project.version")
+    version = VERSION_FILE.read_text(encoding="utf-8").strip()
     if not SAFE_VERSION.fullmatch(version):
-        raise PackagingError(f"Project version is unsafe for artifact filenames: {version!r}")
+        raise PackagingError(f"VERSION is unsafe for artifact filenames: {version!r}")
     return version
 
 
