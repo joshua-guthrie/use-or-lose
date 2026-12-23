@@ -370,6 +370,9 @@ def test_approved_destination_extension_survives_source_reconciliation(tmp_path)
             "--data-dir",
             str(tmp_path),
         ],
+        # D15: 2031-06-01 is beyond the standard travel-comp limit, so the
+        # interactive confirmation answers "continue" before anything saves.
+        input="y\n",
     )
     assert extended.exit_code == 0, extended.output
     source["transactions"][0]["hours"] = 32

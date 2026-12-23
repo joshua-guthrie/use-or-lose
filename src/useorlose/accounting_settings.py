@@ -11,7 +11,14 @@ from math import isfinite
 from typing import Any
 
 from .config_models import DefaultsConfig
-from .expirations import EXPIRATION_DURATIONS, LOT_DIRECTIONS, expiration_rules, supported_expiration_policy
+from .expirations import (
+    EPSILON,
+    EXPIRATION_DURATIONS,
+    LOT_DIRECTIONS,
+    expiration_rules,
+    supported_expiration_policy,
+    synchronize_expirations,
+)
 from .parental import WriteIssue, weekly_hours
 from .rule_defaults import DEFAULT_RULES
 from .transaction_effects import transaction_is_effective
@@ -139,6 +146,17 @@ def _valid_history_start(value: Any, today: date) -> bool:
 def _value_issue(field: str, value: Any, today: date) -> WriteIssue | None:
     if field in (*_CAP_FIELDS, *_ACCRUAL_FIELDS) and not (_valid_number(value) and value >= 0):
         return WriteIssue("SETTINGS_INVALID_HOURS", field, "Enter finite hours of zero or more.")
+    if field == "rules.travel_comp.expires" and value is False:
+        # D3/D15: travel comp has no "never expires" option in the federal
+        # rules this app models, so the setting cannot be turned off. A
+        # legacy store that already carries it loads unchanged (with the
+        # read-side unusual/unverified warning) - only new writes refuse.
+        return WriteIssue(
+            "TRAVEL_EXPIRY_REQUIRED",
+            field,
+            "Travel comp must expire. The federal rules this app models do not offer a never-expires "
+            "option for travel comp, so this setting stays on. Clear the override to return to the standard.",
+        )
     if field == _STANDARD_SCHEDULE and not (
         isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 9998
     ):
@@ -239,6 +257,41 @@ def _has_approved_extensions(category: str, ledgers: Mapping[int, dict]) -> bool
         for ledger in ledgers.values()
         for row in ledger.get("transactions", [])
     )
+
+
+def _travel_expiry_reenable_review(updated: dict, today: date, ledgers: Mapping[int, dict]) -> WriteIssue | None:
+    """D15 compatibility: turning travel expiration back on for a formerly
+    disabled store must not silently create retroactive recognized losses.
+
+    Replays the updated travel rule on a private copy of each ledger and
+    refuses when any travel lot would already be past its computed deadline
+    with hours remaining on the day of the edit. The user reviews and
+    extends the affected lots first (the unusual-date confirmation guards
+    that review), then saves this change.
+    """
+    rule_only = {"rules": {"travel_comp": updated["rules"].get("travel_comp", {})}}
+    for ledger in ledgers.values():
+        if not isinstance(ledger, dict) or not ledger.get("transactions"):
+            continue
+        work = deepcopy(ledger)
+        try:
+            state = synchronize_expirations(work, rule_only, as_of=today)
+        except (ValueError, TypeError, KeyError):
+            continue
+        for lot in state["lots"]:
+            if lot.get("category") != "travel_comp" or not lot.get("expiration_date"):
+                continue
+            if (
+                str(lot["expiration_date"]) < today.isoformat()
+                and state["remaining"].get(str(lot["id"]), 0.0) > EPSILON
+            ):
+                return WriteIssue(
+                    "TRAVEL_EXPIRY_RETROACTIVE",
+                    "rules.travel_comp.expires",
+                    "Turning travel-comp expiration back on would expire already-earned hours in the past. "
+                    "Review and extend the affected travel lots first, then save this change.",
+                )
+    return None
 
 
 def _open_leave_year(ledgers: Mapping[int, dict], today: date) -> int | None:
@@ -392,6 +445,9 @@ def plan_accounting_settings(
                     "Existing approved extensions prevent disabling extensions for this category.",
                 )
             )
+        if category == "travel_comp" and expires is True and before.fields[expiry]["value"] is False:
+            if issue := _travel_expiry_reenable_review(updated, today, ledgers):
+                errors.append(issue)
     if errors:
         rank = {field: index for index, field in enumerate(_FIELDS)}
         return SettingsPlan(sorted(errors, key=lambda issue: rank.get(issue.field, len(rank))), None, [])

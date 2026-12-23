@@ -1028,7 +1028,7 @@ def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_d
                 ),
             }
         )
-    return {"year": year, "rows": rows}
+    return {"year": year, "rows": rows, "warnings": report.get("warnings", [])}
 
 
 _OPERATIONS: dict[str, Callable[..., dict[str, Any]]] = {
