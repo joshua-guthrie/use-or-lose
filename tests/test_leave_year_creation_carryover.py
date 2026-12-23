@@ -140,7 +140,14 @@ def test_category_balances_and_caps(tmp_path, category, amount, rule, expected):
     target, result = derive_carryover(source, 2027, config)
     assert result["opening_balances"][category] == expected
     assert calculate_balances(target, until_date="2027-01-10")[category] == expected
-    assert sum(row["hours"] for row in result["adjustments"] if row["category"] == category) == amount - expected
+    # D2: a credit excess is already lost at the first pay-period boundary of
+    # the source year (the replay conveys it), so the year-end boundary never
+    # reports the same reduction a second time.
+    if category == "credit" and amount > expected:
+        assert sum(row["hours"] for row in result["adjustments"] if row["category"] == category) == 0
+        assert calculate_balances(source, until_date="2026-01-25", credit_config=config)[category] == expected
+    else:
+        assert sum(row["hours"] for row in result["adjustments"] if row["category"] == category) == amount - expected
     assert source["starting_balances"][category] == amount
 
 
