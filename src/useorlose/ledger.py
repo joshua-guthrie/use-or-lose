@@ -230,10 +230,7 @@ def calculate_balances(
             # The scheduled scenario (D4/ACCT-005) also counts effective
             # ordinary activity after the cutoff through the inclusive close.
             is_scheduled = (
-                include_scheduled
-                and cutoff is not None
-                and projection_end is not None
-                and tx_date <= projection_end
+                include_scheduled and cutoff is not None and projection_end is not None and tx_date <= projection_end
             )
             if not (is_projectable_accrual or is_scheduled):
                 continue
@@ -300,9 +297,7 @@ def calculate_balances(
     ):
         horizon = (project_until or leave_year.get("leave_year_end")) if include_projected else None
         parental_as_of_raw = horizon or until_date or leave_year.get("leave_year_end")
-        parental_as_of = (
-            _parse_iso_date(parental_as_of_raw) if parental_as_of_raw else date.today()
-        )
+        parental_as_of = _parse_iso_date(parental_as_of_raw) if parental_as_of_raw else date.today()
         # The accrual-only alias freezes future ordinary PPL/FMLA use at the
         # cutoff while the window itself progresses to the horizon; the
         # scheduled scenario charges it (no freeze).

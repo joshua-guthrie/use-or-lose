@@ -341,7 +341,7 @@ def _scheduled_scenario(leave_year: dict[str, Any], as_of: str, *, local_date: s
         today=local_date,
     )
     config = getattr(leave_year, "config", leave_year.get("snapshot_rules"))
-    use_or_lose = dict(calculate_use_or_lose(leave_year, balances, config))
+    use_or_lose: dict[str, Any] = dict(calculate_use_or_lose(leave_year, balances, config))
     use_or_lose["loss_state"] = "recorded_loss" if as_of > horizon else "projected_risk"
     parental = _parental_payload(leave_year, horizon, local_date=local_date)
     return {
@@ -387,10 +387,13 @@ def dated_balance(
     project_to = _resolve_date(project_to_raw, leave_year, default_today=False, local_date=local_date)
     accrual_through = as_of
     assert accrual_through is not None
+    assert as_of is not None
     added_accruals = ensure_automatic_accruals(leave_year, accrual_through)
 
     include_projected = project_flag or use_or_lose_flag or project_to is not None
     scenario: str | None = None
+    projection_label: str | None = None
+    warning_horizon: str | None = None
     if use_or_lose_flag:
         # D4/ACCT-005: --use-or-lose is the scheduled year-end forecast and
         # its horizon is the real leave-year end, never an arbitrary target.
@@ -425,7 +428,7 @@ def dated_balance(
             project_until=project_to,
             today=local_date,
         )
-        projection_label = project_to or leave_year.get("leave_year_end") or "year end"
+        projection_label = str(project_to or leave_year.get("leave_year_end") or "year end")
         use_or_lose_data = None
         parental = _parental_payload(
             leave_year,
@@ -489,6 +492,7 @@ def scheduled_year_end(
     else:
         leave_year = snapshot
     as_of = _resolve_date(request.get("as_of"), leave_year, default_today=True, local_date=local_date)
+    assert as_of is not None
     return _scheduled_scenario(leave_year, as_of, local_date=local_date)
 
 

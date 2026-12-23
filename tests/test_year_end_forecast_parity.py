@@ -125,9 +125,7 @@ def _cli(*args: str) -> dict:
 def _bridge(files: dict, request: dict, local_date: str) -> dict:
     probe = run_path(str(PROBE_PATH))
     return json.loads(
-        probe["call"](
-            json.dumps({"schema_version": 1, "local_date": local_date, "files": files, "request": request})
-        )
+        probe["call"](json.dumps({"schema_version": 1, "local_date": local_date, "files": files, "request": request}))
     )
 
 
@@ -153,12 +151,10 @@ def test_e02_scheduled_year_end_read_api(tmp_path: Path) -> None:
 
 
 def test_e02_both_cli_forms_agree(tmp_path: Path) -> None:
-    files = _store(tmp_path, _e02_files())
+    _store(tmp_path, _e02_files())
     before = _tree(tmp_path)
 
-    balance_form = _cli(
-        "balance", "--year", "2026", "--as-of", E02_AS_OF, "--use-or-lose", "--data-dir", str(tmp_path)
-    )
+    balance_form = _cli("balance", "--year", "2026", "--as-of", E02_AS_OF, "--use-or-lose", "--data-dir", str(tmp_path))
     use_or_lose_form = _cli("use-or-lose", "--year", "2026", "--data-dir", str(tmp_path))
 
     assert balance_form["scenario"] == "scheduled_year_end"
@@ -219,9 +215,7 @@ def test_e02_bridge_and_month_payload_match_the_cli(tmp_path: Path) -> None:
 
 def test_e02_read_dispatch_serves_scheduled_year_end(tmp_path: Path) -> None:
     files = _e02_files()
-    envelope = read(
-        files, {"operation": "scheduled_year_end", "year": 2026, "as_of": E02_AS_OF}, local_date=E02_AS_OF
-    )
+    envelope = read(files, {"operation": "scheduled_year_end", "year": 2026, "as_of": E02_AS_OF}, local_date=E02_AS_OF)
     assert envelope["schema_version"] == 1 and envelope["ok"] is True
     _assert_e02(envelope["result"], 276.0, 240.0, 36.0)
 
@@ -233,7 +227,7 @@ def test_e02_cancelling_the_future_plan_updates_the_risk(tmp_path: Path) -> None
     _assert_e02(result, 284.0, 240.0, 44.0)
     assert files == before
 
-    store = _store(tmp_path, _e02_files(with_plan=False))
+    _store(tmp_path, _e02_files(with_plan=False))
     tree_before = _tree(tmp_path)
     payload = _cli("balance", "--year", "2026", "--as-of", E02_AS_OF, "--use-or-lose", "--data-dir", str(tmp_path))
     assert payload["balances"]["annual"] == 284.0
@@ -295,7 +289,7 @@ def test_e02_on_the_closing_day_and_the_following_day(tmp_path: Path) -> None:
     assert following["use_or_lose"]["loss_state"] == "recorded_loss"
     assert files == before
 
-    store = _store(tmp_path, _e02_files())
+    _store(tmp_path, _e02_files())
     tree_before = _tree(tmp_path)
     text = CliRunner().invoke(
         app,
@@ -319,7 +313,7 @@ def test_e02_accrual_only_projection_holds_the_plan(tmp_path: Path) -> None:
     assert named["use_or_lose"] is None
     assert files == before
 
-    store = _store(tmp_path, _e02_files())
+    _store(tmp_path, _e02_files())
     tree_before = _tree(tmp_path)
     payload = _cli("balance", "--year", "2026", "--as-of", E02_AS_OF, "--project", "--data-dir", str(tmp_path))
     assert payload["scenario"] == "accrual_only"
@@ -357,7 +351,7 @@ def test_use_or_lose_with_a_non_year_end_target_is_a_typed_error(tmp_path: Path)
     assert "balance --project" in message or "--project-to" in message
     assert files == before
 
-    store = _store(tmp_path, _e02_files())
+    _store(tmp_path, _e02_files())
     tree_before = _tree(tmp_path)
     result = CliRunner().invoke(
         app,
@@ -399,11 +393,9 @@ def test_use_or_lose_with_the_real_year_end_target_agrees(tmp_path: Path) -> Non
 def test_e02_carryover_preview_agrees_with_the_forecast(tmp_path: Path) -> None:
     files = _e02_files()
     before = deepcopy(files)
-    store = _store(tmp_path, files)
+    _store(tmp_path, files)
     tree_before = _tree(tmp_path)
-    preview = _cli(
-        "rollover", "--from-year", "2026", "--to-year", "2027", "--preview", "--data-dir", str(tmp_path)
-    )
+    preview = _cli("rollover", "--from-year", "2026", "--to-year", "2027", "--preview", "--data-dir", str(tmp_path))
     assert preview["opening_balances"]["annual"] == 240.0
     scheduled = scheduled_year_end(files, {"year": 2026, "as_of": E02_AS_OF}, local_date=E02_AS_OF)
     assert scheduled["balances"]["annual"] == 276.0
@@ -428,7 +420,7 @@ def _e11_files() -> dict:
 def test_e11_projected_balance_uses_the_year_end_horizon(tmp_path: Path) -> None:
     files = _e11_files()
     before = deepcopy(files)
-    store = _store(tmp_path, files)
+    _store(tmp_path, files)
     tree_before = _tree(tmp_path)
 
     payload = _cli("balance", "--year", "2027", "--as-of", "2027-01-10", "--project", "--data-dir", str(tmp_path))
@@ -608,9 +600,7 @@ def test_scheduled_scenario_applies_d2_and_d6_once(tmp_path: Path) -> None:
     }
     files = {"config.json": config, "leave_years/2026.json": ledger}
     before = deepcopy(files)
-    results = [
-        scheduled_year_end(files, {"year": 2026, "as_of": E02_AS_OF}, local_date=E02_AS_OF) for _ in range(3)
-    ]
+    results = [scheduled_year_end(files, {"year": 2026, "as_of": E02_AS_OF}, local_date=E02_AS_OF) for _ in range(3)]
     first = results[0]
     assert all(result == first for result in results[1:])
     # D2: 30 earned before the first boundary carries at most 24 through the
@@ -627,7 +617,7 @@ def test_scheduled_scenario_applies_d2_and_d6_once(tmp_path: Path) -> None:
 
 def test_all_year_end_reads_leave_the_store_byte_identical(tmp_path: Path) -> None:
     files = _e02_files()
-    store = _store(tmp_path, files)
+    _store(tmp_path, files)
     tree_before = _tree(tmp_path)
     for _ in range(2):
         _cli("balance", "--year", "2026", "--as-of", E02_AS_OF, "--use-or-lose", "--data-dir", str(tmp_path))
