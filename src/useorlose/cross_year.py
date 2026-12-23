@@ -18,7 +18,15 @@ from pathlib import Path
 from typing import Any
 
 from .categories import CATEGORY_POLICIES, category_policy
-from .expirations import EPSILON, synchronize_expirations
+from .expirations import (
+    EPSILON,
+    STANDARD_RESTORED_YEARS,
+    ExpirationAnchorUnknown,
+    _restored_deadline,
+    add_calendar_years,
+    leave_year_schedule_from_files,
+    synchronize_expirations,
+)
 from .ledger import accrual_hours_for_date, calculate_balances, ensure_automatic_accruals
 from .payperiods import generate_pay_periods, leave_year_period_count, validate_pay_periods
 from .rule_defaults import DEFAULT_RULES
@@ -1051,6 +1059,343 @@ def recover_reconciliation(base: Path) -> dict:
         atomic_write_bytes(path, raw)
     journal.unlink()
     return {"action": "recovered", "recovered_years": sorted(int(year) for year in state["originals"])}
+
+
+_RESTORED_EXTENSION_FIELDS = (
+    "expiration_extension_reason",
+    "expiration_extensions",
+    "extension_approved_in_leave_year",
+)
+_RESTORED_REPAIR_DISPOSITIONS = {"expired", "forfeited", "paid_out"}
+
+
+def _restored_chain(files: dict[int, dict], origin_year: int, origin_id: str) -> dict[int, list[dict]]:
+    """Follow one restored lot's explicitly linked descendant rows.
+
+    Modern carried rows carry the origin key; every carried row also links its
+    immediate predecessor through ``carried_from_transaction_id``, so legacy
+    rows without an origin key are still followed one hop at a time. Returns a
+    map of leave year -> descendant rows, nearest year first.
+    """
+    origin_key = f"{origin_year}:{origin_id}"
+    chain: dict[int, list[dict]] = {}
+    heads = {origin_id}
+    for descendant_year in sorted(year for year in files if year > origin_year):
+        rows = [
+            tx
+            for tx in files[descendant_year].get("transactions", [])
+            if tx.get("origin_key") == origin_key or str(tx.get("carried_from_transaction_id") or "") in heads
+        ]
+        if rows:
+            chain[descendant_year] = rows
+            heads = {str(row["id"]) for row in rows}
+    return chain
+
+
+def _repair_restored_lot_changes(
+    files: dict[int, dict], config: dict, year: int, transaction_id: str, *, attest_app_computed: bool
+) -> tuple[dict[int, dict], dict]:
+    """Plan a single-lot restored-deadline repair (D6) without writing.
+
+    The operator attests that the stored deadline of one app-computed lot (and
+    its explicitly linked carried copies) came from the old rule. The plan
+    updates only derived deadline fields and removes the engine disposal the
+    old deadline produced; every genuine row stays byte-identical or the
+    repair refuses. Nothing is written here.
+    """
+    if not attest_app_computed:
+        raise AccountingError(
+            "ATTESTATION_REQUIRED",
+            "Repair requires --confirm-app-computed: attest from payroll evidence that this "
+            "stored deadline was computed by the app, never confirmed by HR.",
+        )
+    origin_raw = files.get(year)
+    if origin_raw is None:
+        raise AccountingError("MISSING_SOURCE_YEAR", f"Leave year {year} is missing")
+    origin = next((tx for tx in origin_raw.get("transactions", []) if str(tx.get("id")) == transaction_id), None)
+    if origin is None:
+        raise AccountingError("TRANSACTION_NOT_FOUND", f"Transaction not found: {transaction_id}")
+    if origin.get("category") != "restored_annual" or origin.get("direction") not in {"earned", "restored"}:
+        raise AccountingError("INVALID_REPAIR", f"{transaction_id} is not a restored annual lot in {year}")
+    if not transaction_is_effective(origin):
+        raise AccountingError("INVALID_REPAIR", f"{transaction_id} is void or inactive")
+    restored_rule = effective_rules(config).get("restored_annual", {})
+    knob = int(restored_rule.get("expiration_leave_years_after_restored", STANDARD_RESTORED_YEARS))
+    if knob != STANDARD_RESTORED_YEARS:
+        raise AccountingError(
+            "INVALID_REPAIR",
+            f"rules.restored_annual.expiration_leave_years_after_restored is {knob}: a legacy custom "
+            "policy, not the standard two-calendar-year rule; the stored deadline is not eligible "
+            "for this repair",
+        )
+    if any(origin.get(field) for field in _RESTORED_EXTENSION_FIELDS):
+        raise AccountingError(
+            "INVALID_REPAIR", f"{transaction_id} has an explicit approved extension or HR date; repair refuses"
+        )
+    carried_origin = bool(origin.get("carryover_generated") or origin.get("source") == "expiration-rollover")
+    if carried_origin and not origin.get("original_earned_date"):
+        raise AccountingError(
+            "INVALID_REPAIR",
+            "The named lot is an ambiguous legacy carried row: its restoration date is unrecorded, "
+            "so the standard deadline cannot be computed",
+        )
+    anchor = date.fromisoformat(str(origin.get("original_earned_date") or origin["date"]))
+    anniversary = add_calendar_years(anchor, STANDARD_RESTORED_YEARS)
+    schedule = leave_year_schedule_from_files({f"leave_years/{y}.json": raw for y, raw in files.items()})
+    try:
+        deadline_plan = _restored_deadline(origin, restored_rule, origin_raw, schedule)
+    except ExpirationAnchorUnknown as exc:
+        raise AccountingError("INVALID_REPAIR", f"No trustworthy restoration anchor: {exc}") from exc
+    containing_year = int(deadline_plan["containing_leave_year"])
+    proposed_iso = str(deadline_plan["deadline"])
+    verified = bool(deadline_plan["boundary_verified"])
+    proposed = date.fromisoformat(proposed_iso)
+    current = origin.get("expiration_date")
+    if current is None:
+        raise AccountingError(
+            "INVALID_REPAIR",
+            "The named lot has no stored deadline: reads already derive the corrected value from the "
+            "restoration date, so there is nothing to repair",
+        )
+    current_iso = str(current)
+    current_date = date.fromisoformat(current_iso)
+    chain_ids = {str(origin["id"])}
+    known_chain = {transaction_id}
+    descendants: dict[int, list[dict]] = {}
+    warnings: list[dict] = []
+    for descendant_year, rows in _restored_chain(files, year, transaction_id).items():
+        for row in rows:
+            row_id = str(row["id"])
+            chain_ids.add(row_id)
+            link = row.get("carried_from_transaction_id")
+            if link and str(link) not in known_chain:
+                warnings.append(
+                    {
+                        "code": "REPAIR_CHAIN_GAP",
+                        "leave_year": descendant_year,
+                        "transaction_id": row_id,
+                        "message": (
+                            "This carried copy links a missing predecessor; its origin key still "
+                            "identifies the repaired lot, so its deadline is updated"
+                        ),
+                    }
+                )
+            known_chain.add(row_id)
+            if row.get("category") != "restored_annual":
+                raise AccountingError("INVALID_REPAIR", f"Descendant {row_id} is not a restored annual lot")
+            if any(row.get(field) for field in _RESTORED_EXTENSION_FIELDS):
+                raise AccountingError(
+                    "INVALID_REPAIR",
+                    f"Descendant {row_id} has an explicit approved extension or HR date; repair refuses",
+                )
+            if not row.get("original_earned_date"):
+                raise AccountingError(
+                    "INVALID_REPAIR",
+                    f"Descendant {row_id} is an ambiguous legacy carried row without a recorded restoration date",
+                )
+            stored = row.get("expiration_date")
+            if stored not in (None, current_iso, proposed_iso):
+                raise AccountingError(
+                    "INVALID_REPAIR",
+                    f"Descendant {row_id} carries a different deadline ({stored}); an HR date downstream "
+                    "cannot be overwritten safely",
+                )
+        descendants[descendant_year] = rows
+    # Refuse settled payroll losses tied to the chain: genuine (non-engine)
+    # disposals are history; only engine rows derived from the old deadline
+    # are regenerated by the repair.
+    for candidate_year in sorted({year, *descendants}):
+        for tx in files[candidate_year].get("transactions", []):
+            if (
+                transaction_is_effective(tx)
+                and tx.get("category") == "restored_annual"
+                and tx.get("direction") in _RESTORED_REPAIR_DISPOSITIONS
+                and str(tx.get("earned_transaction_id") or "") in chain_ids
+                and tx.get("source") != "expiration-engine"
+            ):
+                raise AccountingError(
+                    "INVALID_REPAIR",
+                    f"A settled {tx.get('direction')} of this lot exists in {candidate_year}; "
+                    "a real payroll loss is never restored",
+                )
+    originals: dict[int, dict] = {}
+    changes: dict[int, dict] = {}
+    rows_plan = []
+    old_effective = (current_date + timedelta(days=1)).isoformat()
+    for candidate_year in sorted({year, *descendants}):
+        stored = deepcopy(files[candidate_year])
+        originals[candidate_year] = files[candidate_year]
+        edited = deepcopy(stored)
+        edited_ids = (
+            {transaction_id} if candidate_year == year else {str(row["id"]) for row in descendants[candidate_year]}
+        )
+        for tx in edited.get("transactions", []):
+            if (
+                str(tx.get("id")) in edited_ids
+                and tx.get("expiration_date") is not None
+                and str(tx.get("expiration_date")) != proposed_iso
+            ):
+                tx["expiration_date"] = proposed_iso
+                tx["original_expiration_date"] = proposed_iso
+                tx["expiration_pay_period"] = None
+        removed = [
+            tx
+            for tx in edited.get("transactions", [])
+            if tx.get("source") == "expiration-engine"
+            and str(tx.get("earned_transaction_id") or "") in edited_ids
+            and str(tx.get("date")) == old_effective
+        ]
+        edited["transactions"] = [
+            tx
+            for tx in edited.get("transactions", [])
+            if not (
+                tx.get("source") == "expiration-engine"
+                and str(tx.get("earned_transaction_id") or "") in edited_ids
+                and str(tx.get("date")) == old_effective
+            )
+        ]
+        # Safety replay at the year-end horizon: the repaired state must keep
+        # every genuine row byte-identical. Any intervening use whose
+        # allocation would change makes the repair unsafe and refuses it.
+        year_end = date.fromisoformat(stored["leave_year_end"])
+        before_probe = deepcopy(stored)
+        after_probe = deepcopy(edited)
+        synchronize_expirations(before_probe, config, as_of=year_end, include_nonexpiring=True, schedule=schedule)
+        synchronize_expirations(after_probe, config, as_of=year_end, include_nonexpiring=True, schedule=schedule)
+
+        def genuine(ledger: dict) -> dict:
+            # The chain rows themselves are the approved repair surface, so
+            # their deadline fields are excluded from the comparison; every
+            # other genuine row must stay byte-identical.
+            return {
+                str(tx["id"]): tx
+                for tx in ledger.get("transactions", [])
+                if str(tx.get("id")) not in edited_ids
+                and not tx.get("carryover_generated")
+                and tx.get("source") != "expiration-engine"
+            }
+
+        if genuine(before_probe) != genuine(after_probe):
+            raise AccountingError(
+                "INVALID_REPAIR",
+                f"Intervening use in {candidate_year} cannot be reconciled safely with the corrected "
+                "deadline; the repair refuses rather than reallocate history",
+            )
+        lot_rows = []
+        for tx in edited.get("transactions", []):
+            if str(tx.get("id")) not in edited_ids:
+                continue
+            stored_row = next(
+                (s for s in stored.get("transactions", []) if str(s.get("id")) == str(tx.get("id"))), None
+            )
+            stored_deadline = stored_row.get("expiration_date") if stored_row else None
+            lot_rows.append(
+                {
+                    "lot_id": tx["id"],
+                    "role": "origin" if candidate_year == year else "descendant",
+                    "hours": tx.get("hours"),
+                    "current_deadline": str(stored_deadline or proposed_iso),
+                    "proposed_deadline": proposed_iso,
+                    "updated": bool(stored_deadline is not None and str(stored_deadline) != proposed_iso),
+                }
+            )
+        changed = fingerprint(edited) != fingerprint(stored)
+        if changed:
+            changes[candidate_year] = edited
+        rows_plan.append(
+            {
+                "path": f"leave_years/{candidate_year}.json",
+                "leave_year": candidate_year,
+                "changed": changed,
+                "lots": lot_rows,
+                "removed_derived_transaction_ids": [str(tx["id"]) for tx in removed],
+                "added_derived_transaction_ids": [],
+            }
+        )
+    summary = {
+        "action": "preview",
+        "repair_restored_lot": {
+            "transaction_id": transaction_id,
+            "source_leave_year": year,
+            "anchor_date": anchor.isoformat(),
+            "anniversary_date": anniversary.isoformat(),
+            "containing_leave_year": containing_year,
+            "deadline_boundary_verified": verified,
+            "current_deadline": current_iso,
+            "proposed_deadline": proposed_iso,
+            "first_ineligible_day": (proposed + timedelta(days=1)).isoformat(),
+        },
+        "files": rows_plan,
+        "affected_years": sorted(changes),
+        "warnings": warnings,
+        "preview_fingerprint": fingerprint({"originals": originals, "changes": changes, "config": config}),
+    }
+    return changes, summary
+
+
+def repair_restored_lot_plan(
+    base: Path, year: int, transaction_id: str, *, attest_app_computed: bool = False
+) -> tuple[dict[int, dict], dict]:
+    """Read the store and plan one reviewed restored-lot deadline repair."""
+    _require_no_pending_reconciliation(base)
+    config = load_json(base / "config.json") if (base / "config.json").exists() else {}
+    files: dict[int, dict] = {}
+    years_dir = base / "leave_years"
+    if years_dir.is_dir():
+        for path in sorted(years_dir.glob("*.json")):
+            try:
+                year_number = int(path.name.removesuffix(".json"))
+            except ValueError:
+                continue
+            files[year_number] = read_raw(base, year_number)
+    return _repair_restored_lot_changes(files, config, year, transaction_id, attest_app_computed=attest_app_computed)
+
+
+def apply_restored_lot_repair(base: Path, changes: dict[int, dict], summary: dict, expected: str | None = None) -> dict:
+    """Write a reviewed repair under the same backup/journal protection.
+
+    The plan is re-read and re-fingerprinted first, so any edit between the
+    preview and this apply raises ``STALE_PREVIEW`` and writes nothing. The
+    interrupted-apply journal and recovery are the existing shared ones.
+    """
+    _require_no_pending_reconciliation(base)
+    repair = summary.get("repair_restored_lot") or {}
+    _, current_summary = repair_restored_lot_plan(
+        base,
+        int(repair["source_leave_year"]),
+        str(repair["transaction_id"]),
+        attest_app_computed=True,
+    )
+    if current_summary["preview_fingerprint"] != summary["preview_fingerprint"]:
+        raise AccountingError("STALE_PREVIEW", "Lot, chain, source, or policy changed; regenerate the preview")
+    if expected is not None and summary["preview_fingerprint"] != expected:
+        raise AccountingError("STALE_PREVIEW", "Source or policy changed; regenerate the preview")
+    if not changes:
+        return {**summary, "action": "unchanged", "backups": []}
+    paths = {year: base / "leave_years" / f"{year}.json" for year in changes}
+    if any(path.is_symlink() or path.parent.is_symlink() for path in paths.values()):
+        raise AccountingError("INVALID_PATH", "Leave-year paths must not be symbolic links")
+    originals = {str(year): base64.b64encode(path.read_bytes()).decode("ascii") for year, path in paths.items()}
+    backups = [str(backup_file(path)) for path in paths.values()]
+    journal = base / RECONCILIATION_JOURNAL
+    atomic_write_json(
+        journal, {"version": 1, "state": "pending", "originals": originals, "backups": backups}, overwrite=False
+    )
+    try:
+        for year, updated in changes.items():
+            atomic_write_json(paths[year], updated)
+    except Exception as exc:
+        try:
+            recover_reconciliation(base)
+        except Exception as recovery:
+            raise AccountingError(
+                "INCOMPLETE_RECONCILIATION", f"Apply failed: {exc}; recovery required: {recovery}; backups: {backups}"
+            ) from exc
+        raise AccountingError(
+            "RECONCILIATION_ROLLED_BACK", f"Apply failed and all original ledgers restored: {exc}"
+        ) from exc
+    journal.unlink()
+    return {**summary, "action": "applied", "backups": backups}
 
 
 def manual_ledger(

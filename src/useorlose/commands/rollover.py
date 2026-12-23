@@ -15,12 +15,14 @@ from ..cross_year import (
     acknowledge_carryover,
     apply_creation,
     apply_reconciliation,
+    apply_restored_lot_repair,
     carryover_chain_status,
     carryover_status_for,
     creation_plan,
     read_raw,
     reconciliation_plan,
     recover_reconciliation,
+    repair_restored_lot_plan,
 )
 from ..report_format import format_hours
 from ..storage import write_json
@@ -183,15 +185,51 @@ def carryover_reconcile(
     recover: bool = typer.Option(False, help="Restore originals from an interrupted reconciliation journal."),
     json_output: bool = typer.Option(False, "--json"),
     data_dir: Path | None = typer.Option(None),
+    repair_restored_lot: str | None = typer.Option(
+        None,
+        help="Repair one app-computed restored-lot deadline (with --year and --confirm-app-computed).",
+    ),
+    confirm_app_computed: bool = typer.Option(
+        False,
+        help="Attest from payroll evidence that the stored deadline was computed by the app, not HR.",
+    ),
 ) -> None:
     """Explicitly refresh generated carryovers, preserving genuine activity.
 
     Backups and a recoverable journal protect multi-year apply. --recover rolls
     an interrupted operation back; preview and ordinary reads never repair files.
+
+    A restored-lot repair is a separate, single-lot action: select the lot with
+    --repair-restored-lot and its source year with --year, attest with
+    --confirm-app-computed, review with --preview, then apply with the same
+    selection plus --expected-fingerprint from that preview.
     """
     base = get_default_data_dir(data_dir)
+    repair_lot = None if isinstance(repair_restored_lot, OptionInfo) else repair_restored_lot
+    attested = confirm_app_computed is True
     try:
-        if recover:
+        if repair_lot is not None or attested:
+            if repair_lot is None or not attested:
+                raise AccountingError(
+                    "INVALID_OPTIONS", "--repair-restored-lot and --confirm-app-computed must be used together"
+                )
+            if recover:
+                raise AccountingError("INVALID_OPTIONS", "--repair-restored-lot cannot be combined with --recover")
+            if repair_openings:
+                raise AccountingError(
+                    "INVALID_OPTIONS", "--repair-restored-lot cannot be combined with --repair-openings"
+                )
+            if year is None:
+                raise AccountingError("INVALID_OPTIONS", "--year is required with --repair-restored-lot")
+            if bool(preview) == bool(expected_fingerprint is not None):
+                raise AccountingError(
+                    "INVALID_OPTIONS",
+                    "Use --preview first, then apply separately with --expected-fingerprint from that preview",
+                )
+            changes, result = repair_restored_lot_plan(base, year, repair_lot, attest_app_computed=True)
+            if not preview:
+                result = apply_restored_lot_repair(base, changes, result, expected_fingerprint)
+        elif recover:
             if preview:
                 raise AccountingError("INVALID_OPTIONS", "--recover cannot be combined with --preview")
             result = recover_reconciliation(base)
@@ -205,5 +243,38 @@ def carryover_reconcile(
         report_error(exc, json_output)
     if json_output:
         _print_json(result)
+    elif repair_lot is not None:
+        _print_repair_result(result)
     else:
         console.print(result)
+
+
+def _print_repair_result(result: dict) -> None:
+    repair = result["repair_restored_lot"]
+    console.print(f"[bold]Restored-lot repair[/bold] — {result['action']}")
+    console.print(
+        f"  Lot {repair['transaction_id']} (leave year {repair['source_leave_year']}), "
+        f"restoration date {repair['anchor_date']}, anniversary {repair['anniversary_date']}"
+    )
+    boundary = "a verified stored year" if repair["deadline_boundary_verified"] else "the continued biweekly schedule"
+    console.print(f"  Containing leave year {repair['containing_leave_year']} ({boundary})")
+    console.print(
+        f"  Deadline: {repair['current_deadline']} -> {repair['proposed_deadline']} "
+        f"(first ineligible day {repair['first_ineligible_day']})"
+    )
+    for row in result["files"]:
+        marker = "changed" if row["changed"] else "unchanged"
+        console.print(f"  {row['path']}: {marker}")
+        for lot in row["lots"]:
+            action = "update" if lot["updated"] else "keep"
+            console.print(
+                f"    {lot['role']} lot {lot['lot_id']} ({format_hours(lot['hours'])} h): "
+                f"{lot['current_deadline']} -> {lot['proposed_deadline']} ({action})"
+            )
+        for removed in row["removed_derived_transaction_ids"]:
+            console.print(f"    remove derived disposal {removed}")
+        for added in row["added_derived_transaction_ids"]:
+            console.print(f"    add derived disposal {added}")
+    for warning in result["warnings"]:
+        console.print(f"  {warning['code']}: {warning.get('message', '')}")
+    console.print(f"Preview fingerprint: {result['preview_fingerprint']}")

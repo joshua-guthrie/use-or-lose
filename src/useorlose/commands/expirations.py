@@ -79,7 +79,10 @@ def expirations(
         raise typer.Exit(code=1)
 
     selected_date = parse_iso_date(as_of) if as_of else date.today()
-    report = expiration_report(leave_year, _config(data_dir), as_of=selected_date)
+    from ..expirations import leave_year_schedule_from_dir
+
+    schedule = leave_year_schedule_from_dir(get_default_data_dir(data_dir))
+    report = expiration_report(leave_year, _config(data_dir), as_of=selected_date, schedule=schedule)
     report.pop("changed", None)
     report["warnings"].extend(getattr(leave_year, "warnings", []))
     rows = report["lots"]

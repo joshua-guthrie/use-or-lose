@@ -360,3 +360,85 @@ def test_EDGE_022_mixed_expired_and_live_lots(tmp_path):
     assert result["categories"]["comp"]["source_balance"] == 16
     assert result["categories"]["comp"]["retained_expired_hours"] == 40
     assert len(result["lots"]) == 1 and result["lots"][0]["origin_transaction_id"] == "live"
+
+
+# --- TEST-111 / D6: restored-leave deadlines across carried chains ----------
+
+
+def test_D6_E04_available_24_hours_until_the_deadline_then_one_24h_loss(tmp_path):
+    store(tmp_path, transactions=[tx("restored", "2027-01-08", "restored_annual", "restored", 24)])
+    for source_year in range(2026, 2029):
+        target, preview = creation_plan(tmp_path, source_year, source_year + 1)
+        apply_creation(tmp_path, target, preview)
+
+    last_day = expiration_report(resolve_snapshot(tmp_path, 2029), {}, as_of=date(2030, 1, 5))
+    lot = [row for row in last_day["lots"] if row["category"] == "restored_annual"][0]
+    assert lot["expiration_date"] == "2030-01-05"
+    assert lot["last_eligible_usage_date"] == "2030-01-05"
+    assert lot["expiration_effective_date"] == "2030-01-06"
+    assert lot["remaining_hours"] == 24
+    assert lot["available_hours"] == 24
+    assert lot["status"] == "active"
+
+    # One day later the same hours are no longer available: the deadline was
+    # inclusive, so availability drops to zero on Jan 6, 2030.
+    after = expiration_report(resolve_snapshot(tmp_path, 2029), {}, as_of=date(2030, 1, 6))
+    row = [r for r in after["lots"] if r["category"] == "restored_annual"][0]
+    assert row["remaining_hours"] == 24
+    assert row["available_hours"] == 0
+    assert row["status"] == "warning"
+
+    # The 24 h unused loss is realized exactly once when the next year opens.
+    target, preview = creation_plan(tmp_path, 2029, 2030)
+    assert preview["adjustments"] == [
+        {
+            "category": "restored_annual",
+            "hours": 24,
+            "reason": "expired_at_boundary",
+            "disposition": "reported_reduction",
+            "posted_transaction": False,
+        }
+    ]
+    apply_creation(tmp_path, target, preview)
+    assert calculate_balances(resolve_snapshot(tmp_path, 2030), until_date="2030-01-06")["restored_annual"] == 0
+
+
+def test_D6_leap_day_restoration_carries_the_february_28_deadline(tmp_path):
+    source, config = store(
+        tmp_path,
+        year=2024,
+        start="2024-01-14",
+        transactions=[tx("leap-restored", "2024-02-29", "restored_annual", "restored", 8)],
+    )
+    target, preview = derive_carryover(source, 2025, config)
+    lot = preview["lots"][0]
+    assert lot["original_earned_date"] == "2024-02-29"
+    assert lot["expiration_date"] == "2027-01-09"
+    assert calculate_balances(target, until_date="2025-01-12")["restored_annual"] == 8
+
+
+def test_D6_restoration_on_the_last_day_of_a_27_period_year(tmp_path):
+    source, config = store(
+        tmp_path,
+        year=2023,
+        start="2023-01-01",
+        count=27,
+        transactions=[tx("late-restored", "2024-01-13", "restored_annual", "restored", 16)],
+    )
+    target, preview = derive_carryover(source, 2024, config)
+    lot = preview["lots"][0]
+    assert lot["original_earned_date"] == "2024-01-13"
+    assert lot["expiration_date"] == "2027-01-09"
+    assert calculate_balances(target, until_date="2024-01-14")["restored_annual"] == 16
+
+
+def test_D6_midyear_restoration_both_algorithms_agree(tmp_path):
+    source, config = store(
+        tmp_path,
+        year=2022,
+        start="2022-01-02",
+        count=26,
+        transactions=[tx("restored", "2022-06-01", "restored_annual", "restored", 40)],
+    )
+    report = expiration_report(source, config, as_of=date(2022, 12, 1))
+    assert report["lots"][0]["expiration_date"] == "2025-01-11"
