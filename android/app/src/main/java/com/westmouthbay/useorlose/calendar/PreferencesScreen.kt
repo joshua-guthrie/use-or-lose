@@ -256,6 +256,14 @@ private fun FormStep(viewModel: PreferencesViewModel, state: PreferencesUiState)
                 modifier = Modifier.padding(start = 16.dp, bottom = 4.dp),
             )
         }
+        if (path == "rules.travel_comp.expires") {
+            Text(
+                text = stringResource(R.string.preferences_travel_expiry_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, bottom = 4.dp),
+            )
+        }
     }
 
     SectionHeading(R.string.preferences_extensions_heading)

@@ -103,6 +103,34 @@ data class MaintenanceResult(
     val preview: JSONObject,
 )
 
+/**
+ * The D15 unusual-date guard for one extension proposal. The bridge reports
+ * whether the requested travel-comp deadline is beyond the standard limit;
+ * the dialog that asks for confirmation lives in the UI and no flag is ever
+ * persisted.
+ */
+data class ExpirationExtendProposal(
+    val unusual: Boolean,
+    val proposedExpirationDate: String?,
+    val standardDeadline: String?,
+    val maximumExpirationDate: String?,
+) {
+    companion object {
+        fun from(preview: JSONObject): ExpirationExtendProposal = ExpirationExtendProposal(
+            unusual = preview.optBoolean("unusual", false),
+            proposedExpirationDate = previewString(preview, "new_expiration_date"),
+            standardDeadline = previewString(preview, "standard_deadline"),
+            maximumExpirationDate = previewString(preview, "maximum_expiration_date"),
+        )
+    }
+}
+
+/** A nullable string field, or null when absent or JSON null. */
+private fun previewString(preview: JSONObject, key: String): String? = when {
+    !preview.has(key) || preview.isNull(key) -> null
+    else -> preview.getString(key)
+}
+
 /** The restore-review conflict row (T-DATA-RESTORE-01). */
 data class RestoreConflict(
     val code: String,

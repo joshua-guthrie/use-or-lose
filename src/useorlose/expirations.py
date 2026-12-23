@@ -247,6 +247,143 @@ def _restored_deadline(
     }
 
 
+def _periods_deadline(
+    transaction: dict, leave_year: dict, periods: int, *, earned: date | None = None
+) -> tuple[str, int | None]:
+    """The inclusive deadline ``periods`` pay periods after the earning period.
+
+    The earning period's end anchors the count. All biweekly periods are 14
+    days; numbering follows actual year boundaries, including 27-period
+    years, rather than modulo 26. A carried lot without its earning period
+    in this ledger anchors on the recorded earning date itself.
+    """
+    if earned is None:
+        earned = date.fromisoformat(str(transaction.get("original_earned_date") or transaction["date"]))
+    period_end = earned
+    for period in leave_year.get("pay_periods", []):
+        if str(period["start_date"]) <= earned.isoformat() <= str(period["end_date"]):
+            period_end = date.fromisoformat(period["end_date"])
+            break
+    expires = period_end + timedelta(days=14 * periods)
+    if leave_year.get("leave_year_start"):
+        start = date.fromisoformat(leave_year["leave_year_start"])
+        year = int(leave_year.get("leave_year", start.year))
+        count = int(leave_year.get("pay_period_count", 26))
+        for _ in range(101):
+            end = start + timedelta(days=count * 14 - 1)
+            if start <= expires <= end:
+                return expires.isoformat(), (expires - start).days // 14 + 1
+            start, year = end + timedelta(days=1), year + 1
+            count = leave_year_period_count(start, year) if start.month == 1 else count
+    return expires.isoformat(), None
+
+
+def standard_travel_deadline(transaction: dict, leave_year: dict) -> str:
+    """The standard travel-comp base deadline: the last day of the 26th pay
+    period after the earning period, from the earned date's provenance.
+
+    This is the fixed federal reference for the unusual-date guard. It never
+    reads the configured duration knob or a stored (possibly edited)
+    deadline, so the guard compares every proposal against the same limit.
+    """
+    deadline, _ = _periods_deadline(
+        transaction, leave_year, int(DEFAULT_RULES["travel_comp"]["expiration_pay_periods_after_earned"])
+    )
+    return deadline
+
+
+def travel_extension_maximum(transaction: dict, rule: dict, leave_year: dict) -> date:
+    """The maximum authorized inclusive travel-comp deadline for one lot.
+
+    The standard base deadline plus at most ``extension_pay_periods`` (26)
+    extra pay periods, measured from the ORIGINAL standard deadline. The
+    same reference serves the unusual-date confirmation and the read-side
+    unusual/unverified warning.
+    """
+    standard = date.fromisoformat(standard_travel_deadline(transaction, leave_year))
+    extra = rule.get("extension_pay_periods", _TRAVEL_EXTENSION_CAP_FALLBACK)
+    if not (type(extra) is int and not isinstance(extra, bool) and 0 <= extra <= 2600):
+        extra = _TRAVEL_EXTENSION_CAP_FALLBACK
+    return standard + timedelta(days=14 * extra)
+
+
+class ExpirationProposalError(ValueError):
+    """A refused extension proposal with a stable error code and field.
+
+    The one validator raises this; the CLI and the Android maintenance
+    bridge translate it onto their own error surfaces without duplicating
+    the eligibility rules.
+    """
+
+    def __init__(self, code: str, field: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.field = field
+
+
+# The D15 unusual-date guard: a covered travel exigency extends a deadline
+# by at most this many extra pay periods, cumulatively, from the ORIGINAL
+# standard deadline - never from the latest edited deadline.
+_TRAVEL_EXTENSION_CAP_FALLBACK = int(DEFAULT_RULES["travel_comp"]["extension_pay_periods"])
+
+
+def extension_proposal(
+    transaction: dict,
+    rule: dict,
+    leave_year: dict,
+    new_date: str,
+    *,
+    schedule: Mapping[int, tuple[date, date]] | None = None,
+) -> dict[str, Any]:
+    """Validate one extension proposal for an expiring lot.
+
+    The single validator behind the CLI prompt, the Android maintenance
+    bridge and the read-side guardrails. It refuses the shared eligibility
+    failures both surfaces report and returns the previous deadline plus,
+    for travel comp, the standard deadline, the maximum authorized inclusive
+    date (standard + ``extension_pay_periods`` extra, default 26) and whether
+    the proposal is unusual (beyond that maximum). The maximum is cumulative
+    from the recomputed standard deadline, so a chain of short extensions
+    still trips the guard once their total passes the cap.
+    """
+    category = str(transaction.get("category", ""))
+    if transaction.get("direction") not in {"earned", "restored"} or not rule.get("expires"):
+        raise ExpirationProposalError(
+            "INVALID_REQUEST", "id", "This transaction is not an earned lot in an expiring leave category."
+        )
+    if not rule.get("allow_extension", False):
+        raise ExpirationProposalError("EXPIRATION_OUTSIDE_POLICY", "id", f"Extensions are disabled for {category}.")
+    try:
+        from .ledger import _parse_iso_date
+
+        extended = _parse_iso_date(str(new_date))
+    except (ValueError, TypeError):
+        raise ExpirationProposalError(
+            "INVALID_REQUEST", "new_date", "--new-date must be a valid YYYY-MM-DD date."
+        ) from None
+    current = date.fromisoformat(str(transaction.get("expiration_date") or transaction.get("date")))
+    if extended <= current:
+        raise ExpirationProposalError(
+            "INVALID_REQUEST", "new_date", "--new-date must be later than the current expiration date."
+        )
+    proposal: dict[str, Any] = {
+        "category": category,
+        "current_expiration_date": current.isoformat(),
+        "proposed_expiration_date": extended.isoformat(),
+        "unusual": False,
+        "standard_deadline": None,
+        "maximum_expiration_date": None,
+    }
+    if category == "travel_comp":
+        maximum = travel_extension_maximum(transaction, rule, leave_year)
+        proposal.update(
+            standard_deadline=standard_travel_deadline(transaction, leave_year),
+            maximum_expiration_date=maximum.isoformat(),
+            unusual=extended > maximum,
+        )
+    return proposal
+
+
 def _expiration_for(
     transaction: dict, rule: dict, leave_year: dict, *, schedule: Mapping[int, tuple[date, date]] | None = None
 ) -> tuple[str, int | None]:
@@ -266,25 +403,7 @@ def _expiration_for(
         periods = int(rule.get(key, DEFAULT_RULES[category][key]))
         if not minimum <= periods <= maximum:
             raise ValueError(f"EXPIRATION_OUTSIDE_POLICY: {category}: invalid period count")
-        period_end = earned
-        for period in leave_year.get("pay_periods", []):
-            if str(period["start_date"]) <= earned.isoformat() <= str(period["end_date"]):
-                period_end = date.fromisoformat(period["end_date"])
-                break
-        # All biweekly periods have 14 days; numbering follows actual year
-        # boundaries, including 27-period years, rather than modulo 26.
-        expires = period_end + timedelta(days=14 * periods)
-        if leave_year.get("leave_year_start"):
-            start = date.fromisoformat(leave_year["leave_year_start"])
-            year = int(leave_year.get("leave_year", start.year))
-            count = int(leave_year.get("pay_period_count", 26))
-            for _ in range(101):
-                end = start + timedelta(days=count * 14 - 1)
-                if start <= expires <= end:
-                    return expires.isoformat(), (expires - start).days // 14 + 1
-                start, year = end + timedelta(days=1), year + 1
-                count = leave_year_period_count(start, year) if start.month == 1 else count
-        return expires.isoformat(), None
+        return _periods_deadline(transaction, leave_year, periods, earned=earned)
     if category == "restored_annual":
         return _restored_deadline(transaction, rule, leave_year, schedule)["deadline"], None
     key, minimum, _ = EXPIRATION_DURATIONS["time_off_award"]
@@ -319,6 +438,25 @@ def synchronize_expirations(
     before = deepcopy(leave_year)
     rules = expiration_rules(config)
     transactions = leave_year.setdefault("transactions", [])
+    warnings: list[dict] = []
+    # D3/D15: federal rules give travel comp no "never expires" option, so a
+    # legacy store that disabled travel expiry cannot be presented as
+    # routine. The saved policy is kept intact (no migration, no re-enable,
+    # no fabricated deadline) and flagged unusual/unverified: travel
+    # availability is not shown and no deadline or disposal is computed.
+    travel_rule = rules.get("travel_comp") or {}
+    if travel_rule.get("expires") is False:
+        warnings.append(
+            {
+                "code": "TRAVEL_EXPIRY_DISABLED_UNSUPPORTED",
+                "category": "travel_comp",
+                "message": (
+                    "Travel-comp expiration is turned off in the saved settings, which the federal rules "
+                    "this app models do not support; travel-comp availability is not shown and no "
+                    "deadline is computed. Review the travel lots and turn expiration back on in Settings."
+                ),
+            }
+        )
     # Rebuild from scratch: rows this engine generated before are removed
     # and links it derived are cleared (next loop), so stale disposals or
     # allocations can never survive a changed ledger or policy. Links the
@@ -330,7 +468,6 @@ def synchronize_expirations(
             # FIFO links are derived, unlike user/legacy explicit links. A
             # correction to earning dates, hours or extensions may change them.
             tx["earned_transaction_id"] = None
-    warnings: list[dict] = []
     lots = []
     for tx in transactions:
         rule = rules.get(str(tx.get("category")))
@@ -401,6 +538,26 @@ def synchronize_expirations(
             earned = date.fromisoformat(str(tx.get("original_earned_date") or tx["date"]))
             if expiration < earned or (tx.get("expiration_extension_reason") and not rule.get("allow_extension")):
                 raise ValueError(f"EXPIRATION_OUTSIDE_POLICY: {tx.get('id')}")
+            # D15: a stored travel-comp deadline beyond the standard limit
+            # was entered by the user (perhaps through the unusual-date
+            # confirmation). Stored dates prevail and stay byte-identical,
+            # but a plain unusual/unverified warning marks them instead of
+            # presenting the date as a routine computed federal deadline.
+            if tx.get("category") == "travel_comp":
+                maximum = travel_extension_maximum(tx, rule, leave_year)
+                if expiration > maximum:
+                    warnings.append(
+                        {
+                            "code": "UNUSUAL_EXPIRATION_DEADLINE",
+                            "category": "travel_comp",
+                            "transaction_id": tx.get("id"),
+                            "message": (
+                                f"Stored deadline {tx['expiration_date']} is beyond the standard travel-comp limit "
+                                f"(latest standard date {maximum.isoformat()}); it was entered by the user and is "
+                                "not app-verified."
+                            ),
+                        }
+                    )
         elif not include_nonexpiring:
             continue
         if str(tx["date"]) <= as_of.isoformat():

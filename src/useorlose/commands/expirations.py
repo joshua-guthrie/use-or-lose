@@ -12,7 +12,14 @@ from ..cli_app import _print_json, app, console
 from ..cli_helpers import load_read_snapshot as load_leave_year
 from ..cli_helpers import parse_iso_date
 from ..config import get_default_data_dir, load_config
-from ..expirations import EXPIRING_CATEGORIES, expiration_report, expiration_rules, synchronize_expirations
+from ..expirations import (
+    EXPIRING_CATEGORIES,
+    ExpirationProposalError,
+    expiration_report,
+    expiration_rules,
+    extension_proposal,
+    synchronize_expirations,
+)
 from ..report_format import format_hours
 from ..storage import load_json, write_json
 
@@ -149,18 +156,25 @@ def expiration_extend(
     if not found or found_path is None or leave_year is None:
         console.print(f"[red]ERROR:[/red] Transaction not found: {id}")
         raise typer.Exit(code=1)
-    category = str(found.get("category", ""))
-    rule = expiration_rules(config).get(category, {})
-    if found.get("direction") not in {"earned", "restored"} or not rule.get("expires"):
-        console.print(f"[red]ERROR:[/red] {id} is not an earned lot in an expiring leave category.")
+    rule = expiration_rules(config).get(str(found.get("category", "")), {})
+    # One shared validator decides eligibility and the D15 unusual-date
+    # limit; the CLI, the Android bridge and the read-side guardrails all
+    # apply the same rule. No new flag: the confirmation is a prompt.
+    try:
+        proposal = extension_proposal(found, rule, leave_year, extended_date.isoformat())
+    except ExpirationProposalError as exc:
+        console.print(f"[red]ERROR:[/red] {exc}")
         raise typer.Exit(code=2)
-    if not rule.get("allow_extension"):
-        console.print(f"[red]ERROR:[/red] Extensions are disabled for {category}.")
-        raise typer.Exit(code=2)
-    current = parse_iso_date(str(found.get("expiration_date") or found.get("date")))
-    if extended_date <= current:
-        console.print("[red]ERROR:[/red] --new-date must be later than the current expiration date.")
-        raise typer.Exit(code=2)
+    if proposal["unusual"] and not typer.confirm(
+        f"[yellow]This looks unusual.[/yellow] {proposal['proposed_expiration_date']} is beyond the "
+        f"standard travel-comp limit (latest standard date {proposal['maximum_expiration_date']}). "
+        "Continue, or go back and change?",
+        default=False,
+        err=True,
+    ):
+        console.print("Nothing was saved.")
+        raise typer.Exit(code=1)
+    current = parse_iso_date(proposal["current_expiration_date"])
     found.setdefault("original_expiration_date", current.isoformat())
     found.setdefault("expiration_extensions", []).append(
         {
@@ -180,7 +194,7 @@ def expiration_extend(
     result = {
         "action": "expiration_extended",
         "transaction_id": id,
-        "category": category,
+        "category": str(found.get("category", "")),
         "previous_expiration_date": current.isoformat(),
         "new_expiration_date": extended_date.isoformat(),
         "reason": reason.strip(),

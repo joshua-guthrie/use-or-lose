@@ -21,7 +21,7 @@ from typing import Any
 
 from .categories import CATEGORY_POLICIES
 from .cross_year import AccountingError
-from .expirations import expiration_rules, synchronize_expirations
+from .expirations import ExpirationProposalError, expiration_rules, extension_proposal, synchronize_expirations
 from .ledger import (
     _parse_iso_date,
     add_transaction_to_leave_year,
@@ -362,6 +362,9 @@ def extend_expiring_lot(
 
     Records the previous deadline on the first extension, appends the
     reviewed extension history, and updates exactly the extension fields.
+    Eligibility and the D15 unusual-date limit delegate to the shared
+    ``extension_proposal`` validator, so the CLI, the Android maintenance
+    bridge and the read-side guardrails all apply the same rule.
     """
     if not reason.strip():
         raise AccountingError("INVALID_REQUEST", "reason", "--reason is required.")
@@ -377,19 +380,12 @@ def extend_expiring_lot(
         raise AccountingError("TRANSACTION_NOT_FOUND", f"Transaction not found: {transaction_id}")
     category = str(found.get("category", ""))
     rule = expiration_rules(config).get(category, {})
-    if found.get("direction") not in {"earned", "restored"} or not rule.get("expires"):
-        raise AccountingError(
-            "INVALID_REQUEST", "id", f"{transaction_id} is not an earned lot in an expiring category."
-        )
-    if not rule.get("allow_extension", False):
-        raise AccountingError("EXPIRATION_OUTSIDE_POLICY", f"Extensions are disabled for {category}.")
-
-    extended = _parse_iso_date(new_date)
-    current = _parse_iso_date(str(found.get("expiration_date") or found.get("date")))
-    if extended <= current:
-        raise AccountingError(
-            "INVALID_REQUEST", "new_date", "--new-date must be later than the current expiration date."
-        )
+    try:
+        proposal = extension_proposal(found, rule, ledger, new_date)
+    except ExpirationProposalError as exc:
+        raise AccountingError(exc.code, exc.field, str(exc)) from None
+    current = _parse_iso_date(proposal["current_expiration_date"])
+    extended = _parse_iso_date(proposal["proposed_expiration_date"])
     found.setdefault("original_expiration_date", current.isoformat())
     found.setdefault("expiration_extensions", []).append(
         {
@@ -411,6 +407,9 @@ def extend_expiring_lot(
         "previous_expiration_date": current.isoformat(),
         "new_expiration_date": extended.isoformat(),
         "reason": reason.strip(),
+        "unusual": proposal["unusual"],
+        "standard_deadline": proposal["standard_deadline"],
+        "maximum_expiration_date": proposal["maximum_expiration_date"],
     }
 
 
