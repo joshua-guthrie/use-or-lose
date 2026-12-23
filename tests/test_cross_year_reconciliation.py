@@ -468,6 +468,10 @@ def test_RPR_001_E04_preview_apply_and_second_preview(tmp_path):
     assert changes2 == {} and preview2["affected_years"] == []
     assert all(not lot["updated"] for row in preview2["files"] for lot in row["lots"])
     assert service.apply_restored_lot_repair(tmp_path, changes2, preview2)["action"] == "unchanged"
+    # Re-applying the already-consumed preview is refused as stale, exactly
+    # like the existing reconciliation apply contract.
+    with pytest.raises(ValueError, match="STALE_PREVIEW"):
+        service.apply_restored_lot_repair(tmp_path, changes, preview, preview["preview_fingerprint"])
 
 
 def test_RPR_002_cli_preview_and_apply_with_fingerprint(tmp_path):
