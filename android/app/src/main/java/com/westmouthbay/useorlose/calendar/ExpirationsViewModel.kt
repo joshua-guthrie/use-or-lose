@@ -7,6 +7,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreError
+import com.westmouthbay.useorlose.core.CoreWarning
+import com.westmouthbay.useorlose.core.ExpirationExtendProposal
 import com.westmouthbay.useorlose.core.ExpiringLot
 import com.westmouthbay.useorlose.core.MaintenanceBridge
 import com.westmouthbay.useorlose.core.MaintenanceRead
@@ -30,6 +32,12 @@ import java.time.LocalDate
  * The expiring-leave list and the extension review (I11): the read-only
  * lots from the shared facade and one reviewed extension published through
  * the store. The internal lot id is never rendered.
+ *
+ * D15 (ACCT-007): a travel-comp deadline beyond the standard limit is
+ * unusual. The bridge proposal reports it; the screen asks once with a
+ * confirmation dialog before anything is published. Continue publishes the
+ * already-computed candidate; Go back discards it and saves nothing. No
+ * flag is ever persisted - the confirmation is a UI guard only.
  */
 class ExpirationsViewModel(
     private val bridge: com.westmouthbay.useorlose.core.CoreRead,
@@ -44,6 +52,10 @@ class ExpirationsViewModel(
     val state: StateFlow<ExpirationsUiState> = _state.asStateFlow()
 
     private val trackedJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
+
+    /** The confirmed-in-waiting proposal: the candidate to publish and its
+     *  base snapshot, held only while the unusual-date dialog is open. */
+    private var pendingPublish: Pair<StoreCandidate, StorageSnapshot>? = null
 
     private fun launchRead(block: suspend () -> Unit) {
         val job = scope.launch { block() }
@@ -89,7 +101,13 @@ class ExpirationsViewModel(
             result.fold(
                 onSuccess = { expirations ->
                     _state.update {
-                        it.copy(rows = expirations.rows, loading = false, error = null, selected = null)
+                        it.copy(
+                            rows = expirations.rows,
+                            warnings = expirations.warnings,
+                            loading = false,
+                            error = null,
+                            selected = null,
+                        )
                     }
                 },
                 onFailure = { error ->
@@ -103,7 +121,12 @@ class ExpirationsViewModel(
         it.copy(selected = lot, newDate = "", reason = "", error = null, stale = false)
     }
 
-    fun onBack() = _state.update { it.copy(selected = null, error = null, stale = false) }
+    fun onBack() {
+        pendingPublish = null
+        _state.update {
+            it.copy(selected = null, error = null, stale = false, unusualProposal = null, confirmingUnusual = false)
+        }
+    }
 
     fun onNewDateChanged(value: String) = _state.update { it.copy(newDate = value) }
 
@@ -151,38 +174,70 @@ class ExpirationsViewModel(
                     for ((name, text) in maintenanceResult.files) {
                         candidate.put(name, text)
                     }
-                    val publishOutcome = store.publish(
-                        candidate,
-                        expectedBase = snapshot.generationId,
-                        fingerprint = "extend:${lot.id}",
-                    )
-                    when (publishOutcome) {
-                        is PublishResult.Published -> _state.update {
-                            it.copy(loading = false, published = true, error = null, stale = false)
+                    val proposal = ExpirationExtendProposal.from(maintenanceResult.preview)
+                    if (proposal.unusual) {
+                        // D15: ask once before saving. The candidate is held;
+                        // nothing is published until the user continues.
+                        pendingPublish = candidate to snapshot
+                        _state.update {
+                            it.copy(loading = false, unusualProposal = proposal, confirmingUnusual = true)
                         }
-                        PublishResult.StaleBase -> _state.update { it.copy(loading = false, stale = true) }
-                        is PublishResult.Rejected -> _state.update {
-                            it.copy(
-                                loading = false,
-                                error = CoreError.Read(
-                                    "REJECTED",
-                                    "store",
-                                    publishOutcome.issues.joinToString("; ") { it.message },
-                                ),
-                            )
-                        }
-                        is PublishResult.Failed -> _state.update {
-                            it.copy(
-                                loading = false,
-                                error = CoreError.Unexpected("Store publish failed: ${publishOutcome.reason}"),
-                            )
-                        }
+                    } else {
+                        publishCandidate(candidate, snapshot, lot)
                     }
                 },
                 onFailure = { error ->
                     _state.update { it.copy(loading = false, error = error.toCoreError()) }
                 },
             )
+        }
+    }
+
+    /** The dialog's Continue: publish the held candidate, unchanged. */
+    fun confirmUnusualDate() {
+        val pending = pendingPublish ?: return
+        val lot = _state.value.selected ?: return
+        _state.update { it.copy(loading = true, error = null) }
+        launchRead {
+            publishCandidate(pending.first, pending.second, lot)
+            pendingPublish = null
+        }
+    }
+
+    /** The dialog's Go back and change: discard the candidate, keep the
+     *  entered date and reason so the user can edit them. Nothing saves. */
+    fun goBackAndChange() {
+        pendingPublish = null
+        _state.update { it.copy(unusualProposal = null, confirmingUnusual = false) }
+    }
+
+    private suspend fun publishCandidate(candidate: StoreCandidate, snapshot: StorageSnapshot, lot: ExpiringLot) {
+        val publishOutcome = store.publish(
+            candidate,
+            expectedBase = snapshot.generationId,
+            fingerprint = "extend:${lot.id}",
+        )
+        when (publishOutcome) {
+            is PublishResult.Published -> _state.update {
+                it.copy(loading = false, published = true, error = null, stale = false, unusualProposal = null, confirmingUnusual = false)
+            }
+            PublishResult.StaleBase -> _state.update { it.copy(loading = false, stale = true) }
+            is PublishResult.Rejected -> _state.update {
+                it.copy(
+                    loading = false,
+                    error = CoreError.Read(
+                        "REJECTED",
+                        "store",
+                        publishOutcome.issues.joinToString("; ") { it.message },
+                    ),
+                )
+            }
+            is PublishResult.Failed -> _state.update {
+                it.copy(
+                    loading = false,
+                    error = CoreError.Unexpected("Store publish failed: ${publishOutcome.reason}"),
+                )
+            }
         }
     }
 

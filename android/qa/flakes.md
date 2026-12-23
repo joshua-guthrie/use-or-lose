@@ -20,6 +20,18 @@ pass on the physical phone.
 Rule of thumb: any new failure that reproduces on a clean master checkout
 gets ONE recorded baseline here; subsequent branches reference this file
 instead of re-running the baseline.
+
+### GitHub Actions CI-runner flakes
+
+One additional class is tracked for the GitHub-hosted Android leg, which is
+not this host's emulator: a test that times out on the Actions runner while
+the identical Android code passes elsewhere. One baseline per flake, ever;
+do not re-run a fresh master baseline for it.
+
+| Test | Signature | Baseline evidence | Status |
+| --- | --- | --- | --- |
+| `ParentalViewModelTest.aSupersededSelectionNeverPublishesItsStaleResult` | `kotlinx.coroutines.TimeoutCancellationException` on the GitHub Actions Android leg (not reproducible on this host's emulator) | First seen on the issue/179 branch push `648c75b4` (December 23, 2026); the Android code on that SHA is byte-identical to `f3e15fe`, where the same leg passed green, and the test passed on the CI rerun | CI-runner load flake; one baseline, defer to handset pass |
+
 ### Date-dependent tests (time bombs)
 
 `tests/test_read_api.py::test_expirations_read_returns_the_lots` initially

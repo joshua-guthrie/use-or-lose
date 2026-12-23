@@ -206,6 +206,8 @@ data class ExpiringLot(
 data class ExpirationsResult(
     val year: Int,
     val rows: List<ExpiringLot>,
+    /** Read-side warnings (legacy disabled travel, unusual stored dates). */
+    val warnings: List<CoreWarning> = emptyList(),
 ) {
     companion object {
         fun fromJson(json: JSONObject): ExpirationsResult = ExpirationsResult(
@@ -213,6 +215,7 @@ data class ExpirationsResult(
             rows = json.optJSONArray("rows")?.let { array ->
                 (0 until array.length()).map { index -> ExpiringLot.fromJson(array.getJSONObject(index)) }
             } ?: emptyList(),
+            warnings = json.warningList("warnings"),
         )
     }
 }

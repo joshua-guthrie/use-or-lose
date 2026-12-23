@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ACCT-007 (D3 + D15): guard comp and travel-comp deadlines and confirm
+     unusual dates. Travel comp can never be disabled; a deadline beyond the
+     standard 26-pay-period travel-comp limit asks once before saving. -->
+<resources>
+    <!-- Expirations: the D15 unusual-date confirmation dialog. -->
+    <string name="expirations_unusual_title">This looks unusual</string>
+    <string name="expirations_unusual_body">%1$s is beyond the standard 26-pay-period travel-comp limit. The latest standard date is %2$s. Continue, or go back and change?</string>
+    <string name="expirations_unusual_continue">Continue</string>
+    <string name="expirations_unusual_go_back">Go back and change</string>
+
+    <!-- Expirations: the read-side unusual/unverified warnings. -->
+    <string name="expirations_warnings_heading">Warnings</string>
+
+    <!-- Preferences: travel-comp expiration cannot be turned off. -->
+    <string name="preferences_travel_expiry_hint">Travel comp must expire. The federal rules this app models do not offer a never-expires option for travel comp, so this setting stays on.</string>
+</resources>

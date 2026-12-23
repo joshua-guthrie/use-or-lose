@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -20,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -33,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.CoreError
+import com.westmouthbay.useorlose.core.CoreWarning
+import com.westmouthbay.useorlose.core.ExpirationExtendProposal
 import com.westmouthbay.useorlose.core.ExpiringLot
 
 /**
@@ -76,6 +80,11 @@ fun ExpirationsScreen(
                 modifier = Modifier.padding(start = 4.dp),
             )
         }
+        // D15: ask once before saving an unusual travel-comp deadline. The
+        // dialog names the date and offers Continue or Go back and change.
+        state.unusualProposal?.let { proposal ->
+            UnusualDateConfirmationDialog(proposal, viewModel, context)
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -89,6 +98,7 @@ fun ExpirationsScreen(
             )
             when (val selected = state.selected) {
                 null -> {
+                    WarningList(state.warnings)
                     if (state.rows.isEmpty()) {
                         Text(
                             text = stringResource(R.string.expirations_empty),
@@ -117,6 +127,70 @@ fun ExpirationsScreen(
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+/** The read-side unusual/unverified warnings (legacy disabled travel,
+ *  stored deadlines beyond the standard limit). */
+@Composable
+private fun WarningList(warnings: List<CoreWarning>) {
+    if (warnings.isEmpty()) {
+        return
+    }
+    Text(
+        text = stringResource(R.string.expirations_warnings_heading),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+    )
+    warnings.forEach { warning ->
+        Text(
+            text = warning.message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 2.dp),
+        )
+    }
+}
+
+/** The D15 unusual-date confirmation: names the date, says it is beyond the
+ *  standard 26-pay-period travel-comp limit, and offers Continue or Go back
+ *  and change. Continue publishes the already-computed candidate; going
+ *  back saves nothing. */
+@Composable
+private fun UnusualDateConfirmationDialog(
+    proposal: ExpirationExtendProposal,
+    viewModel: ExpirationsViewModel,
+    context: android.content.Context,
+) {
+    AlertDialog(
+        onDismissRequest = viewModel::goBackAndChange,
+        title = { Text(stringResource(R.string.expirations_unusual_title)) },
+        text = {
+            Text(
+                text = context.getString(
+                    R.string.expirations_unusual_body,
+                    proposal.proposedExpirationDate.orEmpty(),
+                    proposal.maximumExpirationDate.orEmpty(),
+                ),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = viewModel::confirmUnusualDate,
+                modifier = Modifier.testTag("expirations_unusual_continue"),
+            ) {
+                Text(stringResource(R.string.expirations_unusual_continue))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = viewModel::goBackAndChange,
+                modifier = Modifier.testTag("expirations_unusual_go_back"),
+            ) {
+                Text(stringResource(R.string.expirations_unusual_go_back))
+            }
+        },
+        modifier = Modifier.testTag("expirations_unusual_dialog"),
+    )
 }
 
 @Composable
@@ -232,6 +306,7 @@ private fun ExtensionReview(
 data class ExpirationsUiState(
     val year: Int? = null,
     val rows: List<ExpiringLot> = emptyList(),
+    val warnings: List<CoreWarning> = emptyList(),
     val selected: ExpiringLot? = null,
     val newDate: String = "",
     val reason: String = "",
@@ -239,4 +314,7 @@ data class ExpirationsUiState(
     val error: CoreError? = null,
     val published: Boolean = false,
     val stale: Boolean = false,
+    /** D15: the unusual-date proposal awaiting the user's confirmation. */
+    val unusualProposal: ExpirationExtendProposal? = null,
+    val confirmingUnusual: Boolean = false,
 )
