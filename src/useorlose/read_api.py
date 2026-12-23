@@ -293,6 +293,19 @@ def _parse_date(value: Any, field: str, local_date: str) -> _date:
         ) from None
 
 
+def _credit_cap_warning_rows(leave_year: dict[str, Any], *, horizon: str | None) -> list[dict[str, Any]]:
+    """The credit carry-cap warnings for one read horizon (D2).
+
+    Pure: the resolved snapshot is only read. The warnings carry structured
+    fields (dates, raw hours, cap) alongside the plain-language message.
+    """
+    from .ledger import credit_cap_warnings
+
+    if horizon is None:
+        return []
+    return credit_cap_warnings(leave_year, horizon=horizon)
+
+
 def dated_balance(
     files: Mapping[str, Any],
     request: Mapping[str, Any],
@@ -342,8 +355,13 @@ def dated_balance(
         (project_to or leave_year.get("leave_year_end")) if include_projected else as_of,
         local_date=local_date,
     )
+    warning_horizon = project_to or (leave_year.get("leave_year_end") if include_projected else as_of)
     return {
-        "warnings": [*getattr(leave_year, "warnings", []), *((parental or {}).get("warnings", []))],
+        "warnings": [
+            *getattr(leave_year, "warnings", []),
+            *((parental or {}).get("warnings", [])),
+            *_credit_cap_warning_rows(leave_year, horizon=warning_horizon),
+        ],
         "parental": parental,
         "year": year,
         "as_of": as_of,
@@ -393,8 +411,12 @@ def pay_period(
 
     activity_output = dict(activity)
     activity_output["pay_period"] = normalize_pay_period(activity["pay_period"])
+    period_end = pay_period_data.get("end_date")
     return {
-        "warnings": getattr(leave_year, "warnings", []),
+        "warnings": [
+            *getattr(leave_year, "warnings", []),
+            *_credit_cap_warning_rows(leave_year, horizon=period_end),
+        ],
         "year": year,
         "date": date_value,
         "pay_period": normalize_pay_period(pay_period_data),
@@ -507,6 +529,7 @@ def month_view(
     )
     config = getattr(leave_year, "config", leave_year.get("snapshot_rules"))
     use_or_lose = calculate_use_or_lose(leave_year, projected_balances, config)
+    credit_cap_warning_rows = _credit_cap_warning_rows(leave_year, horizon=today)
 
     return {
         "year": display_year,
@@ -520,11 +543,11 @@ def month_view(
         "pay_periods": pay_period_rows,
         "pay_dates": pay_dates,
         "pay_period_end_dates": sorted(pay_period_end_dates),
-        "warnings": getattr(leave_year, "warnings", []),
+        "warnings": [*getattr(leave_year, "warnings", []), *credit_cap_warning_rows],
         "parental": _parental_payload(leave_year, local_date=local_date),
         "balance_as_of_today": {
             "parental": _parental_payload(leave_year, local_date=local_date),
-            "warnings": getattr(leave_year, "warnings", []),
+            "warnings": [*getattr(leave_year, "warnings", []), *credit_cap_warning_rows],
             "as_of": today,
             "balances": dict(sorted(today_balance.items())),
         },

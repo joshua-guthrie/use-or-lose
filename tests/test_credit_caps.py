@@ -1,8 +1,8 @@
-"""Pin the existing planning-only credit rollover cap simulation (TEST-112/113).
+"""Pin the planning credit rollover cap simulation (TEST-112/113).
 
-These tests record today's opt-in projection behavior from
-``useorlose.credit_caps``; they do not implement or require the real-balance
-enforcement that belongs to the accounting brief (D2). The simulation runs on
+The simulation reports the same boundary movements the real balance applies
+(D2): one replay in ``useorlose.ledger`` feeds both, and the simulation never
+appends a synthetic transaction, so the cap cannot stack twice. It runs on
 private copies, never on a store.
 """
 
@@ -63,33 +63,32 @@ def test_simulate_credit_caps_reports_loss_six_on_the_day_after_the_boundary():
         "prospective_loss": 6.0,
         "known_disposal": 0,
     }
+    # The shared replay owns the reduction: the simulation reports the loss
+    # without appending a synthetic transaction, so the balance calculation
+    # can never apply the same cap twice.
     generated = [tx for tx in work["transactions"] if tx.get("source") == "credit-cap-engine"]
-    assert len(generated) == 1
-    assert generated[0]["date"] == "2026-01-25"
-    assert generated[0]["direction"] == "forfeited"
-    assert generated[0]["hours"] == 6.0
+    assert generated == []
+    assert work["transactions"] == _credit_work()["transactions"]
 
 
-def test_repeated_replay_leaves_one_generated_row_and_original_dict_unchanged():
+def test_repeated_replay_reports_identical_rows_and_leaves_the_copy_untouched():
     blueprint = _credit_work()
     work = deepcopy(blueprint)
 
     first_rows = simulate_credit_caps(work, cutoff="2026-01-11", horizon="2026-02-28")
     second_rows = simulate_credit_caps(work, cutoff="2026-01-11", horizon="2026-02-28")
 
-    generated = [tx for tx in work["transactions"] if tx.get("source") == "credit-cap-engine"]
-    assert len(generated) == 1
-    # The replay filters the engine's own row first and recomputes from the
-    # same input, so the reported rows are identical and no second row exists.
+    # The replay recomputes from the same input every time and appends
+    # nothing, so the reported rows are identical and no synthetic row exists.
     assert second_rows == first_rows
+    assert [tx for tx in work["transactions"] if tx.get("source") == "credit-cap-engine"] == []
     # The untouched blueprint is byte-for-byte unchanged...
     assert blueprint == _credit_work()
-    # ...and the simulation only appended to transactions: the supplied rules,
-    # pay periods, and manual rows are unchanged in the working copy.
+    # ...and the simulation never changed the supplied rules, pay periods, or
+    # manual rows in the working copy.
     assert work["snapshot_rules"] == _credit_work()["snapshot_rules"]
     assert work["pay_periods"] == _credit_work()["pay_periods"]
-    manual = [tx for tx in work["transactions"] if tx.get("source") != "credit-cap-engine"]
-    assert manual == _credit_work()["transactions"]
+    assert work["transactions"] == _credit_work()["transactions"]
 
 
 def test_valid_credit_rules_have_no_limitation():

@@ -15,6 +15,8 @@ pass on the physical phone.
 | `CalendarMarkersCaptureTest` (capture tests, e.g. `captureJanuary9DayRoute`, `captureJanuary2027Collision`) | "could not find" a day tag in the merged tree / touch-injection misses | Reproduces on pristine master `6e5198f` (December 16, I136 baseline); capture classes run under host memory pressure | Host-load flake, evidence-capture only |
 | `DayEditVisualCaptureTest.captureDayAddEntry` | "The component is not displayed" | Reproduces on pristine master `6e5198f` (December 16, I136 baseline) | Host-load flake, evidence-capture only |
 
+| `CarryoverFlowTest.carryoverReviewCreatesTheSuccessorAndPreservesTheSource` | "No compose hierarchies found in the app" at the first wait (app activity never rendered) | Two consecutive failures on the issue/179 branch host (December 23), then a clean pass on the third run in the same session; `CreditCarryBoundaryTest` on the same fixture launched and passed in the same window | Host-load launch flake; passes on retry. Defer to handset pass |
+
 Rule of thumb: any new failure that reproduces on a clean master checkout
 gets ONE recorded baseline here; subsequent branches reference this file
 instead of re-running the baseline.

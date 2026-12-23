@@ -367,7 +367,11 @@ def derive_carryover(
     conflicts = [w for w in state["warnings"] if w["code"] == "CONFLICTING_CARRYOVER"]
     if conflicts:
         raise AccountingError("CONFLICTING_CARRYOVER", str(conflicts))
-    balances = calculate_balances(work, until_date=cutoff.isoformat())
+    # D2: the source closing balance replays the credit carry cap, so a
+    # prior excess already lost at a pay-period boundary is never carried
+    # (and never reported a second time at the year-end boundary). The final
+    # boundary itself is conveyed by the opening below, not by the replay.
+    balances = calculate_balances(work, until_date=cutoff.isoformat(), credit_config=config)
     rules = effective_rules(config)
     openings = {category: 0.0 for category in CATEGORY_POLICIES if category_policy_safe(category, rules)}
     transactions = []

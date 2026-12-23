@@ -178,6 +178,43 @@ def test_cap_clear_presence_matrix():
         assert absent.updated_config["rules"]["annual"]["carryover_limit_hours"] == 300
 
 
+def test_credit_cap_is_the_sole_cap_with_24_default_and_strict_values():
+    """D2: max_carryover_hours is the only credit cap. Missing means 24.0 h;
+    a finite nonnegative number (zero included) is the only accepted value;
+    bool, null, NaN and bad strings refuse; and only sick may have no cap."""
+    config = _config()
+    view = accounting_settings_view(config)
+    assert view.fields[CREDIT] == {"value": 24, "origin": "override"}
+
+    # Missing → 24.0 h default (origin: default).
+    defaulted = deepcopy(config)
+    defaulted["rules"]["credit"].pop("max_carryover_hours")
+    assert accounting_settings_view(defaulted).fields[CREDIT] == {"value": 24, "origin": "default"}
+
+    # The credit cap cannot be removed; clear-to-default is the reset.
+    no_cap = _plan(config, {CREDIT: {"op": "no_cap"}})
+    assert no_cap.errors[0].code == "SETTINGS_INVALID_ACTION"
+    cleared = _plan(config, {CREDIT: {"op": "use_default"}})
+    assert cleared.errors == []
+    assert "max_carryover_hours" not in cleared.updated_config["rules"]["credit"]
+    assert accounting_settings_view(cleared.updated_config).fields[CREDIT] == {"value": 24, "origin": "default"}
+
+    # Finite nonnegative numbers are accepted, including zero and fractions.
+    for good, expected in [(0, 0), (10, 10), (24.5, 24.5)]:
+        plan = _plan(config, {CREDIT: {"op": "set", "value": good}})
+        assert plan.errors == [], good
+        assert plan.updated_config["rules"]["credit"]["max_carryover_hours"] == expected
+        # The review confirms the signed value on every save.
+        row = next(item for item in plan.review if item["field"] == CREDIT)
+        assert row["after"] == {"value": expected, "origin": "override"}
+
+    # bool, null, NaN/infinity, strings, and negatives all refuse.
+    for bad in (True, False, None, float("nan"), float("inf"), "300", "", -1):
+        refused = _plan(config, {CREDIT: {"op": "set", "value": bad}})
+        assert refused.errors[0].code == "SETTINGS_INVALID_HOURS", bad
+        assert refused.updated_config is None, bad
+
+
 def test_expiration_policy_conflicts():
     config = _config()
 

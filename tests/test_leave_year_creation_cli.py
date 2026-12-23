@@ -45,7 +45,10 @@ def test_CLI_001_002_003_004_005_006_019_full_round_trip(tmp_path):
         "ppl": 0,
     }
     assert preview["source_start"] == "2026-01-11" and preview["source_end"] == "2027-01-09"
-    assert [(row["category"], row["hours"]) for row in preview["adjustments"]] == [("annual", 40), ("credit", 6)]
+    # D2: the credit excess (30 → 24) is already conveyed at the first
+    # pay-period boundary of the source year, so the year-end preview only
+    # reports the annual reduction and carries the capped credit opening.
+    assert [(row["category"], row["hours"]) for row in preview["adjustments"]] == [("annual", 40.0)]
     assert preview["lots"][0]["origin_transaction_id"] == "lot"
     assert preview["lots"][0]["expiration_date"] == "2027-09-01"
     assert tree(tmp_path) == before

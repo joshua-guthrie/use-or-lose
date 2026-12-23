@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ACCT-004 (D2): the credit-hours carry cap at pay-period boundaries. -->
+<resources>
+    <!-- Balances: the read-side warnings for the credit carry limit. -->
+    <string name="balances_warnings_heading">Warnings</string>
+
+    <!-- Preferences: the saved credit carry cap and the part-time rule. -->
+    <string name="preferences_credit_cap_hint">The most credit hours that can carry from one pay period to the next. Part time: enter one quarter of your basic biweekly hours as confirmed by your agency.</string>
+</resources>

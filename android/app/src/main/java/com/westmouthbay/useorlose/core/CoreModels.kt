@@ -60,6 +60,12 @@ data class UseOrLoseData(
     }
 }
 
+/** One structured read warning: a machine code and a plain-language message. */
+data class CoreWarning(
+    val code: String,
+    val message: String,
+)
+
 data class DatedBalanceResult(
     val year: Int,
     val asOf: LocalDate,
@@ -67,7 +73,7 @@ data class DatedBalanceResult(
     val projectTo: String?,
     val balances: Map<String, Double>,
     val parental: ParentalSummary?,
-    val warnings: List<String>,
+    val warnings: List<CoreWarning>,
     val useOrLose: UseOrLoseData?,
 ) {
     companion object {
@@ -91,7 +97,7 @@ data class DatedBalanceResult(
                         fmlaRemainingHours = fmla?.nullableDouble("remaining_hours"),
                     )
                 },
-                warnings = json.stringList("warnings"),
+                warnings = json.warningList("warnings"),
             )
         }
     }
@@ -729,7 +735,7 @@ data class MonthViewResult(
     val payPeriods: List<PeriodRow>,
     val payDates: Set<LocalDate>,
     val payPeriodEndDates: Set<LocalDate>,
-    val warnings: List<String>,
+    val warnings: List<CoreWarning>,
 ) {
     companion object {
         fun fromJson(json: JSONObject): MonthViewResult = MonthViewResult(
@@ -744,7 +750,7 @@ data class MonthViewResult(
             payPeriods = json.objectList("pay_periods") { PeriodRow.fromJson(it) },
             payDates = json.localDateSet("pay_dates"),
             payPeriodEndDates = json.localDateSet("pay_period_end_dates"),
-            warnings = json.stringList("warnings"),
+            warnings = json.warningList("warnings"),
         )
     }
 }
@@ -773,7 +779,7 @@ data class PayPeriodDetailResult(
     val period: PeriodInfo?,
     val activity: Map<String, CategoryTotals>,
     val endingBalances: Map<String, Double>,
-    val warnings: List<String>,
+    val warnings: List<CoreWarning>,
 ) {
     companion object {
         fun fromJson(json: JSONObject): PayPeriodDetailResult = PayPeriodDetailResult(
@@ -782,7 +788,7 @@ data class PayPeriodDetailResult(
             period = json.nullableObject("pay_period")?.let { PeriodInfo.fromJson(it) },
             activity = CategoryTotals.fromActivityObject(json.optJSONObject("activity") ?: JSONObject()),
             endingBalances = json.doubleMap("ending_balances"),
-            warnings = json.stringList("warnings"),
+            warnings = json.warningList("warnings"),
         )
     }
 }
@@ -882,6 +888,22 @@ private fun JSONObject.nullableDate(key: String): LocalDate? = when {
 internal fun JSONObject.stringList(key: String): List<String> {
     val array = optJSONArray(key) ?: return emptyList()
     return (0 until array.length()).map { array.getString(it) }
+}
+
+internal fun JSONObject.warningList(key: String): List<CoreWarning> {
+    val array = optJSONArray(key) ?: return emptyList()
+    return (0 until array.length()).map { index ->
+        val element = array.opt(index)
+        if (element is JSONObject) {
+            CoreWarning(
+                code = element.optString("code", ""),
+                message = element.optString("message", ""),
+            )
+        } else {
+            // Older responses may carry plain strings; keep them readable.
+            CoreWarning(code = "", message = element?.toString() ?: "")
+        }
+    }
 }
 
 private fun JSONObject.localDateSet(key: String): Set<LocalDate> {

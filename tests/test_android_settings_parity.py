@@ -143,3 +143,26 @@ def test_calendar_gui_reopens_bridge_settings_and_ledgers(tmp_path, qtbot, monke
         if path.is_file()
     }
     assert after == before
+
+
+def test_credit_cap_apply_is_config_only_and_preserves_yearly_bytes(tmp_path):
+    """D2: a confirmed credit-cap setting edit writes config.json only; the
+    yearly file stays byte-identical, and the reviewed value lands."""
+    files = _inputs()
+    put_files(tmp_path, files)
+    changes = {"rules.credit.max_carryover_hours": {"op": "set", "value": 20}}
+    bridge_result = _maintenance(files, operation="settings_preview", today=TODAY, changes=changes)
+    assert bridge_result["ok"], bridge_result
+    assert set(bridge_result["result"]["files"]) == {CONFIG}
+    review = {row["field"]: row for row in bridge_result["result"]["preview"]["review"]}
+    assert review["rules.credit.max_carryover_hours"]["before"]["value"] == 24
+    assert review["rules.credit.max_carryover_hours"]["after"]["value"] == 20
+
+    ledger_before = (tmp_path / "leave_years/2026.json").read_bytes()
+    (tmp_path / CONFIG).write_text(bridge_result["result"]["files"][CONFIG], encoding="utf-8")
+    assert (tmp_path / "leave_years/2026.json").read_bytes() == ledger_before
+    updated = json.loads((tmp_path / CONFIG).read_text(encoding="utf-8"))
+    assert updated["rules"]["credit"]["max_carryover_hours"] == 20
+    # The desktop settings view agrees with the confirmed value.
+    view = accounting_settings_view(updated)
+    assert view.fields["rules.credit.max_carryover_hours"]["value"] == 20

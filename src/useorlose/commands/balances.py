@@ -143,6 +143,17 @@ def balance(
         _print_json(result)
         return
 
+    # Warnings the snapshot and the parental report already cover are printed
+    # in their own sections; the balance result may add structured warnings
+    # (for example the credit carry cap). Print only the new ones here.
+    seen_warnings = {
+        (warning.get("code"), warning.get("message"))
+        for warning in [*getattr(leave_year, "warnings", []), *((parental or {}).get("warnings") or [])]
+    }
+    for warning in result["warnings"]:
+        if (warning.get("code"), warning.get("message")) not in seen_warnings:
+            console.print(f"{warning['code']}: {warning.get('message', '')}")
+
     if include_projected:
         console.print(f"Projected balances for {year} as of {projection_label}:")
     else:
