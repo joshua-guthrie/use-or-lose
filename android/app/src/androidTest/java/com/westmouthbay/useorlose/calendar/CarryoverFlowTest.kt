@@ -1,5 +1,6 @@
 package com.westmouthbay.useorlose.calendar
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -19,8 +20,10 @@ import org.junit.Test
 /**
  * T-YEAR-CARRY-01 on the device: the pinned Carryover fixture previews the
  * 2027 successor through the real bridge (annual 240 h, sick 600 h,
- * credit 24 h, reductions annual 40 h and credit 6 h), the review publishes
- * once, and the source ledger stays byte-identical.
+ * credit 24 h, reduction annual 40 h). The credit excess (30 → 24) is
+ * already conveyed at the source year's first pay-period boundary (D2), so
+ * the year-end preview reports no second credit reduction. The review
+ * publishes once, and the source ledger stays byte-identical.
  */
 class CarryoverFlowTest : CalendarUiTestBase() {
 
@@ -81,7 +84,9 @@ class CarryoverFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithText("24.00 h").assertIsDisplayed()
         composeRule.onNodeWithText("exceed the configured limits.", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Annual leave 40.00 h", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Credit hours 6.00 h", substring = true).assertIsDisplayed()
+        // D2: the credit 30 → 24 loss is conveyed at the source's first
+        // pay-period boundary; the year-end review lists no credit reduction.
+        composeRule.onAllNodesWithText("Credit hours 6.00 h", substring = true).assertCountEquals(0)
 
         // The lots detail expands and reports no expiring lots.
         composeRule.onNodeWithTag("carryover_lots").performScrollTo().performClick()

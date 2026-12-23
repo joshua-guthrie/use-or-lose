@@ -61,7 +61,33 @@ class CoreModelsTest {
         assertEquals("2027-01-09", result.projectTo)
         assertEquals(60.0, result.parental?.pplAvailableHours!!, 0.0)
         assertEquals(120.0, result.parental?.fmlaRemainingHours!!, 0.0)
-        assertEquals(listOf("warning-a"), result.warnings)
+        assertEquals(listOf(CoreWarning(code = "", message = "warning-a")), result.warnings)
+    }
+
+    @Test
+    fun datedBalanceParsesStructuredCreditCapWarnings() {
+        val json = JSONObject(
+            """
+            {
+              "year": 2026, "as_of": "2026-01-25", "projected": false, "project_to": null,
+              "balances": {"credit": 24.0},
+              "parental": null,
+              "warnings": [
+                {
+                  "code": "CREDIT_CAP_REDUCED", "category": "credit",
+                  "boundary": "2026-01-24", "effective_date": "2026-01-25",
+                  "reduced_hours": 6.0, "cap": 24.0,
+                  "message": "6 credit hours did not carry past the pay period ending 2026-01-24; the balance is capped at 24 h from 2026-01-25."
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        val result = DatedBalanceResult.fromJson(json)
+        assertEquals(24.0, result.balances["credit"]!!, 0.0)
+        val warning = result.warnings.single()
+        assertEquals("CREDIT_CAP_REDUCED", warning.code)
+        assertTrue(warning.message.contains("did not carry"))
     }
 
     @Test

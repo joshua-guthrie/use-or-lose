@@ -200,6 +200,24 @@ fun BalanceScreen(
                             modifier = Modifier.padding(vertical = 3.dp),
                         )
                     }
+                    if (balance.warnings.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.balances_warnings_heading),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        balance.warnings.forEach { warning ->
+                            Text(
+                                text = warning.message.ifEmpty { warning.code },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .padding(vertical = 2.dp)
+                                    .testTag("balance_warning"),
+                            )
+                        }
+                    }
                     if (isPeriodEnd && state.periodError == null) {
                         PeriodCard(
                             period = state.period,

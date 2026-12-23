@@ -44,6 +44,8 @@ private val CAP_PATHS = listOf(
     "rules.credit.max_carryover_hours",
 )
 
+private val CREDIT_CAP_PATH = "rules.credit.max_carryover_hours"
+
 private val EXPIRY_PATHS = listOf(
     "rules.comp.expires",
     "rules.travel_comp.expires",
@@ -231,6 +233,14 @@ private fun FormStep(viewModel: PreferencesViewModel, state: PreferencesUiState)
             )
         }
         OriginAndActions(viewModel, state, path, effective)
+        if (path == CREDIT_CAP_PATH) {
+            Text(
+                text = stringResource(R.string.preferences_credit_cap_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, bottom = 4.dp),
+            )
+        }
     }
 
     SectionHeading(R.string.preferences_expiry_heading)
