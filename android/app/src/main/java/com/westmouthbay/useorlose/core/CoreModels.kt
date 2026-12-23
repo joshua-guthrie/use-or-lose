@@ -50,12 +50,20 @@ data class UseOrLoseData(
     val carryoverLimit: Double,
     val annualCarryover: Double,
     val useOrLose: Double,
+    /**
+     * The scheduled year-end state of the excess (D4/ACCT-005):
+     * `projected_risk` before the inclusive close, `recorded_loss` from the
+     * first day after it. Null means the value came from an older response
+     * that did not distinguish the two — never a guessed default.
+     */
+    val lossState: String? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject): UseOrLoseData = UseOrLoseData(
             carryoverLimit = json.getDouble("carryover_limit"),
             annualCarryover = json.getDouble("annual_carryover"),
             useOrLose = json.getDouble("use_or_lose"),
+            lossState = json.nullableString("loss_state"),
         )
     }
 }
@@ -75,6 +83,13 @@ data class DatedBalanceResult(
     val parental: ParentalSummary?,
     val warnings: List<CoreWarning>,
     val useOrLose: UseOrLoseData?,
+    /**
+     * The projected scenario (D4/ACCT-005): `scheduled_year_end` for the
+     * year-end forecast and `accrual_only` for the accrual projection. Absent
+     * in unprojected results and in older responses; null means the scenario
+     * is unknown and the result must never be shown as the scheduled tile.
+     */
+    val scenario: String? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject): DatedBalanceResult {
@@ -98,8 +113,43 @@ data class DatedBalanceResult(
                     )
                 },
                 warnings = json.warningList("warnings"),
+                scenario = json.nullableString("scenario"),
             )
         }
+    }
+}
+
+/**
+ * The scheduled year-end forecast (D4/ACCT-005): one resolved year, one named
+ * leave-year-end horizon and one injected local day. The phone
+ * [CoreRead.yearEndBalance] operation and the month payload's
+ * `scheduled_year_end` block both carry this exact shape. [scenario] is null
+ * when an older response carried no scenario marker — unknown, never a
+ * guessed scheduled value.
+ */
+data class ScheduledYearEndResult(
+    val scenario: String?,
+    val projectTo: LocalDate?,
+    val balances: Map<String, Double>,
+    val useOrLose: UseOrLoseData?,
+    val parental: ParentalSummary?,
+    val warnings: List<CoreWarning>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ScheduledYearEndResult = ScheduledYearEndResult(
+            scenario = json.nullableString("scenario"),
+            projectTo = json.nullableDate("project_to"),
+            balances = json.doubleMap("balances"),
+            useOrLose = json.nullableObject("use_or_lose")?.let { UseOrLoseData.fromJson(it) },
+            parental = json.nullableObject("parental")?.let { parental ->
+                val fmla = parental.nullableObject("fmla")
+                ParentalSummary(
+                    pplAvailableHours = parental.nullableDouble("ppl_available_hours"),
+                    fmlaRemainingHours = fmla?.nullableDouble("remaining_hours"),
+                )
+            },
+            warnings = json.warningList("warnings"),
+        )
     }
 }
 
@@ -739,6 +789,12 @@ data class MonthViewResult(
     val payDates: Set<LocalDate>,
     val payPeriodEndDates: Set<LocalDate>,
     val warnings: List<CoreWarning>,
+    /**
+     * The scheduled year-end forecast block (D4/ACCT-005), beside the
+     * accrual-only `projected_balance` alias. Null in older responses means
+     * unknown — never display the alias as the scheduled tile.
+     */
+    val scheduledYearEnd: ScheduledYearEndResult? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject): MonthViewResult = MonthViewResult(
@@ -754,6 +810,9 @@ data class MonthViewResult(
             payDates = json.localDateSet("pay_dates"),
             payPeriodEndDates = json.localDateSet("pay_period_end_dates"),
             warnings = json.warningList("warnings"),
+            scheduledYearEnd = json.nullableObject("scheduled_year_end")?.let {
+                ScheduledYearEndResult.fromJson(it)
+            },
         )
     }
 }

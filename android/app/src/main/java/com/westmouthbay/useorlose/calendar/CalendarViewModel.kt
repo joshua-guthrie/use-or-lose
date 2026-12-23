@@ -653,7 +653,6 @@ class CalendarViewModel(
                             currentSnapshot,
                             asOf = date,
                             year = covering.year,
-                            yearEnd = covering.end,
                             localDate = localDate,
                         )
                     }.getOrNull()

@@ -4,6 +4,7 @@ import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.CoreRead
 import com.westmouthbay.useorlose.core.CumulativeUsageResult
 import com.westmouthbay.useorlose.core.DatedBalanceResult
+import com.westmouthbay.useorlose.core.ScheduledYearEndResult
 import com.westmouthbay.useorlose.core.DayActivityResult
 import com.westmouthbay.useorlose.core.ExpirationsResult
 import com.westmouthbay.useorlose.core.HistoryResult
@@ -159,9 +160,8 @@ class YearOverYearViewModelTest {
             snapshot: StorageSnapshot,
             asOf: LocalDate,
             year: Int,
-            yearEnd: LocalDate,
             localDate: LocalDate,
-        ): DatedBalanceResult = error("unused")
+        ): ScheduledYearEndResult = error("unused")
 
         override suspend fun reportResult(
             snapshot: StorageSnapshot,

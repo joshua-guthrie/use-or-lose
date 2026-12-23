@@ -54,15 +54,17 @@ class StandardAccrualProfileTest : CalendarUiTestBase() {
             (store.open() as OpenResult.Ready).snapshot.files.getValue("leave_years/2026.json")
         }
 
-        // The legacy flat-six store forecasts 246 at close (240 carried, 6 at
-        // risk) on this surface: projected accruals plus through-today use.
+        // The legacy flat-six store forecasts 239 at close (239 carried, 0 at
+        // risk) on this scheduled surface: projected accruals plus every
+        // effective scheduled row through the inclusive close.
         composeRule.onNodeWithTag("calendar_balance_card").performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithTag("balance_use_or_lose").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("balance_use_or_lose")
             .performScrollTo()
-            .assert(hasText("use or lose 6.00 h", substring = true))
+            .assert(hasText("carried 239.00 h", substring = true))
+            .assert(hasText("use or lose 0.00 h", substring = true))
         pressBack()
 
         // Activate the standard profile from Settings → Preferences: enter the
@@ -97,7 +99,7 @@ class StandardAccrualProfileTest : CalendarUiTestBase() {
         // Back on Calendar, reopen the app (the Calendar caches its store
         // snapshot per view-model lifetime; a fresh start re-reads the store,
         // which is exactly the owner's "close and reopen" flow). The year-end
-        // forecast then shows the corrected close: 240 carried, 10 at risk.
+        // forecast then shows the corrected close: 240 carried, 3 at risk.
         pressBack()
         composeRule.activityRule.scenario.recreate()
         waitForBalanceCard()
@@ -108,7 +110,7 @@ class StandardAccrualProfileTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("balance_use_or_lose")
             .performScrollTo()
             .assert(hasText("carried 240.00 h", substring = true))
-            .assert(hasText("use or lose 10.00 h", substring = true))
+            .assert(hasText("use or lose 3.00 h", substring = true))
     }
 }
 

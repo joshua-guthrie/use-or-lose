@@ -205,11 +205,11 @@ class ParentalViewModelTest {
             snapshot: StorageSnapshot,
             asOf: LocalDate,
             year: Int,
-            yearEnd: LocalDate,
             localDate: LocalDate,
-        ): com.westmouthbay.useorlose.core.DatedBalanceResult =
-            com.westmouthbay.useorlose.core.DatedBalanceResult(
-                year, asOf, false, null, emptyMap(), null, emptyList(), null,
+        ): com.westmouthbay.useorlose.core.ScheduledYearEndResult =
+            com.westmouthbay.useorlose.core.ScheduledYearEndResult(
+                scenario = null, projectTo = null, balances = emptyMap(),
+                useOrLose = null, parental = null, warnings = emptyList(),
             )
 
         override suspend fun reportResult(

@@ -409,4 +409,91 @@ class CoreModelsTest {
         assertNull(result.periods[1].number)
         assertEquals(90.0, result.today["annual"]!!, 0.0)
     }
+
+    @Test
+    fun datedBalanceParsesTheProjectedScenarioMarker() {
+        val json = JSONObject(
+            """
+            {
+              "year": 2026, "as_of": "2026-12-20", "projected": true, "project_to": "2027-01-09",
+              "scenario": "scheduled_year_end",
+              "balances": {"annual": 276.0},
+              "parental": null, "warnings": [],
+              "use_or_lose": {
+                "carryover_limit": 240.0, "annual_carryover": 240.0, "use_or_lose": 36.0,
+                "loss_state": "projected_risk"
+              }
+            }
+            """.trimIndent(),
+        )
+        val result = DatedBalanceResult.fromJson(json)
+        assertEquals("scheduled_year_end", result.scenario)
+        assertEquals("projected_risk", result.useOrLose?.lossState)
+        assertEquals(36.0, result.useOrLose?.useOrLose!!, 0.0)
+    }
+
+    @Test
+    fun datedBalanceWithoutAScenarioMarkerIsUnknownNeverAGuessedScenario() {
+        // An older response carries no scenario marker: the scenario is
+        // unknown (null), so callers must never show it as the scheduled tile.
+        val json = JSONObject(
+            """
+            {
+              "year": 2026, "as_of": "2026-12-20", "projected": true, "project_to": "2027-01-09",
+              "balances": {"annual": 246.0},
+              "parental": null, "warnings": [],
+              "use_or_lose": {
+                "carryover_limit": 240.0, "annual_carryover": 240.0, "use_or_lose": 6.0
+              }
+            }
+            """.trimIndent(),
+        )
+        val result = DatedBalanceResult.fromJson(json)
+        assertNull(result.scenario)
+        assertNull(result.useOrLose?.lossState)
+    }
+
+    @Test
+    fun monthViewParsesTheScheduledYearEndBlockAndLeavesItNullWhenAbsent() {
+        val withBlock = JSONObject(
+            """
+            {
+              "year": 2026, "month": 1, "today": "2026-01-16",
+              "month_start": "2026-01-01", "month_end": "2026-01-31",
+              "calendar_start": "2025-12-28", "calendar_end": "2026-01-31",
+              "days": [], "pay_periods": [], "pay_dates": [], "pay_period_end_dates": [],
+              "warnings": [],
+              "scheduled_year_end": {
+                "scenario": "scheduled_year_end", "project_to": "2027-01-09",
+                "balances": {"annual": 239.0, "sick": 124.0},
+                "use_or_lose": {
+                  "carryover_limit": 240.0, "annual_carryover": 239.0, "use_or_lose": 0.0,
+                  "loss_state": "projected_risk"
+                },
+                "parental": null, "warnings": []
+              }
+            }
+            """.trimIndent(),
+        )
+        val parsed = MonthViewResult.fromJson(withBlock)
+        val scheduled = parsed.scheduledYearEnd
+        assertEquals("scheduled_year_end", scheduled?.scenario)
+        assertEquals(LocalDate.parse("2027-01-09"), scheduled?.projectTo)
+        assertEquals(239.0, scheduled?.balances?.get("annual")!!, 0.0)
+        assertEquals("projected_risk", scheduled?.useOrLose?.lossState)
+
+        val withoutBlock = JSONObject(
+            """
+            {
+              "year": 2026, "month": 1, "today": "2026-01-16",
+              "month_start": "2026-01-01", "month_end": "2026-01-31",
+              "calendar_start": "2025-12-28", "calendar_end": "2026-01-31",
+              "days": [], "pay_periods": [], "pay_dates": [], "pay_period_end_dates": [],
+              "warnings": []
+            }
+            """.trimIndent(),
+        )
+        // Missing block in an older response means unknown, never a default.
+        assertNull(MonthViewResult.fromJson(withoutBlock).scheduledYearEnd)
+    }
 }

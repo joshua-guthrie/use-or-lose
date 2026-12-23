@@ -138,13 +138,20 @@ open class BalanceLayoutTest : CalendarUiTestBase() {
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             asOf: LocalDate,
             year: Int,
-            yearEnd: LocalDate,
             localDate: LocalDate,
-        ): com.westmouthbay.useorlose.core.DatedBalanceResult = datedBalance(
-            snapshot,
-            com.westmouthbay.useorlose.core.DatedBalanceRequest(asOf),
-            localDate,
-        )
+        ): com.westmouthbay.useorlose.core.ScheduledYearEndResult =
+            com.westmouthbay.useorlose.core.ScheduledYearEndResult(
+                scenario = "scheduled_year_end",
+                projectTo = LocalDate.of(2027, 1, 9),
+                balances = datedBalance(
+                    snapshot,
+                    com.westmouthbay.useorlose.core.DatedBalanceRequest(asOf),
+                    localDate,
+                ).balances,
+                useOrLose = com.westmouthbay.useorlose.core.UseOrLoseData(240.0, 240.0, 6.0, "projected_risk"),
+                parental = null,
+                warnings = emptyList(),
+            )
 
         override suspend fun history(
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,

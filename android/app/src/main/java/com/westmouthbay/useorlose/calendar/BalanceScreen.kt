@@ -180,18 +180,53 @@ fun BalanceScreen(
                             modifier = Modifier.padding(vertical = 4.dp),
                         )
                     }
-                    state.yearEnd?.useOrLose?.let { useOrLose ->
-                        Text(
-                            text = context.getString(
-                                R.string.balance_use_or_lose,
-                                BalancePresentation.formatHours(useOrLose.carryoverLimit),
-                                BalancePresentation.formatHours(useOrLose.annualCarryover),
-                                BalancePresentation.formatHours(useOrLose.useOrLose),
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 8.dp).testTag("balance_use_or_lose"),
-                        )
+                    val yearEnd = state.yearEnd
+                    // The scheduled tile shows only the shared scheduled
+                    // year-end scenario; a response without the marker (an
+                    // older core, or a plain dated result) is an unknown
+                    // scenario and is never shown as this tile.
+                    if (yearEnd?.scenario == "scheduled_year_end") {
+                        yearEnd.useOrLose?.let { useOrLose ->
+                            Text(
+                                text = context.getString(
+                                    R.string.balance_use_or_lose,
+                                    BalancePresentation.formatHours(useOrLose.carryoverLimit),
+                                    BalancePresentation.formatHours(useOrLose.annualCarryover),
+                                    BalancePresentation.formatHours(useOrLose.useOrLose),
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp).testTag("balance_use_or_lose"),
+                            )
+                            yearEnd.projectTo?.let { close ->
+                                Text(
+                                    text = context.getString(
+                                        R.string.year_end_scheduled_close,
+                                        close.format(PERIOD_NOTE_FORMAT),
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(vertical = 2.dp)
+                                        .testTag("balance_year_end_close"),
+                                )
+                            }
+                            Text(
+                                text = context.getString(
+                                    if (useOrLose.lossState == "recorded_loss") {
+                                        R.string.year_end_recorded_loss
+                                    } else {
+                                        R.string.year_end_projected_risk
+                                    },
+                                    BalancePresentation.formatHours(useOrLose.useOrLose),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .padding(vertical = 2.dp)
+                                    .testTag("balance_year_end_state"),
+                            )
+                        }
                     }
                     rows.forEach { row ->
                         BalanceRowPill(

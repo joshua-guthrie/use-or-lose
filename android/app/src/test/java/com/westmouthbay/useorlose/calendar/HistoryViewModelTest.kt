@@ -149,9 +149,8 @@ class HistoryViewModelTest {
             snapshot: com.westmouthbay.useorlose.storage.StorageSnapshot,
             asOf: LocalDate,
             year: Int,
-            yearEnd: LocalDate,
             localDate: LocalDate,
-        ): com.westmouthbay.useorlose.core.DatedBalanceResult = error("unused")
+        ): com.westmouthbay.useorlose.core.ScheduledYearEndResult = error("unused")
 
         override suspend fun reportResult(
             snapshot: StorageSnapshot,

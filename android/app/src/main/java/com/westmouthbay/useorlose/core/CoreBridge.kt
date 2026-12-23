@@ -105,13 +105,18 @@ interface CoreRead {
         localDate: LocalDate,
     ): ParentalResult
 
+    /**
+     * The scheduled year-end forecast (D4/ACCT-005): the shared scenario the
+     * month payload's `scheduled_year_end` block and the CLI `use-or-lose`
+     * command expose. The core resolves the real leave-year end from the
+     * snapshot; the requested [asOf] only chooses the cutoff.
+     */
     suspend fun yearEndBalance(
         snapshot: StorageSnapshot,
         asOf: LocalDate,
         year: Int,
-        yearEnd: LocalDate,
         localDate: LocalDate,
-    ): DatedBalanceResult
+    ): ScheduledYearEndResult
 
     /** Row 8 8B: one typed report result per family (report_data.build_report). */
     suspend fun reportResult(
@@ -286,17 +291,14 @@ class CoreBridge(private val python: Python = Python.getInstance()) : CoreRead {
         snapshot: StorageSnapshot,
         asOf: LocalDate,
         year: Int,
-        yearEnd: LocalDate,
         localDate: LocalDate,
-    ): DatedBalanceResult = DatedBalanceResult.fromJson(
+    ): ScheduledYearEndResult = ScheduledYearEndResult.fromJson(
         call(
             snapshot,
             JSONObject()
-                .put("operation", "dated_balance")
+                .put("operation", "scheduled_year_end")
                 .put("as_of", asOf.toString())
-                .put("year", year)
-                .put("project_to", yearEnd.toString())
-                .put("use_or_lose", true),
+                .put("year", year),
             localDate,
         ),
     )
