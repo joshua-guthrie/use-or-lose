@@ -175,7 +175,19 @@ android {
 
 // Fail loudly at execution time when the owner-only release signing is not
 // configured. Configuration stays clean so debug/CI builds never need secrets.
-tasks.matching { it.name in setOf("bundleRelease", "assembleRelease") }.configureEach {
+// The guard covers the packaging/signing tasks themselves (not only the
+// assemble/bundle entry points), so a failed run never leaves an unsigned
+// release artifact in build/outputs by accident.
+val releaseArtifactTasks = setOf(
+    "bundleRelease",
+    "assembleRelease",
+    "packageReleaseBundle",
+    "signReleaseBundle",
+    "packageRelease",
+    "validateSigningRelease",
+)
+
+tasks.matching { it.name in releaseArtifactTasks }.configureEach {
     doFirst {
         val missing = releaseSigningMissing
         if (missing != null) {
