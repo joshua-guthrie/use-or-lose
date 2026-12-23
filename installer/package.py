@@ -258,18 +258,43 @@ def write_nsis_payload(bundle_dir: Path, output: Path) -> None:
         lines += [f"!macro {name}{parameters}", *body, "!macroend"]
 
     # Recovery handle release: close and forget every held verified handle.
+    # A -1 slot is the kept-file sentinel written by the keep choice
+    # (issue #190): no handle was ever retained for that row, so the slot
+    # is only reset, never closed.
     release = []
     for index in range(len(files) + 1):
         offset = 4 * index
         release += [
             f"  IntOp $5 $9 + {offset}",
             "  System::Call '*$5(i .R4)'",
-            "  ${If} $R4 <> 0",
-            "    System::Call 'kernel32::CloseHandle(p R4)'",
+            "  ${If} $R4 P<> 0",
+            "    ${If} $R4 P= -1",
+            "      ; kept-slot sentinel: no handle was retained for this row",
+            "    ${Else}",
+            "      System::Call 'kernel32::CloseHandle(p R4)'",
+            "    ${EndIf}",
             "    System::Call '*$5(i 0)'",
             "  ${EndIf}",
         ]
     lines += ["!macro ReleaseRecoveryHandles", *release, "!macroend"]
+
+    # The keep choice (issue #190): every payload row whose installed path
+    # the administrator chose to keep gets the -1 sentinel in its verified-
+    # handle slot, so publication skips that row and the kept file stays in
+    # place. The uninstaller slot is never kept and is not emitted here.
+    keep_rows = []
+    for index, (path, _size, _digest) in enumerate(files):
+        installed = f"$INSTDIR\\{row(path)}"
+        keep_rows += [
+            f'  StrCpy $R9 "{installed}"',
+            "  Call IsKeptPath",
+            "  ${If} $R3 = 1",
+            f"    IntOp $1 $9 + {4 * index}",
+            "    System::Call '*$1(i -1)'",
+            "    Call KeptDetail",
+            "  ${EndIf}",
+        ]
+    lines += ["!macro KeepMatchingPayloadRows", *keep_rows, "!macroend"]
 
     # Restricted post-commit cleanup of this invocation's private stage.
     cleanup = [f'  Delete "${{STAGE_ROOT}}\\{row(path)}"' for path, _, _ in files]
@@ -311,8 +336,9 @@ def write_nsis_payload(bundle_dir: Path, output: Path) -> None:
         if not parent.parts:
             body.append('    !insertmacro RecoveryUninstallerRow "$INSTDIR\\Uninstall.exe"')
         parent_label = "\\".join(parent.parts) if parent.parts else "$INSTDIR"
+        parent_path = member(parent) if parent.parts else '"$INSTDIR"'
         body += [
-            f'    !insertmacro RecoveryUnmatchedCheck "{parent_label}"',
+            f'    !insertmacro RecoveryUnmatchedCheck "{parent_label}" {parent_path}',
             f"    !insertmacro RecoveryAdvance recovery_enum_{index} recovery_done_{index}",
             f"    recovery_done_{index}:",
             "    !insertmacro EndRecoveryParent",
@@ -324,6 +350,17 @@ def write_nsis_payload(bundle_dir: Path, output: Path) -> None:
     parents = [Path(), *directories]
     next_indices = {parent: index for index, parent in enumerate(parents)}
     lines += ["!macro VerifyRecoveryTree", "  Call VerifyRecoveryDirectory_0", "!macroend"]
+    # The unrecognized-file collect pass (issue #190): the same generated
+    # enumeration with RecoveryCollect set, so content mismatches and
+    # foreign plain files are recorded instead of refusing. Verified rows
+    # still retain their handles exactly like the normal pass.
+    lines += [
+        "!macro VerifyRecoveryCollectTree",
+        "  StrCpy $RecoveryCollect 1",
+        "  Call VerifyRecoveryDirectory_0",
+        "  StrCpy $RecoveryCollect 0",
+        "!macroend",
+    ]
     for index, parent in enumerate(parents):
         lines += emit_parent(parent, index, next_indices)
 

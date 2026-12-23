@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 ; Use or Lose installer identity helpers (issue #140, I140-W).
 ;
 ; Shared by the installer and its uninstaller through the ${PREFIX} macro
@@ -19,6 +20,22 @@
 ; literal names, sizes, SHA-256 bytes, type, link count, streams, and a
 ; protected owner/DACL. Nothing is ever accepted by name alone.
 
+; ---------------------------------------------------------------------------
+; Unrecognized-file choice state (issue #190). The generated per-parent
+; verification functions push and pop every register, so state that must
+; survive across them lives in named /GLOBAL variables:
+;   RecoveryIssueList = newline-joined "path|size|sha256" lines
+;   KeptSet           = the kept records, same line format (the keep choice)
+;   RecoveryChoice    = 1 delete | 2 keep | 0 cancel (the safe default)
+; ---------------------------------------------------------------------------
+Var /GLOBAL RecoveryCollect
+Var /GLOBAL RecoveryIssueList
+Var /GLOBAL RecoveryIssueCount
+Var /GLOBAL RecoveryChoice
+Var /GLOBAL KeptSet
+Var /GLOBAL StagePath
+Var /GLOBAL ChoiceDialog
+
 !macro Refuse REASON
   DetailPrint "${REASON}"
   ; Diagnostic trail: silent runs (CI, management tools) cannot see the
@@ -31,6 +48,252 @@
   SetErrorLevel 2
   Abort
 !macroend
+
+; Append one diagnostic line to the refusal log and the install detail list
+; without aborting (the unrecognized-file trail, issue #190).
+!macro AppendLogLine TEXT
+  Push $0
+  DetailPrint "${TEXT}"
+  FileOpen $0 "$TEMP\UseOrLose-setup-refusal.txt" a
+  FileWrite $0 "${TEXT}$\r$\n"
+  FileClose $0
+  Pop $0
+!macroend
+
+; ---------------------------------------------------------------------------
+; Unrecognized-file choice helpers (issue #190). Only plain, protected,
+; regular files are ever collected or deleted: reparse points, streams,
+; hard links, bad owner/DACL, and unreadable objects still refuse instantly
+; through the same protected-object proof (I140 boundary, CR-H04).
+; ---------------------------------------------------------------------------
+
+; Append one collected entry to the issue list, the refusal log, and the
+; detail list. Input: $R9 = full path, $R7 = exact size, $R8 = SHA-256.
+Function AppendIssue
+  Push $0
+  ${If} $RecoveryIssueCount > 0
+    StrCpy $RecoveryIssueList "$RecoveryIssueList$\n"
+  ${EndIf}
+  StrCpy $RecoveryIssueList "$RecoveryIssueList$R9|$R7|$R8"
+  IntOp $RecoveryIssueCount $RecoveryIssueCount + 1
+  !insertmacro AppendLogLine "unrecognized: $R9 (size $R7, sha256 $R8)"
+  Pop $0
+FunctionEnd
+
+; Record one kept matched-name file in the log and the detail list.
+; Input: $R9 = kept path.
+Function KeptDetail
+  !insertmacro AppendLogLine "kept: $R9 — the update's same-named file was not installed"
+FunctionEnd
+
+; Open, prove, and hash one entry that the enumeration classified as a
+; plain file by attributes. Any proof failure refuses instantly (the entry
+; is never collected and never deletable). Input: $R9 = full path.
+; Output: $R7 = exact size, $R8 = 64 lowercase hex SHA-256; $R9 restored.
+Function CollectUnrecognized
+  Push $0
+  Push $1
+  Push $R9
+  StrCpy $1 $R9
+  StrCpy $R7 0
+  Call OpenProtectedFile
+  ${If} $R7 <> 1
+    Pop $R9
+    Pop $1
+    Pop $0
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder (unexpected entry '$1'). No files were changed."
+  ${EndIf}
+  Push $R8
+  StrCpy $R9 $R8
+  Call HashOpenFile
+  Pop $0
+  System::Call 'kernel32::CloseHandle(p r0)'
+  ${If} $R8 == ""
+    Pop $R9
+    Pop $1
+    Pop $0
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder (unexpected entry '$1'). No files were changed."
+  ${EndIf}
+  Pop $R9
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Is the entry at $R9 an exact kept record? The kept set holds the same
+; "path|size|sha256" lines as the issue list; the path compares
+; case-insensitively, the size and digest digits exactly. Input: $R9 = full
+; path, $R7 = size, $R8 = SHA-256. Output: $R3 = 1 kept | 0 not; $R7/$R8
+; preserved for the caller's refusal message. The callers run inside the
+; generated enumeration, where $R3 is the entry flag that is no longer read.
+Function IsKept
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $R7
+  Push $R8
+  StrCpy $R3 0
+  StrCpy $1 $KeptSet
+  iskept_loop:
+  StrLen $0 $1
+  ${If} $0 = 0
+    Goto iskept_done
+  ${EndIf}
+  ${StrTok} $0 $1 "$\n" "0" "1"
+  ${StrTok} $2 $0 "|" "0" "1"
+  ${If} $2 == $R9
+    ${StrTok} $3 $0 "|" "0" "1"
+    ${If} $3 S== $R7
+    ${AndIf} $0 S== $R8
+      StrCpy $R3 1
+      Goto iskept_done
+    ${EndIf}
+  ${EndIf}
+  Goto iskept_loop
+  iskept_done:
+  Pop $R8
+  Pop $R7
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Does the kept set name the path in $R9 (case-insensitive)? Used by the
+; keep choice to sentinel exactly the payload rows whose installed file the
+; administrator chose to leave in place. Output: $R3 = 1 kept | 0 not.
+Function IsKeptPath
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  StrCpy $R3 0
+  StrCpy $1 $KeptSet
+  iskeptpath_loop:
+  StrLen $0 $1
+  ${If} $0 = 0
+    Goto iskeptpath_done
+  ${EndIf}
+  ${StrTok} $0 $1 "$\n" "0" "1"
+  ${StrTok} $2 $0 "|" "0" "1"
+  ${If} $2 == $R9
+    StrCpy $R3 1
+    Goto iskeptpath_done
+  ${EndIf}
+  Goto iskeptpath_loop
+  iskeptpath_done:
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Format a decimal digit string with comma thousands separators, for the
+; dialog list lines ("8,165,937 bytes"). Input: $R9 = digits. Output: $R9.
+Function FormatSize
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  StrCpy $0 $R9
+  StrCpy $R9 ""
+  StrCpy $4 0
+  StrLen $2 $0
+  formatsize_loop:
+  IntOp $2 $2 - 1
+  ${If} $2 < 0
+    Goto formatsize_done
+  ${EndIf}
+  StrCpy $3 $0 1 $2
+  StrCpy $R9 "$3$R9"
+  IntOp $4 $4 + 1
+  IntOp $1 $4 % 3
+  ${If} $2 > 0
+  ${AndIf} $1 = 0
+    StrCpy $R9 ",$R9"
+  ${EndIf}
+  Goto formatsize_loop
+  formatsize_done:
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Does the collected list contain the root Uninstall.exe? The choice dialog
+; disables Keep when it does. Output: $R3 = 1 present | 0 absent.
+Function HasUninstallerIssue
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  StrCpy $R3 0
+  StrCpy $1 $RecoveryIssueList
+  hasuninstaller_loop:
+  StrLen $0 $1
+  ${If} $0 = 0
+    Goto hasuninstaller_done
+  ${EndIf}
+  ${StrTok} $0 $1 "$\n" "0" "1"
+  ${StrTok} $2 $0 "|" "0" "1"
+  ${If} $2 == "$INSTDIR\Uninstall.exe"
+    StrCpy $R3 1
+    Goto hasuninstaller_done
+  ${EndIf}
+  Goto hasuninstaller_loop
+  hasuninstaller_done:
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Delete one collected file with a verified handle (the CR-H04 delete path).
+; The file is re-opened with GENERIC_READ|DELETE, re-proven as the same
+; plain protected file with the recorded size and SHA-256 (TOCTOU guard),
+; and only then marked FileDispositionInfo on that same handle. Nothing is
+; ever deleted by path. Input: $R9 = path, $R7 = recorded size, $R8 =
+; recorded SHA-256. Output: $R7 = 1 deleted | 0 already missing; refusals
+; abort the install.
+Function DeleteIssueFile
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  StrCpy $1 $R9
+  StrCpy $2 $R7
+  StrCpy $3 $R8
+  StrCpy $R7 0x10000
+  Call OpenProtectedFile
+  ${If} $R7 = 0
+    StrCpy $R7 0
+    Goto delete_issue_done
+  ${ElseIf} $R7 <> 1
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder ($1). No files were changed."
+  ${EndIf}
+  Push $R8
+  StrCpy $R9 $R8
+  Call HashOpenFile
+  Pop $0
+  ${If} $R8 S!= $3
+  ${OrIf} $R7 <> $2
+    System::Call 'kernel32::CloseHandle(p r0)'
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder ($1 changed while setup was asking). No files were changed."
+  ${EndIf}
+  System::Call 'kernel32::SetFileInformationByHandle(p r0, i 4, *i 1, i 1) i .R4'
+  System::Call 'kernel32::CloseHandle(p r0)'
+  ${If} $R4 = 0
+    !insertmacro Refuse "Setup could not remove an unrecognized file: $1"
+  ${EndIf}
+  StrCpy $R7 1
+  delete_issue_done:
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
 
 ; ---------------------------------------------------------------------------
 ; Recovery enumeration state. The generated per-parent verification functions
@@ -167,19 +430,58 @@
 
 ; A primary name that matches no generated row is a foreign entry. Matching
 ; is literal and case-sensitive, so case variants and short (8.3) names are
-; also foreign.
-!macro RecoveryUnmatchedCheck PARENT
+; also foreign. Anything that is not a plain regular file stays the existing
+; instant refusal; a plain regular file is collected (collect mode) or
+; tolerated only as an exact kept record (verify mode). PARENT is the
+; display label for the refusal message; PARENTPATH is the real parent path
+; used to open the entry.
+!macro RecoveryUnmatchedCheck PARENT PARENTPATH
   ${If} $R9 == ""
     ${If} $R2 != "."
     ${AndIf} $R2 != ".."
-      !insertmacro Refuse "Setup cannot verify the files already in the installation folder (unexpected entry '$R2' in ${PARENT}). No files were changed."
+      Push $R6
+      StrCpy $R7 "${PARENTPATH}\$R2"
+      System::Call 'kernel32::GetFileAttributesW(w R7) i .R8 ?e'
+      Pop $R6
+      ${If} $R8 = -1
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder (unexpected entry '$R2' in ${PARENT}). No files were changed."
+      ${EndIf}
+      IntOp $R8 $R8 & 0x450
+      ${If} $R8 <> 0
+        ; a directory, device, or reparse point: never collected or deleted
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder (unexpected entry '$R2' in ${PARENT}). No files were changed."
+      ${EndIf}
+      ; Restore the staged uninstaller digest before the helper calls: the
+      ; root enumeration still needs $R5/$R6 for its Uninstall.exe row.
+      Pop $R6
+      ; A plain regular file by attributes. The protected-object proof
+      ; re-verifies through an OPEN_REPARSE_POINT handle and fails closed
+      ; for anything else (streams, hard links, bad owner/DACL).
+      Push $R4
+      Push $R5
+      Push $R6
+      StrCpy $R9 "${PARENTPATH}\$R2"
+      Call CollectUnrecognized
+      Pop $R6
+      Pop $R5
+      Pop $R4
+      ${If} $RecoveryCollect = 1
+        Call AppendIssue
+      ${Else}
+        Call IsKept
+        ${If} $R3 <> 1
+          !insertmacro Refuse "Setup cannot verify the files already in the installation folder (unexpected entry '$R2' in ${PARENT}). No files were changed."
+        ${EndIf}
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 !macroend
 
 ; One expected file row: exact literal name, size, and SHA-256. A verified
 ; existing file is retained by handle (share read only) so its bytes cannot
-; change before commit.
+; change before commit. A matched name with different bytes is collected in
+; collect mode (the #156 class) and, in verify mode, tolerated only when it
+; is an exact kept record.
 !macro RecoveryFileRow FILEPATH NAME SIZE DIGEST OFFSET
   ${If} $R9 == ""
     ${If} $R2 S== "${NAME}"
@@ -196,10 +498,28 @@
       ${If} $R8 S!= "${DIGEST}"
       ${OrIf} $R7 <> ${SIZE}
         System::Call 'kernel32::CloseHandle(p r0)'
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder (hash $R8 size $R7 vs ${DIGEST}/${SIZE}). No files were changed."
+        ${If} $RecoveryCollect = 1
+          StrCpy $R9 "${FILEPATH}"
+          Call AppendIssue
+        ${Else}
+          Push $R4
+          Push $R5
+          Push $R6
+          StrCpy $R9 "${FILEPATH}"
+          Call IsKept
+          Pop $R6
+          Pop $R5
+          Pop $R4
+          ${If} $R3 = 1
+            !insertmacro AppendLogLine "kept: ${FILEPATH} — the update's same-named file was not installed"
+          ${Else}
+            !insertmacro Refuse "Setup cannot verify the files already in the installation folder (hash $R8 size $R7 vs ${DIGEST}/${SIZE}). No files were changed."
+          ${EndIf}
+        ${EndIf}
+      ${Else}
+        IntOp $1 $9 + ${OFFSET}
+        System::Call '*$1(i r0)'
       ${EndIf}
-      IntOp $1 $9 + ${OFFSET}
-      System::Call '*$1(i r0)'
     ${EndIf}
   ${EndIf}
 !macroend
@@ -223,7 +543,9 @@
 
 ; Root only: an existing unregistered Uninstall.exe is kept only when it
 ; byte-matches this build's freshly generated uninstaller (size and SHA-256
-; in $R5/$R6). A different, foreign, or truncated uninstaller is a refusal.
+; in $R5/$R6). A different, foreign, or truncated uninstaller is collected
+; in collect mode (the dialog then offers delete or cancel only) and is a
+; refusal in verify mode.
 !macro RecoveryUninstallerRow FILEPATH
   ${If} $R9 == ""
     ${If} $R2 S== "Uninstall.exe"
@@ -240,10 +562,16 @@
       ${If} $R8 S!= $R6
       ${OrIf} $R7 <> $R5
         System::Call 'kernel32::CloseHandle(p r0)'
-        !insertmacro Refuse "Setup cannot verify the files already in the installation folder (hash $R8 vs $R6, size $R7 vs $R5). No files were changed."
+        ${If} $RecoveryCollect = 1
+          StrCpy $R9 "${FILEPATH}"
+          Call AppendIssue
+        ${Else}
+          !insertmacro Refuse "Setup cannot verify the files already in the installation folder (hash $R8 vs $R6, size $R7 vs $R5). No files were changed."
+        ${EndIf}
+      ${Else}
+        IntOp $1 $9 + ${PAYLOAD_UNINSTALLER_SLOT}
+        System::Call '*$1(i r0)'
       ${EndIf}
-      IntOp $1 $9 + ${PAYLOAD_UNINSTALLER_SLOT}
-      System::Call '*$1(i r0)'
     ${EndIf}
   ${EndIf}
 !macroend
@@ -301,7 +629,11 @@
 !macro PublishRow STAGEFILE DESTFILE SIZE DIGEST OFFSET
   IntOp $5 $9 + ${OFFSET}
   System::Call '*$5(i .R4)'
-  ${If} $R4 <> 0
+  ${If} $R4 P= -1
+    ; The 0xFFFFFFFF (-1) kept-slot sentinel (issue #190): the administrator
+    ; chose to keep the unrecognized file at this path, so this build's
+    ; same-named file is not installed over it.
+  ${ElseIf} $R4 <> 0
     ; A verified existing member is retained in place; its identity is
     ; rechecked through the retained handle before commit.
     Push $R4
@@ -353,7 +685,14 @@
 !macro PublishUninstaller STAGEFILE
   IntOp $5 $9 + ${PAYLOAD_UNINSTALLER_SLOT}
   System::Call '*$5(i .R4)'
-  ${If} $R4 <> 0
+  ${If} $R4 P= -1
+    ; The 0xFFFFFFFF (-1) sentinel must never reach the uninstaller slot:
+    ; ApplyKeepChoice never writes it there and the choice dialog disables
+    ; Keep whenever Uninstall.exe is listed. A sentinel here would leave
+    ; the ownership digest pointing at bytes that are not at the path, so
+    ; it is an internal-consistency refusal, not a skip.
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+  ${ElseIf} $R4 <> 0
     ; the verified existing uninstaller is retained in place
     Push $R4
     StrCpy $R9 $R4

@@ -1,4 +1,5 @@
 ; Use or Lose Windows installer.
+# -*- coding: utf-8 -*-
 ; Compile-time VERSION, NUMERIC_VERSION, SOURCE_DIR, OUTPUT_DIR, and PAYLOAD_INCLUDE
 ; are supplied by installer/package.py and the distribution workflow.
 ;
@@ -8,6 +9,12 @@
 ; files are published (never overwritten); the ownership record is committed
 ; last. Foreign, altered, or unverifiable content is refused without
 ; changing the folder. See PayloadIdentity.nsh and installer/package.py.
+;
+; I190-W: on the unregistered recovery path, unrecognized REGULAR files no
+; longer refuse instantly - an interactive administrator gets one modal
+; choice (delete / keep / cancel). Security-class failures (reparse points,
+; streams, hard links, bad owner/DACL, unreadable objects, enumeration API
+; failures) and silent /S runs still refuse exactly as before.
 
 Unicode true
 RequestExecutionLevel admin
@@ -16,6 +23,8 @@ SetCompressor /SOLID lzma
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "StrFunc.nsh"
+${StrTok}
+!include "nsDialogs.nsh"
 !include "PayloadIdentity.nsh"
 
 !ifndef VERSION
@@ -57,6 +66,12 @@ SetCompressor /SOLID lzma
 ; Only uninstallers with this marker verify the full shortcut identity and
 ; the v4 verified-handle payload removal. The marker is committed last.
 !define OWNERSHIP "UseOrLose-exact-payload-v4"
+; nsDialogs ends its modal message loop when the outer wizard window
+; receives WM_NOTIFY_OUTER_NEXT and its window procedure does not claim it.
+; The INSTFILES page has no custom dialog, so the wizard returns 0 and
+; nsDialogs destroys the modal dialog and exits Show. (WM_USER + 0x8,
+; registered by the NSIS runtime; see Source/exehead/api.h.)
+!define WM_NOTIFY_OUTER_NEXT 0x408
 !define MUI_ABORTWARNING
 !define MUI_ICON "..\..\assets\use-or-lose-icon.ico"
 !define MUI_UNICON "..\..\assets\use-or-lose-icon.ico"
@@ -303,6 +318,216 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; ---------------------------------------------------------------------------
+; Unrecognized-file choice dialog (issue #190). A modal nsDialogs dialog
+; inside SEC_CORE - not a wizard page - shown only on the unregistered
+; recovery path when the collect pass found unrecognized regular files.
+; One list, one global choice: delete / keep / cancel. The dialog caption
+; rides the installer window title and is restored afterwards.
+; ---------------------------------------------------------------------------
+
+Function EndUnrecognizedChoice
+  ; End the modal loop from a button handler. The INSTFILES page returns 0
+  ; for WM_NOTIFY_OUTER_NEXT (no custom dialog), so nsDialogs destroys the
+  ; dialog and exits Show without navigating the wizard anywhere.
+  SendMessage $HWNDPARENT ${WM_NOTIFY_OUTER_NEXT} 0 0
+FunctionEnd
+
+Function OnChoiceDelete
+  Pop $0
+  StrCpy $RecoveryChoice 1
+  !insertmacro AppendLogLine "installer choice: delete"
+  Call EndUnrecognizedChoice
+FunctionEnd
+
+Function OnChoiceKeep
+  Pop $0
+  StrCpy $RecoveryChoice 2
+  !insertmacro AppendLogLine "installer choice: keep"
+  Call EndUnrecognizedChoice
+FunctionEnd
+
+Function OnChoiceCancel
+  Pop $0
+  StrCpy $RecoveryChoice 0
+  !insertmacro AppendLogLine "installer choice: cancel"
+  Call EndUnrecognizedChoice
+FunctionEnd
+
+Function ShowUnrecognizedChoice
+  ; RecoveryChoice: 1 delete | 2 keep | 0 cancel (the safe default).
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $R0
+  Push $R1
+  Push $R4
+  Push $R5
+  Push $R6
+  Push $R7
+  Push $R8
+  StrCpy $RecoveryChoice 0
+  nsDialogs::Create 1018
+  Pop $ChoiceDialog
+  ${If} $ChoiceDialog == error
+    !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+  ${EndIf}
+  ; The dialog caption: the installer window title carries it while the
+  ; modal is up, and is restored when the choice ends. ($R1 is the only
+  ; scratch that survives the resize math and the list building below.)
+  System::Call 'user32::GetWindowTextW(p $HWNDPARENT, w .R1, i ${NSIS_MAX_STRLEN})'
+  System::Call 'user32::SetWindowTextW(p $HWNDPARENT, w "Files this installer did not create")'
+  ; Fixed dialog size in dialog units (300u wide from the 1018 template,
+  ; 238u tall here) so the labels, the list, and all three buttons always
+  ; fit on screen; the pixel height is converted through the dialog base
+  ; units for per-DPI correctness.
+  System::Alloc 16
+  Pop $R8
+  System::Call 'user32::GetWindowRect(p $ChoiceDialog, p R8)'
+  System::Call '*$R8(i .R4, i .R5, i .R6, i .R7)'
+  IntOp $R6 $R6 - $R4
+  System::Free $R8
+  System::Call 'user32::GetDialogBaseUnits() i .R4'
+  IntOp $R5 $R4 >> 16
+  IntOp $R4 $R5 * 238
+  IntOp $R4 $R4 / 8
+  System::Call 'user32::SetWindowPos(p $ChoiceDialog, p 0, i 0, i 0, i R6, i R4, i 0x16)'
+  ; Heading and the data-safety note.
+  ${NSD_CreateLabel} 8u 6u 284u 28u "There are files in the Use or Lose installation folder that this installer did not create and cannot verify. They are listed below. You can delete them, keep them, or cancel."
+  Pop $0
+  ${NSD_CreateLabel} 8u 36u 284u 24u "Your saved leave data is not affected. It is stored in a separate folder (%LOCALAPPDATA%\use-or-lose), not in this installation folder."
+  Pop $0
+  ; The read-only scrolling list: one line per file, wrapped, with a
+  ; vertical scroll bar and a raised text limit for long lists.
+  nsDialogs::CreateControl EDIT ${DEFAULT_STYLES}|${WS_TABSTOP}|${ES_MULTILINE}|${ES_READONLY}|${WS_VSCROLL}|${ES_AUTOVSCROLL}|${WS_BORDER} ${WS_EX_CLIENTEDGE} 8u 62u 284u 100u ""
+  Pop $R0
+  ${NSD_Edit_SetTextLimit} $R0 1048576
+  ; Build the display text from the collected records: one line per file,
+  ; naming the path, the comma-formatted size, and the full SHA-256.
+  StrCpy $1 $RecoveryIssueList
+  StrCpy $0 ""
+  choice_build_list:
+  StrLen $2 $1
+  ${If} $2 = 0
+    Goto choice_list_built
+  ${EndIf}
+  ${StrTok} $3 $1 "$\n" "0" "1"
+  StrCpy $2 $3
+  ${StrTok} $R9 $2 "|" "0" "1"
+  ${StrTok} $R7 $2 "|" "0" "1"
+  StrCpy $R8 $2
+  StrCpy $3 $R9
+  StrCpy $R9 $R7
+  Call FormatSize
+  StrCpy $R9 "$3 — $R9 bytes — SHA-256 $R8"
+  ${If} $0 == ""
+    StrCpy $0 $R9
+  ${Else}
+    StrCpy $0 "$0$\n$R9"
+  ${EndIf}
+  Goto choice_build_list
+  choice_list_built:
+  ${NSD_SetText} $R0 $0
+  ; The uninstaller note. When the collected set contains the root
+  ; Uninstall.exe, Keep is disabled below and this line says why.
+  Call HasUninstallerIssue
+  ${If} $R3 = 1
+    ${NSD_CreateLabel} 8u 164u 284u 20u "The file Uninstall.exe cannot be kept — the installer must be able to trust it. Choose \"Delete\" or \"Cancel\"."
+  ${Else}
+    ${NSD_CreateLabel} 8u 164u 284u 20u ""
+  ${EndIf}
+  Pop $0
+  ; The three choice buttons, stacked full width in the brief's order. The
+  ; mandated button text cannot fit three-across inside the 300u dialog.
+  ${NSD_CreateButton} 8u 186u 284u 14u "Delete the listed files and continue"
+  Pop $R1
+  ${NSD_OnClick} $R1 OnChoiceDelete
+  ${NSD_CreateButton} 8u 202u 284u 14u "Keep the listed files and continue"
+  Pop $R1
+  ${NSD_OnClick} $R1 OnChoiceKeep
+  ${If} $R3 = 1
+    EnableWindow $R1 0
+  ${EndIf}
+  ${NSD_CreateButton} 8u 218u 284u 14u "Cancel install"
+  Pop $R1
+  ${NSD_OnClick} $R1 OnChoiceCancel
+  nsDialogs::Show
+  ; Restore the installer window caption.
+  System::Call 'user32::SetWindowTextW(p $HWNDPARENT, w R1)'
+  Pop $R8
+  Pop $R7
+  Pop $R6
+  Pop $R5
+  Pop $R4
+  Pop $R1
+  Pop $R0
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Delete every collected file, one verified handle at a time. The issue
+; list is the only source of names; nothing is searched or recursed.
+Function DeleteUnrecognizedFiles
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $R0
+  Push $R7
+  Push $R8
+  Push $R9
+  StrCpy $R0 $RecoveryIssueList
+  delete_unrecognized_next:
+  StrLen $0 $R0
+  ${If} $0 = 0
+    Goto delete_unrecognized_done
+  ${EndIf}
+  ${StrTok} $1 $R0 "$\n" "0" "1"
+  ${StrTok} $R9 $1 "|" "0" "1"
+  ${StrTok} $R7 $1 "|" "0" "1"
+  StrCpy $R8 $1
+  Call DeleteIssueFile
+  Goto delete_unrecognized_next
+  delete_unrecognized_done:
+  Pop $R9
+  Pop $R8
+  Pop $R7
+  Pop $R0
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; The keep choice: the collected records become the kept set, and every
+; payload row whose installed path was kept gets the -1 sentinel in its
+; verified-handle slot so publication skips it. The uninstaller slot is
+; never kept: the choice dialog disables Keep whenever Uninstall.exe is
+; listed, and nothing here writes that slot.
+Function ApplyKeepChoice
+  Push $0
+  Push $1
+  Push $2
+  Push $9
+  Push $R0
+  Push $R7
+  Push $R8
+  Push $R9
+  StrCpy $KeptSet $RecoveryIssueList
+  !insertmacro KeepMatchingPayloadRows
+  Pop $R9
+  Pop $R8
+  Pop $R7
+  Pop $R0
+  Pop $9
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
 ; Allocate a fresh protected sibling stage under Program Files, populate it
 ; with the payload and the freshly generated uninstaller, and verify the
 ; staged bytes. Outputs: $0 = stage path, $R5 = staged uninstaller size,
@@ -470,12 +695,53 @@ Section "Use or Lose application files" SEC_CORE
   ;    install; run applicable vacancy checks; publish; verify; commit.
   ${If} $8 = 0
     ; Unregistered fresh or recovery install: prove every existing entry,
-    ; retain the verified bytes, publish only what is missing.
-    !insertmacro VerifyRecoveryTree
-    !insertmacro PublishPayload $0
-    !insertmacro PublishUninstaller "$0\Uninstall.exe"
-    !insertmacro ReleaseRecoveryHandles
-    !insertmacro VerifyRecoveryTree
+    ; retain the verified bytes, publish only what is missing. The collect
+    ; pass records unrecognized regular files instead of refusing; when the
+    ; set is empty the original verified-adoption path is byte-for-byte
+    ; unchanged.
+    StrCpy $StagePath $0
+    !insertmacro VerifyRecoveryCollectTree
+    ${If} $RecoveryIssueCount <> 0
+      ; Every collected file was already written to the refusal log with
+      ; its path, size, and SHA-256 (AppendIssue). Silent runs cannot ask,
+      ; so they keep the existing instant refusal.
+      ${If} ${Silent}
+        !insertmacro Refuse "Setup cannot verify the files already in the installation folder. No files were changed."
+      ${EndIf}
+      Call ShowUnrecognizedChoice
+      ${If} $RecoveryChoice = 1
+        ; Delete: verified-handle per-file deletes, then publish into the
+        ; freed slots and re-verify.
+        Call DeleteUnrecognizedFiles
+        !insertmacro PublishPayload $0
+        !insertmacro PublishUninstaller "$0\Uninstall.exe"
+        !insertmacro ReleaseRecoveryHandles
+        !insertmacro VerifyRecoveryTree
+      ${ElseIf} $RecoveryChoice = 2
+        ; Keep: leave the files, sentinel their payload rows, publish skips
+        ; those rows, and the re-check tolerates the exact kept records.
+        Call ApplyKeepChoice
+        !insertmacro PublishPayload $0
+        !insertmacro PublishUninstaller "$0\Uninstall.exe"
+        !insertmacro ReleaseRecoveryHandles
+        !insertmacro VerifyRecoveryTree
+      ${Else}
+        ; Cancel: nothing changed. Release the retained handles, clean this
+        ; invocation's private stage, and abort with the refusal exit code.
+        SetOutPath "$PROGRAMFILES64"
+        !insertmacro ReleaseRecoveryHandles
+        ClearErrors
+        !insertmacro CleanupStage $StagePath
+        SetErrorLevel 2
+        Abort
+      ${EndIf}
+    ${Else}
+      !insertmacro VerifyRecoveryTree
+      !insertmacro PublishPayload $0
+      !insertmacro PublishUninstaller "$0\Uninstall.exe"
+      !insertmacro ReleaseRecoveryHandles
+      !insertmacro VerifyRecoveryTree
+    ${EndIf}
   ${ElseIf} $8 = 1
     ; Registered v3 upgrade: its previous exact-list uninstaller is run in
     ; place, exactly as before; no recovery handles may block its removal.
