@@ -346,3 +346,47 @@ def test_expirations_read_returns_the_lots(files) -> None:
     # Explicit as_of keeps this deterministic: 9 days / 14 = 1 period.
     assert ppl["pay_periods_remaining"] == 1
     assert ppl["allow_extension"] is False
+
+
+def test_D6_restored_deadline_flows_through_read_api_with_verified_schedule() -> None:
+    """TEST-111: the phone read path computes the same corrected deadline and
+    prefers verified stored year boundaries from the same file map."""
+    from useorlose.config import Config
+
+    config = Config().model_dump()
+    year_2026 = {
+        "leave_year": 2026,
+        "leave_year_start": "2026-01-11",
+        "leave_year_end": "2027-01-09",
+        "pay_period_count": 26,
+        "transactions": [
+            {
+                "id": "restored",
+                "date": "2027-01-08",
+                "category": "restored_annual",
+                "direction": "restored",
+                "hours": 24,
+                "status": "reconciled",
+                "source": "manual",
+            }
+        ],
+    }
+    year_2029 = {
+        "leave_year": 2029,
+        "leave_year_start": "2029-01-07",
+        "leave_year_end": "2030-01-05",
+        "pay_period_count": 26,
+        "transactions": [],
+    }
+    store_files = {
+        "config.json": config,
+        "leave_years/2026.json": year_2026,
+        "leave_years/2029.json": year_2029,
+    }
+    before = deepcopy(store_files)
+
+    result = expirations(store_files, {"year": 2026, "as_of": "2027-01-09"}, local_date="2027-01-09")
+
+    assert result["rows"][0]["expiration_date"] == "2030-01-05"
+    assert result["rows"][0]["remaining_hours"] == 24
+    assert store_files == before

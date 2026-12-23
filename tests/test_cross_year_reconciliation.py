@@ -1,6 +1,7 @@
 """Stale source detection, genuine-activity preservation and chain recovery."""
 
 import json
+from datetime import date
 from pathlib import Path
 from runpy import run_path
 
@@ -18,6 +19,7 @@ from useorlose.cross_year import (
     recover_reconciliation,
     resolve_snapshot,
 )
+from useorlose.expirations import expiration_report
 from useorlose.ledger import calculate_balances
 
 
@@ -379,3 +381,407 @@ def test_approved_destination_extension_survives_source_reconciliation(tmp_path)
     assert lot["expiration_extension_reason"] == "Approved deployment"
     apply_reconciliation(tmp_path, changes, preview)
     assert reconciliation_plan(tmp_path, 2027)[0] == {}
+
+
+# --- TEST-111 / D6: reviewed single-lot restored-deadline repair -------------
+
+OLD_RESTORED_DEADLINE = "2029-01-06"
+
+
+def restored_e04_store(base, last=2028):
+    """A 2026-2028 chain whose stored restored-lot deadlines simulate the old
+    app rule, including the engine forfeiture the old deadline produced."""
+    source, config = store(
+        base,
+        transactions=[tx("restored", "2027-01-08", "restored_annual", "restored", 24)],
+    )
+    for source_year in range(2026, last):
+        target, preview = creation_plan(base, source_year, source_year + 1)
+        apply_creation(base, target, preview)
+    for year in range(2026, last + 1):
+        path = base / "leave_years" / f"{year}.json"
+        data = json.loads(path.read_text())
+        chain = [row for row in data["transactions"] if row.get("category") == "restored_annual"]
+        for row in chain:
+            row["expiration_date"] = OLD_RESTORED_DEADLINE
+            row["original_expiration_date"] = OLD_RESTORED_DEADLINE
+            row["expiration_pay_period"] = None
+        if year == last:
+            data["transactions"].append(
+                {
+                    "id": "forfeit-old",
+                    "date": "2029-01-07",
+                    "category": "restored_annual",
+                    "direction": "forfeited",
+                    "hours": 24,
+                    "status": "reconciled",
+                    "source": "expiration-engine",
+                    "description": "Automatic forfeited from lot",
+                    "earned_transaction_id": chain[0]["id"],
+                }
+            )
+        save(base, year, data)
+    return config
+
+
+def test_RPR_001_E04_preview_apply_and_second_preview(tmp_path):
+    restored_e04_store(tmp_path)
+    before = tree(tmp_path)
+
+    changes, preview = service.repair_restored_lot_plan(tmp_path, 2026, "restored", attest_app_computed=True)
+    assert preview["action"] == "preview"
+    repair = preview["repair_restored_lot"]
+    assert repair["anchor_date"] == "2027-01-08"
+    assert repair["anniversary_date"] == "2029-01-08"
+    assert repair["containing_leave_year"] == 2029
+    assert repair["current_deadline"] == OLD_RESTORED_DEADLINE
+    assert repair["proposed_deadline"] == "2030-01-05"
+    assert repair["first_ineligible_day"] == "2030-01-06"
+    assert preview["affected_years"] == [2026, 2027, 2028]
+    by_year = {row["leave_year"]: row for row in preview["files"]}
+    assert [lot["role"] for lot in by_year[2026]["lots"]] == ["origin"]
+    assert by_year[2026]["lots"][0]["hours"] == 24
+    assert {lot["role"] for lot in by_year[2027]["lots"]} == {"descendant"}
+    assert by_year[2028]["removed_derived_transaction_ids"] == ["forfeit-old"]
+    # Preview wrote nothing.
+    assert tree(tmp_path) == before
+
+    result = service.apply_restored_lot_repair(tmp_path, changes, preview, preview["preview_fingerprint"])
+    assert result["action"] == "applied" and len(result["backups"]) == 3
+    for year in (2026, 2027, 2028):
+        data = json.loads((tmp_path / "leave_years" / f"{year}.json").read_text())
+        chain = [row for row in data["transactions"] if row.get("category") == "restored_annual"]
+        assert all(row["expiration_date"] == "2030-01-05" for row in chain)
+        assert all(row["original_expiration_date"] == "2030-01-05" for row in chain)
+        assert all(row["expiration_pay_period"] is None for row in chain)
+        assert not [row for row in data["transactions"] if row.get("source") == "expiration-engine"]
+    # The origin's own provenance fields and hours survive untouched.
+    origin = next(
+        row
+        for row in json.loads((tmp_path / "leave_years/2026.json").read_text())["transactions"]
+        if row["id"] == "restored"
+    )
+    assert origin["date"] == "2027-01-08" and origin["hours"] == 24 and origin["source"] == "manual"
+
+    # A second preview finds nothing left to change.
+    changes2, preview2 = service.repair_restored_lot_plan(tmp_path, 2026, "restored", attest_app_computed=True)
+    assert changes2 == {} and preview2["affected_years"] == []
+    assert all(not lot["updated"] for row in preview2["files"] for lot in row["lots"])
+    assert service.apply_restored_lot_repair(tmp_path, changes2, preview2)["action"] == "unchanged"
+    # Re-applying the already-consumed preview is refused as stale, exactly
+    # like the existing reconciliation apply contract.
+    with pytest.raises(ValueError, match="STALE_PREVIEW"):
+        service.apply_restored_lot_repair(tmp_path, changes, preview, preview["preview_fingerprint"])
+
+
+def test_RPR_002_cli_preview_and_apply_with_fingerprint(tmp_path):
+    restored_e04_store(tmp_path)
+    before = tree(tmp_path)
+    runner = CliRunner()
+    preview = runner.invoke(
+        app,
+        [
+            "carryover-reconcile",
+            "--year",
+            "2026",
+            "--repair-restored-lot",
+            "restored",
+            "--confirm-app-computed",
+            "--preview",
+            "--json",
+            "--data-dir",
+            str(tmp_path),
+        ],
+    )
+    assert preview.exit_code == 0, preview.output
+    payload = json.loads(preview.output)
+    assert payload["repair_restored_lot"]["proposed_deadline"] == "2030-01-05"
+    assert tree(tmp_path) == before
+
+    applied = runner.invoke(
+        app,
+        [
+            "carryover-reconcile",
+            "--year",
+            "2026",
+            "--repair-restored-lot",
+            "restored",
+            "--confirm-app-computed",
+            "--expected-fingerprint",
+            payload["preview_fingerprint"],
+            "--json",
+            "--data-dir",
+            str(tmp_path),
+        ],
+    )
+    assert applied.exit_code == 0, applied.output
+    assert json.loads(applied.output)["action"] == "applied"
+    fixed = json.loads((tmp_path / "leave_years/2028.json").read_text())
+    assert all(
+        row["expiration_date"] == "2030-01-05"
+        for row in fixed["transactions"]
+        if row.get("category") == "restored_annual"
+    )
+
+
+def test_RPR_003_repair_requires_attestation_and_preview_discipline(tmp_path):
+    restored_e04_store(tmp_path)
+    before = {name: digest for name, digest in tree(tmp_path).items() if not name.endswith(".useorlose.lock")}
+    runner = CliRunner()
+    unattested = runner.invoke(
+        app,
+        [
+            "carryover-reconcile",
+            "--year",
+            "2026",
+            "--repair-restored-lot",
+            "restored",
+            "--preview",
+            "--data-dir",
+            str(tmp_path),
+        ],
+    )
+    assert unattested.exit_code != 0 and "confirm-app-computed" in unattested.output
+    with pytest.raises(ValueError, match="ATTESTATION_REQUIRED"):
+        service.repair_restored_lot_plan(tmp_path, 2026, "restored")
+
+    neither = runner.invoke(
+        app,
+        [
+            "carryover-reconcile",
+            "--year",
+            "2026",
+            "--repair-restored-lot",
+            "restored",
+            "--confirm-app-computed",
+            "--data-dir",
+            str(tmp_path),
+        ],
+    )
+    assert neither.exit_code != 0 and "--preview" in neither.output
+    both = runner.invoke(
+        app,
+        [
+            "carryover-reconcile",
+            "--year",
+            "2026",
+            "--repair-restored-lot",
+            "restored",
+            "--confirm-app-computed",
+            "--preview",
+            "--expected-fingerprint",
+            "000000",
+            "--data-dir",
+            str(tmp_path),
+        ],
+    )
+    assert both.exit_code != 0 and "--preview" in both.output
+    with_recover = runner.invoke(
+        app,
+        [
+            "carryover-reconcile",
+            "--year",
+            "2026",
+            "--repair-restored-lot",
+            "restored",
+            "--confirm-app-computed",
+            "--preview",
+            "--recover",
+            "--data-dir",
+            str(tmp_path),
+        ],
+    )
+    assert with_recover.exit_code != 0 and "--recover" in with_recover.output
+    assert {name: digest for name, digest in tree(tmp_path).items() if not name.endswith(".useorlose.lock")} == before
+
+
+def test_RPR_004_stale_apply_refuses_and_writes_nothing(tmp_path):
+    restored_e04_store(tmp_path)
+    changes, preview = service.repair_restored_lot_plan(tmp_path, 2026, "restored", attest_app_computed=True)
+    data = json.loads((tmp_path / "leave_years/2026.json").read_text())
+    data["transactions"].append(tx("late-edit", "2026-12-01", "annual", "used", 8))
+    save(tmp_path, 2026, data)
+    after_edit = tree(tmp_path)
+    with pytest.raises(ValueError, match="STALE_PREVIEW"):
+        service.apply_restored_lot_repair(tmp_path, changes, preview, preview["preview_fingerprint"])
+    assert tree(tmp_path) == after_edit
+    assert not (tmp_path / "carryover-reconciliation.json").exists()
+
+
+def test_RPR_005_explicit_hr_deadline_reads_stay_and_attested_repair_offers_fix(tmp_path):
+    restored_e04_store(tmp_path)
+    # Reads preserve the stored HR-confirmed deadline.
+    report = expiration_report(
+        json.loads((tmp_path / "leave_years/2026.json").read_text()),
+        json.loads((tmp_path / "config.json").read_text()),
+        as_of=date(2027, 1, 10),
+    )
+    lots = [row for row in report["lots"] if row["category"] == "restored_annual"]
+    assert lots[0]["expiration_date"] == OLD_RESTORED_DEADLINE
+    # The same stored value, attested app-computed, gets the 364-days-later
+    # corrected proposal.
+    changes, preview = service.repair_restored_lot_plan(tmp_path, 2026, "restored", attest_app_computed=True)
+    assert preview["repair_restored_lot"]["proposed_deadline"] == "2030-01-05"
+    assert changes
+
+
+def test_RPR_006_approved_extension_refuses_repair(tmp_path):
+    restored_e04_store(tmp_path)
+    data = json.loads((tmp_path / "leave_years/2026.json").read_text())
+    data["transactions"][0]["expiration_extension_reason"] = "Approved agency extension"
+    save(tmp_path, 2026, data)
+    with pytest.raises(ValueError, match="INVALID_REPAIR.*extension"):
+        service.repair_restored_lot_plan(tmp_path, 2026, "restored", attest_app_computed=True)
+
+
+def test_RPR_007_settled_genuine_loss_refuses_repair(tmp_path):
+    restored_e04_store(tmp_path)
+    data = json.loads((tmp_path / "leave_years/2028.json").read_text())
+    data["transactions"].append(
+        tx(
+            "payroll-loss",
+            "2029-01-07",
+            "restored_annual",
+            "forfeited",
+            24,
+            earned_transaction_id=data["transactions"][0]["id"],
+        )
+    )
+    save(tmp_path, 2028, data)
+    with pytest.raises(ValueError, match="INVALID_REPAIR.*settled"):
+        service.repair_restored_lot_plan(tmp_path, 2026, "restored", attest_app_computed=True)
+
+
+def test_RPR_008_intervening_use_that_would_reallocate_refuses(tmp_path):
+    # A second restored lot with an earlier earning date and a later explicit
+    # deadline: repairing the first lot moves its deadline later, which would
+    # flip FIFO allocation of an already-recorded use onto the other lot.
+    store(
+        tmp_path,
+        transactions=[
+            tx("late-anchor", "2027-01-08", "restored_annual", "restored", 24),
+            tx("early-lot", "2026-06-01", "restored_annual", "restored", 8, expiration_date="2030-01-05"),
+            tx("use", "2027-01-09", "restored_annual", "used", 8),
+        ],
+    )
+    for source_year in range(2026, 2028):
+        target, preview = creation_plan(tmp_path, source_year, source_year + 1)
+        apply_creation(tmp_path, target, preview)
+    for year in range(2026, 2028):
+        data = json.loads((tmp_path / "leave_years" / f"{year}.json").read_text())
+        for row in data["transactions"]:
+            if row.get("id") == "late-anchor" or row.get("origin_transaction_id") == "late-anchor":
+                row["expiration_date"] = OLD_RESTORED_DEADLINE
+                row["original_expiration_date"] = OLD_RESTORED_DEADLINE
+        save(tmp_path, year, data)
+
+    with pytest.raises(ValueError, match="INVALID_REPAIR.*Intervening use"):
+        service.repair_restored_lot_plan(tmp_path, 2026, "late-anchor", attest_app_computed=True)
+
+
+def test_RPR_009_mixed_used_and_unused_restored_lots_repair_safely(tmp_path):
+    store(
+        tmp_path,
+        transactions=[
+            tx("unused", "2027-01-08", "restored_annual", "restored", 24),
+            tx("used-lot", "2027-01-09", "restored_annual", "restored", 8),
+            tx("use", "2027-01-09", "restored_annual", "used", 4),
+        ],
+    )
+    for source_year in range(2026, 2028):
+        target, preview = creation_plan(tmp_path, source_year, source_year + 1)
+        apply_creation(tmp_path, target, preview)
+    # Simulate the old deadline only on the unused lot's chain.
+    for year in range(2026, 2028):
+        data = json.loads((tmp_path / "leave_years" / f"{year}.json").read_text())
+        for row in data["transactions"]:
+            if row.get("id") == "unused" or row.get("origin_transaction_id") == "unused":
+                row["expiration_date"] = OLD_RESTORED_DEADLINE
+                row["original_expiration_date"] = OLD_RESTORED_DEADLINE
+        save(tmp_path, year, data)
+
+    used_before = next(
+        row
+        for row in json.loads((tmp_path / "leave_years/2027.json").read_text())["transactions"]
+        if row.get("origin_transaction_id") == "used-lot"
+    )
+    changes, preview = service.repair_restored_lot_plan(tmp_path, 2026, "unused", attest_app_computed=True)
+    assert preview["affected_years"] == [2026, 2027]
+    service.apply_restored_lot_repair(tmp_path, changes, preview, preview["preview_fingerprint"])
+    used_after = next(
+        row
+        for row in json.loads((tmp_path / "leave_years/2027.json").read_text())["transactions"]
+        if row.get("origin_transaction_id") == "used-lot"
+    )
+    assert used_after == used_before
+
+
+def test_RPR_010_custom_policy_knob_refuses_repair(tmp_path):
+    restored_e04_store(tmp_path)
+    config = json.loads((tmp_path / "config.json").read_text())
+    config["rules"]["restored_annual"]["expiration_leave_years_after_restored"] = 3
+    (tmp_path / "config.json").write_text(json.dumps(config))
+    with pytest.raises(ValueError, match="INVALID_REPAIR.*legacy custom policy"):
+        service.repair_restored_lot_plan(tmp_path, 2026, "restored", attest_app_computed=True)
+
+
+def test_RPR_011_ambiguous_legacy_carried_lot_refuses(tmp_path):
+    source, _ = store(
+        tmp_path,
+        transactions=[
+            tx(
+                "legacy-restored",
+                "2026-01-11",
+                "restored_annual",
+                "restored",
+                24,
+                source="expiration-rollover",
+                carried_from_transaction_id="old-original",
+                expiration_date=OLD_RESTORED_DEADLINE,
+            )
+        ],
+    )
+    with pytest.raises(ValueError, match="INVALID_REPAIR.*legacy"):
+        service.repair_restored_lot_plan(tmp_path, 2026, "legacy-restored", attest_app_computed=True)
+
+
+def test_RPR_012_descendant_with_different_deadline_refuses(tmp_path):
+    restored_e04_store(tmp_path)
+    data = json.loads((tmp_path / "leave_years/2027.json").read_text())
+    for row in data["transactions"]:
+        if row.get("category") == "restored_annual":
+            row["expiration_date"] = "2031-01-01"
+    save(tmp_path, 2027, data)
+    with pytest.raises(ValueError, match="INVALID_REPAIR.*different deadline"):
+        service.repair_restored_lot_plan(tmp_path, 2026, "restored", attest_app_computed=True)
+
+
+def test_RPR_013_lot_without_stored_deadline_is_nothing_to_repair(tmp_path):
+    source, _ = store(
+        tmp_path,
+        transactions=[tx("restored", "2027-01-08", "restored_annual", "restored", 24)],
+    )
+    with pytest.raises(ValueError, match="INVALID_REPAIR.*no stored deadline"):
+        service.repair_restored_lot_plan(tmp_path, 2026, "restored", attest_app_computed=True)
+
+
+def test_RPR_014_write_failure_rolls_back_with_original_bytes(tmp_path, monkeypatch):
+    restored_e04_store(tmp_path)
+    changes, preview = service.repair_restored_lot_plan(tmp_path, 2026, "restored", attest_app_computed=True)
+    originals = {year: (tmp_path / "leave_years" / f"{year}.json").read_bytes() for year in changes}
+    real_write = service.atomic_write_json
+    failed = False
+
+    def injected(path, data, overwrite=True):
+        nonlocal failed
+        if path.name == "2028.json" and not failed:
+            failed = True
+            raise OSError("injected disk failure")
+        return real_write(path, data, overwrite=overwrite)
+
+    monkeypatch.setattr(service, "atomic_write_json", injected)
+    with pytest.raises(ValueError, match="RECONCILIATION_ROLLED_BACK"):
+        service.apply_restored_lot_repair(tmp_path, changes, preview, preview["preview_fingerprint"])
+    assert {year: (tmp_path / "leave_years" / f"{year}.json").read_bytes() for year in changes} == originals
+    assert not (tmp_path / "carryover-reconciliation.json").exists()
+    assert len(list((tmp_path / "backups").glob("*.bak"))) == 3

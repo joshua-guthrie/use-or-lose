@@ -974,16 +974,20 @@ def parental(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date
 
 def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
     """The expiring-leave lots with remaining hours and inclusive deadlines."""
-    from .expirations import expiration_report
+    from copy import deepcopy
+
+    from .expirations import expiration_report, leave_year_schedule_from_files
 
     year = request.get("year")
     if not isinstance(year, int):
         year = _find_year(files, _parse_date(local_date, "local_date", local_date))
-    ledger = _load_year(files, year)
+    # Replay on a private copy: reads never leave derived rows or links on the
+    # caller's ledger (repeated reads must not double-count or persist).
+    ledger = deepcopy(_load_year(files, year))
     config = _config(files)
     as_of = request.get("as_of")
     as_of_date = _parse_date(as_of, "as_of", local_date) if as_of else None
-    report = expiration_report(ledger, config, as_of=as_of_date)
+    report = expiration_report(ledger, config, as_of=as_of_date, schedule=leave_year_schedule_from_files(files))
     rows = []
     for row in report.get("lots", []):
         rows.append(

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from datetime import date, timedelta
 from math import ceil, isfinite
+from pathlib import Path
 from typing import Any
 
 from .categories import CATEGORY_POLICIES
@@ -24,6 +26,32 @@ EXPIRATION_DURATIONS = {
     "time_off_award": ("expiration_days_after_earned", 1, None),
 }
 _DISPOSAL_ACTIONS = {"expire", "expired", "forfeit", "forfeited"}
+# D6: the standard restored-leave rule is two calendar years from the
+# restoration date. Any other saved value of the configured knob keeps its
+# legacy leave-year-offset unit and semantics, untouched.
+STANDARD_RESTORED_YEARS = 2
+
+
+class ExpirationAnchorUnknown(ValueError):
+    """No trustworthy schedule anchor exists to derive the deadline.
+
+    Raised (and converted to a warning by the engine) instead of guessing a
+    loss date when the restoration anniversary cannot be placed in a verified
+    or continuously derivable pay-calendar leave year.
+    """
+
+
+def add_calendar_years(anchor: date, years: int) -> date:
+    """Add whole calendar years with the February 28 leap-day convention (D6).
+
+    The two-calendar-year anniversary of a February 29 restoration in a
+    non-leap target year is February 28, never March 1 (5 CFR 630.306).
+    """
+    year = anchor.year + years
+    month, day = anchor.month, anchor.day
+    if month == 2 and day == 29 and (year % 4 or (year % 100 == 0 and year % 400)):
+        day = 28
+    return date(year, month, day)
 
 
 def supported_expiration_policy(category: str, rule: dict) -> bool:
@@ -61,7 +89,167 @@ def expiration_rules(config: dict[str, Any] | None) -> dict[str, dict[str, Any]]
     return result
 
 
-def _expiration_for(transaction: dict, rule: dict, leave_year: dict) -> tuple[str, int | None]:
+def leave_year_schedule_from_files(files: Mapping[str, Any]) -> dict[int, tuple[date, date]]:
+    """Collect verified (start, end) boundaries from a canonical store file map.
+
+    Only years that parse as complete, well-formed ledgers contribute; a
+    malformed or unrelated file is skipped rather than trusted as a boundary.
+    """
+    schedule: dict[int, tuple[date, date]] = {}
+    for name, payload in files.items():
+        if not str(name).startswith("leave_years/"):
+            continue
+        if not isinstance(payload, dict) or not isinstance(payload.get("leave_year"), int):
+            continue
+        try:
+            start = date.fromisoformat(str(payload.get("leave_year_start", "")))
+            end = date.fromisoformat(str(payload.get("leave_year_end", "")))
+        except ValueError:
+            continue
+        schedule[int(payload["leave_year"])] = (start, end)
+    return schedule
+
+
+def leave_year_schedule_from_dir(base: Path) -> dict[int, tuple[date, date]]:
+    """Collect verified year boundaries from a store directory (read-only)."""
+    files: dict[str, Any] = {}
+    years_dir = base / "leave_years"
+    if not years_dir.is_dir():
+        return {}
+    for path in sorted(years_dir.glob("*.json")):
+        try:
+            from .storage import load_json
+
+            files[f"leave_years/{path.name}"] = load_json(path)
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+    return leave_year_schedule_from_files(files)
+
+
+def _restored_containing_year(
+    anniversary: date, leave_year: dict[str, Any], schedule: Mapping[int, tuple[date, date]] | None
+) -> tuple[int, date, date, bool] | None:
+    """Locate the pay-calendar leave year containing the anniversary.
+
+    Verified contiguous boundaries from ``schedule`` win. Otherwise the
+    established biweekly schedule continues forward from the current year's
+    verified end, and the containing year is marked inferred. A January start
+    always uses the true period count for that start (never a forced 26 or an
+    implied January 1 cutoff); a non-January schedule continues its
+    established stored count. Returns ``(year, start, end, verified)`` or
+    ``None`` when no trustworthy anchor exists.
+    """
+    start_raw = leave_year.get("leave_year_start")
+    end_raw = leave_year.get("leave_year_end")
+    try:
+        start = date.fromisoformat(str(start_raw)) if start_raw else None
+        end = date.fromisoformat(str(end_raw)) if end_raw else None
+    except ValueError:
+        start = end = None
+    year = int(leave_year.get("leave_year", anniversary.year))
+    if start is not None and end is not None and start <= anniversary <= end:
+        return year, start, end, True
+    if end is None or start is None:
+        return None
+    # A verified stored year that contains the anniversary is the authoritative
+    # boundary, even when it shifts off the biweekly continuation of the
+    # current year (an agency schedule recorded in the store).
+    for verified_year in sorted(schedule or {}):
+        vstart, vend = schedule[verified_year]
+        if vstart <= anniversary <= vend:
+            return verified_year, vstart, vend, True
+    stored_count = int(leave_year.get("pay_period_count") or len(leave_year.get("pay_periods", [])) or 0)
+    expected = end + timedelta(days=1)
+    current = year + 1
+    count = stored_count or None
+    for _ in range(101):
+        verified = (schedule or {}).get(current)
+        if verified is not None:
+            vstart, vend = verified
+            if vstart != expected:
+                # A verified year that does not continue this schedule is a
+                # conflict; the anniversary lies beyond it, so its shifted
+                # boundaries make the continuation unknowable. Refuse.
+                return None
+            expected = vend + timedelta(days=1)
+            current += 1
+            continue
+        if expected.month == 1 and expected.year == current:
+            try:
+                count = leave_year_period_count(expected, current)
+            except ValueError:
+                count = None
+        if count is None:
+            return None
+        walked_end = expected + timedelta(days=count * 14 - 1)
+        if anniversary <= walked_end:
+            return current, expected, walked_end, False
+        expected = walked_end + timedelta(days=1)
+        current += 1
+    return None
+
+
+def _restored_deadline(
+    transaction: dict, rule: dict, leave_year: dict, schedule: Mapping[int, tuple[date, date]] | None
+) -> dict[str, Any]:
+    """Compute a restored-lot deadline (D6) with its boundary provenance.
+
+    Returns ``deadline`` (inclusive last usable day), ``containing_leave_year``,
+    ``boundary_verified`` and ``kind`` (``verified``, ``inferred`` or
+    ``legacy``). A nonstandard ``expiration_leave_years_after_restored`` value
+    keeps its legacy leave-year-offset semantics and unit. Raises
+    ``ExpirationAnchorUnknown`` when no trustworthy anchor exists.
+    """
+    years = int(
+        rule.get(
+            "expiration_leave_years_after_restored",
+            DEFAULT_RULES["restored_annual"]["expiration_leave_years_after_restored"],
+        )
+    )
+    if not 0 <= years <= 100:
+        raise ValueError("EXPIRATION_OUTSIDE_POLICY: invalid restored annual duration")
+    if years != STANDARD_RESTORED_YEARS:
+        # Legacy custom policy: whole leave-year offsets from the current
+        # year, preserved exactly; the knob's unit is not reinterpreted.
+        earned_date = str(transaction.get("original_earned_date") or transaction["date"])
+        end = date.fromisoformat(str(leave_year.get("leave_year_end", earned_date)))
+        year = int(leave_year.get("leave_year", date.fromisoformat(earned_date).year))
+        for offset in range(1, years + 1):
+            start = end + timedelta(days=1)
+            count = (
+                leave_year_period_count(start, year + offset)
+                if start.month == 1
+                else int(leave_year.get("pay_period_count", 26))
+            )
+            end = start + timedelta(days=count * 14 - 1)
+        return {
+            "deadline": end.isoformat(),
+            "containing_leave_year": year + years,
+            "boundary_verified": False,
+            "kind": "legacy",
+        }
+    anchor = date.fromisoformat(str(transaction.get("original_earned_date") or transaction["date"]))
+    if (transaction.get("carryover_generated") or transaction.get("source") == "expiration-rollover") and not (
+        transaction.get("original_earned_date")
+    ):
+        # A carried row without recorded restoration provenance cannot be
+        # anchored; the successor opening date is not the restoration date.
+        raise ExpirationAnchorUnknown("Restored-lot restoration date is unrecorded")
+    containing = _restored_containing_year(add_calendar_years(anchor, STANDARD_RESTORED_YEARS), leave_year, schedule)
+    if containing is None:
+        raise ExpirationAnchorUnknown("No trustworthy leave-year schedule anchor for the restoration anniversary")
+    containing_year, _, end, verified = containing
+    return {
+        "deadline": end.isoformat(),
+        "containing_leave_year": containing_year,
+        "boundary_verified": verified,
+        "kind": "verified" if verified else "inferred",
+    }
+
+
+def _expiration_for(
+    transaction: dict, rule: dict, leave_year: dict, *, schedule: Mapping[int, tuple[date, date]] | None = None
+) -> tuple[str, int | None]:
     earned = date.fromisoformat(str(transaction.get("original_earned_date") or transaction["date"]))
     category = transaction["category"]
     if category == "ppl":
@@ -98,21 +286,7 @@ def _expiration_for(transaction: dict, rule: dict, leave_year: dict) -> tuple[st
                 count = leave_year_period_count(start, year) if start.month == 1 else count
         return expires.isoformat(), None
     if category == "restored_annual":
-        key, minimum, maximum = EXPIRATION_DURATIONS[category]
-        years = int(rule.get(key, DEFAULT_RULES[category][key]))
-        if not minimum <= years <= maximum:
-            raise ValueError("EXPIRATION_OUTSIDE_POLICY: invalid restored annual duration")
-        end = date.fromisoformat(str(leave_year.get("leave_year_end", earned.isoformat())))
-        year = int(leave_year.get("leave_year", earned.year))
-        for offset in range(1, years + 1):
-            start = end + timedelta(days=1)
-            count = (
-                leave_year_period_count(start, year + offset)
-                if start.month == 1
-                else int(leave_year.get("pay_period_count", 26))
-            )
-            end = start + timedelta(days=count * 14 - 1)
-        return end.isoformat(), None
+        return _restored_deadline(transaction, rule, leave_year, schedule)["deadline"], None
     key, minimum, _ = EXPIRATION_DURATIONS["time_off_award"]
     days = rule.get(key)
     if not isinstance(days, int) or days < minimum:
@@ -130,12 +304,16 @@ def synchronize_expirations(
     *,
     as_of: date | None = None,
     include_nonexpiring: bool = False,
+    schedule: Mapping[int, tuple[date, date]] | None = None,
 ) -> dict[str, Any]:
     """Resolve in date order on the supplied private or explicitly writable object.
 
     expiration_date is the inclusive last eligible usage date. The derived
     disposal is effective the following day. Stored dates/extensions prevail.
     A legacy forward rollover link never hides the original historical lot.
+    ``schedule`` optionally supplies verified (start, end) boundaries for
+    future leave years; without it the biweekly schedule continues from the
+    current year and derived restored-lot deadlines are marked inferred.
     """
     as_of = as_of or date.today()
     before = deepcopy(leave_year)
@@ -160,13 +338,63 @@ def synchronize_expirations(
             continue
         if rule.get("expires"):
             if tx.get("category") == "ppl":
-                deadline, _ = _expiration_for(tx, rule, leave_year)
+                deadline, _ = _expiration_for(tx, rule, leave_year, schedule=schedule)
                 if tx.get("expiration_date") and tx["expiration_date"] != deadline:
                     raise ValueError(
                         "EXPIRATION_OUTSIDE_POLICY: PPL deadline must match its original earned-date anniversary"
                     )
             if not tx.get("expiration_date"):
-                tx["expiration_date"], tx["expiration_pay_period"] = _expiration_for(tx, rule, leave_year)
+                try:
+                    if tx.get("category") == "restored_annual":
+                        plan = _restored_deadline(tx, rule, leave_year, schedule)
+                        tx["expiration_date"], tx["expiration_pay_period"] = plan["deadline"], None
+                        if plan["kind"] == "inferred":
+                            warnings.append(
+                                {
+                                    "code": "INFERRED_EXPIRATION_DEADLINE",
+                                    "category": "restored_annual",
+                                    "transaction_id": tx.get("id"),
+                                    "message": (
+                                        "Restored-leave deadline computed from the recorded restoration date; "
+                                        "the containing leave-year boundary continues the saved schedule and is "
+                                        "not a stored year, and the deadline is not a confirmed HR date"
+                                    ),
+                                }
+                            )
+                        elif plan["kind"] == "verified":
+                            # A derived deadline is a computation, not a
+                            # confirmed HR date; state that on every derived
+                            # restored lot.
+                            warnings.append(
+                                {
+                                    "code": "DERIVED_EXPIRATION_DEADLINE",
+                                    "category": "restored_annual",
+                                    "transaction_id": tx.get("id"),
+                                    "message": (
+                                        "Restored-leave deadline computed from the recorded restoration date; "
+                                        "it is not a confirmed HR date"
+                                    ),
+                                }
+                            )
+                    else:
+                        tx["expiration_date"], tx["expiration_pay_period"] = _expiration_for(
+                            tx, rule, leave_year, schedule=schedule
+                        )
+                except ExpirationAnchorUnknown as exc:
+                    # D6: without a trustworthy schedule anchor the deadline is
+                    # unavailable. The lot stays in the ledger for balances but
+                    # is excluded from expiry allocation and disposal; no loss
+                    # date is guessed. (Other categories raise: their policy
+                    # anchors are always present.)
+                    warnings.append(
+                        {
+                            "code": "EXPIRATION_ANCHOR_UNKNOWN",
+                            "category": str(tx.get("category")),
+                            "transaction_id": tx.get("id"),
+                            "message": f"Expiration deadline unavailable: {exc}",
+                        }
+                    )
+                    continue
             if not tx.get("expiration_extension_reason"):
                 tx.setdefault("original_expiration_date", tx["expiration_date"])
             expiration = date.fromisoformat(tx["expiration_date"])
@@ -407,10 +635,14 @@ def synchronize_expirations(
 
 
 def expiration_report(
-    leave_year: dict[str, Any], config: dict[str, Any] | None, *, as_of: date | None = None
+    leave_year: dict[str, Any],
+    config: dict[str, Any] | None,
+    *,
+    as_of: date | None = None,
+    schedule: Mapping[int, tuple[date, date]] | None = None,
 ) -> dict[str, Any]:
     as_of = as_of or date.today()
-    state = synchronize_expirations(leave_year, config, as_of=as_of)
+    state = synchronize_expirations(leave_year, config, as_of=as_of, schedule=schedule)
     rows = []
     for lot in state["lots"]:
         expiration = date.fromisoformat(lot["expiration_date"])
