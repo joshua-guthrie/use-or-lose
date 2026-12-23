@@ -703,7 +703,9 @@ def _projection_events(
 def _branch(
     work: dict, unknown: set[str], scenario: Scenario, branch: str, warnings: list[PlanningWarning]
 ) -> tuple[dict[str, list[float | None]], tuple[ProjectionEvent, ...], tuple[LotEffect, ...]]:
-    if scenario.assumptions.get("budget_credit_caps"):
+    budget_credit_caps = bool(scenario.assumptions.get("budget_credit_caps"))
+    cap_rows: tuple[dict, ...] = ()
+    if budget_credit_caps:
         from .credit_caps import credit_cap_limitation, simulate_credit_caps
 
         limitation = credit_cap_limitation(work.get("snapshot_rules", {}))
@@ -711,14 +713,18 @@ def _branch(
             unknown = unknown | {"credit"}
             warnings.append(PlanningWarning("UNSUPPORTED_CREDIT_CAP", limitation, "credit", branch=branch))
         else:
-            simulate_credit_caps(work, scenario.cutoff, scenario.horizon)
+            # The replay is one owner: the shared boundary movements feed both
+            # the daily balance line (through calculate_balances below) and the
+            # reported rows here. No synthetic transaction is appended, so the
+            # cap can never be applied twice on the same boundary.
+            cap_rows = simulate_credit_caps(work, scenario.cutoff, scenario.horizon)
     categories = sorted(set(CATEGORY_POLICIES) | unknown)
     daily: dict[str, list[float | None]] = {category: [] for category in categories}
     cutoff, horizon = _date(scenario.cutoff, "cutoff"), _date(scenario.horizon, "horizon")
     day = cutoff
     while day <= horizon:
         try:
-            totals = calculate_balances(work, until_date=day.isoformat())
+            totals = calculate_balances(work, until_date=day.isoformat(), apply_credit_cap=budget_credit_caps)
         except (ValueError, TypeError, KeyError) as exc:
             _invalid(
                 "snapshot", f"Canonical balance calculation failed on {day}: {exc}", code="INVALID_ACCOUNTING_CONTEXT"
@@ -767,7 +773,33 @@ def _branch(
         )
     for category in sorted(unknown & set(EXPIRING_CATEGORIES)):
         lots.append(LotEffect(branch, "unknown-opening-or-policy", category, "", None, None, None))
-    return daily, _projection_events(work, resolved, branch, scenario.cutoff, scenario.horizon), tuple(lots)
+    events = list(_projection_events(work, resolved, branch, scenario.cutoff, scenario.horizon))
+    # The cap reductions are availability-only movements owned by the shared
+    # replay; report them as synthetic events without a stored row so the
+    # planning panel still explains each applied loss.
+    for row in cap_rows:
+        if not (row["prospective_loss"] and row["effective_date"] <= scenario.horizon):
+            continue
+        events.append(
+            ProjectionEvent(
+                f"credit-cap:{row['period_id']}:{row['deadline']}",
+                branch,
+                row["effective_date"],
+                "credit",
+                "forfeited",
+                float(row["prospective_loss"]),
+                -float(row["prospective_loss"]),
+                "Synthetic credit cap",
+                "reconciled",
+                None,
+                None,
+                (),
+                None,
+                f"Planning-only credit rollover above {row['cap']:g} h; deadline {row['deadline']}",
+            )
+        )
+    events.sort(key=lambda row: (row.date, row.category, row.id))
+    return daily, tuple(events), tuple(lots)
 
 
 def _summary(values: list[float | None], category: str, scenario: Scenario, work: dict) -> CategoryProjection:

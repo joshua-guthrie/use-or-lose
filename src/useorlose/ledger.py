@@ -8,8 +8,10 @@ and persistence, while all balance-changing directions are interpreted through
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from copy import deepcopy
-from datetime import date
+from datetime import date, timedelta
+from math import isfinite
 from typing import TYPE_CHECKING, Any
 
 from .categories import CATEGORY_POLICIES
@@ -130,6 +132,9 @@ def calculate_balances(
     until_date: str | None = None,
     include_projected: bool = False,
     project_until: str | None = None,
+    *,
+    credit_config: dict[str, Any] | None = None,
+    apply_credit_cap: bool | None = None,
 ) -> dict[str, float]:
     """Calculate category balances through a cutoff and optional projection.
 
@@ -138,6 +143,14 @@ def calculate_balances(
     standard-schedule read-side correction (D1) counts a covered year's
     generated flat-six final placeholder as ten hours without touching the
     stored ledger.
+
+    The credit-hours carry cap (D2) is a read-side replay: the credit balance
+    through a pay period's last day is still uncapped, and the synthetic
+    reduction lands on the next day's opening. ``apply_credit_cap`` defaults
+    to on when the ledger carries a credit policy context; callers that own
+    an opt-in assumption (planning) pass it explicitly. ``credit_config``
+    supplies the policy for plain (unresolved) ledgers without changing any
+    other calculation.
     """
     config = _config_from_ledger(leave_year)
     expiration_state = None
@@ -236,6 +249,29 @@ def calculate_balances(
                 # Warn-only policy removes availability without inventing a
                 # forfeiture/payout transaction in the canonical ledger.
                 totals[lot["category"]] -= expiration_state["remaining"].get(str(lot["id"]), 0.0)
+    # D2: the credit carry cap replays stored pay-period boundaries on this
+    # read only. The reduction lands at the opening of the next period, never
+    # on the boundary's last day, and never changes the stored ledger.
+    if apply_credit_cap is None:
+        apply_credit_cap = _credit_cap_context(leave_year, config=credit_config) is not None
+    if apply_credit_cap:
+        cap_horizon = None
+        if include_projected:
+            cap_horizon = project_until or leave_year.get("leave_year_end")
+        elif until_date is not None:
+            cap_horizon = until_date
+        else:
+            cap_horizon = leave_year.get("leave_year_end")
+        if cap_horizon:
+            movements, _ = credit_boundary_movements(leave_year, config=credit_config)
+            horizon_date = _parse_iso_date(cap_horizon)
+            credit_reduction = sum(
+                float(movement["reduction"])
+                for movement in movements
+                if _parse_iso_date(movement["effective_date"]) <= horizon_date
+            )
+            if credit_reduction:
+                totals["credit"] = totals.get("credit", 0.0) - credit_reduction
     if any(tx.get("category") in {"ppl", "fmla"} for tx in leave_year.get("transactions", [])) or getattr(
         leave_year, "entitlement_history", leave_year.get("entitlement_history")
     ):
@@ -253,6 +289,284 @@ def calculate_balances(
         totals["ppl"] = parental["ppl_available_hours"]
         totals["fmla"] = parental["fmla"]["balance"]
     return totals
+
+
+# D2 / ACCT-004: the credit-hours carry cap at pay-period boundaries.
+#
+# The carry limit applies only to available flexible-schedule credit, only at
+# a stored pay-period boundary, and only to the amount that crosses into the
+# next period. It is a read-side replay: the stored ledger is never changed,
+# and the final leave-year boundary is conveyed by the carryover reduction
+# into the next year instead of a second in-year deduction.
+
+_CREDIT_CAP_INVALID_MESSAGE = "Credit rollover cap must be finite nonnegative hours."
+
+# A recorded boundary disposal is payroll evidence: a status that reflects a
+# real posted record, never a planned/requested draft or a synthetic row.
+_RECORDED_BOUNDARY_STATUSES = frozenset({"approved", "reconciled", "submitted", "certified", "worked"})
+_SYNTHETIC_CREDIT_SOURCES = frozenset({"credit-cap-engine", "planning"})
+
+
+def _credit_cap_context(leave_year: dict[str, Any], *, config: dict[str, Any] | None = None) -> dict | None:
+    """The ``rules.credit`` policy attached to a ledger, if any."""
+    if config is None:
+        config = _config_from_ledger(leave_year)
+    if not isinstance(config, dict):
+        return None
+    rules = config.get("rules")
+    if not isinstance(rules, dict):
+        return None
+    credit = rules.get("credit")
+    if not isinstance(credit, dict):
+        return None
+    return credit
+
+
+def _credit_cap_value(credit_rules: dict[str, Any]) -> tuple[float | None, str | None]:
+    """The carry cap: missing means the 24.0 h default; invalid values refuse.
+
+    A boolean, null, NaN, infinity, negative number, or unparsable string is
+    refused with the shared message so the settings editor and the read-side
+    replay apply the same rule (D2).
+    """
+    raw = credit_rules.get("max_carryover_hours", 24.0)
+    if isinstance(raw, bool):
+        return None, _CREDIT_CAP_INVALID_MESSAGE
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None, _CREDIT_CAP_INVALID_MESSAGE
+    if not isfinite(value) or value < 0:
+        return None, _CREDIT_CAP_INVALID_MESSAGE
+    return value, None
+
+
+def _credit_event_rows(leave_year: dict[str, Any]) -> tuple[float, list[tuple[date, float, dict]]]:
+    """The opening credit and the effective signed credit rows by date.
+
+    Mirrored opening rows are skipped exactly like ``calculate_balances`` so a
+    linked successor's opening counts once.
+    """
+    try:
+        opening = float(leave_year.get("starting_balances", {}).get("credit", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        opening = 0.0
+    rows: list[tuple[date, float, dict]] = []
+    for transaction in leave_year.get("transactions", []):
+        if transaction.get("category") != "credit":
+            continue
+        if not transaction_is_effective(transaction):
+            continue
+        if transaction.get("direction") == "starting_balance" and "credit" in leave_year.get("starting_balances", {}):
+            continue
+        rows.append((_parse_iso_date(transaction.get("date", "")), signed_balance_effect(transaction), transaction))
+    rows.sort(key=lambda item: item[0])
+    return opening, rows
+
+
+def _genuine_boundary_disposal(transaction: dict[str, Any]) -> bool:
+    """An actual recorded forfeiture/expiry row, not a plan or synthetic loss."""
+    if transaction.get("source") in _SYNTHETIC_CREDIT_SOURCES:
+        return False
+    status = str(transaction.get("status", "planned")).strip().lower()
+    return status in _RECORDED_BOUNDARY_STATUSES
+
+
+def credit_boundary_movements(
+    leave_year: dict[str, Any], *, config: dict[str, Any] | None = None
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Replay the credit carry cap over stored pay-period boundaries once.
+
+    Walk the stored, valid periods in order. The balance through a period's
+    last day stays uncapped; at the next day's opening, recorded boundary
+    disposals count before the residual cap reduction. A forced balance on
+    the opening day is the authoritative restart and suppresses the synthetic
+    reduction. The final leave-year boundary's excess is conveyed by the
+    carryover into the next year, so its in-year reduction is zero.
+
+    Returns ``(movements, status)``. ``status`` is ``None`` on success,
+    ``"CREDIT_CAP_INVALID"`` for an unusable saved cap, and
+    ``"CREDIT_CAP_NO_SCHEDULE"`` when credit activity exists but no valid
+    stored periods describe the boundaries. Pure: the supplied ledger is only
+    read.
+    """
+    credit_rules = _credit_cap_context(leave_year, config=config)
+    if credit_rules is None:
+        return [], None
+    if credit_rules.get("enabled") is False or credit_rules.get("forfeit_excess_at_pay_period_rollover") is False:
+        return [], None
+    if credit_rules.get("expires") or credit_rules.get("carryover_mode", "balance_carryover") != "balance_carryover":
+        return [], None
+    opening, rows = _credit_event_rows(leave_year)
+    has_activity = bool(opening) or bool(rows)
+    if not has_activity:
+        return [], None
+    cap, cap_error = _credit_cap_value(credit_rules)
+    if cap_error:
+        return [], "CREDIT_CAP_INVALID"
+    boundaries: list[tuple[dict, date]] = []
+    periods = leave_year.get("pay_periods")
+    if isinstance(periods, list):
+        for period in periods:
+            if not isinstance(period, dict):
+                continue
+            try:
+                end = _parse_iso_date(str(period.get("end_date", "")))
+            except ValueError:
+                continue
+            boundaries.append((period, end))
+    if not boundaries:
+        return [], "CREDIT_CAP_NO_SCHEDULE" if has_activity else None
+    boundaries.sort(key=lambda item: (item[1], str(item[0].get("pay_period_number", ""))))
+    year_end: date | None = None
+    if leave_year.get("leave_year_end"):
+        try:
+            year_end = _parse_iso_date(str(leave_year.get("leave_year_end")))
+        except ValueError:
+            year_end = None
+
+    dates = [row[0] for row in rows]
+    cumulative: list[float] = []
+    running = 0.0
+    for _, signed, _transaction in rows:
+        running += signed
+        cumulative.append(running)
+
+    def raw_through(day: date) -> float:
+        """Opening plus every effective credit row dated on or before ``day``."""
+        index = bisect_right(dates, day)
+        return opening + (cumulative[index - 1] if index else 0.0)
+
+    events_by_date: dict[date, list[dict]] = {}
+    for row_date, _, transaction in rows:
+        events_by_date.setdefault(row_date, []).append(transaction)
+
+    movements: list[dict[str, Any]] = []
+    applied = 0.0
+    for period, end in boundaries:
+        effective = end + timedelta(days=1)
+        disposal = 0.0
+        force_balanced = False
+        for transaction in events_by_date.get(effective, []):
+            direction = transaction.get("direction")
+            if transaction.get("source") == "forced-balance" or direction in {
+                "forced_increase",
+                "forced_decrease",
+            }:
+                force_balanced = True
+            elif direction in {"forfeited", "expired"} and _genuine_boundary_disposal(transaction):
+                disposal += abs(signed_balance_effect(transaction))
+        pre_cap = raw_through(end) - applied
+        excess = max(0.0, pre_cap - disposal - cap)
+        final_boundary = year_end is not None and effective > year_end
+        reduction = 0.0 if (force_balanced or final_boundary) else excess
+        movements.append(
+            {
+                "period_id": str(period.get("pay_period_number", "")),
+                "boundary": end.isoformat(),
+                "effective_date": effective.isoformat(),
+                "pre_cap_balance": pre_cap,
+                "known_disposal": disposal,
+                "cap": cap,
+                "reduction": reduction,
+                "excess_beyond_cap": excess,
+                "force_balanced": force_balanced,
+                "force_conflict": force_balanced and disposal > 0.0,
+                "conveyed_by_carryover": final_boundary,
+            }
+        )
+        applied += reduction
+    return movements, None
+
+
+def credit_cap_warnings(
+    leave_year: dict[str, Any], *, horizon: str | None, config: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    """Structured warnings for the credit carry cap as of one read date.
+
+    ``horizon`` is the displayed read date (the as-of or projection end).
+    A reduction is explained when its opening day is on or before the horizon;
+    an upcoming boundary with an excess produces the distinct at-risk warning
+    with its own date and raw amount. Pure and read-only.
+    """
+    movements, status = credit_boundary_movements(leave_year, config=config)
+    if status == "CREDIT_CAP_INVALID":
+        return [
+            {
+                "code": status,
+                "category": "credit",
+                "message": (
+                    "Credit carry cap is not a finite nonnegative number of hours; "
+                    "the credit balance is shown without the boundary limit."
+                ),
+            }
+        ]
+    if status == "CREDIT_CAP_NO_SCHEDULE":
+        return [
+            {
+                "code": status,
+                "category": "credit",
+                "message": (
+                    "Credit carry cap needs the stored pay-period schedule; "
+                    "the credit balance is shown without the boundary limit."
+                ),
+            }
+        ]
+    horizon_date = _parse_iso_date(horizon) if horizon else None
+    warnings: list[dict[str, Any]] = []
+    at_risk: dict[str, Any] | None = None
+    for movement in movements:
+        effective = movement["effective_date"]
+        if movement.get("force_conflict"):
+            warnings.append(
+                {
+                    "code": "CREDIT_CAP_RECONCILE",
+                    "category": "credit",
+                    "date": effective,
+                    "message": (
+                        f"Recorded credit disposals and a forced balance conflict at the pay-period "
+                        f"boundary on {effective}; reconcile with payroll before relying on the credit balance."
+                    ),
+                }
+            )
+        if movement["reduction"] > 0 and horizon_date is not None and _parse_iso_date(effective) <= horizon_date:
+            warnings.append(
+                {
+                    "code": "CREDIT_CAP_REDUCED",
+                    "category": "credit",
+                    "boundary": movement["boundary"],
+                    "effective_date": effective,
+                    "reduced_hours": movement["reduction"],
+                    "cap": movement["cap"],
+                    "message": (
+                        f"{movement['reduction']:g} credit hours did not carry past the pay period ending "
+                        f"{movement['boundary']}; the balance is capped at {movement['cap']:g} h from {effective}."
+                    ),
+                }
+            )
+        if (
+            at_risk is None
+            and not movement["conveyed_by_carryover"]
+            and movement["excess_beyond_cap"] > 0
+            and (horizon_date is None or _parse_iso_date(effective) > horizon_date)
+        ):
+            at_risk = movement
+    if at_risk is not None:
+        warnings.append(
+            {
+                "code": "CREDIT_CAP_AT_RISK",
+                "category": "credit",
+                "boundary": at_risk["boundary"],
+                "effective_date": at_risk["effective_date"],
+                "at_risk_hours": at_risk["excess_beyond_cap"],
+                "cap": at_risk["cap"],
+                "message": (
+                    f"{at_risk['excess_beyond_cap']:g} credit hours are at risk at the pay-period boundary on "
+                    f"{at_risk['boundary']}; above the {at_risk['cap']:g} h carry limit they will not carry."
+                ),
+            }
+        )
+    return warnings
 
 
 def calculate_use_or_lose(

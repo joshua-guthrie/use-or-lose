@@ -1,16 +1,20 @@
 """Explicit, read-only planning simulation of future credit rollover caps.
 
-This opt-in projection assumption does not change CLI ledger/default balances.
-Only supplied private copies are changed; no storage capability is accepted.
+The pay-period cap replay itself lives in ``useorlose.ledger``
+(``credit_boundary_movements``): one owner of the boundary arithmetic, shared
+by the real balance reads (D2) and this opt-in planning projection. This
+module only projects that replay onto a private planning copy and reports the
+per-boundary metadata; it appends no synthetic transactions, so a second D2
+reduction can never stack on the baseline. No storage capability is accepted.
 """
 
 from __future__ import annotations
 
-from datetime import date, timedelta
-from math import isfinite
-
-from .ledger import calculate_balances
-from .transaction_effects import transaction_is_effective
+from .ledger import (
+    _CREDIT_CAP_INVALID_MESSAGE,
+    _credit_cap_value,
+    credit_boundary_movements,
+)
 
 
 def credit_cap_limitation(config: dict) -> str | None:
@@ -27,69 +31,50 @@ def credit_cap_limitation(config: dict) -> str | None:
     ):
         if flag in rules and not isinstance(rules[flag], bool):
             return f"Credit {flag} must be true or false."
-    try:
-        cap = rules.get("max_carryover_hours", 24)
-        if isinstance(cap, bool) or not isfinite(float(cap)) or float(cap) < 0:
-            raise ValueError
-    except (ValueError, TypeError):
-        return "Credit rollover cap must be finite nonnegative hours."
+    _, cap_error = _credit_cap_value(rules)
+    if cap_error:
+        return _CREDIT_CAP_INVALID_MESSAGE
     if rules.get("usable_when", "next_day") not in {"next_day", "same_day", "next_pay_period"}:
         return "Unsupported credit usable_when policy."
     return None
 
 
 def simulate_credit_caps(work: dict, cutoff: str, horizon: str) -> tuple[dict, ...]:
-    """Replay future boundaries once; earlier use/loss changes later excess.
+    """Report future boundary movements without changing the working copy.
 
-    The deadline is period end (inclusive); simulated loss is next day. The
-    final year's prospective loss is reported without inventing a later period.
+    The deadline is period end (inclusive); the simulated loss lands the next
+    day. Rows come from the shared boundary replay, so the planner and the
+    real balance view agree on every applied assumption. The final year's
+    prospective loss is reported without inventing a later period.
     """
     config = work.get("snapshot_rules", {})
     limitation = credit_cap_limitation(config)
     if limitation:
         raise ValueError(limitation)
     rules = config.get("rules", {}).get("credit", {})
+    # Strip synthetic rows from any earlier replay so a repeated call reports
+    # identical results; the shared replay applies the reduction itself.
     work["transactions"] = [row for row in work.get("transactions", []) if row.get("source") != "credit-cap-engine"]
     if not rules.get("enabled", True) or not rules.get("forfeit_excess_at_pay_period_rollover", True):
         return ()
-    cap, rows = float(rules.get("max_carryover_hours", 24)), []
-    for period in sorted(work.get("pay_periods", []), key=lambda row: row["end_date"]):
-        deadline = period["end_date"]
+    cap = float(rules.get("max_carryover_hours", 24))
+    movements, status = credit_boundary_movements(work, config=config)
+    if status:
+        raise ValueError("Credit rollover cap simulation is unavailable: " + status)
+    rows = []
+    for movement in movements:
+        deadline = movement["boundary"]
         if not cutoff <= deadline <= horizon:
             continue
-        before = calculate_balances(work, until_date=deadline).get("credit", 0)
-        effective = (date.fromisoformat(deadline) + timedelta(days=1)).isoformat()
-        known_disposal = sum(
-            float(tx["hours"])
-            for tx in work["transactions"]
-            if tx.get("category") == "credit"
-            and tx.get("date") == effective
-            and tx.get("direction") in {"forfeited", "expired"}
-            and transaction_is_effective(tx)
-        )
-        excess = max(0, before - cap - known_disposal)
         rows.append(
             {
-                "period_id": str(period["pay_period_number"]),
+                "period_id": movement["period_id"],
                 "deadline": deadline,
-                "effective_date": effective,
-                "pre_cap_balance": before,
+                "effective_date": movement["effective_date"],
+                "pre_cap_balance": movement["pre_cap_balance"],
                 "cap": cap,
-                "prospective_loss": excess,
-                "known_disposal": known_disposal,
+                "prospective_loss": movement["excess_beyond_cap"],
+                "known_disposal": movement["known_disposal"],
             }
         )
-        if excess and effective <= horizon:
-            work["transactions"].append(
-                {
-                    "id": f"planning-credit-cap:{period['pay_period_number']}:{deadline}",
-                    "date": effective,
-                    "category": "credit",
-                    "direction": "forfeited",
-                    "hours": excess,
-                    "status": "reconciled",
-                    "source": "credit-cap-engine",
-                    "description": f"Planning-only credit rollover above {cap:g} h; deadline {deadline}",
-                }
-            )
     return tuple(rows)
