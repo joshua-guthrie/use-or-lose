@@ -135,6 +135,8 @@ def calculate_balances(
     *,
     credit_config: dict[str, Any] | None = None,
     apply_credit_cap: bool | None = None,
+    include_scheduled: bool = False,
+    today: str | None = None,
 ) -> dict[str, float]:
     """Calculate category balances through a cutoff and optional projection.
 
@@ -143,6 +145,17 @@ def calculate_balances(
     standard-schedule read-side correction (D1) counts a covered year's
     generated flat-six final placeholder as ten hours without touching the
     stored ledger.
+
+    One resolved horizon (D4/ACCT-005): when projection is on, accrual,
+    expiration/PPL and cap rules progress to ``project_until`` — or to the
+    stored leave-year end when the target is left out — instead of stopping
+    at the cutoff. The accrual-only alias keeps ordinary transactions frozen
+    at the cutoff; ``include_scheduled`` additionally counts every effective
+    ordinary row after the cutoff through the inclusive horizon (denied,
+    cancelled and void rows never count), which is the scheduled year-end
+    scenario. ``today`` is the injected local day for parental confirmed-vs-
+    planned evidence; callers pass their explicit clock, and omitting it
+    keeps the previous wall-clock behavior.
 
     The credit-hours carry cap (D2) is a read-side replay: the credit balance
     through a pay period's last day is still uncapped, and the synthetic
@@ -158,11 +171,13 @@ def calculate_balances(
         from .expirations import synchronize_expirations
 
         leave_year = deepcopy(leave_year)
-        calculation_date = project_until if include_projected and project_until else until_date
-        if calculation_date is None:
-            calculation_date = leave_year.get("leave_year_end")
-        if include_projected and calculation_date is None:
-            calculation_date = leave_year.get("leave_year_end")
+        # One resolved horizon: a projection progresses expiry/PPL windows to
+        # project_until — or to the leave-year end when the target is left
+        # out — while an unprojected read uses its cutoff.
+        if include_projected:
+            calculation_date = project_until or leave_year.get("leave_year_end") or until_date
+        else:
+            calculation_date = until_date
         expiration_state = synchronize_expirations(
             leave_year,
             getattr(leave_year, "config", leave_year.get("snapshot_rules")),
@@ -212,7 +227,15 @@ def calculate_balances(
                 and transaction.get("source") == "auto_accrual"
                 and tx_date <= projection_end
             )
-            if not is_projectable_accrual:
+            # The scheduled scenario (D4/ACCT-005) also counts effective
+            # ordinary activity after the cutoff through the inclusive close.
+            is_scheduled = (
+                include_scheduled
+                and cutoff is not None
+                and projection_end is not None
+                and tx_date <= projection_end
+            )
+            if not (is_projectable_accrual or is_scheduled):
                 continue
 
         category = transaction["category"]
@@ -275,20 +298,60 @@ def calculate_balances(
     if any(tx.get("category") in {"ppl", "fmla"} for tx in leave_year.get("transactions", [])) or getattr(
         leave_year, "entitlement_history", leave_year.get("entitlement_history")
     ):
-        from .parental import parental_report
-
-        parental = parental_report(
+        horizon = (project_until or leave_year.get("leave_year_end")) if include_projected else None
+        parental_as_of_raw = horizon or until_date or leave_year.get("leave_year_end")
+        parental_as_of = (
+            _parse_iso_date(parental_as_of_raw) if parental_as_of_raw else date.today()
+        )
+        # The accrual-only alias freezes future ordinary PPL/FMLA use at the
+        # cutoff while the window itself progresses to the horizon; the
+        # scheduled scenario charges it (no freeze).
+        freeze_use_at = until_date if (include_projected and not include_scheduled and until_date) else None
+        parental = _parental_report_for_balances(
             leave_year,
             getattr(leave_year, "config", leave_year.get("snapshot_rules")),
-            as_of=_parse_iso_date(
-                (project_until if include_projected else None) or until_date or leave_year.get("leave_year_end")
-            )
-            if project_until or until_date or leave_year.get("leave_year_end")
-            else date.today(),
+            as_of=parental_as_of,
+            today=_parse_iso_date(today) if today else None,
+            freeze_use_at=freeze_use_at,
         )
         totals["ppl"] = parental["ppl_available_hours"]
         totals["fmla"] = parental["fmla"]["balance"]
     return totals
+
+
+def _parental_report_for_balances(
+    leave_year: dict[str, Any],
+    config: dict | None,
+    *,
+    as_of: date,
+    today: date | None = None,
+    freeze_use_at: str | None = None,
+) -> dict[str, Any]:
+    """The parental report for one balance horizon (D4/ACCT-005).
+
+    ``as_of`` is the read horizon; ``today`` is the injected local day for
+    confirmed-versus-planned evidence. ``freeze_use_at`` holds future
+    ordinary PPL/FMLA use rows at an earlier cutoff: the accrual-only alias
+    charges nothing after that day while the window still progresses to the
+    horizon. The freeze marks rows on a private copy (denied rows are
+    ineffective everywhere), so the stored ledger never changes.
+    """
+    from .parental import parental_report
+
+    if freeze_use_at is None:
+        return parental_report(leave_year, config, as_of=as_of, today=today)
+    work = deepcopy(leave_year)
+    freeze_day = _parse_iso_date(freeze_use_at)
+    for transaction in work.get("transactions", []):
+        if transaction.get("category") not in {"ppl", "fmla"} or transaction.get("direction") != "used":
+            continue
+        try:
+            tx_date = _parse_iso_date(str(transaction.get("date", "")))
+        except ValueError:
+            continue
+        if tx_date > freeze_day:
+            transaction["status"] = "denied"
+    return parental_report(work, config, as_of=as_of, today=today)
 
 
 # D2 / ACCT-004: the credit-hours carry cap at pay-period boundaries.

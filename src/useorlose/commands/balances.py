@@ -83,7 +83,8 @@ def balance(
         help="Projection end date YYYY-MM-DD, today, or leave-year-end. Defaults to leave year end when projection is enabled.",
     ),
     use_or_lose: bool = typer.Option(
-        False, help="Show projected annual carryover and use-or-lose amounts at year end."
+        False,
+        help="Scheduled year-end forecast: project annual carryover and use-or-lose through the real leave-year close, including scheduled leave.",
     ),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON."),
     data_dir: Path | None = typer.Option(None, help="Data directory override."),
@@ -155,7 +156,10 @@ def balance(
             console.print(f"{warning['code']}: {warning.get('message', '')}")
 
     if include_projected:
-        console.print(f"Projected balances for {year} as of {projection_label}:")
+        if result.get("scenario") == "scheduled_year_end":
+            console.print(f"Scheduled year-end forecast for {year} through the leave-year close {projection_label}:")
+        else:
+            console.print(f"Projected balances for {year} as of {projection_label}:")
     else:
         console.print(f"Balances for {year} as of {as_of}:")
 
@@ -187,7 +191,12 @@ def balance(
         console.print("")
         console.print(f"Carryover limit: {format_hours(use_or_lose_data['carryover_limit'])}")
         console.print(f"Projected annual carryover: {format_hours(use_or_lose_data['annual_carryover'])}")
-        console.print(f"Projected use-or-lose: {format_hours(use_or_lose_data['use_or_lose'])}")
+        # D4/ACCT-005: the same hours are at risk before the close and a
+        # recorded loss once the read day has moved past it.
+        if use_or_lose_data.get("loss_state") == "recorded_loss":
+            console.print(f"Recorded year-end loss: {format_hours(use_or_lose_data['use_or_lose'])}")
+        else:
+            console.print(f"Projected use-or-lose: {format_hours(use_or_lose_data['use_or_lose'])}")
 
 
 @app.command(name="use-or-lose")
