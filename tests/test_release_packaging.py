@@ -153,7 +153,7 @@ def test_nsis_payload_uses_exact_shared_install_publish_verify_and_remove_lists(
     (bundle / "_internal" / "empty-dir").mkdir()
     include = tmp_path / "payload.nsh"
     module.write_nsis_payload(bundle, include)
-    source = include.read_text()
+    source = include.read_text(encoding="utf-8")
 
     # One sorted enumeration drives install, publication, recovery
     # verification, and removal, with sizes and digests on every row.
@@ -196,7 +196,7 @@ def test_nsis_payload_uses_exact_shared_install_publish_verify_and_remove_lists(
     # Determinism: regeneration produces byte-identical output.
     again = tmp_path / "payload-again.nsh"
     module.write_nsis_payload(bundle, again)
-    assert again.read_text() == source
+    assert again.read_text(encoding="utf-8") == source
 
     # The recovery dispatch visits every literal parent, including the root
     # and an expected-empty directory, and the root alone verifies an
@@ -219,7 +219,7 @@ def test_nsis_payload_uses_exact_shared_install_publish_verify_and_remove_lists(
     assert "!macro RemovePayloadFiles PREFIX" in source
     assert f"!define PAYLOAD_FILE_COUNT {len(expected)}" in source
 
-    script = (ROOT / "installer/windows/UseOrLose.nsi").read_text()
+    script = (ROOT / "installer/windows/UseOrLose.nsi").read_text(encoding="utf-8")
     assert "RMDir /r" not in script and "MUI_PAGE_DIRECTORY" not in script
     # Classification reads the strict registry values before any uninstaller
     # execution, and the generated proof (the collect pass on the
@@ -229,7 +229,7 @@ def test_nsis_payload_uses_exact_shared_install_publish_verify_and_remove_lists(
 
 
 def test_nsis_owned_directory_uses_numeric_attribute_comparison():
-    script = (ROOT / "installer/windows/UseOrLose.nsi").read_text()
+    script = (ROOT / "installer/windows/UseOrLose.nsi").read_text(encoding="utf-8")
     assert re.search(r"IntOp \$1 \$1 & 0x410\s+\$\{If\} \$1 <> 0x10", script)
     assert '!insertmacro CheckDirectories ""' in script
     assert '!insertmacro CheckDirectories "un."' in script
@@ -237,7 +237,7 @@ def test_nsis_owned_directory_uses_numeric_attribute_comparison():
 
 @pytest.fixture
 def nsis_script():
-    return (ROOT / "installer/windows/UseOrLose.nsi").read_text()
+    return (ROOT / "installer/windows/UseOrLose.nsi").read_text(encoding="utf-8")
 
 
 def _nsis_macro(script, name):
@@ -376,7 +376,7 @@ def test_nsis_upgrade_classification_commits_ownership_last(nsis_script):
 
 
 def test_nsis_recovery_identity_helpers_are_shared_by_uninstaller(nsis_script):
-    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text()
+    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text(encoding="utf-8")
     # Released Windows APIs only: no executable lookup in PATH.
     assert "nsExec" not in identity and "ExecWait" not in identity
     # Strict 64-bit REG_SZ reads distinguish absent from unreadable.
@@ -403,12 +403,12 @@ def test_nsis_recovery_identity_helpers_are_shared_by_uninstaller(nsis_script):
 
 
 def test_nsis_owner_and_dacl_proof_is_enabled_and_uses_explicit_buffers():
-    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text()
+    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text(encoding="utf-8")
     # The disabled-era comment is gone and both the installer and the
     # uninstaller scope call the proof.
     assert "deliberately not called" not in identity
     assert identity.count("Call ${PREFIX}CheckProtectedAcl") == 1
-    script = (ROOT / "installer" / "windows" / "UseOrLose.nsi").read_text()
+    script = (ROOT / "installer" / "windows" / "UseOrLose.nsi").read_text(encoding="utf-8")
     assert '!insertmacro CheckProtectedAcl ""' in script
     assert '!insertmacro CheckProtectedAcl "un."' in script
     # The ACL verdict maps onto the refusal-code series: 16 = owner/DACL
@@ -484,7 +484,7 @@ def test_nsis_unrecognized_choice_dialog_is_a_modal_section_dialog(nsis_script):
 
 
 def test_nsis_unrecognized_choice_dispatch_and_logging(nsis_script):
-    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text()
+    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text(encoding="utf-8")
     # The three-way dispatch inside SEC_CORE, in the brief's order.
     assert nsis_script.index("Call ShowUnrecognizedChoice") < nsis_script.index("Call DeleteUnrecognizedFiles")
     assert nsis_script.index("Call DeleteUnrecognizedFiles") < nsis_script.index("Call ApplyKeepChoice")
@@ -505,7 +505,7 @@ def test_nsis_unrecognized_choice_dispatch_and_logging(nsis_script):
 
 
 def test_nsis_unrecognized_choice_delete_is_verified_handle_only(nsis_script):
-    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text()
+    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text(encoding="utf-8")
     delete_body = identity.split("Function DeleteIssueFile", 1)[1].split("FunctionEnd", 1)[0]
     # The only delete path re-opens with GENERIC_READ|DELETE and re-proves
     # the recorded size and digest on the fresh handle (TOCTOU guard)
@@ -522,7 +522,7 @@ def test_nsis_unrecognized_choice_delete_is_verified_handle_only(nsis_script):
 
 
 def test_nsis_unrecognized_choice_preserves_legacy_security_refusals(nsis_script):
-    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text()
+    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text(encoding="utf-8")
     # The security-class instant refusals are byte-for-byte the pre-#190
     # messages: parent open/enumeration failures, expected-directory
     # failures, unreadable expected files, and the row-mismatch message.
@@ -549,7 +549,7 @@ def test_nsis_unrecognized_choice_preserves_legacy_security_refusals(nsis_script
 
 
 def test_nsis_kept_sentinel_literal_appears_only_in_publish_macros():
-    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text()
+    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text(encoding="utf-8")
     # Raw macro bodies: the 0xFFFFFFFF documentation literal must live
     # inside the two publish macros and nowhere else in the helper file.
     publish_row = identity.split("!macro PublishRow ", 1)[1].split("!macroend", 1)[0]
@@ -569,7 +569,7 @@ def test_nsis_payload_emits_collect_tree_and_kept_sentinels(tmp_path):
     bundle = _fake_bundle(module, tmp_path, "windows")
     include = tmp_path / "payload.nsh"
     module.write_nsis_payload(bundle, include)
-    source = include.read_text()
+    source = include.read_text(encoding="utf-8")
     # The collect pass reuses the same generated enumeration as the
     # recovery proof, with RecoveryCollect bracketing the single call.
     assert "!macro VerifyRecoveryCollectTree" in source
@@ -598,7 +598,7 @@ def test_nsis_payload_emits_collect_tree_and_kept_sentinels(tmp_path):
 
 
 def test_nsis_fixture_pause_is_compile_time_only_and_version_gated(nsis_script):
-    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text()
+    identity = (ROOT / "installer" / "windows" / "PayloadIdentity.nsh").read_text(encoding="utf-8")
     assert "!ifdef I140_TEST_PAUSE" in identity
     assert '!if "${VERSION}" != "9.140.0"' in identity
     assert '!error "I140_TEST_PAUSE is a test-fixture-only define' in identity
