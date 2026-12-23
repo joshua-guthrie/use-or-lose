@@ -98,6 +98,35 @@ def test_help_version_and_correction_previews_are_not_writes(catalog, tmp_path):
     )[2]["write"]
 
 
+def test_accrual_profile_preview_reads_and_apply_is_high_impact(catalog, tmp_path):
+    base = tmp_path / "data"
+    base.mkdir()
+    tool = catalog["use_or_lose_accrual_profile"]
+    preview = {"from_year": 2026, "preview": True, "as_of": "2026-06-15", "data_dir": str(base)}
+    apply = {"from_year": 2026, "expected_fingerprint": "0" * 64, "as_of": "2026-06-15", "data_dir": str(base)}
+
+    # Preview is a read: no write and no high-impact effect, even under a
+    # restricted read-only profile.
+    effect = Policy(mode="read_only", data_dir=base).authorize(tool, preview)[2]
+    assert effect["write"] is False
+    assert effect["high_impact"] is False
+
+    # Apply is a high-impact write: a read-only profile refuses it outright.
+    with pytest.raises(PolicyError, match="read_only"):
+        Policy(mode="read_only", data_dir=base).authorize(tool, apply)
+
+    # An unattended profile still requires the high-impact permission.
+    with pytest.raises(PolicyError, match="high_impact"):
+        Policy(mode="unattended", data_dir=base).authorize(tool, apply)
+    effect = Policy(mode="unattended", data_dir=base, allow_high_impact=True).authorize(tool, apply)[2]
+    assert effect["write"] is True
+    assert effect["high_impact"] is True
+
+    # The tool itself stays deniable like every other reviewed command.
+    with pytest.raises(PolicyError, match="denied"):
+        Policy(mode="read_only", data_dir=base, denied_tools=(tool.name,)).authorize(tool, preview)
+
+
 def test_datastore_override_paths_symlinks_and_protected_policy(catalog, tmp_path):
     base = tmp_path / "data"
     base.mkdir()

@@ -15,7 +15,9 @@ from ..cli_helpers import (
     resolve_leave_year_for_date,
     sanitize_text,
 )
+from ..config import load_config
 from ..editing import change_accrual_rate
+from ..ledger import standard_schedule_from
 from ..report_format import format_hours
 from ..storage import write_json
 
@@ -75,12 +77,35 @@ def accrual_change(
         raise typer.Exit(code=2)
 
     try:
+        try:
+            config = load_config(data_dir)
+        except FileNotFoundError:
+            config = {}
+    except (ValueError, TypeError):  # pragma: no cover - unreadable config refuses below
+        config = {}
+
+    # D1: a new statutory rate entry for a standard-profile year must start on
+    # the first day of a pay period, so the final full period's credited
+    # amount stays deterministic. Existing custom effective dates are never
+    # changed; this review only applies to newly entered entries.
+    covered_from = standard_schedule_from(config)
+    if covered_from is not None and int(leave_year.get("leave_year", year)) >= covered_from:
+        period_starts = {str(period.get("start_date")) for period in leave_year.get("pay_periods", [])}
+        if effective_date not in period_starts:
+            console.print(
+                "[red]ERROR:[/red] Statutory accrual-rate entries on the standard schedule must use "
+                "the first day of a pay period."
+            )
+            raise typer.Exit(code=2)
+
+    try:
         result = change_accrual_rate(
             leave_year,
             category=category,
             effective_date=effective_date,
             hours_per_pay_period=float(hours),
             reason=reason,
+            config=config,
         )
         added_accruals = result.pop("automatic_accruals_posted")
     except ValueError as exc:

@@ -73,6 +73,7 @@ private val ACCRUAL_PATHS = listOf(
 private val WORKDAYS_PATH = "defaults.normal_workdays"
 private val INCREMENT_PATH = "defaults.time_increment_hours"
 private val HISTORY_START_PATH = "rules.fmla.history_complete_from"
+private val STANDARD_SCHEDULE_PATH = "rules.annual.standard_schedule_from_leave_year"
 private val WORKDAY_TOKENS = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 /**
@@ -306,6 +307,30 @@ private fun FormStep(viewModel: PreferencesViewModel, state: PreferencesUiState)
         TextFieldRow(viewModel, state, HISTORY_START_PATH, historyStart)
         OriginAndActions(viewModel, state, HISTORY_START_PATH, viewModel.effective(historyStart))
     }
+
+    // ACCT-001 (D1): the standard-schedule profile activation for existing
+    // stores. Entering the currently open leave year (or a later one) credits
+    // 10 h in the covered six-hour tier's final period; "Use default" removes
+    // a pending (not yet effective) setting. The shared planner refuses
+    // closed years and ambiguous final-period ledgers.
+    SectionHeading(R.string.preferences_standard_heading)
+    val standardSchedule = state.fields[STANDARD_SCHEDULE_PATH]
+    if (standardSchedule != null) {
+        Text(
+            text = stringResource(R.string.preferences_standard_schedule_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        TextFieldRow(
+            viewModel,
+            state,
+            STANDARD_SCHEDULE_PATH,
+            standardSchedule,
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+        )
+        OriginAndActions(viewModel, state, STANDARD_SCHEDULE_PATH, viewModel.effective(standardSchedule))
+    }
 }
 
 @Composable
@@ -521,6 +546,7 @@ private fun labelFor(path: String): Int = when (path) {
     "defaults.annual_leave_accrual_hours" -> R.string.preferences_annual_accrual
     "defaults.sick_leave_accrual_hours" -> R.string.preferences_sick_accrual
     "rules.fmla.history_complete_from" -> R.string.preferences_history_start
+    "rules.annual.standard_schedule_from_leave_year" -> R.string.preferences_standard_schedule
     else -> R.string.category
 }
 

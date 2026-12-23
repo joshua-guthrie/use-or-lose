@@ -111,6 +111,7 @@ def test_supported_paths_and_defaults():
         "defaults.annual_leave_accrual_hours",
         "defaults.sick_leave_accrual_hours",
         "rules.fmla.history_complete_from",
+        "rules.annual.standard_schedule_from_leave_year",
     }
     assert set(view.fields) == expected
     # The frozen defaults show through when no override exists.
@@ -121,6 +122,12 @@ def test_supported_paths_and_defaults():
     assert view.fields["defaults.annual_leave_accrual_hours"]["value"] == 6
     assert view.fields["defaults.sick_leave_accrual_hours"]["value"] == 4
     assert view.fields["rules.fmla.history_complete_from"]["value"] is None
+    # The standard-schedule profile is off (legacy flat accrual) until the
+    # owner records a covered leave year (D1).
+    assert view.fields["rules.annual.standard_schedule_from_leave_year"] == {
+        "value": None,
+        "origin": "default",
+    }
 
     # PPL and unknown policy are not editable.
     ppl = _plan(config, {"rules.ppl.expires": {"op": "set", "value": False}})

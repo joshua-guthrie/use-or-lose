@@ -21,6 +21,8 @@ from useorlose.ledger import (
     calculate_balances,
     create_transaction,
     ensure_automatic_accruals,
+    period_accrual_hours,
+    standard_schedule_from,
     upsert_accrual_rate_change,
 )
 from useorlose.opm_leave_year import fetch_leave_year_start
@@ -42,13 +44,21 @@ def _error(code: str, field: str, message: str) -> str:
     )
 
 
-def default_config(annual_accrual: float, sick_accrual: float, timezone: str) -> dict:
-    """Build blank setup settings in the same field order as desktop init."""
+def default_config(
+    annual_accrual: float, sick_accrual: float, timezone: str, *, standard_schedule_from_year: int | None = None
+) -> dict:
+    """Build blank setup settings in the same field order as desktop init.
+
+    ``standard_schedule_from_year`` records the first covered leave year of
+    the standard-schedule profile (D1); None leaves the legacy flat rule.
+    """
     config = Config()
     config.user.timezone = timezone
     config.defaults.annual_leave_accrual_hours = float(annual_accrual)
     config.defaults.sick_leave_accrual_hours = float(sick_accrual)
     config.holidays.source_preference = "python_holidays"
+    if standard_schedule_from_year is not None:
+        config.rules["annual"]["standard_schedule_from_leave_year"] = standard_schedule_from_year
     return config.model_dump()
 
 
@@ -85,7 +95,7 @@ def _balances(body: dict) -> dict:
     return balances
 
 
-def _preview(ledger: dict, today: str | None = None) -> dict:
+def _preview(ledger: dict, today: str | None = None, config: dict | None = None) -> dict:
     preview = {
         "year": ledger["leave_year"],
         "start": ledger["leave_year_start"],
@@ -96,6 +106,8 @@ def _preview(ledger: dict, today: str | None = None) -> dict:
         "sick_accrual": ledger["sick_leave_accrual_hours"],
         "openings": deepcopy(ledger.get("starting_balances", {})),
         "next_accrual": None,
+        "standard_schedule": standard_schedule_from(config) is not None
+        and int(ledger.get("leave_year") or 0) >= standard_schedule_from(config),
     }
     if today is not None:
         for period in ledger.get("pay_periods", []):
@@ -103,8 +115,8 @@ def _preview(ledger: dict, today: str | None = None) -> dict:
             if accrual and str(accrual) >= today:
                 preview["next_accrual"] = {
                     "date": str(accrual),
-                    "annual": accrual_hours_for_date(ledger, "annual", str(accrual)),
-                    "sick": accrual_hours_for_date(ledger, "sick", str(accrual)),
+                    "annual": period_accrual_hours(ledger, "annual", period, config=config),
+                    "sick": period_accrual_hours(ledger, "sick", period, config=config),
                 }
                 break
     return preview
@@ -144,9 +156,19 @@ def _manual_create(body: dict) -> dict:
     timezone = _require_str(body, "timezone")
     config = _config(body)
     balances = _balances(body)
+    standard_schedule = body.get("standard_schedule")
+    if standard_schedule is not None and not isinstance(standard_schedule, bool):
+        raise AccountingError("INVALID_REQUEST", "standard_schedule must be true, false, or absent.")
 
     build_config = deepcopy(config) if config is not None else {}
     build_config.setdefault("defaults", {})["sick_leave_accrual_hours"] = sick_accrual
+    # Profile propagation (not publication): a fresh store's standard choice
+    # records the first covered year in the new config; an existing store's
+    # config governs on its own and is never silently edited here.
+    if standard_schedule is True and config is None:
+        build_config.setdefault("rules", {}).setdefault("annual", {})[
+            "standard_schedule_from_leave_year"
+        ] = year
     ledger = cross_year.manual_ledger(
         year,
         start,
@@ -157,8 +179,10 @@ def _manual_create(body: dict) -> dict:
     )
     files = {f"leave_years/{year}.json": dump_store_json(ledger)}
     if config is None:
-        files["config.json"] = dump_store_json(default_config(annual_accrual, sick_accrual, timezone))
-    return files, _preview(ledger)
+        files["config.json"] = dump_store_json(
+            default_config(annual_accrual, sick_accrual, timezone, standard_schedule_from_year=year if standard_schedule is True else None)
+        )
+    return files, _preview(ledger, config=build_config)
 
 
 def _carryover_create(body: dict) -> tuple[dict, dict]:
@@ -220,11 +244,21 @@ def _today_create(body: dict) -> dict:
     timezone = _require_str(body, "timezone")
     config = _config(body)
     targets = _balances(body)
+    standard_schedule = body.get("standard_schedule")
+    if standard_schedule is not None and not isinstance(standard_schedule, bool):
+        raise AccountingError("INVALID_REQUEST", "standard_schedule must be true, false, or absent.")
 
     # Build with zero base rates; the configured rates become dated changes
     # effective Today, so nothing accrues before Today.
     build_config = deepcopy(config) if config is not None else {}
     build_config.setdefault("defaults", {})["sick_leave_accrual_hours"] = 0.0
+    # Profile propagation (not publication): a fresh store's standard choice
+    # records the first covered year in the new config; an existing store's
+    # config governs on its own and is never silently edited here.
+    if standard_schedule is True and config is None:
+        build_config.setdefault("rules", {}).setdefault("annual", {})[
+            "standard_schedule_from_leave_year"
+        ] = year
     ledger = cross_year.manual_ledger(year, start, 0.0, {}, pay_periods=pay_periods, config=build_config)
     ledger["annual_leave_accrual_hours"] = 0.0
     ledger["sick_leave_accrual_hours"] = 0.0
@@ -234,6 +268,7 @@ def _today_create(body: dict) -> dict:
         effective_date=today,
         hours_per_pay_period=annual_accrual,
         reason=SETUP_REASON,
+        config=build_config,
     )
     upsert_accrual_rate_change(
         ledger,
@@ -241,11 +276,12 @@ def _today_create(body: dict) -> dict:
         effective_date=today,
         hours_per_pay_period=sick_accrual,
         reason=SETUP_REASON,
+        config=build_config,
     )
     # Seed the scheduled accruals through year-end at the dated rates, so an
     # accrual scheduled for Today is part of the pre-adjustment balance (the
     # target includes it and must still be exact).
-    ensure_automatic_accruals(ledger, str(ledger["leave_year_end"]))
+    ensure_automatic_accruals(ledger, str(ledger["leave_year_end"]), config=build_config)
 
     current = calculate_balances(ledger, until_date=today)
     existing_ids = [str(tx.get("id", "")) for tx in ledger.get("transactions", [])]
@@ -273,8 +309,10 @@ def _today_create(body: dict) -> dict:
 
     files = {f"leave_years/{year}.json": dump_store_json(ledger)}
     if config is None:
-        files["config.json"] = dump_store_json(default_config(annual_accrual, sick_accrual, timezone))
-    return files, _preview(ledger, today)
+        files["config.json"] = dump_store_json(
+            default_config(annual_accrual, sick_accrual, timezone, standard_schedule_from_year=year if standard_schedule is True else None)
+        )
+    return files, _preview(ledger, today, config=build_config)
 
 
 _OPERATIONS = {

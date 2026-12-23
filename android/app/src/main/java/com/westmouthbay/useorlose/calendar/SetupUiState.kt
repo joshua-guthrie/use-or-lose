@@ -71,6 +71,15 @@ data class SetupUiState(
     val carryoverPreview: CarryoverPreview? = null,
     /** The explicit 26/27 schedule override reviewed for this carryover, if any. */
     val carryoverPayPeriods: Int? = null,
+    /**
+     * The explicit schedule-profile choice (D1). Standard credits 10 annual
+     * hours in the final period of the six-hour tier; custom stays flat.
+     * Only a fresh store (no saved config) offers the choice — an existing
+     * store's saved profile governs the new year.
+     */
+    val standardSchedule: Boolean = true,
+    /** Whether the store already has a saved config (null until known). */
+    val storeHasConfig: Boolean? = null,
     /** The injected local day for the Today choice and its review. */
     val todayIso: String? = null,
     val loading: Boolean = false,

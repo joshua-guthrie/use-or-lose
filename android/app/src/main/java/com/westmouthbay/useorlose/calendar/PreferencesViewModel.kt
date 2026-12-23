@@ -266,6 +266,7 @@ class PreferencesViewModel(
                             TextFieldKind.HOURS -> text.trim().toDoubleOrNull()?.takeIf { it.isFinite() }
                             TextFieldKind.CLOCK -> text.trim().takeIf { it.isNotEmpty() }
                             TextFieldKind.DATE -> text.trim().takeIf { it.isNotEmpty() }
+                            TextFieldKind.YEAR -> text.trim().toIntOrNull()?.takeIf { it in 1..9998 }
                         }
                         if (value == null) {
                             return Result.failure(
@@ -284,6 +285,11 @@ class PreferencesViewModel(
                                         "SETTINGS_INVALID_HISTORY_START",
                                         path,
                                         "Enter a verified start date in YYYY-MM-DD format, no later than today.",
+                                    )
+                                    TextFieldKind.YEAR -> CoreError.Read(
+                                        "SETTINGS_INVALID_YEAR",
+                                        path,
+                                        "Choose a positive leave-year number.",
                                     )
                                 },
                             )
@@ -581,6 +587,7 @@ enum class TextFieldKind {
     HOURS,
     CLOCK,
     DATE,
+    YEAR,
 }
 
 private val CAP_FIELDS = setOf(
@@ -601,9 +608,12 @@ private val CLOCK_FIELDS = setOf(
 
 private val DATE_FIELDS = setOf("rules.fmla.history_complete_from")
 
+private val YEAR_FIELDS = setOf("rules.annual.standard_schedule_from_leave_year")
+
 private fun textFieldKind(path: String): TextFieldKind = when (path) {
     in CAP_FIELDS -> TextFieldKind.HOURS
     in CLOCK_FIELDS -> TextFieldKind.CLOCK
     in DATE_FIELDS -> TextFieldKind.DATE
+    in YEAR_FIELDS -> TextFieldKind.YEAR
     else -> TextFieldKind.HOURS
 }

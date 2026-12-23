@@ -270,8 +270,17 @@ def _accrual_change(body: dict) -> tuple[dict, dict]:
     effective_date = _require_str(body, "effective_date")
     hours = _require_number(body, "hours")
     reason = sanitize_text(_require_str(body, "reason"), field_name="reason")
+    # The store's own config carries the standard-schedule profile; the phone
+    # accrual editor never sends a separate config document.
+    store_config = files.get("config.json")
+    config = store_config if isinstance(store_config, dict) else _config(body)
     outcome = change_accrual_rate(
-        ledger, category=category, effective_date=effective_date, hours_per_pay_period=hours, reason=reason
+        ledger,
+        category=category,
+        effective_date=effective_date,
+        hours_per_pay_period=hours,
+        reason=reason,
+        config=config,
     )
     files[f"leave_years/{year}.json"] = ledger
     preview = {

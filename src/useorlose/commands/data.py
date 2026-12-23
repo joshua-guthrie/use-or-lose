@@ -174,6 +174,16 @@ def init(
     json_output: bool = typer.Option(False, "--json", help="Machine-readable preview or creation result."),
     pay_periods: int | None = typer.Option(None, help="Explicit agency schedule of 26 or 27 pay periods."),
     expected_fingerprint: str | None = typer.Option(None, help="Reject apply if the reviewed preview changed."),
+    standard_schedule: bool = typer.Option(
+        False,
+        "--standard-schedule",
+        help="Fresh setup on the standard schedule: the final pay period of the six-hour tier credits 10 hours.",
+    ),
+    custom_schedule: bool = typer.Option(
+        False,
+        "--custom-schedule",
+        help="Fresh setup on a custom schedule: the recurring accrual rate stays flat in every period.",
+    ),
 ) -> None:
     """Create with Manual Starting Balances or Carry Over From Previous Leave Year.
 
@@ -184,6 +194,11 @@ def init(
     from ..config import init_config
     from ..cross_year import AccountingError, fingerprint, manual_ledger
     from .rollover import create_from_previous, report_error
+
+    if not isinstance(standard_schedule, bool):
+        standard_schedule = False
+    if not isinstance(custom_schedule, bool):
+        custom_schedule = False
 
     balances = {
         "annual": annual_start,
@@ -196,12 +211,24 @@ def init(
         "restored_annual": restored_annual_start,
     }
     base = get_default_data_dir(data_dir)
+    if standard_schedule and custom_schedule:
+        report_error(
+            AccountingError("INVALID_OPTIONS", "Choose either --standard-schedule or --custom-schedule, not both"),
+            json_output,
+        )
     if from_year is not None:
-        if manual or any(value is not None for value in balances.values()) or annual_accrual is not None:
+        if (
+            manual
+            or any(value is not None for value in balances.values())
+            or annual_accrual is not None
+            or standard_schedule
+            or custom_schedule
+        ):
             report_error(
                 AccountingError(
                     "MIXED_INITIALIZATION_MODES",
-                    "--from-year cannot be combined with --manual, starting balances (including zero), or manual accrual",
+                    "--from-year cannot be combined with --manual, starting balances (including zero), "
+                    "manual accrual, or a schedule-profile choice",
                 ),
                 json_output,
             )
@@ -223,13 +250,28 @@ def init(
         start = parse_iso_date(leave_year_start).isoformat()
         entered = {category: 0.0 if amount is None else amount for category, amount in balances.items()}
         accrual = 6.0 if annual_accrual is None else annual_accrual
+        # The standard profile is a fresh-setup choice only: existing stores
+        # activate it through the reviewed accrual-profile flow, never
+        # implicitly through init.
+        if standard_schedule and (base / "config.json").exists():
+            raise AccountingError(
+                "EXISTING_STORE",
+                "--standard-schedule activates the profile for existing stores; "
+                "use accrual-profile --from-year YEAR --preview instead",
+            )
+        if standard_schedule:
+            existing = load_config(base) if (base / "config.json").exists() else {}
+            ledger_config = {**existing}
+            ledger_config.setdefault("rules", {}).setdefault("annual", {})["standard_schedule_from_leave_year"] = year
+        else:
+            ledger_config = load_config(base) if (base / "config.json").exists() else {}
         ledger = manual_ledger(
             year,
             start,
             accrual,
             entered,
             pay_periods=pay_periods,
-            config=load_config(base) if (base / "config.json").exists() else {},
+            config=ledger_config,
         )
         path = base / "leave_years" / f"{year}.json"
         if path.exists() or path.is_symlink():
@@ -263,6 +305,7 @@ def init(
                     holiday_source=holiday_source,
                     holiday_ics_url=holiday_ics_url,
                     pay_period_count=ledger["pay_period_count"],
+                    standard_schedule=standard_schedule,
                 )
             finally:
                 config_console.quiet = quiet

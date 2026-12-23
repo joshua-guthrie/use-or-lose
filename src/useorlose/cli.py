@@ -5,6 +5,7 @@ from __future__ import annotations
 import typer
 
 from .cli_app import HELP_TEXT, _print_json, app, console, starting_balance_app
+from .commands.accrual_profile import accrual_profile
 from .commands.accruals import accrual_change
 from .commands.balances import (
     balance,
@@ -30,6 +31,7 @@ __all__ = [
     "HELP_TEXT",
     "_print_json",
     "accrual_change",
+    "accrual_profile",
     "add",
     "app",
     "balance",
