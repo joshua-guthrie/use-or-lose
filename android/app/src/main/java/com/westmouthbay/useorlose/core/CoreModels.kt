@@ -213,20 +213,96 @@ data class ExpirationsResult(
 
 data class ParentalWindow(
     val sourceLeaveYear: Int?,
+    /** The original grant's transaction id in its source year (never rendered). */
+    val sourceTransactionId: String?,
     val earnedDate: String?,
+    val earnedHours: Double?,
     val scheduledUsedHours: Double?,
     val remainingHours: Double?,
+    val availableHours: Double?,
+    val recordedUsedHours: Double?,
     val lastEligibleUsageDate: String?,
     val expirationEffectiveDate: String?,
+    val expiredUnusedHours: Double?,
 ) {
     companion object {
         fun fromJson(json: JSONObject): ParentalWindow = ParentalWindow(
             sourceLeaveYear = json.nullableInt("source_leave_year"),
+            sourceTransactionId = json.nullableString("source_transaction_id"),
             earnedDate = json.nullableString("earned_date"),
+            earnedHours = json.nullableDouble("earned_hours"),
             scheduledUsedHours = json.nullableDouble("scheduled_used_hours"),
             remainingHours = json.nullableDouble("remaining_hours"),
+            availableHours = json.nullableDouble("available_hours"),
+            recordedUsedHours = json.nullableDouble("recorded_used_hours"),
             lastEligibleUsageDate = json.nullableString("last_eligible_usage_date"),
             expirationEffectiveDate = json.nullableString("expiration_effective_date"),
+            expiredUnusedHours = json.nullableDouble("expired_unused_hours"),
+        )
+    }
+}
+
+/**
+ * One FMLA contribution row from the core's report: a dated use event with
+ * its window membership and confirmed-versus-planned status. Absent values
+ * mean unknown evidence, never a verified zero.
+ */
+data class ParentalContribution(
+    val transactionId: String?,
+    val sourceLeaveYear: Int?,
+    val date: String?,
+    val hours: Double?,
+    val category: String?,
+    val physicalAbsence: Boolean?,
+    val periodStart: String?,
+    val derived: Boolean?,
+    val status: String?,
+    val confirmed: Boolean?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ParentalContribution = ParentalContribution(
+            transactionId = json.nullableString("transaction_id"),
+            sourceLeaveYear = json.nullableInt("source_leave_year"),
+            date = json.nullableString("date"),
+            hours = json.nullableDouble("hours"),
+            category = json.nullableString("category"),
+            physicalAbsence = json.nullableBoolean("physical_absence"),
+            periodStart = json.nullableString("period_start"),
+            derived = json.nullableBoolean("derived"),
+            status = json.nullableString("status"),
+            confirmed = json.nullableBoolean("confirmed"),
+        )
+    }
+}
+
+/**
+ * One FMLA first-use period as the core reports it (confirmed or
+ * provisional). Absent fields mean unknown evidence.
+ */
+data class ParentalPeriod(
+    val startDate: String?,
+    val lastEligibleUsageDate: String?,
+    val expirationEffectiveDate: String?,
+    val usedHours: Double?,
+    val usedWeeks: Double?,
+    val explicitUsedHours: Double?,
+    val pplDerivedHours: Double?,
+    val provisional: Boolean?,
+    val historyVerified: Boolean?,
+    val limitVerified: Boolean?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ParentalPeriod = ParentalPeriod(
+            startDate = json.nullableString("start_date"),
+            lastEligibleUsageDate = json.nullableString("last_eligible_usage_date"),
+            expirationEffectiveDate = json.nullableString("expiration_effective_date"),
+            usedHours = json.nullableDouble("used_hours"),
+            usedWeeks = json.nullableDouble("used_weeks"),
+            explicitUsedHours = json.nullableDouble("explicit_used_hours"),
+            pplDerivedHours = json.nullableDouble("ppl_derived_hours"),
+            provisional = json.nullableBoolean("provisional"),
+            historyVerified = json.nullableBoolean("history_verified"),
+            limitVerified = json.nullableBoolean("limit_verified"),
         )
     }
 }
@@ -249,6 +325,14 @@ data class ParentalResult(
     val fmlaRemainingHours: Double?,
     val physicalAbsenceHours: Double?,
     val derivedHours: Double?,
+    /** The verified history status, exactly as the core reports it. */
+    val coverage: String?,
+    val historyStatus: String?,
+    val historyCompleteFrom: String?,
+    val scheduleStatus: String?,
+    val confirmedPeriod: ParentalPeriod?,
+    val contributions: List<ParentalContribution>,
+    val scheduledContributions: List<ParentalContribution>,
     val warnings: List<ParentalWarning>,
 ) {
     companion object {
@@ -264,6 +348,21 @@ data class ParentalResult(
                 fmlaRemainingHours = fmla.nullableDouble("remaining_hours"),
                 physicalAbsenceHours = fmla.nullableDouble("physical_absence_hours"),
                 derivedHours = fmla.nullableDouble("derived_hours"),
+                coverage = fmla.nullableString("coverage"),
+                historyStatus = fmla.nullableString("history_status"),
+                historyCompleteFrom = fmla.nullableString("history_complete_from"),
+                scheduleStatus = fmla.nullableString("schedule_status"),
+                confirmedPeriod = fmla.nullableObject("confirmed_period")?.let { ParentalPeriod.fromJson(it) },
+                contributions = fmla.optJSONArray("contributions")?.let { array ->
+                    (0 until array.length()).map { index ->
+                        ParentalContribution.fromJson(array.getJSONObject(index))
+                    }
+                } ?: emptyList(),
+                scheduledContributions = fmla.optJSONArray("scheduled_contributions")?.let { array ->
+                    (0 until array.length()).map { index ->
+                        ParentalContribution.fromJson(array.getJSONObject(index))
+                    }
+                } ?: emptyList(),
                 warnings = json.optJSONArray("warnings")?.let { array ->
                     (0 until array.length()).map { index ->
                         val row = array.getJSONObject(index)
@@ -768,6 +867,11 @@ private fun JSONObject.nullableDouble(key: String): Double? = when {
 private fun JSONObject.nullableInt(key: String): Int? = when {
     !has(key) || isNull(key) -> null
     else -> getInt(key)
+}
+
+private fun JSONObject.nullableBoolean(key: String): Boolean? = when {
+    !has(key) || isNull(key) -> null
+    else -> getBoolean(key)
 }
 
 private fun JSONObject.nullableDate(key: String): LocalDate? = when {
