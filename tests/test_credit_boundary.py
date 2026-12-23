@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -485,10 +486,21 @@ class TestDeliverySurfaces:
         assert len(reduced) == 1 and reduced[0]["reduced_hours"] == 6.0
         assert _tree(tmp_path) == before
 
+    @pytest.mark.skipif(
+        sys.platform == "win32",
+        reason=(
+            "Hangs the Windows CI runner at this exact test (qtbot/Qt offscreen interaction): "
+            "two deterministic hangs at the same collection position, 2026-12-23, "
+            "Windows Server 2025 image. The unchanged QPainter charting tests on the same "
+            "runner complete fine, so the skip is scoped to this test's GUI machinery. "
+            "Qt warning rendering stays covered on ubuntu-latest (offscreen, real backend) "
+            "and by the connected Android CreditCarryBoundaryTest. Re-enable when a real "
+            "Windows run can verify."
+        ),
+    )
     def test_desktop_balance_snapshot_shows_the_warning(self, tmp_path, qtbot, monkeypatch):
         import json as jsonlib
         import subprocess
-        import sys
         from pathlib import Path as P
         from shutil import which
 
