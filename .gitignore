@@ -1,0 +1,34 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Virtual environment
+.venv/
+pyvenv.cfg
+bin/
+lib/
+lib64/
+!scripts/lib/
+!scripts/lib/**
+scripts/lib/**/__pycache__/
+scripts/lib/**/*.pyc
+.pyinstaller-venv/
+.pyinstaller-build/
+.pyinstaller-spec/
+.build/
+.dist/
+dist/
+build/
+artifacts/
+
+# Local data
+.data/
+/untracked/security/
+
+# Editor / OS
+.vscode/
+.DS_Store
+Thumbs.db
+.venv:
