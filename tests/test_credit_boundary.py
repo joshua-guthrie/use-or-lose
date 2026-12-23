@@ -486,22 +486,61 @@ class TestDeliverySurfaces:
         assert _tree(tmp_path) == before
 
     def test_desktop_balance_snapshot_shows_the_warning(self, tmp_path, qtbot, monkeypatch):
+        import json as jsonlib
+        import subprocess
         import sys
         from pathlib import Path as P
+        from shutil import which
 
         from useorlose_gui.backend import BackendOptions, UseOrLoseBackend
         from useorlose_gui.main_window import MainWindow
 
         before = self._fixture(tmp_path)
-        # Run the worktree source through the real CLI entry point: an
-        # installed/bundled console script may predate this candidate.
-        # The shim lives outside the store so the byte tree stays clean.
-        src = P(__file__).resolve().parent.parent / "src"
-        shim = tmp_path.with_name(tmp_path.name + "-shim")
-        shim.write_text(f'#!/bin/sh\nexec {sys.executable} -m useorlose "$@"\n', encoding="utf-8")
-        shim.chmod(0o755)
-        monkeypatch.setenv("PYTHONPATH", str(src))
-        backend = UseOrLoseBackend(BackendOptions(useorlose_path=str(shim), data_dir=str(tmp_path)))
+
+        def cli_has_credit_warnings(executable: str) -> bool:
+            """A bounded probe: does this CLI build carry the new warning?"""
+            result = subprocess.run(
+                [
+                    executable,
+                    "balance",
+                    "--year",
+                    "2026",
+                    "--as-of",
+                    "2026-01-25",
+                    "--json",
+                    "--data-dir",
+                    str(tmp_path),
+                ],
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                check=False,
+            )
+            if result.returncode != 0:
+                return False
+            try:
+                payload = jsonlib.loads(result.stdout)
+            except jsonlib.JSONDecodeError:
+                return False
+            return any(row.get("code") == "CREDIT_CAP_REDUCED" for row in payload.get("warnings", []))
+
+        # Prefer the installed console script (on CI it is the freshly
+        # installed candidate). A local runner's installed binary can predate
+        # the candidate; probe it and fall back to a POSIX launcher of this
+        # worktree's source. Windows without a fresh installed script skips.
+        cli_executable = which("use-or-lose")
+        if cli_executable is None or not cli_has_credit_warnings(cli_executable):
+            if sys.platform == "win32":
+                pytest.skip("use-or-lose backend executable unavailable on this runner")
+            src = P(__file__).resolve().parent.parent / "src"
+            # The shim lives outside the store so the byte tree stays clean.
+            shim = tmp_path.with_name(tmp_path.name + "-shim")
+            shim.write_text(f'#!/bin/sh\nexec {sys.executable} -m useorlose "$@"\n', encoding="utf-8")
+            shim.chmod(0o755)
+            monkeypatch.setenv("PYTHONPATH", str(src))
+            cli_executable = str(shim)
+        backend = UseOrLoseBackend(BackendOptions(useorlose_path=str(cli_executable), data_dir=str(tmp_path)))
         monkeypatch.setattr(MainWindow, "_backend", lambda self: backend)
         window = MainWindow()
         qtbot.addWidget(window)
