@@ -10,6 +10,10 @@ jobs:
   test:
     name: tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # A hung test must fail on its own instead of burning until GitHub's
+    # 6-hour job limit (the #179 Windows hang ran 90+ minutes, twice).
+    # 45 minutes matches the Android CI cap and is ~10x the normal runtime.
+    timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
     strategy:
@@ -78,6 +82,8 @@ jobs:
   quality:
     name: formatting, linting, typing, and package build
     runs-on: ubuntu-latest
+    # Same rationale as the test job: fail fast on a hang (issue #193).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
