@@ -169,3 +169,81 @@ def test_build_publish_succeeds_when_previous_windows_files_remain_locked(tmp_pa
     assert len(abandoned) == 1
     assert (abandoned[0] / "locked.pyd").read_text(encoding="utf-8") == "old build"
     assert any("WARNING: Previous build remains" in message for message in messages)
+
+
+# ---------------------------------------------------------------------------
+# Issue #190 (Windows installer unrecognized-file choice dialog): host-
+# provable structure of the NSIS dialog. Only what the script source can
+# prove is asserted here; the delete/keep/cancel behavior itself is the
+# deferred native gate on issue #156 and is NOT claimed by these tests.
+# ---------------------------------------------------------------------------
+
+INSTALLER_SCRIPT = ROOT / "installer" / "windows" / "UseOrLose.nsi"
+IDENTITY_SCRIPT = ROOT / "installer" / "windows" / "PayloadIdentity.nsh"
+
+
+def test_installer_choice_dialog_runs_only_on_the_unregistered_recovery_path():
+    script = INSTALLER_SCRIPT.read_text(encoding="utf-8")
+    # The dialog is called once, inside the SEC_CORE $8 = 0 (unregistered)
+    # branch only; the registered v3/v4 upgrade paths never reach it.
+    assert script.count("Call ShowUnrecognizedChoice") == 1
+    branch = script.split("${If} $8 = 0", 1)[1].split("${ElseIf} $8 = 1", 1)[0]
+    assert "Call ShowUnrecognizedChoice" in branch
+    assert "${If} $RecoveryIssueCount <> 0" in branch
+    # Silent runs refuse before the dialog (the existing /S behavior).
+    assert branch.index("${If} ${Silent}") < branch.index("Call ShowUnrecognizedChoice")
+    # Nothing is collected, kept, or deleted unless the pass found issues.
+    assert branch.index("!insertmacro VerifyRecoveryCollectTree") < branch.index("${If} $RecoveryIssueCount <> 0")
+
+
+def test_installer_choice_delete_keep_and_cancel_semantics_in_script_structure():
+    script = INSTALLER_SCRIPT.read_text(encoding="utf-8")
+    branch = script.split("${If} $8 = 0", 1)[1].split("${ElseIf} $8 = 1", 1)[0]
+    delete_block = branch.split("${If} $RecoveryChoice = 1", 1)[1].split("${ElseIf} $RecoveryChoice = 2", 1)[0]
+    keep_block = branch.split("${ElseIf} $RecoveryChoice = 2", 1)[1].split("${Else}", 1)[0]
+    cancel_block = branch.split("${Else}", 1)[1].split("${EndIf}", 1)[0]
+    # Delete: verified-handle deletes first, then publish into freed slots,
+    # then the full recovery re-verification.
+    assert delete_block.index("Call DeleteUnrecognizedFiles") < delete_block.index("!insertmacro PublishPayload")
+    assert delete_block.index("!insertmacro PublishPayload") < delete_block.index("!insertmacro VerifyRecoveryTree")
+    # Keep: sentinel the kept rows before publishing; publication skips
+    # those rows and the re-check tolerates the exact kept records.
+    assert keep_block.index("Call ApplyKeepChoice") < keep_block.index("!insertmacro PublishPayload")
+    assert keep_block.index("!insertmacro PublishPayload") < keep_block.index("!insertmacro VerifyRecoveryTree")
+    # Cancel: release handles, clean the private stage, exit 2, abort -
+    # before any destination, registry, or shortcut write.
+    assert cancel_block.index("!insertmacro ReleaseRecoveryHandles") < cancel_block.index("!insertmacro CleanupStage")
+    assert "SetErrorLevel 2" in cancel_block and "Abort" in cancel_block
+    # The stage path survives the collect pass and the dialog by living in
+    # the named StagePath variable.
+    assert "StrCpy $StagePath $0" in branch
+    assert "!insertmacro CleanupStage $StagePath" in branch
+
+
+def test_installer_choice_list_names_every_file_with_size_and_sha256():
+    script = INSTALLER_SCRIPT.read_text(encoding="utf-8")
+    identity = IDENTITY_SCRIPT.read_text(encoding="utf-8")
+    # The dialog list line template: path, comma-formatted size, full digest.
+    assert "Call FormatSize" in script
+    assert 'StrCpy $R9 "$3 — $R9 bytes — SHA-256 $R8"' in script
+    # The machine-parsed issue list and the log line carry the same trio.
+    assert 'StrCpy $RecoveryIssueList "$RecoveryIssueList$R9|$R7|$R8"' in identity
+    assert "unrecognized: $R9 (size $R7, sha256 $R8)" in identity
+    # Keep is delete-or-cancel-only whenever Uninstall.exe is collected.
+    assert "Function HasUninstallerIssue" in identity
+    assert "$INSTDIR\\Uninstall.exe" in identity
+
+
+def test_installer_choice_collects_only_plain_regular_files():
+    identity = IDENTITY_SCRIPT.read_text(encoding="utf-8")
+    unmatched = identity.split("!macro RecoveryUnmatchedCheck ", 1)[1].split("!macroend", 1)[0]
+    # The attribute gate: directories, devices, and reparse points stay the
+    # existing instant refusal; only a plain regular file is collected.
+    assert "GetFileAttributesW" in unmatched
+    assert "IntOp $R8 $R8 & 0x450" in unmatched
+    assert unmatched.count("!insertmacro Refuse") >= 2
+    # The proof still runs through OpenProtectedFile before any append.
+    assert unmatched.index("Call CollectUnrecognized") > unmatched.index("IntOp $R8 $R8 & 0x450")
+    # Collect mode tolerates only exact kept records on the verify pass.
+    assert "Call IsKept" in unmatched
+    assert "${If} $R3 <> 1" in unmatched

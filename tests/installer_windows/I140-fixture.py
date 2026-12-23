@@ -203,6 +203,34 @@ def check_fixture(scratch: Path) -> None:
     assert 'MoveFileExW(w "${STAGEFILE}", w "${DESTFILE}", i 0x8)' in identity
     assert script.index("UninstallerSha256") < script.index('WriteRegStr HKLM "${PRODUCT_REG_KEY}" "Ownership"')
 
+    # Issue #190: the generated include carries the collect tree and the
+    # keep-choice sentinel handling for exactly the payload rows.
+    assert "!macro VerifyRecoveryCollectTree" in source
+    assert "StrCpy $RecoveryCollect 1" in source and "Call VerifyRecoveryDirectory_0" in source
+    assert "!macro KeepMatchingPayloadRows" in source
+    keep = source.split("!macro KeepMatchingPayloadRows", 1)[1].split("!macroend", 1)[0]
+    assert "Call IsKeptPath" in keep
+    assert keep.count("System::Call '*$1(i -1)'") == len(rows)
+    uninstaller_slot = int(re.search(r"!define PAYLOAD_UNINSTALLER_SLOT (\d+)", source).group(1))
+    assert f"IntOp $1 $9 + {uninstaller_slot}" not in keep
+    # Every parent's unmatched check carries the real installed path next
+    # to the display label, including the nested parents.
+    assert '!insertmacro RecoveryUnmatchedCheck "$INSTDIR" "$INSTDIR"' in source
+    assert '!insertmacro RecoveryUnmatchedCheck "_internal" "$INSTDIR\\_internal"' in source
+    assert '!insertmacro RecoveryUnmatchedCheck "_internal\\nested" "$INSTDIR\\_internal\\nested"' in source
+
+    # Issue #190 refusal-log format: both content classes (the matched-name
+    # mismatch row and the foreign unmatched entry) append the same named
+    # log line template - path, size, and SHA-256 - through AppendIssue.
+    file_row = identity.split("!macro RecoveryFileRow ", 1)[1].split("!macroend", 1)[0]
+    unmatched = identity.split("!macro RecoveryUnmatchedCheck ", 1)[1].split("!macroend", 1)[0]
+    assert "Call AppendIssue" in file_row
+    assert "Call AppendIssue" in unmatched
+    assert "Function AppendIssue" in identity
+    assert "unrecognized: $R9 (size $R7, sha256 $R8)" in identity
+    assert 'StrCpy $RecoveryIssueList "$RecoveryIssueList$R9|$R7|$R8"' in identity
+    assert 'FileOpen $0 "$TEMP\\UseOrLose-setup-refusal.txt" a' in identity
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
