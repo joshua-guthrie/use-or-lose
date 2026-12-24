@@ -290,7 +290,13 @@ def _balance_result(files: Mapping[str, Any], request: ReportRequest, local_date
         end = str(period.get("end_date") or period.get("end") or "")
         start = str(period.get("start_date") or period.get("start") or "")
         closing = _movements_for_range(movement_activity, start, end, include_rows=False)["closing_balances"]
-        value = Decimal(str(closing.get(request.category, 0.0)))
+        raw = closing.get(request.category, 0.0)
+        if raw is None:
+            # An unknown balance stays unknown on the chart (a blank point),
+            # never zero.
+            points.append((end, ""))
+            continue
+        value = Decimal(str(raw))
         maximum = max(maximum, value)
         points.append((end, format_hours(value)))
 
@@ -588,9 +594,13 @@ def _category_is_visible(category: str, periods: list[dict]) -> bool:
     year: a non-zero period-end balance, or any earned/used activity inside a
     period, or any loss movement (expired, forfeited, paid out, adjustment or
     availability-only) — a bank whose only event is a first-period forfeiture
-    still appears, so the loss is never dropped from the export."""
+    still appears, so the loss is never dropped from the export. An unknown
+    (null) balance is not zero: the bank stays visible."""
     for period in periods:
-        if abs(float(period["balance"].get(category, 0.0))) > _ZERO:
+        balance = period["balance"].get(category, 0.0)
+        if balance is None:
+            return True
+        if abs(float(balance)) > _ZERO:
             return True
         if abs(float(period["earned"].get(category, 0.0))) > _ZERO:
             return True
@@ -627,6 +637,7 @@ def _pay_period_report_result(
     stored_periods = snapshot.get("pay_periods", [])
     horizon_end = str(stored_periods[-1].get("end_date") or "") if stored_periods else None
     movement_activity = None
+    report_parental = None
     if horizon_end:
         # Due accruals land on the private resolved copy once, so the balance
         # column and the movement stream read the same sparse store (E14).
@@ -665,13 +676,13 @@ def _pay_period_report_result(
                     continue
                 if "windows" in entry:
                     # PPL windows are never summed as an ordinary bank: the
-                    # report columns aggregate the window movements so the
+                    # report columns take the entry's distinct-event totals
+                    # (overlapping windows never double-count), so the
                     # balance drop (the expiry) is explained in the period
                     # where it happens.
-                    for window in entry["windows"]:
-                        earned[category] += float(window.get("earned", 0.0))
-                        used[category] += float(window.get("used", 0.0))
-                        expired[category] += float(window.get("expired", 0.0))
+                    earned[category] += float(entry.get("earned", 0.0))
+                    used[category] += float(entry.get("used", 0.0))
+                    expired[category] += float(entry.get("expired", 0.0))
                     continue
                 earned[category] = float(entry.get("earned", 0.0))
                 used[category] = float(entry.get("used", 0.0))
@@ -732,6 +743,13 @@ def _pay_period_report_result(
         "availability_only": total_availability_only,
         "balance": dict(ending_balances),
     }
+    # H-8: an unknown PPL capacity stays unknown in the report (never a
+    # zero) - the route's own parental report decides. Applied BEFORE the
+    # visibility pass so an unknown bank stays visible.
+    if report_parental is not None and report_parental.get("ppl_available_hours") is None:
+        for period in periods:
+            period["balance"]["ppl"] = None
+        totals["balance"]["ppl"] = None
     # Issue #105: drop the always-zero leave types, keeping Annual and Sick.
     categories = tuple(
         category

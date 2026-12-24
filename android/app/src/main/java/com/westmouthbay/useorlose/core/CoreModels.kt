@@ -273,6 +273,10 @@ data class ExpirationsTotals(
     val hoursExpiringWithinPayPeriods: Map<String, Double>?,
     val expiredOrForfeitedThisLeaveYear: Double?,
     val earliestExpirationDate: String?,
+    /** The full disposition split: payouts and the warn-only availability
+     *  residue are never hidden (round 4). */
+    val paidOutThisLeaveYear: Double? = null,
+    val unavailableResidueHours: Double? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject?): ExpirationsTotals? = json?.let {
@@ -280,6 +284,8 @@ data class ExpirationsTotals(
                 hoursExpiringWithinPayPeriods = it.nullableDoubleMap("hours_expiring_within_pay_periods"),
                 expiredOrForfeitedThisLeaveYear = it.nullableDouble("expired_or_forfeited_this_leave_year"),
                 earliestExpirationDate = it.nullableString("earliest_expiration_date"),
+                paidOutThisLeaveYear = it.nullableDouble("paid_out_this_leave_year"),
+                unavailableResidueHours = it.nullableDouble("unavailable_residue_hours"),
             )
         }
     }

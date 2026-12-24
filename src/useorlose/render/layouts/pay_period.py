@@ -61,9 +61,10 @@ _SUBCOLUMN_COUNT = len(_SUBCOLUMN_LABELS)
 _BALANCE_SUBCOLUMN = _SUBCOLUMN_LABELS.index("Bal")
 
 
-def _subcolumn_values(period: dict, category: str) -> tuple[float, ...]:
+def _subcolumn_values(period: dict, category: str) -> tuple[float | None, ...]:
     """The eight displayed values of one category cell group (positive
-    magnitudes for the loss columns; Adj and Bal keep their sign)."""
+    magnitudes for the loss columns; Adj and Bal keep their sign; an unknown
+    (null) balance stays None and renders as a blank cell, never zero)."""
     return (
         float(period.get("earned", {}).get(category, 0.0)),
         float(period.get("used", {}).get(category, 0.0)),
@@ -72,7 +73,7 @@ def _subcolumn_values(period: dict, category: str) -> tuple[float, ...]:
         float(period.get("paid_out", {}).get(category, 0.0)),
         float(period.get("adjustment", {}).get(category, 0.0)),
         float(period.get("availability_only", {}).get(category, 0.0)),
-        float(period.get("balance", {}).get(category, 0.0)),
+        period.get("balance", {}).get(category, 0.0),
     )
 
 
@@ -224,7 +225,9 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
                 x1 = x0 + subcolumn_width
                 shade_cell(x0, x1, y0, y1, sub)
                 value = values[sub]
-                if sub == _BALANCE_SUBCOLUMN:
+                if value is None:
+                    text = ""  # unknown stays unknown, never zero
+                elif sub == _BALANCE_SUBCOLUMN:
                     text = _display(value)
                 else:
                     text = "" if abs(value) < 1e-9 else _display(value)
@@ -247,7 +250,9 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
             x1 = x0 + subcolumn_width
             shade_cell(x0, x1, ty0, ty1, sub)
             value = values[sub]
-            if sub == _BALANCE_SUBCOLUMN:
+            if value is None:
+                text = ""  # unknown stays unknown, never zero
+            elif sub == _BALANCE_SUBCOLUMN:
                 text = _display(value)
             else:
                 text = "" if abs(value) < 1e-9 else _display(value)
@@ -418,7 +423,9 @@ def build_pay_period_pdf(result: dict) -> bytes:
                 x1 = x0 + subcolumn_width
                 cell_fill(x0, x1, y0, y1, sub)
                 value = values[sub]
-                if sub == _BALANCE_SUBCOLUMN:
+                if value is None:
+                    text = ""  # unknown stays unknown, never zero
+                elif sub == _BALANCE_SUBCOLUMN:
                     text = _display(value)
                 else:
                     text = "" if abs(value) < 1e-9 else _display(value)
@@ -441,7 +448,9 @@ def build_pay_period_pdf(result: dict) -> bytes:
             x1 = x0 + subcolumn_width
             cell_fill(x0, x1, ty0, ty0 + TOTALS_HEIGHT, sub)
             value = values[sub]
-            if sub == _BALANCE_SUBCOLUMN:
+            if value is None:
+                text = ""  # unknown stays unknown, never zero
+            elif sub == _BALANCE_SUBCOLUMN:
                 text = _display(value)
             else:
                 text = "" if abs(value) < 1e-9 else _display(value)

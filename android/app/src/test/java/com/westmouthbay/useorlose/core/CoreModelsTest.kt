@@ -643,6 +643,9 @@ class CoreModelsTest {
         assertEquals(2026, lot.originLeaveYear)
         assertEquals(8.0, result.totals?.expiredOrForfeitedThisLeaveYear!!, 0.0)
         assertNull(result.totals?.earliestExpirationDate)
+        // H-8 round 4: the disposition split totals (absent on old responses).
+        assertNull(result.totals?.paidOutThisLeaveYear)
+        assertNull(result.totals?.unavailableResidueHours)
 
         // Old responses keep the new fields null, never guessed values.
         val old = JSONObject(

@@ -578,6 +578,9 @@ def pay_period(
     ending_balances = dict(activity.get("closing_balances") or {})
     if parental_payload is not None:
         ending_balances["fmla"] = (parental_payload.get("fmla") or {}).get("balance")
+        # The parental report owns PPL/FMLA capacity: an unknown capacity
+        # stays unknown (null), never a zero.
+        ending_balances["ppl"] = parental_payload.get("ppl_available_hours")
     else:
         ending_balances["fmla"] = 0.0
     ending_balances = {category: ending_balances.get(category, 0.0) for category in sorted(ending_balances)}
@@ -731,6 +734,13 @@ def month_view(
     pay_period_rows = _pay_periods_for_range(
         leave_year, calendar_start, calendar_end, month_start, month_end, activity=movement_activity
     )
+    # H-8: an unknown PPL capacity stays unknown in the period rows too
+    # (never a zero) - the route's own parental report decides.
+    if scheduled_year_end is not None:
+        scheduled_parental = scheduled_year_end.get("parental")
+        if scheduled_parental is not None and scheduled_parental.get("ppl_available_hours") is None:
+            for row in pay_period_rows:
+                row["ending_balances"]["ppl"] = None
     pay_dates = sorted(
         date_key
         for date_key in _dates_from_pay_periods(pay_period_rows, "pay_date")
@@ -1298,6 +1308,8 @@ def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_d
         "totals": {
             "hours_expiring_within_pay_periods": report.get("hours_expiring_within_pay_periods"),
             "expired_or_forfeited_this_leave_year": report.get("expired_or_forfeited_this_leave_year"),
+            "paid_out_this_leave_year": report.get("paid_out_this_leave_year"),
+            "unavailable_residue_hours": report.get("unavailable_residue_hours"),
             "earliest_expiration_date": report.get("earliest_expiration_date"),
         },
     }

@@ -56,6 +56,7 @@ def _year(
     start: str = START,
     transactions: list[dict] | None = None,
     starting_balances: dict | None = None,
+    carryover: dict | None = None,
     accrual_rate_changes: list[dict] | None = None,
     annual_rate: float = 0.0,
     sick_rate: float = 0.0,
@@ -74,6 +75,8 @@ def _year(
         "transactions": [] if transactions is None else transactions,
         "initialization": {"mode": "manual", "method": "manual", "source_leave_year": None},
     }
+    if carryover is not None:
+        ledger["carryover_from_previous_year"] = carryover
     if accrual_rate_changes is not None:
         ledger["accrual_rate_changes"] = accrual_rate_changes
     return ledger
@@ -287,6 +290,145 @@ def test_warn_only_balance_stays_8_before_the_deadline(warn_files):
     files = warn_files
     result = dated_balance(files, {"year": 2026, "as_of": "2026-02-06"}, local_date="2026-02-06")
     assert result["balances"]["comp"] == 8.0
+
+
+def test_linked_forced_decrease_matches_the_canonical_balance():
+    """R4 1: a linked forced decrease on the expired warn lot counts as a
+    lot disposal - the report must show the canonical 6, never 2."""
+    ledger = _year(
+        annual_rate=0.0,
+        sick_rate=0.0,
+        transactions=[
+            _lot("2026-03-10", "comp", 8.0, "2026-03-27", "002"),
+            _lot("2026-04-15", "comp", 6.0, "2027-03-27", "003"),
+            tx("comp-force", "2026-04-20", "comp", "forced_decrease", 4, earned_transaction_id="20260310-002"),
+        ],
+    )
+    config = _config()
+    config["rules"]["comp"]["expiration_action"] = "warn"
+    files = {"config.json": config, "leave_years/2026.json": ledger}
+    before = copy.deepcopy(files)
+
+    from useorlose.ledger import calculate_balances, ensure_automatic_accruals
+
+    prepared = copy.deepcopy(ledger)
+    prepared["snapshot_rules"] = config
+    ensure_automatic_accruals(prepared, "2027-01-09")
+    assert calculate_balances(prepared, until_date="2027-01-09")["comp"] == pytest.approx(6.0)
+
+    report = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
+    assert report.totals["balance"]["comp"] == pytest.approx(6.0)
+    assert report.totals["availability_only"]["comp"] == pytest.approx(8.0)
+    day = day_activity(files, {"year": 2026, "date": "2026-04-20"}, local_date="2026-04-20")
+    assert day["activity"]["movements"]["comp"]["available_closing"] == pytest.approx(6.0)
+    _assert_unchanged(files, before)
+
+
+def test_ppl_windows_render_only_within_grant_bounds_and_overlap_never_double_counts():
+    """R4 2: PPL never appears before its grant date, and overlapping
+    windows provide the minimum remaining allowance (472), never a sum
+    (944)."""
+    ledger = _year(
+        annual_rate=0.0,
+        sick_rate=0.0,
+        transactions=[
+            tx("g1", "2026-09-01", "ppl", "earned", 480, scheduled_weekly_hours=40.0),
+            tx("g2", "2026-10-01", "ppl", "earned", 480, scheduled_weekly_hours=40.0),
+            tx("u1", "2026-10-05", "ppl", "used", 8, scheduled_weekly_hours=40.0),
+        ],
+    )
+    files = _files(ledger)
+    before = copy.deepcopy(files)
+
+    report = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
+    # Before the September 1 grant the bank is empty, not 480.
+    august = next(p for p in report.periods if p["start_date"] <= "2026-08-01" <= p["end_date"])
+    assert august["balance"]["ppl"] == 0.0
+    assert august["earned"]["ppl"] == 0.0
+    assert august["used"]["ppl"] == 0.0
+    # Overlapping windows: 472 available, never 944.
+    assert report.totals["balance"]["ppl"] == pytest.approx(472.0)
+    assert report.totals["earned"]["ppl"] == pytest.approx(960.0)
+    assert report.totals["used"]["ppl"] == pytest.approx(8.0)
+
+    period = pay_period(files, {"year": 2026, "date": "2026-10-05"}, local_date="2026-10-05")
+    assert period["ending_balances"]["ppl"] == pytest.approx(472.0)
+    windows = period["activity"]["movements"]["ppl"]["windows"]
+    assert len(windows) == 2  # both grants, each within its own bounds
+    assert all(w["earned_date"] >= "2026-09-01" for w in windows)
+    _assert_unchanged(files, before)
+
+
+def test_unknown_ppl_balance_is_unknown_not_zero():
+    """R4 3: an unknown PPL capacity renders as null, never 0."""
+    from test_parental_details_parity import e06_files
+
+    files = e06_files()
+    source = files["leave_years/2026.json"]
+    source["transactions"] = [
+        row for row in source["transactions"] if row["category"] != "ppl" or row["direction"] == "earned"
+    ]
+    for row in source["transactions"]:
+        if row["id"] == "ppl-grant":
+            row["void"] = True
+    before = copy.deepcopy(files)
+    period = pay_period(files, {"year": 2027, "date": "2027-01-11"}, local_date="2027-01-11")
+    assert period["parental"]["ppl_available_hours"] is None
+    assert period["ending_balances"]["ppl"] is None
+    report = build_report(files, ReportRequest(family="pay_period", year=2027), local_date="2027-01-11")
+    assert "ppl" in report.categories  # unknown is visible, not zero-dropped
+    assert report.totals["balance"]["ppl"] is None
+    assert all(period_row["balance"]["ppl"] is None for period_row in report.periods)
+    _assert_unchanged(files, before)
+
+
+def test_partial_payout_expiry_totals_show_the_full_disposition_split():
+    """R4 4: a 4 h payout on a warn-only lot must not hide the remaining 4 h
+    availability residue from the expiry totals."""
+    ledger = _year(
+        annual_rate=0.0,
+        sick_rate=0.0,
+        transactions=[
+            _lot("2026-03-10", "comp", 8.0, "2026-03-27", "002"),
+            tx("comp-payout", "2026-04-10", "comp", "paid_out", 4, earned_transaction_id="20260310-002"),
+        ],
+    )
+    config = _config()
+    config["rules"]["comp"]["expiration_action"] = "warn"
+    files = {"config.json": config, "leave_years/2026.json": ledger}
+    before = copy.deepcopy(files)
+    result = expirations(files, {"year": 2026, "as_of": "2026-04-11"}, local_date="2026-04-11")
+    row = result["rows"][0]
+    assert row["status"] == "paid_out"
+    assert row["remaining_hours"] == pytest.approx(4.0)
+    assert row["available_hours"] == 0.0
+    totals = result["totals"]
+    assert totals["paid_out_this_leave_year"] == pytest.approx(4.0)
+    assert totals["unavailable_residue_hours"] == pytest.approx(4.0)
+    _assert_unchanged(files, before)
+
+
+def test_opening_only_loss_bank_stays_visible():
+    """R4 7: a bank whose only in-year movement is the forfeiture of its
+    carried opening hours stays in the export."""
+    ledger = _year(
+        annual_rate=0.0,
+        sick_rate=0.0,
+        carryover={"travel_comp": 8.0},
+        transactions=[
+            tx("carried", "2026-01-11", "travel_comp", "earned", 8, carryover_generated=True),
+            tx("lost", "2026-01-14", "travel_comp", "forfeited", 8, earned_transaction_id="carried"),
+        ],
+    )
+    files = _files(ledger)
+    before = copy.deepcopy(files)
+    report = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
+    assert "travel_comp" in report.categories
+    assert report.carryover["travel_comp"] == 8.0
+    assert report.totals["earned"]["travel_comp"] == 0.0  # the opening is never earned
+    assert report.totals["forfeited"]["travel_comp"] == 8.0
+    assert report.totals["balance"]["travel_comp"] == 0.0
+    _assert_unchanged(files, before)
 
 
 def test_fresh_lot_plus_post_deadline_payout_matches_the_canonical_balance():
@@ -664,7 +806,7 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
                 event["hours"]
                 for event in activity["events"]
                 if event.get("lot_id") == lot["lot_id"]
-                and event.get("kind") in {"used", "expired", "forfeited", "paid_out"}
+                and event.get("direction") in {"used", "expired", "forfeited", "paid_out", "forced_decrease"}
                 and event["date"] <= day
             )
             total += max(0.0, lot["hours"] + disposed)
@@ -704,6 +846,32 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
     pp27_days = {day for day, _ in checked_days if "2027-01-10" <= day <= "2027-01-23"}
     assert pp27_days  # the REAL PP27 day rows are covered
     assert len({day for day, _ in checked_days}) >= 27  # at least one day per period
+
+    # R4 6: the FULL 378-date ordinary-bank parity against the one stream:
+    # for every day of the 27-period year and every ordinary (non-parental)
+    # bank, the walk's availability-reduced close equals calculate_balances.
+    from useorlose.categories import CATEGORY_POLICIES
+    from useorlose.ledger import _movements_for_range as _slice
+
+    ordinary_banks = [
+        category
+        for category, policy in CATEGORY_POLICIES.items()
+        if policy.mode in {"balance_carryover", "lot_carryover"} and category != "ppl"
+    ]
+    parity_dates = 0
+    current = date.fromisoformat(START)
+    while current <= date.fromisoformat(year_end):
+        day_text = current.isoformat()
+        slice_result = _slice(activity, day_text, day_text, include_rows=False)
+        balances = calculate_balances(prepared, until_date=day_text)
+        for category in ordinary_banks:
+            assert slice_result["closing_balances"][category] == pytest.approx(balances.get(category, 0.0)), (
+                day_text,
+                category,
+            )
+            parity_dates += 1
+        current += timedelta(days=1)
+    assert parity_dates == 378 * len(ordinary_banks)  # 27 periods x 14 days
 
     # The 27-period report with day rows: one replay feeds the period row
     # and every day row, through the final period.

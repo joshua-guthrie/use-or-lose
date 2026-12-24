@@ -109,6 +109,14 @@ def expirations(
         console.print(f"Earliest expiration: {report['earliest_expiration_date']}")
     for threshold, hours in report["hours_expiring_within_pay_periods"].items():
         console.print(f"Within {threshold} pay period(s): {format_hours(hours)} hours")
+    # H-8/ACCT-006: the full disposition split - payouts and the
+    # availability residue of warn-only lots are never hidden.
+    paid_out = report.get("paid_out_this_leave_year") or 0.0
+    residue = report.get("unavailable_residue_hours") or 0.0
+    if paid_out:
+        console.print(f"Paid out this leave year: {format_hours(paid_out)} hours")
+    if residue:
+        console.print(f"Unavailable after deadline (warn-only): {format_hours(residue)} hours")
     for row in rows:
         status = row.get("status") or "active"
         console.print(

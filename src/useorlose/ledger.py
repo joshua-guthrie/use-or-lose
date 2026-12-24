@@ -705,12 +705,13 @@ def calculate_daily_activity(
     # canonical contribution evidence (the derived-FMLA map the caller
     # passed into the stream), never by copying PPL usage directly: each PPL
     # event contributes to FMLA exactly once, even under overlapping
-    # eligibility (H-8/ACCT-006).
-    ppl_derived_fmla = (activity or {}).get("ppl_derived_fmla", {})
-    derived_fmla = float(ppl_derived_fmla.get(day, 0.0)) if activity is not None else used.get("ppl", 0.0)
-    if derived_fmla:
-        used["fmla"] = used.get("fmla", 0.0) + derived_fmla
-        net["fmla"] = net.get("fmla", 0.0) - derived_fmla
+    # eligibility (H-8/ACCT-006). Without a stream there is no canonical
+    # evidence, so the derivation is omitted rather than guessed.
+    if activity is not None:
+        derived_fmla = float(activity.get("ppl_derived_fmla", {}).get(day, 0.0))
+        if derived_fmla:
+            used["fmla"] = used.get("fmla", 0.0) + derived_fmla
+            net["fmla"] = net.get("fmla", 0.0) - derived_fmla
     result: dict[str, Any] = {"earned": earned, "used": used, "net": net}
     if activity is not None:
         # The movements carry the day's opening, closing and signed net per
@@ -1204,17 +1205,17 @@ def calculate_pay_period_activity(
             net[category] -= hours
 
     # The FMLA compatibility rollup derives from the parental engine's
-    # canonical contribution evidence, never by copying PPL usage directly.
-    ppl_derived_fmla = (activity or {}).get("ppl_derived_fmla", {})
+    # canonical contribution evidence, never by copying PPL usage directly;
+    # without a stream there is no canonical evidence, so it is omitted.
     if activity is not None:
         derived_fmla = sum(
-            float(hours) for day_text, hours in ppl_derived_fmla.items() if start <= _parse_iso_date(day_text) <= end
+            float(hours)
+            for day_text, hours in activity.get("ppl_derived_fmla", {}).items()
+            if start <= _parse_iso_date(day_text) <= end
         )
-    else:
-        derived_fmla = used.get("ppl", 0.0)
-    if derived_fmla:
-        used["fmla"] = used.get("fmla", 0.0) + derived_fmla
-        net["fmla"] = net.get("fmla", 0.0) - derived_fmla
+        if derived_fmla:
+            used["fmla"] = used.get("fmla", 0.0) + derived_fmla
+            net["fmla"] = net.get("fmla", 0.0) - derived_fmla
     result: dict[str, Any] = {
         "pay_period": pay_period,
         "earned": earned,
@@ -1488,7 +1489,10 @@ def resolve_accounting_activity(
             _movement_origin(transaction),
             transaction.get("id"),
             transaction.get("status"),
-            extra={"lot_id": transaction.get("earned_transaction_id")},
+            extra={
+                "lot_id": transaction.get("earned_transaction_id"),
+                "direction": str(transaction.get("direction", "")),
+            },
         )
 
     # Availability-only transitions: a warn-only lot loses, on the first
@@ -1646,7 +1650,11 @@ def _movements_for_range(
     # amount in the movement breakdown; a later disposal lowers the ledger
     # and therefore the reduction, never below zero.
     availability_lots = activity.get("availability_lots") or []
-    _DISPOSAL_KINDS = frozenset({"used", "expired", "forfeited", "paid_out"})
+    # A linked forced decrease is a lot disposal too: the engine allocates
+    # it against the lot exactly like a use, payout or forfeiture, so the
+    # availability reduction must count it (H-8). Matching uses the raw
+    # direction the event carries, not its movement bucket.
+    _DISPOSAL_DIRECTIONS = frozenset({"used", "expired", "forfeited", "paid_out", "forced_decrease"})
 
     def availability_reduction(boundary: str, category: str) -> float:
         total = 0.0
@@ -1657,7 +1665,7 @@ def _movements_for_range(
                 event["hours"]
                 for event in events
                 if event.get("lot_id") == lot.get("lot_id")
-                and event.get("kind") in _DISPOSAL_KINDS
+                and event.get("direction") in _DISPOSAL_DIRECTIONS
                 and event["date"] <= boundary
             )
             # Disposal event hours are signed negative; the lot's remaining
@@ -1759,8 +1767,13 @@ def _movements_for_range(
     ppl_available_at_end = 0.0
     if ppl_windows:
         week = float(activity.get("ppl_week") or 0.0)
+        active_remainings: list[float] = []
         for window in ppl_windows:
             earned_date = str(window.get("earned_date", ""))
+            if not earned_date or earned_date > end_text:
+                # A window renders only within its grant bounds: it never
+                # appears before its grant date.
+                continue
             grant_week = float(window.get("weekly_hours_at_grant", 0.0) or 0.0)
             charge_cap = (
                 float(window.get("earned_hours", 0.0) or 0.0) * week / grant_week
@@ -1773,8 +1786,10 @@ def _movements_for_range(
             )
             remaining_at_end = max(0.0, charge_cap - charged_through_end)
             expiration_effective = str(window.get("expiration_effective_date", ""))
-            available_at_end = 0.0 if expiration_effective and end_text >= expiration_effective else remaining_at_end
-            ppl_available_at_end += available_at_end
+            expired = bool(expiration_effective and end_text >= expiration_effective)
+            available_at_end = 0.0 if expired else remaining_at_end
+            if not expired:
+                active_remainings.append(remaining_at_end)
             earned_in_range = (
                 float(window.get("earned_hours", 0.0) or 0.0) if start_text <= earned_date <= end_text else 0.0
             )
@@ -1798,8 +1813,29 @@ def _movements_for_range(
                     "last_eligible_usage_date": window.get("last_eligible_usage_date"),
                 }
             )
+        # Overlapping windows provide the minimum remaining allowance, never
+        # a sum (parental parity); an expired window is not active.
+        ppl_available_at_end = min(active_remainings) if active_remainings else 0.0
         if any(window["earned"] or window["used"] or window["expired"] for window in window_entries):
-            movements["ppl"] = {"windows": window_entries, "tracking": False}
+            # Distinct use events across the windows, so overlapping windows
+            # never double-count the same use.
+            distinct_uses: dict[tuple, float] = {}
+            for window in ppl_windows:
+                if str(window.get("earned_date", "")) > end_text:
+                    continue
+                for use in window.get("uses", []):
+                    date_text = str(use.get("date", ""))
+                    if not (start_text <= date_text <= end_text):
+                        continue
+                    key = (str(use.get("transaction_id")), date_text)
+                    distinct_uses[key] = float(use.get("hours", 0.0) or 0.0)
+            movements["ppl"] = {
+                "windows": window_entries,
+                "tracking": False,
+                "earned": sum(window["earned"] for window in window_entries),
+                "used": sum(distinct_uses.values()),
+                "expired": sum(window["expired"] for window in window_entries),
+            }
 
     closing_balances: dict[str, float] = {}
     for category in TRANSACTION_CATEGORIES:

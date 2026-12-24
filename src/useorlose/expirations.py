@@ -858,6 +858,25 @@ def expiration_report(
     from .parental import parental_report
 
     parental = parental_report(leave_year, config, as_of=as_of)
+    # H-8/ACCT-006: the expiry view shows the full disposition split - a
+    # recorded payout AND the availability residue a warn-only lot still
+    # drops after its deadline are never hidden from the totals.
+    paid_out_this_leave_year = sum(
+        float(tx["hours"])
+        for tx in leave_year["transactions"]
+        if _active(tx)
+        and tx.get("direction") == "paid_out"
+        and str(leave_year.get("leave_year_start", "")) <= str(tx["date"]) <= as_of.isoformat()
+    )
+    unavailable_residue_hours = 0.0
+    for lot in state["lots"]:
+        deadline = lot.get("expiration_date")
+        if not deadline or deadline >= as_of.isoformat():
+            continue
+        rule = state["rules"].get(str(lot.get("category")), {})
+        if str(rule.get("expiration_action", "warn")).lower() in _DISPOSAL_ACTIONS:
+            continue
+        unavailable_residue_hours += float(state["remaining"].get(str(lot["id"]), 0.0))
     return {
         "parental": parental,
         "as_of": as_of.isoformat(),
@@ -875,6 +894,8 @@ def expiration_report(
             and tx.get("direction") in {"expired", "forfeited"}
             and str(leave_year.get("leave_year_start", "")) <= str(tx["date"]) <= as_of.isoformat()
         ),
+        "paid_out_this_leave_year": paid_out_this_leave_year,
+        "unavailable_residue_hours": unavailable_residue_hours,
         "enabled_categories": [category for category, rule in state["rules"].items() if rule.get("expires")],
         "changed": state["changed"],
         "warnings": [*warnings, *parental["warnings"]]
