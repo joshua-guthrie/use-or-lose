@@ -115,8 +115,8 @@ def _period_with_movements(number: int) -> dict:
 
 def test_pay_period_rows_include_the_movement_columns_when_present():
     assert _pay_period_rows(_period_with_movements(14)) == [
-        ["Annual Leave", "6", "2", "", "", "", "", "", "14"],
-        ["Travel Comp", "", "", "", "8", "", "", "", ""],
+        ["Annual Leave", "6", "2", "", "", "", "", "", "", "14"],
+        ["Travel Comp", "", "", "", "8", "", "", "", "", ""],
     ]
 
 
@@ -130,7 +130,7 @@ def test_gui_renders_movement_columns_when_the_payload_carries_them(monkeypatch)
 
     assert len(window.pay_period_tables) == 1
     table = window.pay_period_tables[0]
-    assert [table.horizontalHeaderItem(column).text() for column in range(9)] == [
+    assert [table.horizontalHeaderItem(column).text() for column in range(10)] == [
         "Leave Category",
         "Earned",
         "Used",
@@ -139,10 +139,11 @@ def test_gui_renders_movement_columns_when_the_payload_carries_them(monkeypatch)
         "Paid out",
         "Adjustment",
         "Unavailable",
+        "Net",
         "Balance",
     ]
     assert table.rowCount() == 2
-    assert [table.item(0, column).text() for column in range(9)] == [
+    assert [table.item(0, column).text() for column in range(10)] == [
         "Annual Leave",
         "6",
         "2",
@@ -151,14 +152,16 @@ def test_gui_renders_movement_columns_when_the_payload_carries_them(monkeypatch)
         "",
         "",
         "",
+        "",
         "14",
     ]
-    assert [table.item(1, column).text() for column in range(9)] == [
+    assert [table.item(1, column).text() for column in range(10)] == [
         "Travel Comp",
         "",
         "",
         "",
         "8",
+        "",
         "",
         "",
         "",
@@ -172,9 +175,11 @@ def test_pay_period_rows_use_modern_totals_when_the_breakdown_disagrees():
     period = _period_with_movements(14)
     period["totals"]["travel_comp"] = {"earned": 8.0, "used": 8.0, "worked": 0.0, "net": 0.0}
     period["movements"]["travel_comp"]["earned"] = 8.0
+    period["movements"]["travel_comp"]["net"] = -8.0
     period["ending_balances"]["travel_comp"] = 0.0
     rows = _pay_period_rows(period)
     travel = next(row for row in rows if row[0] == "Travel Comp")
     assert travel[1] == "8"  # earned from the breakdown
     assert travel[2] == ""  # modern used is zero; the legacy 8 is not shown
     assert travel[4] == "8"  # forfeited column explains the drop
+    assert travel[8] == "-8"  # the signed movement net is presented

@@ -81,25 +81,31 @@ def _category_lines(activity: dict[str, Any], category: str, *, indent: str = " 
     gross rollup (the documented old-shape view). PPL windows keep their
     legacy line.
     """
-    movement = (activity.get("movements") or {}).get(category)
-    if movement is not None and "windows" not in movement:
-        line = (
-            f"{indent}{category}: earned={format_hours(float(movement.get('earned', 0.0)))}"
-            f" used={format_hours(float(movement.get('used', 0.0)))}"
-            f" net={format_hours_signed(float(movement.get('net', 0.0)))}"
-        )
-    else:
-        earned = activity["earned"].get(category, 0.0)
-        used = activity["used"].get(category, 0.0)
-        net = activity["net"].get(category, 0.0)
-        if category == "overtime":
-            worked = activity["worked"].get(category, 0.0)
-            line = f"{indent}{category}: worked={format_hours(worked)} net={format_hours(net)}"
-        else:
+    movements_map = activity.get("movements")
+    if movements_map is not None:
+        # A PRESENT breakdown is authoritative: a category missing from it
+        # is a verified zero interval, never a fallback to the gross
+        # rollup. PPL windows keep their legacy line.
+        movement = movements_map.get(category)
+        if movement is None:
+            line = f"{indent}{category}: earned={format_hours(0.0)} used={format_hours(0.0)} net={format_hours_signed(0.0)}"
+            return line, ""
+        if "windows" not in movement:
             line = (
-                f"{indent}{category}: earned={format_hours(earned)} used={format_hours(used)} net={format_hours(net)}"
+                f"{indent}{category}: earned={format_hours(float(movement.get('earned', 0.0)))}"
+                f" used={format_hours(float(movement.get('used', 0.0)))}"
+                f" net={format_hours_signed(float(movement.get('net', 0.0)))}"
             )
-    return line, _movement_line(movement)
+            return line, _movement_line(movement)
+    earned = activity["earned"].get(category, 0.0)
+    used = activity["used"].get(category, 0.0)
+    net = activity["net"].get(category, 0.0)
+    if category == "overtime":
+        worked = activity["worked"].get(category, 0.0)
+        line = f"{indent}{category}: worked={format_hours(worked)} net={format_hours(net)}"
+    else:
+        line = f"{indent}{category}: earned={format_hours(earned)} used={format_hours(used)} net={format_hours(net)}"
+    return line, _movement_line(None)
 
 
 def _whole_year_movements(leave_year: dict, local_date: str) -> dict[str, Any]:

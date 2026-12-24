@@ -32,6 +32,7 @@ from useorlose.ledger import (
     TRANSACTION_CATEGORIES,
     _movements_for_range,
     calculate_balances,
+    calculate_pay_period_activity,
     resolve_accounting_activity,
 )
 from useorlose.read_api import ReadApiError, dated_balance, day_activity, expirations, month_view, pay_period
@@ -1013,3 +1014,397 @@ class TestStandardProfileSparse:
             rows = period["activity"]["movements"]["annual"]["rows"]
             ten_rows = [row for row in rows if row["kind"] == "earned" and row["hours"] == 10.0]
             assert len(ten_rows) == 1
+
+
+# ---------------------------------------------------------------------------
+# Round-3 planner gates (A01-A04 recheck, A06, A07)
+# ---------------------------------------------------------------------------
+
+
+def _linked_e06_files() -> dict:
+    from test_parental_details_parity import e06_files
+
+    return e06_files()
+
+
+def _fmla_two_period_store() -> dict:
+    """8 h explicit FMLA in PP1 and 8 h in PP2 of the same 12-month window."""
+    from useorlose.config import Config
+
+    year = {
+        "leave_year": 2026,
+        "leave_year_start": "2026-01-11",
+        "leave_year_end": "2027-01-09",
+        "pay_period_count": 26,
+        "pay_periods": __import__("useorlose.payperiods", fromlist=["generate_pay_periods"]).generate_pay_periods(
+            date(2026, 1, 11), 26
+        ),
+        "annual_leave_accrual_hours": 0.0,
+        "sick_leave_accrual_hours": 0.0,
+        "starting_balances": {},
+        "transactions": [
+            tx("f1", "2026-01-15", "fmla", "used", 8, scheduled_weekly_hours=40),
+            tx("f2", "2026-01-30", "fmla", "used", 8, scheduled_weekly_hours=40),
+        ],
+        "initialization": {"mode": "manual", "method": "manual", "source_leave_year": None},
+    }
+    config = Config().model_dump()
+    config["rules"]["fmla"]["history_complete_from"] = "2026-01-11"
+    return {"config.json": config, "leave_years/2026.json": year}
+
+
+class TestRound3ReplayCounts:
+    def test_typed_report_chart_and_period_are_constant_replays(self, monkeypatch) -> None:
+        """A01: on LINKED parental history the per-read counts are constants
+        (the resolver's two validations, one replay evaluation and its
+        parental internals) — never a per-period recomputation, and zero
+        balance-calculator calls."""
+        from useorlose import expirations as expirations_module
+        from useorlose import parental as parental_module
+        from useorlose import report_data as report_data_module
+
+        files = _linked_e06_files()
+        syncs = [0]
+        parental_evals = [0]
+        balance_calls = [0]
+        original_sync = expirations_module.synchronize_expirations
+        original_parental = parental_module.parental_report
+
+        def counting_sync(*args, **kwargs):
+            syncs[0] += 1
+            return original_sync(*args, **kwargs)
+
+        def counting_parental(*args, **kwargs):
+            parental_evals[0] += 1
+            return original_parental(*args, **kwargs)
+
+        def counting_balances(*args, **kwargs):
+            balance_calls[0] += 1
+            return calculate_balances(*args, **kwargs)
+
+        monkeypatch.setattr(expirations_module, "synchronize_expirations", counting_sync)
+        monkeypatch.setattr(parental_module, "parental_report", counting_parental)
+        monkeypatch.setattr(report_data_module, "calculate_balances", counting_balances)
+
+        result = build_report(
+            files, ReportRequest(family="pay_period", year=2027, cutoff="2027-09-01"), local_date="2027-09-01"
+        )
+        assert len(result.periods) == 26
+        # 2 resolver validations x (1 + 2) + one replay x (1 + 1 + 2) = 10.
+        assert syncs[0] == 10, f"syncs {syncs[0]} != 10"
+        assert parental_evals[0] == 3, f"parental evals {parental_evals[0]} != 3"
+        assert balance_calls[0] == 0
+
+        syncs[0] = parental_evals[0] = balance_calls[0] = 0
+        chart = build_report(
+            files, ReportRequest(family="balance", category="annual", cutoff="2027-09-01"), local_date="2027-09-01"
+        )
+        assert len(chart.points) == 26
+        assert syncs[0] == 10 and parental_evals[0] == 3 and balance_calls[0] == 0
+
+        syncs[0] = parental_evals[0] = balance_calls[0] = 0
+        period = pay_period(files, {"date": "2027-01-24", "daily": True}, local_date="2027-09-01")
+        assert len(period["daily_activity"]) == 14
+        # 2 validations + one replay + the two result parental payloads.
+        assert syncs[0] == 16, f"syncs {syncs[0]} != 16"
+        assert parental_evals[0] == 5, f"parental evals {parental_evals[0]} != 5"
+        assert balance_calls[0] == 0
+
+    def test_the_report_legacy_rollup_never_recomputes_parental(self, monkeypatch) -> None:
+        """A01 source fix: the report's per-period compatibility rollup must
+        not evaluate the parental report at all."""
+        from useorlose import parental as parental_module
+
+        files = _linked_e06_files()
+        snapshot = files["leave_years/2027.json"]
+        evals = [0]
+
+        def counting_parental(*args, **kwargs):
+            evals[0] += 1
+            return parental_module.parental_report(*args, **kwargs)
+
+        monkeypatch.setattr(parental_module, "parental_report", counting_parental)
+        calculate_pay_period_activity(snapshot, "2027-01-24", canonical_fmla=False)
+        assert evals[0] == 0
+
+    def test_fmla_boundary_slices_at_the_requested_boundary(self) -> None:
+        """A01: the month view and the selected period both close PP1 at -8
+        (never the horizon's -16) and PP2 at -16."""
+        files = _fmla_two_period_store()
+        month = month_view(files, {"year": 2026, "month": 1}, local_date="2026-02-01")
+        pp1 = next(p for p in month["pay_periods"] if p["number"] == 1)
+        pp2 = next(p for p in month["pay_periods"] if p["number"] == 2)
+        assert pp1["ending_balances"]["fmla"] == -8.0
+        assert pp2["ending_balances"]["fmla"] == -16.0
+        selected = pay_period(files, {"date": "2026-01-24"}, local_date="2026-02-01")
+        assert selected["ending_balances"]["fmla"] == -8.0
+        # The modern PP1 breakdown carries the tracked use with a signed net.
+        entry = selected["activity"]["movements"].get("fmla")
+        assert entry is not None and entry["used"] == 8.0
+        assert entry["net"] == -8.0
+        assert entry["tracking"] is True
+
+
+class TestRound3BoundarySlicing:
+    def test_ppl_boundary_matches_the_parental_payload(self) -> None:
+        """A02: a 480 h grant with an 8 h use after PP1 closes PP1 at 480 in
+        the month view, the selected period and the parental payload — never
+        488."""
+        from test_parental_details_parity import WEEK, e06_config
+
+        year = {
+            "leave_year": 2026,
+            "leave_year_start": "2026-01-11",
+            "leave_year_end": "2027-01-09",
+            "pay_period_count": 26,
+            "pay_periods": __import__("useorlose.payperiods", fromlist=["generate_pay_periods"]).generate_pay_periods(
+                date(2026, 1, 11), 26
+            ),
+            "annual_leave_accrual_hours": 0.0,
+            "sick_leave_accrual_hours": 0.0,
+            "starting_balances": {},
+            "transactions": [
+                tx("grant", "2026-01-20", "ppl", "earned", 480, scheduled_weekly_hours=WEEK),
+                tx("use", "2026-01-30", "ppl", "used", 8, scheduled_weekly_hours=WEEK),
+            ],
+            "initialization": {"mode": "manual", "method": "manual", "source_leave_year": None},
+        }
+        files = {"config.json": e06_config(), "leave_years/2026.json": year}
+        selected = pay_period(files, {"date": "2026-01-24"}, local_date="2026-01-16")
+        assert selected["ending_balances"]["ppl"] == 480.0
+        assert selected["parental"]["ppl_available_hours"] == 480.0
+        month = month_view(files, {"year": 2026, "month": 1}, local_date="2026-01-16")
+        assert next(p for p in month["pay_periods"] if p["number"] == 1)["ending_balances"]["ppl"] == 480.0
+
+    def test_e06_typed_report_shows_the_window_level_expiration(self) -> None:
+        """A02: the E06 typed year report explains the 464 -> 0 drop with the
+        window-level expiration at the period where it happens."""
+        files = _linked_e06_files()
+        report = build_report(
+            files, ReportRequest(family="pay_period", year=2027, cutoff="2027-09-01"), local_date="2027-09-01"
+        )
+        expiring = [
+            period
+            for period in report.periods
+            if period["ppl_windows"] and any(window["expired"] for window in period["ppl_windows"])
+        ]
+        assert len(expiring) == 1
+        window = next(window for window in expiring[0]["ppl_windows"] if window["expired"])
+        assert window["expired"] == 464.0
+        assert window["available_hours"] == 0.0
+        assert window["last_eligible_usage_date"] == "2027-08-31"
+        assert expiring[0]["balance"]["ppl"] == 0.0
+        assert sum(1 for period in report.periods if period["balance"]["ppl"] == 464.0) == 16
+
+    def test_forfeiture_is_horizon_invariant_with_a_later_payout(self) -> None:
+        """A02: with the Feb fixture set to forfeit, Feb 6 shows the full
+        8 h forfeiture in BOTH the short and the full replay; the later
+        payout releases exactly its own four hours."""
+        from useorlose.config import Config
+
+        year = {
+            "leave_year": 2026,
+            "leave_year_start": "2026-01-11",
+            "leave_year_end": "2027-01-09",
+            "pay_period_count": 26,
+            "pay_periods": __import__("useorlose.payperiods", fromlist=["generate_pay_periods"]).generate_pay_periods(
+                date(2026, 1, 11), 26
+            ),
+            "annual_leave_accrual_hours": 0.0,
+            "sick_leave_accrual_hours": 0.0,
+            "starting_balances": {},
+            "transactions": [
+                tx(
+                    "w1",
+                    "2026-02-03",
+                    "comp",
+                    "earned",
+                    8.0,
+                    expiration_date="2026-02-05",
+                    original_earned_date="2026-02-03",
+                ),
+                tx("p1", "2026-02-10", "comp", "paid_out", 4.0, earned_transaction_id="w1"),
+            ],
+            "initialization": {"mode": "manual", "method": "manual", "source_leave_year": None},
+        }
+        config = Config().model_dump()
+        config["rules"]["comp"].update(
+            {"expires": True, "expiration_pay_periods_after_earned": 26, "expiration_action": "forfeit"}
+        )
+        short = resolve_accounting_activity(year, horizon=date(2026, 2, 7), config=config, today=date(2026, 2, 7))
+        full = resolve_accounting_activity(year, horizon=date(2027, 1, 9), config=config, today=date(2027, 1, 9))
+        for stream in (short, full):
+            day = _movements_for_range(stream, "2026-02-06", "2026-02-06", include_rows=False)
+            entry = day["movements"]["comp"]
+            assert entry["forfeited"] == 8.0, entry
+            assert entry["closing"] == 0.0
+            _assert_conserved(entry)
+        payout_day = _movements_for_range(full, "2026-02-10", "2026-02-10", include_rows=False)["movements"]["comp"]
+        assert payout_day["paid_out"] == 4.0
+        assert payout_day["forfeited"] == -4.0, "the payout releases exactly its own forfeiture hours"
+        assert payout_day["closing"] == 0.0
+        assert payout_day["available_closing"] == 0.0
+        _assert_conserved(payout_day)
+
+
+class TestRound3ModernPresentation:
+    def test_present_breakdown_forbids_the_gross_fallback(self, tmp_path) -> None:
+        """A03: a category missing from a PRESENT breakdown renders as a
+        verified zero, never the legacy gross rollup."""
+        from typer.testing import CliRunner
+
+        from useorlose.cli import app
+
+        year = {
+            "leave_year": 2026,
+            "leave_year_start": "2026-01-11",
+            "leave_year_end": "2027-01-09",
+            "pay_period_count": 26,
+            "pay_periods": __import__("useorlose.payperiods", fromlist=["generate_pay_periods"]).generate_pay_periods(
+                date(2026, 1, 11), 26
+            ),
+            "annual_leave_accrual_hours": 0.0,
+            "sick_leave_accrual_hours": 0.0,
+            "starting_balances": {},
+            "transactions": [tx("o1", "2026-01-15", "overtime", "worked", 8.0)],
+            "initialization": {"mode": "manual", "method": "manual", "source_leave_year": None},
+        }
+        base = _scratch_store(tmp_path, year["transactions"])
+        result = CliRunner().invoke(
+            app, ["activity", "--year", "2026", "--date", "2026-01-15", "--data-dir", str(base)]
+        )
+        assert result.exit_code == 0, result.output
+        # ``worked`` is tracking: the modern breakdown shows verified zeros,
+        # never the gross earned=8 rollup.
+        assert "earned=0" in result.output
+        assert "earned=8" not in result.output
+
+    def test_tracking_use_reports_a_signed_modern_net(self) -> None:
+        files = _fmla_two_period_store()
+        day = day_activity(files, {"date": "2026-01-15"}, local_date="2026-02-01")
+        entry = day["activity"]["movements"]["fmla"]
+        assert entry["used"] == 8.0
+        assert entry["net"] == -8.0
+
+
+class TestRound3PartialExpiration:
+    def test_partial_use_keeps_the_residual_in_the_upcoming_totals(self) -> None:
+        """A04: an 8 h lot with 3 h used before its deadline reports the
+        disposition status yet keeps the 5 h residual in the upcoming totals
+        (earliest expiration and per-period buckets stay populated)."""
+        from useorlose.config import Config
+
+        year = {
+            "leave_year": 2026,
+            "leave_year_start": "2026-01-11",
+            "leave_year_end": "2027-01-09",
+            "pay_period_count": 26,
+            "pay_periods": __import__("useorlose.payperiods", fromlist=["generate_pay_periods"]).generate_pay_periods(
+                date(2026, 1, 11), 26
+            ),
+            "annual_leave_accrual_hours": 0.0,
+            "sick_leave_accrual_hours": 0.0,
+            "starting_balances": {},
+            "transactions": [
+                tx(
+                    "c1",
+                    "2026-01-20",
+                    "comp",
+                    "earned",
+                    8.0,
+                    expiration_date="2026-03-14",
+                    original_earned_date="2026-01-20",
+                ),
+                tx("u1", "2026-02-01", "comp", "used", 3.0, earned_transaction_id="c1"),
+            ],
+            "initialization": {"mode": "manual", "method": "manual", "source_leave_year": None},
+        }
+        config = Config().model_dump()
+        config["rules"]["comp"].update(
+            {"expires": True, "expiration_pay_periods_after_earned": 26, "expiration_action": "warn"}
+        )
+        files = {"config.json": config, "leave_years/2026.json": year}
+        result = expirations(files, {"year": 2026, "as_of": "2026-02-07"}, local_date="2026-02-07")
+        (row,) = result["rows"]
+        assert row["remaining_hours"] == 5.0
+        assert row["status"] == "used"  # the actual disposition
+        assert row["action"] == "warn"
+        totals = result["totals"]
+        assert totals["earliest_expiration_date"] == "2026-03-14"
+        assert totals["hours_expiring_within_pay_periods"]["12"] == 5.0
+
+
+class TestRound3PersistedProvenance:
+    def test_synchronize_never_persists_new_provenance_fields(self, tmp_path) -> None:
+        """A06: the generated rows keep their pre-existing key set — report
+        provenance is read-side only."""
+        from useorlose.expirations import synchronize_expirations
+
+        base = _e08_scratch(tmp_path)
+        from useorlose.config import Config
+        from useorlose.storage import load_json
+
+        ledger = load_json(base / "leave_years" / "2026.json")
+        config = Config().model_dump()
+        synchronize_expirations(ledger, config, as_of=date(2026, 2, 7))
+        for row in ledger["transactions"]:
+            if row.get("source") == "expiration-engine":
+                assert "origin_transaction_id" not in row
+                assert "origin_leave_year" not in row
+
+    def test_extension_write_keeps_the_persisted_key_set(self, tmp_path) -> None:
+        """A06: the CLI extension writes the ledger without new provenance
+        keys on generated rows."""
+        from typer.testing import CliRunner
+
+        from useorlose.cli import app
+        from useorlose.storage import load_json
+
+        base = _e08_scratch(tmp_path)
+        result = CliRunner().invoke(
+            app,
+            [
+                "expiration-extend",
+                "--id",
+                "t1",
+                "--new-date",
+                "2026-04-06",
+                "--reason",
+                "Synthetic: round-3 provenance check",
+                "--data-dir",
+                str(base),
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        ledger = load_json(base / "leave_years" / "2026.json")
+        for row in ledger["transactions"]:
+            if row.get("source") == "expiration-engine":
+                assert "origin_transaction_id" not in row
+                assert "origin_leave_year" not in row
+
+
+class TestRound3RawInputPurity:
+    def test_host_bridge_replays_the_raw_store_bytes_twice(self, tmp_path) -> None:
+        """A07: the raw host bridge runs TWICE on the actual raw store file
+        text and returns byte-identical envelopes without touching the tree."""
+        base = _e08_scratch(tmp_path)
+        wire = {
+            "config.json": (base / "config.json").read_text(encoding="utf-8"),
+            "leave_years/2026.json": (base / "leave_years" / "2026.json").read_text(encoding="utf-8"),
+        }
+        before = _tree_hashes(base)
+        request = {"operation": "pay_period", "date": "2026-02-07"}
+        first = _probe_raw(wire, request, local_date="2026-02-07")
+        assert first["ok"] is True
+        assert first["result"]["activity"]["movements"]["travel_comp"]["forfeited"] == 8.0
+        second = _probe_raw(wire, request, local_date="2026-02-07")
+        assert second == first
+        assert _tree_hashes(base) == before
+
+
+def _probe_raw(wire_files: dict, request: dict, *, local_date: str) -> dict:
+    probe = run_path(str(ROOT / "android" / "bridge" / "src" / "useorlose_probe.py"))
+    payload = probe["call"](
+        json.dumps({"schema_version": 1, "local_date": local_date, "files": wire_files, "request": request})
+    )
+    return json.loads(payload)

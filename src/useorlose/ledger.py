@@ -649,6 +649,7 @@ def calculate_daily_activity(
     day: str,
     *,
     activity: dict[str, Any] | None = None,
+    canonical_fmla: bool = True,
 ) -> dict[str, Any]:
     """Summarize effective earned, used, and net hours for one date.
 
@@ -699,12 +700,13 @@ def calculate_daily_activity(
             used[category] += hours
             net[category] -= hours
 
-    fmla_used = _fmla_compatibility_hours(
-        leave_year, start=day, end=day, activity=activity, config=_config_from_ledger(leave_year)
-    )
-    if fmla_used:
-        used["fmla"] = fmla_used
-        net["fmla"] = -fmla_used
+    if canonical_fmla:
+        fmla_used = _fmla_compatibility_hours(
+            leave_year, start=day, end=day, activity=activity, config=_config_from_ledger(leave_year)
+        )
+        if fmla_used:
+            used["fmla"] = fmla_used
+            net["fmla"] = -fmla_used
     result: dict[str, Any] = {"earned": earned, "used": used, "net": net}
     if activity is not None:
         result["movements"] = _movements_for_range(activity, day, day)["movements"]
@@ -1139,6 +1141,7 @@ def calculate_pay_period_activity(
     day: str,
     *,
     activity: dict[str, Any] | None = None,
+    canonical_fmla: bool = True,
 ) -> dict[str, Any]:
     """Summarize effective activity for the pay period containing ``day``.
 
@@ -1193,16 +1196,17 @@ def calculate_pay_period_activity(
             used[category] += hours
             net[category] -= hours
 
-    fmla_used = _fmla_compatibility_hours(
-        leave_year,
-        start=pay_period["start_date"],
-        end=pay_period["end_date"],
-        activity=activity,
-        config=_config_from_ledger(leave_year),
-    )
-    if fmla_used:
-        used["fmla"] = fmla_used
-        net["fmla"] = -fmla_used
+    if canonical_fmla:
+        fmla_used = _fmla_compatibility_hours(
+            leave_year,
+            start=pay_period["start_date"],
+            end=pay_period["end_date"],
+            activity=activity,
+            config=_config_from_ledger(leave_year),
+        )
+        if fmla_used:
+            used["fmla"] = fmla_used
+            net["fmla"] = -fmla_used
     result: dict[str, Any] = {
         "pay_period": pay_period,
         "earned": earned,
@@ -1496,18 +1500,17 @@ def resolve_accounting_activity(
             # exactly once, explicit FMLA once), never from the legacy
             # earned/used rollup.
             continue
+        if transaction.get("source") == "expiration-engine":
+            # Engine-generated dispositions are derived events owned by the
+            # per-lot deadline model below (dated from the deadline state,
+            # never from the horizon's final allocation).
+            continue
         kind, hours = _movement_kind(transaction)
         if kind == "tracking":
             # ``worked`` is tracking, not a bank credit.
             continue
         if abs(hours) < _STREAM_EPSILON:
             continue
-        extra: dict[str, Any] = {"source_leave_year": transaction.get("origin_leave_year", year_number)}
-        linked_lot = str(transaction.get("earned_transaction_id") or "")
-        if transaction.get("source") == "expiration-engine" and linked_lot in lot_meta:
-            extra["lot_id"] = linked_lot
-            extra["original_lot_id"] = lot_meta[linked_lot]["original_lot_id"]
-            extra["origin_leave_year"] = lot_meta[linked_lot]["origin_leave_year"]
         event_from(
             str(transaction.get("date", "")),
             category,
@@ -1516,18 +1519,17 @@ def resolve_accounting_activity(
             _movement_origin(transaction),
             transaction.get("id"),
             transaction.get("status"),
-            extra=extra,
+            extra={"source_leave_year": transaction.get("origin_leave_year", year_number)},
         )
 
-    # Availability-only transitions (per lot, dated from the deadline state):
-    # a warn-only lot loses its still-available hours from availability on
-    # the first ineligible day. The loss is dated from what remained AT the
-    # deadline (the synchronizer's dated lot allocations), so a later report
-    # horizon or a later disposition can never change an earlier boundary; a
-    # post-deadline disposal of the same lot releases the corresponding
-    # availability deduction hour for hour on its own date. Expire/forfeit
-    # actions already carry a generated ledger row and never get an
-    # availability event; PPL availability is the windows' own concern.
+    # Per-lot disposition and availability transitions, dated from the
+    # deadline state (the synchronizer's dated lot allocations), so a later
+    # report horizon or a later disposition can never change an earlier
+    # boundary. A post-deadline disposal of the same lot releases the
+    # corresponding deduction hour for hour on its own date: warn lots
+    # release availability, expire/forfeit lots release the forfeiture (the
+    # canonical allocation never double-counts and the ledger stays
+    # conserved). PPL is the windows' own concern.
     for lot in expiration_state["lots"]:
         lot_id = str(lot.get("id"))
         if str(lot.get("category")) == "ppl":
@@ -1544,8 +1546,13 @@ def resolve_accounting_activity(
             continue
         rule = expiration_state["rules"].get(str(lot.get("category")), {})
         action = str(rule.get("expiration_action", "warn")).lower()
-        if action in {"expire", "expired", "forfeit", "forfeited"}:
-            continue
+        is_disposing = action in {"expire", "expired", "forfeit", "forfeited"}
+        kind = (
+            "forfeited"
+            if (is_disposing and action.startswith("forfeit"))
+            else ("expired" if is_disposing else "availability_only")
+        )
+        origin = "expiration-engine" if is_disposing else "availability"
         allocated = sorted(allocations_by_lot.get(lot_id, []))
         remaining_at_deadline = float(lot.get("hours", 0.0)) - sum(hours for day, hours in allocated if day <= deadline)
         if remaining_at_deadline <= _EXPIRATION_EPSILON:
@@ -1553,28 +1560,29 @@ def resolve_accounting_activity(
         event_from(
             effective.isoformat(),
             str(lot.get("category")),
-            "availability_only",
+            kind,
             -remaining_at_deadline,
-            "availability",
+            origin,
             lot_id,
             None,
             extra={
+                "lot_id": lot_id,
                 "lot_deadline": deadline_text,
                 "action": action,
                 "original_lot_id": lot.get("origin_transaction_id") or lot_id,
                 "origin_leave_year": lot.get("origin_leave_year"),
             },
         )
-        # A later disposal of the same lot releases the availability
-        # deduction hour for hour on its own date.
+        # A later disposal of the same lot releases the deduction hour for
+        # hour on its own date.
         for day, hours in allocated:
             if day > deadline:
                 event_from(
                     day.isoformat(),
                     str(lot.get("category")),
-                    "availability_only",
+                    kind,
                     hours,
-                    "availability",
+                    origin,
                     lot_id,
                     None,
                     extra={"release": True, "lot_deadline": deadline_text, "action": action},
@@ -1600,8 +1608,6 @@ def resolve_accounting_activity(
             None,
             extra={"boundary": movement.get("boundary"), "cap": movement.get("cap")},
         )
-
-    events.sort(key=lambda event: (event["date"], event["category"], event["kind"], str(event["transaction_id"] or "")))
 
     ppl_windows: list[dict[str, Any]] = []
     fmla_block: dict[str, Any] = {}
@@ -1639,6 +1645,11 @@ def resolve_accounting_activity(
                     "source_leave_year": contribution.get("source_leave_year") or year_number,
                 },
             )
+
+    # A single date-ordered pass: every event — including the tracking
+    # contributions appended above — sorts before any range scan, so an
+    # earlier FMLA event can never hide behind a later ordinary event.
+    events.sort(key=lambda event: (event["date"], event["category"], event["kind"], str(event["transaction_id"] or "")))
 
     return {
         "horizon": horizon.isoformat(),
@@ -1688,6 +1699,9 @@ def _movements_for_range(
         available[category] = ledger[category]
 
     # The range opening: the stream's running balance before the range.
+    # A per-lot release reverses its own deduction (availability releases
+    # touch only the available walk; disposal releases are ledger
+    # reversals of the deadline-dated forfeiture/expiry).
     for event in events:
         if event["date"] >= start_text:
             break  # events are date-sorted
@@ -1745,7 +1759,14 @@ def _movements_for_range(
         tracking = category == "fmla"
         entry: dict[str, Any] = {
             **bucket,
-            "net": ledger[category] - openings.get(category, 0.0),
+            # The signed net is the ledger change for banks and the tracked
+            # consumption for tracking categories (an 8 h tracking use has
+            # net -8, never a meaningless zero).
+            "net": (
+                -(bucket["used"] + bucket["expired"] + bucket["forfeited"] + bucket["paid_out"])
+                if tracking
+                else ledger[category] - openings.get(category, 0.0)
+            ),
             "opening": openings.get(category, 0.0),
             "available_opening": available_openings.get(category, 0.0),
             "closing": ledger[category],
@@ -1771,10 +1792,11 @@ def _movements_for_range(
             used_in_range = sum(
                 float(row["hours"]) for row in window.get("uses", []) if start_text <= str(row["date"]) <= end_text
             )
+            horizon_text = str(activity.get("horizon", ""))
             charged_after_end = sum(
                 float(row.get("current_schedule_hours", 0.0) or 0.0)
                 for row in window.get("uses", [])
-                if str(row["date"]) > end_text
+                if end_text < str(row["date"]) <= horizon_text
             )
             horizon_remaining = float(window.get("remaining_hours", 0.0) or 0.0)
             remaining = (
@@ -1824,9 +1846,18 @@ def _movements_for_range(
             start_date = str(period.get("start_date", ""))
             effective_date = str(period.get("expiration_effective_date", ""))
             if start_date <= end_text and (not effective_date or end_text < effective_date):
-                # The canonical FMLA balance is the raw used hours of the
-                # current 12-month window (parental semantics).
-                fmla_balance = -float(period.get("used_hours", 0.0))
+                # The canonical FMLA balance at THIS boundary is the tracked
+                # hours of the current 12-month window through the boundary,
+                # sliced from the replay's own events — never the horizon's
+                # window total.
+                fmla_balance = sum(
+                    event["hours"]
+                    for event in events
+                    if event.get("tracking")
+                    and event["category"] == "fmla"
+                    and event.get("period_start") == start_date
+                    and event["date"] <= end_text
+                )
                 break
         closing_balances["fmla"] = fmla_balance
 

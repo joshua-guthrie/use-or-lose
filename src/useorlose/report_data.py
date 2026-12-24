@@ -646,8 +646,11 @@ def _pay_period_report_result(
     for period in stored_periods:
         end = str(period.get("end_date") or period.get("end") or "")
         start = str(period.get("start_date") or period.get("start") or "")
-        # The legacy gross rollup (compatibility + export semantics).
-        activity = calculate_pay_period_activity(snapshot, end)
+        # The legacy gross rollup (compatibility + export semantics). The
+        # report candidates exclude FMLA, so the canonical-FMLA pass is
+        # skipped here — the per-period rollup must never recompute the
+        # parental report (one replay per report).
+        activity = calculate_pay_period_activity(snapshot, end, canonical_fmla=False)
         earned = {category: float(activity["earned"].get(category, 0.0)) for category in candidates}
         used = {category: float(activity["used"].get(category, 0.0)) for category in candidates}
         expired = {category: 0.0 for category in candidates}
@@ -655,6 +658,7 @@ def _pay_period_report_result(
         paid_out = {category: 0.0 for category in candidates}
         adjustment = {category: 0.0 for category in candidates}
         availability_only = {category: 0.0 for category in candidates}
+        ppl_windows: list[dict[str, Any]] = []
         if movement_activity is not None:
             breakdown = _movements_for_range(movement_activity, start, end, include_rows=False)
             for category, entry in breakdown["movements"].items():
@@ -665,7 +669,10 @@ def _pay_period_report_result(
                 paid_out[category] = float(entry.get("paid_out", 0.0))
                 adjustment[category] = float(entry.get("adjustment", 0.0))
                 availability_only[category] = float(entry.get("availability_only", 0.0))
-            # The displayed balance column closes with the same replay.
+            # The displayed balance column closes with the same replay, and
+            # the PPL windows travel beside it so a window-level expiration
+            # (E06: 464 -> 0) is explained at the period where it happens.
+            ppl_windows = breakdown["movements"].get("ppl", {}).get("windows", [])
             balance = {category: float(breakdown["closing_balances"].get(category, 0.0)) for category in candidates}
         else:
             balances = calculate_balances(snapshot, until_date=end)
@@ -692,6 +699,7 @@ def _pay_period_report_result(
                 "adjustment": adjustment,
                 "availability_only": availability_only,
                 "balance": balance,
+                "ppl_windows": ppl_windows,
             }
         )
     # The totals row's balance is each category's ending balance (the final

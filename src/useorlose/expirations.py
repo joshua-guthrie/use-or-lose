@@ -776,11 +776,6 @@ def synchronize_expirations(
                 "source": "expiration-engine",
                 "description": f"Automatic {direction} from lot {lot_id}",
                 "earned_transaction_id": lot_id,
-                # The original lot identity travels with the generated row,
-                # so provenance survives into carried successors and the
-                # movement stream.
-                "origin_transaction_id": lot.get("origin_transaction_id", lot_id),
-                "origin_leave_year": lot.get("origin_leave_year", leave_year.get("leave_year")),
                 "created_at": effective.isoformat() + "T00:00:00",
                 "updated_at": effective.isoformat() + "T00:00:00",
             }
@@ -846,7 +841,10 @@ def expiration_report(
                 or ("used" if remaining <= EPSILON else "warning" if expiration < as_of else "active"),
             }
         )
-    active = [row for row in rows if row["remaining_hours"] > EPSILON and row["status"] == "active"]
+    # A lot with a partial recorded use keeps its disposition status while
+    # its residual hours stay eligible through the deadline: the upcoming
+    # totals are driven by the residual and the deadline, never the status.
+    active = [row for row in rows if row["remaining_hours"] > EPSILON and row["expiration_date"] >= as_of.isoformat()]
     warnings = [*leave_year.get("accounting_warnings", []), *state["warnings"]]
     for category, hours in leave_year.get("starting_balances", {}).items():
         if category in state["rules"] and state["rules"][category].get("expires") and float(hours):
