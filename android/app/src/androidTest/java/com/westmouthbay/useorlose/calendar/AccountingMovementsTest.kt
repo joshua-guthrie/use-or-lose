@@ -98,10 +98,10 @@ class AccountingMovementsTest : CalendarUiTestBase() {
         }
         composeRule.onNodeWithTag("balance_period_card").performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
-            composeRule.onAllNodesWithText("Travel comp forfeited 8.00 h")
+            composeRule.onAllNodesWithText("8.00 forfeited")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Travel comp forfeited 8.00 h")
+        composeRule.onNodeWithText("8.00 forfeited")
             .performScrollTo()
             .assertIsDisplayed()
         // The legacy earned/used line stays separate: the forfeiture is
