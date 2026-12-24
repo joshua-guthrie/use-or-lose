@@ -480,7 +480,10 @@ private fun PeriodCard(
                     }
                     categories.forEach { category ->
                         val totals = period.activity[category]
-                        val movements = period.movements?.get(category)
+                        // A PRESENT breakdown is authoritative: a category
+                        // missing from it is a verified zero interval, never
+                        // a fallback to the gross rollup.
+                        val movements = if (period.movements == null) null else period.movements.getValue(category)
                         val earnedText = movements?.let { BalancePresentation.formatHours(it.earned) }
                             ?: BalancePresentation.formatHours(totals?.earned ?: 0.0)
                         val usedText = movements?.let { BalancePresentation.formatHours(it.used) }

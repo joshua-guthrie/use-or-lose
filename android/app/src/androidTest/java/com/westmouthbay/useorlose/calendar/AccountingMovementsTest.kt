@@ -58,14 +58,21 @@ class AccountingMovementsTest : CalendarUiTestBase() {
         (coordinator.open() as OpenResult.Ready).snapshot.generationId
     }
 
-    /** A SHA-256 digest of every active store file, name-ordered. */
+    /** A SHA-256 digest of the FULL on-disk store tree: every generation
+     *  directory file, the active pointer and any recovery/candidate
+     *  files, name-ordered relative to the store root. */
     private fun storeDigest(): String {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = StorePaths.forContext(context)
         val digest = java.security.MessageDigest.getInstance("SHA-256")
-        deviceFiles().toSortedMap().forEach { (name, text) ->
-            digest.update(name.toByteArray())
-            digest.update(0.toByte())
-            digest.update(text.toByteArray())
-        }
+        root.walkTopDown()
+            .filter { it.isFile }
+            .sortedBy { it.relativeTo(root).path }
+            .forEach { file ->
+                digest.update(file.relativeTo(root).path.toByteArray())
+                digest.update(0.toByte())
+                digest.update(file.readBytes())
+            }
         return digest.digest().joinToString("") { String.format("%02x", it) }
     }
 
