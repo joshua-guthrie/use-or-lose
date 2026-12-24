@@ -654,13 +654,21 @@ def month_view(
     transactions = _transactions_by_date(leave_year, calendar_start, calendar_end)
     # H-8/ACCT-006: one movement replay for the whole-report horizon (the
     # leave-year end); each pay-period row slices it instead of recomputing.
+    # A ledger without a parseable leave-year end keeps the legacy rows
+    # (policy errors still surface, exactly as the period reads do).
     from .ledger import resolve_accounting_activity
 
-    movement_activity = resolve_accounting_activity(
-        leave_year,
-        horizon=_parse_iso_date(str(leave_year.get("leave_year_end"))),
-        today=_date.fromisoformat(local_date),
-    )
+    movement_activity = None
+    try:
+        horizon_end = _parse_iso_date(str(leave_year.get("leave_year_end")))
+    except ValueError:
+        horizon_end = None
+    if horizon_end is not None:
+        movement_activity = resolve_accounting_activity(
+            leave_year,
+            horizon=horizon_end,
+            today=_date.fromisoformat(local_date),
+        )
     pay_period_rows = _pay_periods_for_range(
         leave_year, calendar_start, calendar_end, month_start, month_end, activity=movement_activity
     )
