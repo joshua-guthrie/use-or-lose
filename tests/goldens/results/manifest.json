@@ -17,8 +17,8 @@
     },
     {
       "id": "month-2026-01",
-      "sha256": "ee828ce9d8e2424b00da255ad61a629fad1d6c851b5d22497caf799a0e65c4db",
-      "size": 9740
+      "sha256": "25b8af83bdb1156dd01ab0637e5d59645ebe9d99158a155fcdb26c4905c9e49b",
+      "size": 9882
     },
     {
       "id": "seasonality-month",
@@ -47,8 +47,8 @@
     },
     {
       "id": "calendar-2026-01",
-      "sha256": "72b3ebff0f5b992a7169fadb145616d7dc994654f7e6f15238ae291ceab5f402",
-      "size": 10146
+      "sha256": "060d406dbb8025955546644ccd7a894741cd5c6aaebb7c96ac7af6b9b4d21d24",
+      "size": 10288
     },
     {
       "id": "pay-period-2026",
