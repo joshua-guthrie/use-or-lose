@@ -35,7 +35,9 @@ def test_package_metadata_identifies_official_website_and_author_without_email()
 
 
 def test_every_application_uses_the_authoritative_project_version() -> None:
-    declared_version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    # O-8: the single version source is the repository-root VERSION file (the
+    # pyproject version is dynamic and resolves from the same file).
+    declared_version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     packages = [
         useorlose,
         useorlose_gui,
@@ -50,7 +52,7 @@ def test_every_application_uses_the_authoritative_project_version() -> None:
         useorlose_month_report_graphic,
     ]
 
-    assert declared_version == "1.3.1"
+    assert declared_version == "1.4.1"
     assert useorlose.__base_version__ == declared_version
     assert useorlose.__build_commit__ == ""
     assert {package.__version__ for package in packages} == {declared_version}

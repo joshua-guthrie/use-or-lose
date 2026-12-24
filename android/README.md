@@ -154,7 +154,20 @@ The builder uses an archived Git source tree and writes its revision, import pat
 
 Device evidence captures land in the app files dir during the connected suite; keep `android.injected.androidTest.leaveApksInstalledAfterRun=true` and refresh them with `android/qa/pull-evidence.sh` after every run so the local evidence always matches the latest build.
 
-Release builds, signing and Play uploads are owner-gated — the candidate shape and pending gates are in `deliverables/0.1.0-test-draft.md`. Do not commit `local.properties`, keystores, APKs, AABs or machine-specific SDK paths. [Google Play delivery](specification/chapters/06-delivery/06-01-google-play.md)
+Release builds and signing are owner-gated. The upload key is `android/keystore/useorlose-upload.jks` (PKCS12, RSA 2048, alias `upload`, one shared store/key password, valid to 2056, `CN=Use or Lose`), referenced by the local, gitignored `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; `storeFile` is relative to `android/`). Passwords may instead live in the OS keyring — set the property to `@keyring` (Linux `secret-tool lookup useorlose-upload <key>`, macOS `security find-generic-password -s useorlose-upload -w`). Do not commit `local.properties`, `keystore.properties`, `*.jks`, `*.keystore`, APKs, AABs or machine-specific SDK paths.
+
+Debug and CI builds need no secrets: `assembleDebug`, `testDebugUnitTest`, `lintDebug` and `bundleDebug` never read the keyring. `bundleRelease` and `assembleRelease` **fail loudly** when the upload key cannot be resolved — the release variant never falls back to the debug keystore.
+
+The single version source is the repository-root `VERSION` file (currently `1.4.1`). Android reads it for `versionName`; `versionCode` stays Android-only in `app/build.gradle.kts` (currently `4`, must exceed every code ever uploaded to any Play track). Desktop packaging and `useorlose.__version__` read the same file.
+
+Owner-side signed bundle (from `android/` on the owner host, with the venv and `JAVA_HOME` on PATH):
+
+```bash
+./gradlew :app:bundleRelease      # signed AAB for Play: app/build/outputs/bundle/release/app-release.aab
+./gradlew :app:assembleRelease    # signed APK (local check): app/build/outputs/apk/release/app-release.apk
+```
+
+Verify the signature with `$ANDROID_HOME/build-tools/36.0.0/apksigner verify --print-certs <artifact>` (expect `CN=Use or Lose`). The mapping file (issue #196) and native debug symbols (issue #197) are separate follow-ups. [Google Play delivery](specification/chapters/06-delivery/06-01-google-play.md)
 
 ## Architecture
 

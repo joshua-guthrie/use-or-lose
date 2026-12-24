@@ -53,13 +53,22 @@ def _stable_linux_assets(module, bundle: Path, artifacts: Path, version: str = "
     module.create_linux_archive(bundle, artifacts, version)
 
 
-def test_version_and_windows_metadata_come_from_pyproject() -> None:
+def test_version_and_windows_metadata_derive_from_the_single_source() -> None:
     module = _load_packaging_module()
-    declared_version = module.project_metadata()["version"]
+    declared_version = module.project_version()
 
-    assert module.project_version() == declared_version
     assert module.development_version("ABCDEF012345") == f"{declared_version}.dev0+gabcdef01"
     assert module.numeric_windows_version("12.3.4rc1") == "12.3.4.0"
+
+
+def test_version_comes_from_the_committed_version_file() -> None:
+    # O-8: the single version source is the repository-root VERSION file; the
+    # pyproject metadata is dynamic and must resolve to the same value.
+    module = _load_packaging_module()
+    version_file = module.ROOT / "VERSION"
+    committed = version_file.read_text(encoding="utf-8").strip()
+    assert module.project_version() == committed
+    assert module.project_metadata()["dynamic"] == ["version"]
 
 
 def test_release_tag_must_match_project_version() -> None:

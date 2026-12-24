@@ -14,11 +14,6 @@ on:
         type: boolean
         required: false
         default: false
-      android_prealpha:
-        description: 'Build and attach the Android pre-alpha APK (assembleRelease)'
-        type: boolean
-        required: false
-        default: false
 
 permissions:
   contents: read
@@ -410,57 +405,3 @@ jobs:
             git commit -m "Record published build $PACKAGE_VERSION"
             git push origin HEAD:master
           fi
-
-  android-prealpha:
-    name: Android pre-alpha APK
-    if: inputs.android_prealpha
-    needs: metadata
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - name: Create host venv
-        run: python -m venv .venv
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build the release APK
-        working-directory: android
-        run: |
-          export PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH"
-          ./gradlew :app:assembleRelease
-      - name: Normalize the APK name
-        working-directory: android/app/build/outputs/apk/release
-        run: cp app-release.apk UseOrLose-0.1.0-pre-alpha-android.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: use-or-lose-android-prealpha-${{ needs.metadata.outputs.package-version }}
-          path: android/app/build/outputs/apk/release/UseOrLose-0.1.0-pre-alpha-android.apk
-          if-no-files-found: error
-
-  android-prealpha-attach:
-    name: Attach Android pre-alpha APK
-    if: inputs.make_release && inputs.release_version != '' && inputs.android_prealpha
-    needs: [metadata, release, android-prealpha]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: use-or-lose-android-prealpha-${{ needs.metadata.outputs.package-version }}
-          path: android-apk
-      - name: Upload the pre-alpha APK to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # Pass the repository by name: this job never checks out the
-          # repository, so gh has no local git remote to read it from.
-          gh release upload --repo "$GITHUB_REPOSITORY" "v${{ needs.metadata.outputs.package-version }}" \
-            android-apk/UseOrLose-0.1.0-pre-alpha-android.apk

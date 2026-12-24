@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Create and validate Use or Lose release artifacts.
 
-The project version and executable list are read from pyproject.toml so the
-Windows installer, Linux archive, and CI workflow cannot drift independently.
+The project version is read from the repository-root VERSION file (the single
+source of truth; pyproject.toml resolves its version from it dynamically) and
+the executable list from pyproject.toml, so the Windows installer, Linux
+archive, and CI workflow cannot drift independently.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = ROOT / "pyproject.toml"
+VERSION_FILE = ROOT / "VERSION"
 SAFE_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
 
 
@@ -39,11 +42,9 @@ def project_metadata() -> dict:
 
 def project_version() -> str:
     """Return the validated release version used in artifact names."""
-    version = project_metadata().get("version")
-    if not isinstance(version, str) or not version:
-        raise PackagingError("pyproject.toml does not declare project.version")
+    version = VERSION_FILE.read_text(encoding="utf-8").strip()
     if not SAFE_VERSION.fullmatch(version):
-        raise PackagingError(f"Project version is unsafe for artifact filenames: {version!r}")
+        raise PackagingError(f"VERSION is unsafe for artifact filenames: {version!r}")
     return version
 
 
@@ -474,7 +475,7 @@ def verify_tag(tag: str) -> None:
     """Require a release tag to match the authoritative project version."""
     expected = f"v{project_version()}"
     if tag != expected:
-        raise PackagingError(f"Release tag {tag!r} does not match pyproject.toml version; expected {expected!r}")
+        raise PackagingError(f"Release tag {tag!r} does not match the VERSION file; expected {expected!r}")
 
 
 def check_release_tag(version: str, source: str, *, required: bool = False) -> bool:
@@ -555,7 +556,7 @@ def build_parser() -> argparse.ArgumentParser:
     numeric_parser = subparsers.add_parser("numeric-version", help="print a four-part Windows version")
     numeric_parser.add_argument("--version", default=None)
 
-    tag_parser = subparsers.add_parser("verify-tag", help="verify v<version> against pyproject.toml")
+    tag_parser = subparsers.add_parser("verify-tag", help="verify v<version> against the VERSION file")
     tag_parser.add_argument("tag")
 
     validate_parser = subparsers.add_parser("validate-bundle", help="verify every packaged application")

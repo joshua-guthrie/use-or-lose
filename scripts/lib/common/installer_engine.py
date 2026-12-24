@@ -741,8 +741,7 @@ class InstallerEngine:
             raise InstallerError(f"Windows system-wide install failed ({exit_code.value}).", EXIT_BUILD_FAILED)
 
     def _project_version(self) -> str:
-        pyproject = tomllib.loads((self.repo_root / "pyproject.toml").read_text(encoding="utf-8"))
-        return str(pyproject.get("project", {}).get("version", "unknown"))
+        return (self.repo_root / "VERSION").read_text(encoding="utf-8").strip()
 
     def _repair(self) -> None:
         dist = self._repo_dist_dir()

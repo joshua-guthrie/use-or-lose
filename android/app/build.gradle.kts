@@ -5,6 +5,51 @@ plugins {
     alias(libs.plugins.chaquopy)
 }
 
+import java.util.Properties
+
+// Release signing resolves from android/keystore.properties (local, gitignored)
+// with an optional system-keyring fallback for the passwords. Secrets are
+// never committed; see android/README.md "Release signing" and issue #200.
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
+fun resolveSigningSecret(key: String): String? {
+    // 1) An explicit file value wins (unless it is the @keyring sentinel).
+    val fromFile = keystoreProperties.getProperty(key)?.trim().orEmpty()
+    if (fromFile.isNotEmpty() && fromFile != "@keyring") return fromFile
+    // 2) Optional system-keyring fallback (owner host only).
+    val cmd = if (System.getProperty("os.name").startsWith("Mac")) {
+        listOf("security", "find-generic-password", "-s", "useorlose-upload", "-w")
+    } else {
+        listOf("secret-tool", "lookup", "useorlose-upload", key)
+    }
+    return runCatching {
+        ProcessBuilder(cmd).start().inputStream.bufferedReader().use { it.readText().trim() }
+            .takeIf { it.isNotEmpty() }
+    }.getOrNull()
+}
+
+val releaseSigningMissing: String? = run {
+    if (!keystorePropertiesFile.exists()) {
+        "android/keystore.properties is missing"
+    } else {
+        listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+            .filter { key ->
+                if (key == "storeFile" || key == "keyAlias") {
+                    keystoreProperties.getProperty(key).isNullOrBlank()
+                } else {
+                    resolveSigningSecret(key) == null
+                }
+            }
+            .takeIf { it.isNotEmpty() }
+            ?.let { "missing/empty key(s): ${it.joinToString(", ")}" }
+    }
+}
+
 val bridgePythonSrc = layout.buildDirectory.dir("generated/bridge-python")
 
 val prepareBridgePython by tasks.registering(Sync::class) {
@@ -70,11 +115,22 @@ android {
         applicationId = "com.westmouthbay.useorlose"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-pre-alpha"
+        versionCode = 4
+        versionName = rootProject.file("../VERSION").readText().trim()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+
+    signingConfigs {
+        if (releaseSigningMissing == null) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = resolveSigningSecret("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = resolveSigningSecret("keyPassword")
+            }
         }
     }
 
@@ -82,10 +138,12 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Issue #133: the pre-alpha APK is sideloaded, so it is signed
-            // with the auto-generated debug keystore (never committed) to be
-            // installable. The Play signing key stays owner-gated.
-            signingConfig = signingConfigs.getByName("debug")
+            // Never fall back to the debug keystore. The release variant is
+            // signed only when the owner's upload key resolves; otherwise the
+            // guard below fails bundleRelease/assembleRelease loudly (#200).
+            if (releaseSigningMissing == null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {
@@ -111,6 +169,36 @@ android {
             // The pinned calendar fixture doubles as the JVM test metadata
             // input for CalendarViewModel tests.
             resources.srcDirs(rootProject.file("qa/fixtures/calendar-2026"))
+        }
+    }
+}
+
+// Fail loudly at execution time when the owner-only release signing is not
+// configured. Configuration stays clean so debug/CI builds never need secrets.
+// The guard covers the packaging/signing tasks themselves (not only the
+// assemble/bundle entry points), so a failed run never leaves an unsigned
+// release artifact in build/outputs by accident.
+val releaseArtifactTasks = setOf(
+    "bundleRelease",
+    "assembleRelease",
+    "packageReleaseBundle",
+    "signReleaseBundle",
+    "packageRelease",
+    "validateSigningRelease",
+)
+
+tasks.matching { it.name in releaseArtifactTasks }.configureEach {
+    doFirst {
+        val missing = releaseSigningMissing
+        if (missing != null) {
+            throw GradleException(
+                "Release signing is not configured: $missing. " +
+                    "Release builds require the owner-only Play upload key and will NOT " +
+                    "fall back to the debug keystore. Create android/keystore.properties " +
+                    "with storeFile, storePassword, keyAlias, keyPassword (storeFile " +
+                    "relative to android/, e.g. keystore/useorlose-upload.jks) — or run " +
+                    "assembleDebug instead."
+            )
         }
     }
 }
