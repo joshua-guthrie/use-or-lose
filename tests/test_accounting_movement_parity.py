@@ -582,6 +582,51 @@ def test_bank_whose_only_event_is_a_first_period_forfeiture_stays_visible():
     _assert_unchanged(files, before)
 
 
+def test_balance_chart_line_breaks_at_unknown_periods():
+    """R7: a MIXED chart series (known points around unknown periods) draws
+    each known run as its own segment - the line breaks at the unknown
+    stretch, and the unknown periods contribute no diamond or hit region."""
+    from decimal import Decimal as _Decimal
+
+    from useorlose.render import render_png, render_png_hit_regions
+    from useorlose.render.layouts.balance import _known_runs
+    from useorlose.report_data import result_payload, result_to_dict
+
+    # White-box: contiguous known runs break at blank points.
+    mixed = [("2026-01-24", "92.00"), ("2026-02-07", "98.00"), ("2026-02-21", ""), ("2026-03-07", "104.00")]
+    runs = _known_runs([(date_text, _Decimal(value) if value else None) for date_text, value in mixed])
+    assert runs == [[(0, "2026-01-24"), (1, "2026-02-07")], [(3, "2026-03-07")]]
+
+    # Render path: blank out a six-period stretch in the middle of the C
+    # annual chart and assert the segments/regions on both sides with none
+    # inside the gap.
+    files = _fixture_files()
+    chart = build_report(
+        files, ReportRequest(family="balance", year=2026, category="annual", cutoff=FROZEN_DATE), local_date=FROZEN_DATE
+    )
+    payload = result_to_dict(chart)
+    points = list(payload["points"])
+    gap_start, gap_end = 10, 15  # periods 11..16 unknown
+    for index in range(gap_start, gap_end + 1):
+        points[index] = (points[index][0], "")
+    payload["points"] = points
+
+    png = render_png({**result_payload(chart, profile="balance-1610"), "result": payload})
+    assert png.startswith(b"\x89PNG")
+    regions = render_png_hit_regions({**result_payload(chart, profile="balance-1610"), "result": payload})
+    region_dates = {region["key"].removeprefix("period_end=") for region in regions}
+    known_dates = {date_text for date_text, value in points if value != ""}
+    assert region_dates == known_dates  # every known period, no unknown period
+    assert len(regions) == len(points) - (gap_end - gap_start + 1)
+    # Both sides of the gap render: the period before it and after it.
+    assert points[gap_start - 1][0] in region_dates
+    assert points[gap_end + 1][0] in region_dates
+    assert not any(
+        region["key"].removeprefix("period_end=") in {points[i][0] for i in range(gap_start, gap_end + 1)}
+        for region in regions
+    )
+
+
 def test_quiet_day_with_ppl_windows_is_not_active():
     """R3: a day with no events stays inactive even when PPL windows exist."""
     from test_parental_details_parity import e06_files

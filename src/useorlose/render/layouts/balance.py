@@ -52,6 +52,23 @@ def _x_grid(fb: Framebuffer, xs: list[int]) -> None:
         fb.vline(x, PLOT_TOP, PLOT_BOTTOM, GRID_MINOR)
 
 
+def _known_runs(points: list[tuple[str, Decimal | None]]) -> list[list[tuple[int, str]]]:
+    """Contiguous runs of known points, as (original index, date) pairs.
+
+    A run breaks wherever a blank (unknown) point sits, so no line segment
+    ever spans an unknown period (H-8/ACCT-006 round 7).
+    """
+    runs: list[list[tuple[int, str]]] = []
+    for index, (date_text, value) in enumerate(points):
+        if value is None:
+            continue
+        if runs and runs[-1][-1][0] == index - 1:
+            runs[-1].append((index, date_text))
+        else:
+            runs.append([(index, date_text)])
+    return runs
+
+
 def draw_balance(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[HitRegion, ...]:
     _frame_and_title(fb, atlas, result["title"])
     _plot_frame(fb)
@@ -79,22 +96,27 @@ def draw_balance(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[
     from datetime import date as _date
 
     cutoff = _date.fromisoformat(result["cutoff"])
-    # The known-point series with its original date (blank points skipped,
-    # never converted and never plotted as zero).
-    known = [
-        (points[i][0], xs[i], y_to_px(value, Decimal(y_axis[0]), Decimal(y_axis[1]), PLOT_TOP, PLOT_BOTTOM))
-        for i, (_d, value) in enumerate(points)
-        if value is not None
-    ]
-    future_index = next((i for i, (d, _x, _y) in enumerate(known) if _date.fromisoformat(d) > cutoff), len(known))
-    historical = [(x, y) for _d, x, y in known[:future_index]]
-    if len(historical) >= 2:
-        solid_line(fb, historical, BLUE, 5)
-    if future_index < len(known):
-        future = [(x, y) for _d, x, y in known[future_index:]]
-        if future_index > 0:
-            future.insert(0, (known[future_index - 1][1], known[future_index - 1][2]))
-        dashed_line(fb, future, BLUE, 5, 18, 12)
+    # The known series is drawn per contiguous run: each run is its own
+    # segment (split at the cutoff into solid historical / dashed future),
+    # and a run never bridges an unknown period, so the line breaks where
+    # the balance is unknown (H-8/ACCT-006 round 7).
+    for run in _known_runs(points):
+        run_points = [
+            (xs[index], y_to_px(points[index][1], Decimal(y_axis[0]), Decimal(y_axis[1]), PLOT_TOP, PLOT_BOTTOM))
+            for index, _date_text in run
+        ]
+        future_index = next(
+            (j for j, (_index, date_text) in enumerate(run) if _date.fromisoformat(date_text) > cutoff),
+            len(run),
+        )
+        historical = run_points[:future_index]
+        if len(historical) >= 2:
+            solid_line(fb, historical, BLUE, 5)
+        if future_index < len(run_points):
+            future = run_points[future_index:]
+            if future_index > 0:
+                future.insert(0, run_points[future_index - 1])
+            dashed_line(fb, future, BLUE, 5, 18, 12)
 
     hit_regions = []
     for i, (_d, value) in enumerate(points):
