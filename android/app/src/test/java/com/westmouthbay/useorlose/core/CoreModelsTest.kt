@@ -150,7 +150,7 @@ class CoreModelsTest {
         assertEquals(LocalDate.parse("2026-01-30"), period.payDate)
         assertEquals(6.0, period.totals.getValue("annual").earned, 0.0)
         assertEquals(14.0, period.totals.getValue("annual").used, 0.0)
-        assertEquals(92.0, period.endingBalances.getValue("annual"), 0.0)
+        assertEquals(92.0, period.endingBalances.getValue("annual")!!, 0.0)
         assertEquals(setOf(LocalDate.parse("2026-01-30")), result.payDates)
         assertEquals(setOf(LocalDate.parse("2026-01-24")), result.payPeriodEndDates)
     }
@@ -190,7 +190,7 @@ class CoreModelsTest {
         assertEquals(6.0, result.activity.getValue("annual").earned, 0.0)
         assertEquals(14.0, result.activity.getValue("annual").used, 0.0)
         assertEquals(0.0, result.activity.getValue("sick").used, 0.0)
-        assertEquals(92.0, result.endingBalances.getValue("annual"), 0.0)
+        assertEquals(92.0, result.endingBalances.getValue("annual")!!, 0.0)
     }
 
     @Test
