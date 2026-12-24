@@ -379,6 +379,13 @@ def test_unknown_ppl_balance_is_unknown_not_zero():
     assert "ppl" in report.categories  # unknown is visible, not zero-dropped
     assert report.totals["balance"]["ppl"] is None
     assert all(period_row["balance"]["ppl"] is None for period_row in report.periods)
+    # R5 1a: the chart renders BLANK points for the unknown PPL balance,
+    # never zero.
+    chart = build_report(
+        files, ReportRequest(family="balance", year=2027, category="ppl", cutoff="2027-01-11"), local_date="2027-01-11"
+    )
+    assert chart.points
+    assert all(formatted == "" for _, formatted in chart.points)
     _assert_unchanged(files, before)
 
 
@@ -406,6 +413,30 @@ def test_partial_payout_expiry_totals_show_the_full_disposition_split():
     assert totals["paid_out_this_leave_year"] == pytest.approx(4.0)
     assert totals["unavailable_residue_hours"] == pytest.approx(4.0)
     _assert_unchanged(files, before)
+
+    # R5 2: BEFORE the deadline the same partial payout must not shrink the
+    # upcoming-expiry totals - the full picture stays 8 (4 paid + 4 still
+    # available).
+    ledger_pre = _year(
+        annual_rate=0.0,
+        sick_rate=0.0,
+        transactions=[
+            _lot("2026-03-10", "comp", 8.0, "2026-03-27", "002"),
+            tx("comp-payout", "2026-03-20", "comp", "paid_out", 4, earned_transaction_id="20260310-002"),
+        ],
+    )
+    files_pre = {"config.json": config, "leave_years/2026.json": ledger_pre}
+    before_pre = copy.deepcopy(files_pre)
+    pre = expirations(files_pre, {"year": 2026, "as_of": "2026-03-25"}, local_date="2026-03-25")
+    row_pre = pre["rows"][0]
+    assert row_pre["status"] == "active"
+    assert row_pre["remaining_hours"] == pytest.approx(4.0)
+    assert row_pre["paid_out_hours"] == pytest.approx(4.0)
+    assert pre["totals"]["hours_expiring_within_pay_periods"]["1"] == pytest.approx(8.0)
+    assert pre["totals"]["hours_expiring_within_pay_periods"]["12"] == pytest.approx(8.0)
+    assert pre["totals"]["paid_out_this_leave_year"] == pytest.approx(4.0)
+    assert pre["totals"]["unavailable_residue_hours"] == pytest.approx(0.0)
+    _assert_unchanged(files_pre, before_pre)
 
 
 def test_opening_only_loss_bank_stays_visible():

@@ -1287,6 +1287,7 @@ def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_d
                 "earned_date": row.get("earned_date"),
                 "earned_hours": row.get("earned_hours"),
                 "remaining_hours": row.get("remaining_hours"),
+                "paid_out_hours": row.get("paid_out_hours"),
                 "available_hours": row.get("available_hours"),
                 "expiration_date": row.get("expiration_date"),
                 "last_eligible_usage_date": row.get("last_eligible_usage_date"),

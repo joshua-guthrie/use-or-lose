@@ -546,8 +546,49 @@ class CoreModelsTest {
     }
 
     @Test
-    fun absentMovementBreakdownMeansUnknownNeverAGuessedZero() {
+    fun payPeriodDetailParsesAnUnknownPplBalanceAsNull() {
         val json = JSONObject(
+            """
+            {
+              "year": 2027, "date": "2027-01-11",
+              "pay_period": {
+                "pay_period_number": 1, "start_date": "2027-01-10",
+                "end_date": "2027-01-23", "pay_date": "2027-01-29"
+              },
+              "activity": {"earned": {}, "used": {}, "worked": {}, "net": {}},
+              "ending_balances": {"ppl": null, "annual": 92.0},
+              "opening_balances": {"ppl": null, "annual": 92.0},
+              "warnings": []
+            }
+            """.trimIndent(),
+        )
+        // H-8 round 5: a null PPL capacity parses as unknown, never a crash
+        // and never a guessed zero.
+        val result = PayPeriodDetailResult.fromJson(json)
+        assertNull(result.endingBalances.getValue("ppl"))
+        assertEquals(92.0, result.endingBalances.getValue("annual")!!, 0.0)
+        assertNull(result.openingBalances?.getValue("ppl"))
+    }
+
+    @Test
+    fun monthPeriodRowParsesAnUnknownPplBalanceAsNull() {
+        val json = JSONObject(
+            """
+            {
+              "number": 1, "start": "2027-01-10", "end": "2027-01-23",
+              "pay_date": "2027-01-29", "touches_display_month": true,
+              "totals": {"annual": {"earned": 0.0, "used": 0.0, "worked": 0.0, "net": 0.0}},
+              "ending_balances": {"ppl": null, "annual": 92.0}
+            }
+            """.trimIndent(),
+        )
+        val row = PeriodRow.fromJson(json)
+        assertNull(row.endingBalances.getValue("ppl"))
+        assertEquals(92.0, row.endingBalances.getValue("annual")!!, 0.0)
+    }
+
+    @Test
+    fun absentMovementBreakdownMeansUnknownNeverAGuessedZero() {        val json = JSONObject(
             """
             {
               "year": 2026, "date": "2026-01-24",

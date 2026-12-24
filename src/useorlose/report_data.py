@@ -283,12 +283,22 @@ def _balance_result(files: Mapping[str, Any], request: ReportRequest, local_date
         ppl_windows=ppl_windows,
         ppl_derived_fmla=ppl_derived_fmla,
     )
+    # H-8: an unknown PPL capacity renders as blank chart points (like the
+    # renderer's blank cells), never zero.
+    ppl_unknown = (
+        request.category == "ppl" and chart_parental is not None and chart_parental.get("ppl_available_hours") is None
+    )
 
     points: list[tuple[str, str]] = []
     maximum = Decimal("0")
     for period in stored_periods:
         end = str(period.get("end_date") or period.get("end") or "")
         start = str(period.get("start_date") or period.get("start") or "")
+        if ppl_unknown:
+            # An unknown PPL capacity stays unknown on the chart: blank
+            # points, never zero.
+            points.append((end, ""))
+            continue
         closing = _movements_for_range(movement_activity, start, end, include_rows=False)["closing_balances"]
         raw = closing.get(request.category, 0.0)
         if raw is None:

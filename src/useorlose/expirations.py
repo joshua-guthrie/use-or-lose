@@ -818,6 +818,20 @@ def expiration_report(
                 (tx["direction"] for tx in disposals if tx.get("direction") in DISPOSAL_DIRECTIONS),
                 None,
             )
+        # H-8/ACCT-006 round 5: the hours already paid out of this lot stay
+        # part of the full disposition picture, so a partial payout never
+        # shrinks the upcoming-expiry totals before the deadline.
+        paid_out_hours = sum(float(tx["hours"]) for tx in disposals if tx.get("direction") == "paid_out")
+        # H-8/ACCT-006 round 5: a recorded disposition names the status only
+        # once the lot is settled (no remaining hours or past its deadline);
+        # a partially-paid lot still active before its deadline reads
+        # "active" with the paid split visible on the row.
+        settled = remaining <= EPSILON or expiration < as_of
+        status = (
+            disposal
+            if disposal is not None and settled
+            else ("used" if remaining <= EPSILON else "warning" if expiration < as_of else "active")
+        )
         rows.append(
             {
                 "transaction_id": lot["id"],
@@ -831,6 +845,7 @@ def expiration_report(
                     lot.get("origin_earned_hours") if lot.get("origin_earned_hours") is not None else lot["hours"]
                 ),
                 "remaining_hours": remaining,
+                "paid_out_hours": paid_out_hours,
                 "available_hours": remaining if expiration >= as_of else 0.0,
                 "expiration_date": lot["expiration_date"],
                 "last_eligible_usage_date": lot["expiration_date"],
@@ -839,8 +854,7 @@ def expiration_report(
                 "expiration_pay_period_year": expiration.year,
                 "pay_periods_remaining": periods,
                 "hours_per_pay_period_to_use": remaining / periods if periods else remaining,
-                "status": disposal
-                or ("used" if remaining <= EPSILON else "warning" if expiration < as_of else "active"),
+                "status": status,
             }
         )
     active = [row for row in rows if row["remaining_hours"] > EPSILON and row["status"] == "active"]
@@ -884,7 +898,15 @@ def expiration_report(
         "lots": rows,
         "earliest_expiration_date": min((row["expiration_date"] for row in active), default=None),
         "hours_expiring_within_pay_periods": {
-            str(n): sum(row["remaining_hours"] for row in active if row["pay_periods_remaining"] <= n)
+            # H-8/ACCT-006 round 5: the upcoming-expiry view keeps the FULL
+            # disposition picture - the residue still available plus the
+            # hours already paid out, so a partial payout never shrinks the
+            # pre-deadline totals.
+            str(n): sum(
+                row["remaining_hours"] + float(row.get("paid_out_hours", 0.0))
+                for row in active
+                if row["pay_periods_remaining"] <= n
+            )
             for n in (1, 3, 6, 12)
         },
         "expired_or_forfeited_this_leave_year": sum(

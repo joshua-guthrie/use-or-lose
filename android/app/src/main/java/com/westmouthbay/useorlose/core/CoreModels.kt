@@ -246,6 +246,9 @@ data class ExpiringLot(
     val availableHours: Double? = null,
     val originLeaveYear: Int? = null,
     val originalLotId: String? = null,
+    /** H-8 round 5: hours already paid out of this lot (absent on old
+     *  responses). */
+    val paidOutHours: Double? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject): ExpiringLot = ExpiringLot(
@@ -264,6 +267,7 @@ data class ExpiringLot(
             availableHours = json.nullableDouble("available_hours"),
             originLeaveYear = json.nullableInt("origin_leave_year"),
             originalLotId = json.nullableString("original_lot_id"),
+            paidOutHours = json.nullableDouble("paid_out_hours"),
         )
     }
 }
@@ -800,7 +804,9 @@ data class PeriodRow(
     val payDate: LocalDate?,
     val touchesDisplayMonth: Boolean,
     val totals: Map<String, CategoryTotals>,
-    val endingBalances: Map<String, Double>,
+    /** An unknown capacity (e.g. conflicted PPL) parses as null, never a
+     *  crash and never a guessed zero (H-8 round 5). */
+    val endingBalances: Map<String, Double?>,
 ) {
     companion object {
         fun fromJson(json: JSONObject): PeriodRow = PeriodRow(
@@ -812,7 +818,7 @@ data class PeriodRow(
             totals = json.getJSONObject("totals").keys().asSequence()
                 .map { key -> key to CategoryTotals.fromJson(json.getJSONObject("totals").getJSONObject(key)) }
                 .toMap(),
-            endingBalances = json.doubleMap("ending_balances"),
+            endingBalances = json.nullableDoubleValues("ending_balances") ?: emptyMap(),
         )
     }
 }
@@ -881,7 +887,9 @@ data class PayPeriodDetailResult(
     val date: LocalDate,
     val period: PeriodInfo?,
     val activity: Map<String, CategoryTotals>,
-    val endingBalances: Map<String, Double>,
+    /** An unknown capacity (e.g. conflicted PPL) parses as null, never a
+     *  crash and never a guessed zero (H-8 round 5). */
+    val endingBalances: Map<String, Double?>,
     val warnings: List<CoreWarning>,
     /**
      * H-8/ACCT-006: the per-category movement breakdown from the one replay.
@@ -889,8 +897,9 @@ data class PayPeriodDetailResult(
      * An explicitly present empty map means a verified no-movement period.
      */
     val movements: Map<String, CategoryMovements>? = null,
-    /** The period opening balances from the same replay (additive). */
-    val openingBalances: Map<String, Double>? = null,
+    /** The period opening balances from the same replay (additive; an
+     *  unknown capacity parses as null, never a guessed zero). */
+    val openingBalances: Map<String, Double?>? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject): PayPeriodDetailResult = PayPeriodDetailResult(
@@ -898,12 +907,12 @@ data class PayPeriodDetailResult(
             date = LocalDate.parse(json.getString("date")),
             period = json.nullableObject("pay_period")?.let { PeriodInfo.fromJson(it) },
             activity = CategoryTotals.fromActivityObject(json.optJSONObject("activity") ?: JSONObject()),
-            endingBalances = json.doubleMap("ending_balances"),
+            endingBalances = json.nullableDoubleValues("ending_balances") ?: emptyMap(),
             warnings = json.warningList("warnings"),
             movements = json.nullableObject("activity")?.optJSONObject("movements")?.let {
                 CategoryMovements.fromMap(it)
             },
-            openingBalances = json.nullableDoubleMap("opening_balances"),
+            openingBalances = json.nullableDoubleValues("opening_balances"),
         )
     }
 }
@@ -1154,6 +1163,23 @@ internal fun JSONObject.doubleMap(key: String): Map<String, Double> {
 private fun JSONObject.nullableDoubleMap(key: String): Map<String, Double>? = when {
     !has(key) || isNull(key) -> null
     else -> doubleMap(key)
+}
+
+/** A balances map whose entries may be JSON null (an unknown capacity):
+ *  nulls are preserved as null, never a crash and never a guessed zero. */
+private fun JSONObject.nullableDoubleValues(key: String): Map<String, Double?>? = when {
+    !has(key) || isNull(key) -> null
+    else -> {
+        val objectValue = getJSONObject(key)
+        val result = mutableMapOf<String, Double?>()
+        for (entryKey in objectValue.keys()) {
+            result[entryKey] = when {
+                objectValue.isNull(entryKey) -> null
+                else -> objectValue.getDouble(entryKey)
+            }
+        }
+        result
+    }
 }
 
 private fun JSONObject.toDoubleMap(): Map<String, Double> {
