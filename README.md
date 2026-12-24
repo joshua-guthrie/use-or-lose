@@ -1,6 +1,6 @@
 # Use or Lose
 
-**Track your federal leave like an accountant — because "use it or lose it" is a real number.**
+**Track your federal leave like an accountant — record it, check your balances, and see what's ahead.**
 
 Use or Lose is an offline, open-source leave ledger for U.S. federal employees. It computes your annual, sick, credit, compensatory, travel-comp and other balances from the pay-period schedule, accrual rates, expiration rules and carryover caps — and it never sends your data anywhere.
 
