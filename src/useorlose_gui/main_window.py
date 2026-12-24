@@ -3143,39 +3143,43 @@ def _monday_first(days: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _pay_period_rows(period: dict[str, Any]) -> list[list[str]]:
     totals = period.get("totals") or {}
     balances = period.get("ending_balances") or {}
-    movements = period.get("movements") or {}
     # H-8/ACCT-006: when the period carries the movement breakdown, the rows
-    # include the loss columns so a balance drop is explained. Periods from
-    # old payloads keep the legacy Earned/Used/Balance shape.
+    # include the loss columns, the signed net and the modern totals so a
+    # balance drop is explained. A PRESENT breakdown is authoritative — a
+    # category missing from it is a verified zero interval, never a fallback
+    # to the gross rollup. Periods from old payloads keep the legacy
+    # Earned/Used/Balance shape.
     has_movements = period.get("movements") is not None
+    movements = period.get("movements") or {}
     categories = sorted({*totals, *balances, *movements})
     rows: list[list[str]] = []
     for category in categories:
         category_totals = totals.get(category) or {}
-        movement = movements.get(category) or {}
-        earned = _fmt(category_totals.get("earned"))
-        used = _fmt(category_totals.get("used"))
         balance = _fmt(balances.get(category))
         if not has_movements:
+            earned = _fmt(category_totals.get("earned"))
+            used = _fmt(category_totals.get("used"))
             if not any((earned, used, balance)):
                 continue
             label = CATEGORY_LABELS.get(category, (category, category))[1]
             rows.append([label, earned, used, balance])
             continue
-        # Modern totals come from the breakdown when it is present: a
-        # generated-only forfeiture shows used empty and forfeited 8, never
-        # the legacy rollup's used=8 (planner finding A03).
-        earned = _fmt(movement.get("earned")) if movement else earned
-        used = _fmt(movement.get("used")) if movement else used
+        # Modern totals come from the breakdown: a generated-only forfeiture
+        # shows used empty and forfeited 8, never the legacy rollup's
+        # used=8 (planner finding A03).
+        movement = movements.get(category) or {}
+        earned = _fmt(movement.get("earned"))
+        used = _fmt(movement.get("used"))
         expired = _fmt(movement.get("expired"))
         forfeited = _fmt(movement.get("forfeited"))
         paid_out = _fmt(movement.get("paid_out"))
         adjustment = _fmt(movement.get("adjustment"), signed=True)
         unavailable = _fmt(movement.get("availability_only"))
-        if not any((earned, used, balance, expired, forfeited, paid_out, adjustment, unavailable)):
+        net = _fmt(movement.get("net"), signed=True)
+        if not any((earned, used, balance, expired, forfeited, paid_out, adjustment, unavailable, net)):
             continue
         label = CATEGORY_LABELS.get(category, (category, category))[1]
-        rows.append([label, earned, used, expired, forfeited, paid_out, adjustment, unavailable, balance])
+        rows.append([label, earned, used, expired, forfeited, paid_out, adjustment, unavailable, net, balance])
     return rows
 
 
@@ -3190,6 +3194,7 @@ _PAY_PERIOD_COLUMNS = (
     "Paid out",
     "Adjustment",
     "Unavailable",
+    "Net",
     "Balance",
 )
 _PAY_PERIOD_COLUMNS_LEGACY = ("Leave Category", "Earned", "Used", "Balance")
