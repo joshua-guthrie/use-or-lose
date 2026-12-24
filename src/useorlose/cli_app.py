@@ -104,8 +104,8 @@ Command details and examples:
         Transaction IDs are hidden by default in human-readable output. Use --show-transaction-ids when needed.
         Valid leave categories: annual, sick, overtime, comp, credit, travel_comp, admin, lwop, military, court, religious_comp, time_off_award, excused, holiday, flex, other, restored_annual, ppl, fmla
         Paid Parental Leave (ppl): dated earned entitlement and used hours; no automatic awards.
-        Family and Medical Leave Act (fmla): used only; PPL use consumes FMLA automatically, once.
-        PPL earned date starts its fixed 12-calendar-month window. Standard full-time example: --earned 480.
+        Family and Medical Leave Act (fmla): usage only; the app also records each PPL use toward FMLA tracking.
+        PPL earned date starts the app's 12-calendar-month use window (confirm the window that applies to you with your agency). Standard full-time example: --earned 480.
         Same-day manual FMLA and PPL require --acknowledge-fmla-overlap to confirm additional non-PPL use.
 
     Examples:
