@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -144,6 +145,57 @@ class AccountingMovementsTest : CalendarUiTestBase() {
         // change a single stored byte.
         assertEquals(activeBefore, activeGenerationId(coordinator))
         assertEquals(digestBefore, storeDigest())
+    }
+
+    @Test
+    fun periodCardShowsAVerifiedZeroForACategoryMissingFromAPresentBreakdown() {
+        // A03 round-4: the overtime-only probe carries a present, empty
+        // movements map beside legacy earned=8/worked=8. The card must not
+        // crash and must render zero, never the gross rollup.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        runBlocking {
+            val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+            val ledger = JSONObject(snapshot.files.getValue("leave_years/2026.json"))
+            val transactions = ledger.getJSONArray("transactions")
+            transactions.put(
+                JSONObject()
+                    .put("id", "20260115-950")
+                    .put("date", "2026-01-15")
+                    .put("category", "overtime")
+                    .put("direction", "worked")
+                    .put("hours", 8.0)
+                    .put("description", "")
+                    .put("status", "approved")
+                    .put("source", "manual")
+                    .put("created_at", "2026-01-15T00:00:00")
+                    .put("updated_at", "2026-01-15T00:00:00"),
+            )
+            ledger.put("transactions", transactions)
+            val candidate = com.westmouthbay.useorlose.storage.StoreCandidate(snapshot.files)
+                .put("leave_years/2026.json", ledger.toString())
+            val published = coordinator.publish(candidate, snapshot.generationId, "movements-overtime-worked")
+            check(published is com.westmouthbay.useorlose.storage.PublishResult.Published) {
+                "Seeding the overtime row failed: $published"
+            }
+        }
+        setAppContent()
+        waitForBalanceCard()
+
+        openBalanceFor("balance_picker_day_2026-01-24", "Show January 24")
+        composeRule.onNodeWithTag("balance_period_card").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 40_000) {
+            composeRule.onAllNodesWithText("Overtime").fetchSemanticsNodes().isNotEmpty()
+        }
+        // The card renders the modern verified zero (0 earned / 0 used),
+        // never the legacy gross earned=8 rollup.
+        composeRule.waitUntil(timeoutMillis = 40_000) {
+            composeRule.onAllNodesWithText("0.00 earned \u00b7 0.00 used").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "The card must never fall back to the gross overtime rollup",
+            composeRule.onAllNodesWithText("8.00 earned \u00b7 8.00 used").fetchSemanticsNodes().isEmpty(),
+        )
     }
 
     @Test

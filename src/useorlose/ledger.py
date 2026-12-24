@@ -1554,14 +1554,25 @@ def resolve_accounting_activity(
         )
         origin = "expiration-engine" if is_disposing else "availability"
         allocated = sorted(allocations_by_lot.get(lot_id, []))
-        remaining_at_deadline = float(lot.get("hours", 0.0)) - sum(hours for day, hours in allocated if day <= deadline)
-        if remaining_at_deadline <= _EXPIRATION_EPSILON:
+        if is_disposing:
+            # Recorded dispositions dated on the generated disposition's own
+            # day count BEFORE the residual: a full recorded forfeiture
+            # leaves nothing to generate, a partial one leaves exactly the
+            # residual (never a generated row beside the recorded row for
+            # the same event).
+            residual = float(lot.get("hours", 0.0)) - sum(hours for day, hours in allocated if day <= effective)
+            release_after = effective
+        else:
+            # The warn-only loss is dated from the deadline state itself.
+            residual = float(lot.get("hours", 0.0)) - sum(hours for day, hours in allocated if day <= deadline)
+            release_after = deadline
+        if residual <= _EXPIRATION_EPSILON:
             continue
         event_from(
             effective.isoformat(),
             str(lot.get("category")),
             kind,
-            -remaining_at_deadline,
+            -residual,
             origin,
             lot_id,
             None,
@@ -1576,7 +1587,7 @@ def resolve_accounting_activity(
         # A later disposal of the same lot releases the deduction hour for
         # hour on its own date.
         for day, hours in allocated:
-            if day > deadline:
+            if day > release_after:
                 event_from(
                     day.isoformat(),
                     str(lot.get("category")),

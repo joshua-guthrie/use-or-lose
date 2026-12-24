@@ -35,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.CategoryMovements
+import com.westmouthbay.useorlose.core.CategoryTotals
 import com.westmouthbay.useorlose.core.PayPeriodDetailResult
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -417,6 +418,25 @@ private fun movementLine(
 }
 
 @Composable
+/**
+ * The earned/used display pair for one category on the period card
+ * (H-8/ACCT-006 A03). A PRESENT movement breakdown is authoritative: a
+ * category missing from it is a verified zero, never the gross rollup; an
+ * ABSENT breakdown keeps the legacy totals for old payloads.
+ */
+internal fun periodCardTotals(
+    totals: CategoryTotals?,
+    movementsMap: Map<String, CategoryMovements>?,
+    category: String,
+): Pair<Double, Double> {
+    val movements = movementsMap?.get(category)
+    return when {
+        movements != null -> movements.earned to movements.used
+        movementsMap != null -> 0.0 to 0.0
+        else -> (totals?.earned ?: 0.0) to (totals?.used ?: 0.0)
+    }
+}
+
 private fun PeriodCard(
     period: PayPeriodDetailResult?,
     expanded: Boolean,
@@ -482,12 +502,12 @@ private fun PeriodCard(
                         val totals = period.activity[category]
                         // A PRESENT breakdown is authoritative: a category
                         // missing from it is a verified zero interval, never
-                        // a fallback to the gross rollup.
-                        val movements = if (period.movements == null) null else period.movements.getValue(category)
-                        val earnedText = movements?.let { BalancePresentation.formatHours(it.earned) }
-                            ?: BalancePresentation.formatHours(totals?.earned ?: 0.0)
-                        val usedText = movements?.let { BalancePresentation.formatHours(it.used) }
-                            ?: BalancePresentation.formatHours(totals?.used ?: 0.0)
+                        // a fallback to the gross rollup (and never a crash:
+                        // the lookup must tolerate the missing key).
+                        val movements = period.movements?.get(category)
+                        val (earnedValue, usedValue) = periodCardTotals(totals, period.movements, category)
+                        val earnedText = BalancePresentation.formatHours(earnedValue)
+                        val usedText = BalancePresentation.formatHours(usedValue)
                         Spacer(Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),

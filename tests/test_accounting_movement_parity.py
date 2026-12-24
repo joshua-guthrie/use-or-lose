@@ -222,6 +222,10 @@ class TestE08TravelForfeiture:
         assert entry["forfeited"] == 8.0, "stored 8 + generated 8 must not become 16"
         assert entry["closing"] == 0.0
         _assert_conserved(entry)
+        # A full recorded same-day forfeiture leaves nothing to generate:
+        # the EXACT rows are the single recorded -8, no generated row and no
+        # release.
+        assert [(row["origin"], row["hours"]) for row in entry["rows"]] == [("recorded", -8.0)]
 
     def test_stored_partial_three_plus_residual_five_counts_once(self) -> None:
         files = _e08_files([tx("t2", "2026-02-07", "travel_comp", "forfeited", 3.0, earned_transaction_id="t1")])
@@ -230,8 +234,12 @@ class TestE08TravelForfeiture:
         assert entry["forfeited"] == 8.0, "stored 3 + residual 5 must total 8, not 11"
         assert entry["closing"] == 0.0
         _assert_conserved(entry)
-        origins = {row["origin"] for row in entry["rows"]}
-        assert origins == {"recorded", "expiration-engine"}
+        # The recorded 3 counts before the residual: the EXACT rows are the
+        # recorded -3 and the generated -5 (no -8 + +3 release pair).
+        assert sorted((row["origin"], row["hours"]) for row in entry["rows"]) == [
+            ("expiration-engine", -5.0),
+            ("recorded", -3.0),
+        ]
 
     def test_cli_and_bridge_agree_with_the_read_facade(self, tmp_path) -> None:
         base = _e08_scratch(tmp_path)
@@ -1386,7 +1394,8 @@ class TestRound3PersistedProvenance:
 class TestRound3RawInputPurity:
     def test_host_bridge_replays_the_raw_store_bytes_twice(self, tmp_path) -> None:
         """A07: the raw host bridge runs TWICE on the actual raw store file
-        text and returns byte-identical envelopes without touching the tree."""
+        text and the RAW replies are byte-identical, without touching the
+        tree."""
         base = _e08_scratch(tmp_path)
         wire = {
             "config.json": (base / "config.json").read_text(encoding="utf-8"),
@@ -1394,17 +1403,20 @@ class TestRound3RawInputPurity:
         }
         before = _tree_hashes(base)
         request = {"operation": "pay_period", "date": "2026-02-07"}
-        first = _probe_raw(wire, request, local_date="2026-02-07")
+        first_raw = _probe_raw_reply(wire, request, local_date="2026-02-07")
+        first = json.loads(first_raw)
         assert first["ok"] is True
         assert first["result"]["activity"]["movements"]["travel_comp"]["forfeited"] == 8.0
-        second = _probe_raw(wire, request, local_date="2026-02-07")
-        assert second == first
+        second_raw = _probe_raw_reply(wire, request, local_date="2026-02-07")
+        # Byte identity, not just decoded equality.
+        assert second_raw == first_raw
+        assert json.loads(second_raw) == first
         assert _tree_hashes(base) == before
 
 
-def _probe_raw(wire_files: dict, request: dict, *, local_date: str) -> dict:
+def _probe_raw_reply(wire_files: dict, request: dict, *, local_date: str) -> str:
+    """The RAW bridge reply bytes for one read operation."""
     probe = run_path(str(ROOT / "android" / "bridge" / "src" / "useorlose_probe.py"))
-    payload = probe["call"](
+    return probe["call"](
         json.dumps({"schema_version": 1, "local_date": local_date, "files": wire_files, "request": request})
     )
-    return json.loads(payload)
