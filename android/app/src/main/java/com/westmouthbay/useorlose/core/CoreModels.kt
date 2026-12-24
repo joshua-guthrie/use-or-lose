@@ -852,6 +852,8 @@ data class CategoryMovements(
     val paidOut: Double,
     val adjustment: Double,
     val availabilityOnly: Double,
+    /** The signed movement net (closing - opening); zero when unknown. */
+    val net: Double = 0.0,
     val opening: Double,
     val closing: Double,
     val availableClosing: Double,
@@ -875,6 +877,7 @@ data class CategoryMovements(
                 paidOut = json.optDouble("paid_out", 0.0),
                 adjustment = json.optDouble("adjustment", 0.0),
                 availabilityOnly = json.optDouble("availability_only", 0.0),
+                net = json.optDouble("net", 0.0),
                 opening = json.optDouble("opening", 0.0),
                 closing = json.optDouble("closing", 0.0),
                 availableClosing = json.optDouble("available_closing", 0.0),

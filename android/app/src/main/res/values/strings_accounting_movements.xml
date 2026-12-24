@@ -9,6 +9,7 @@
     <string name="movements_paid_out">Paid out %1$s h</string>
     <string name="movements_adjustment">Adjustment %1$s h</string>
     <string name="movements_unavailable">Unavailable %1$s h</string>
+    <string name="movements_net">Net %1$s h</string>
     <string name="movements_join">\u00b7</string>
 
     <!-- Expiration rows: the disposition status, the first ineligible day (the

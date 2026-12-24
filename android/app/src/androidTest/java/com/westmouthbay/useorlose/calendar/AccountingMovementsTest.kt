@@ -53,6 +53,22 @@ class AccountingMovementsTest : CalendarUiTestBase() {
         (store.open() as OpenResult.Ready).snapshot.files
     }
 
+    /** The active generation id (the pointer target), never the count. */
+    private fun activeGenerationId(coordinator: StoreCoordinator): String = runBlocking {
+        (coordinator.open() as OpenResult.Ready).snapshot.generationId
+    }
+
+    /** A SHA-256 digest of every active store file, name-ordered. */
+    private fun storeDigest(): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        deviceFiles().toSortedMap().forEach { (name, text) ->
+            digest.update(name.toByteArray())
+            digest.update(0.toByte())
+            digest.update(text.toByteArray())
+        }
+        return digest.digest().joinToString("") { String.format("%02x", it) }
+    }
+
     /** One travel-comp lot earned on the frozen fixture day with an explicit
      *  early deadline, so the generated forfeiture lands 2026-01-24. */
     private fun overlayTravelLot(): StoreCoordinator {
@@ -101,10 +117,11 @@ class AccountingMovementsTest : CalendarUiTestBase() {
 
     @Test
     fun forfeitureAppearsOnceInThePeriodCardAndReadsNeverRewriteTheStore() {
-        overlayTravelLot()
+        val coordinator = overlayTravelLot()
+        val activeBefore = activeGenerationId(coordinator)
+        val digestBefore = storeDigest()
         setAppContent()
         waitForBalanceCard()
-        val before = deviceFiles().getValue("leave_years/2026.json")
 
         openBalanceFor("balance_picker_day_2026-01-24", "Show January 24")
 
@@ -116,8 +133,10 @@ class AccountingMovementsTest : CalendarUiTestBase() {
         }
         assertEquals(1, composeRule.onAllNodesWithText("Forfeited 8.00 h").fetchSemanticsNodes().size)
 
-        // The read never rewrites the stored yearly file.
-        assertEquals(before, deviceFiles().getValue("leave_years/2026.json"))
+        // The reads never move the active generation pointer and never
+        // change a single stored byte.
+        assertEquals(activeBefore, activeGenerationId(coordinator))
+        assertEquals(digestBefore, storeDigest())
     }
 
     @Test
@@ -130,7 +149,8 @@ class AccountingMovementsTest : CalendarUiTestBase() {
             store = coordinator,
             providedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         )
-        val before = deviceFiles().getValue("leave_years/2026.json")
+        val activeBefore = activeGenerationId(coordinator)
+        val digestBefore = storeDigest()
         viewModel.begin(2026, LocalDate.parse(FIRST_INELIGIBLE))
         runBlocking { viewModel.awaitIdle() }
         composeRule.setContent { ExpirationsScreen(viewModel = viewModel, onBack = {}, onCreated = {}) }
@@ -142,7 +162,9 @@ class AccountingMovementsTest : CalendarUiTestBase() {
             .assert(hasText("First ineligible day: $FIRST_INELIGIBLE"))
             .assert(hasText("Status: forfeited"))
 
-        // The read never rewrites the stored yearly file.
-        assertEquals(before, deviceFiles().getValue("leave_years/2026.json"))
+        // The read never moves the active generation pointer and never
+        // changes a single stored byte.
+        assertEquals(activeBefore, activeGenerationId(coordinator))
+        assertEquals(digestBefore, storeDigest())
     }
 }

@@ -467,7 +467,24 @@ private fun PeriodCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (period != null) {
-                    period.activity.forEach { (category, totals) ->
+                    // H-8/ACCT-006 (A03): iterate the union of the legacy
+                    // activity categories and the movement categories so a
+                    // generated-only movement is never omitted, and render
+                    // the modern totals from the breakdown when it is
+                    // present (the legacy rollup stays the fallback for old
+                    // payloads).
+                    val categories = if (period.movements == null) {
+                        period.activity.keys.sorted()
+                    } else {
+                        (period.activity.keys + period.movements.keys).toSortedSet()
+                    }
+                    categories.forEach { category ->
+                        val totals = period.activity[category]
+                        val movements = period.movements?.get(category)
+                        val earnedText = movements?.let { BalancePresentation.formatHours(it.earned) }
+                            ?: BalancePresentation.formatHours(totals?.earned ?: 0.0)
+                        val usedText = movements?.let { BalancePresentation.formatHours(it.used) }
+                            ?: BalancePresentation.formatHours(totals?.used ?: 0.0)
                         Spacer(Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -479,18 +496,25 @@ private fun PeriodCard(
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = context.getString(
-                                    R.string.period_totals,
-                                    BalancePresentation.formatHours(totals.earned),
-                                    BalancePresentation.formatHours(totals.used),
-                                ),
+                                text = context.getString(R.string.period_totals, earnedText, usedText),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        movementLine(context, period.movements?.get(category))?.let { line ->
+                        movementLine(context, movements)?.let { line ->
                             Text(
                                 text = line,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (movements != null && kotlin.math.abs(movements.net) > 1e-9) {
+                            val sign = if (movements.net > 0) "+" else "\u2212"
+                            Text(
+                                text = context.getString(
+                                    R.string.movements_net,
+                                    sign + BalancePresentation.formatHours(kotlin.math.abs(movements.net)),
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

@@ -514,6 +514,7 @@ class CoreModelsTest {
                   "travel_comp": {
                     "earned": 0.0, "used": 0.0, "expired": 0.0, "forfeited": 8.0,
                     "paid_out": 0.0, "adjustment": 0.0, "availability_only": 0.0,
+                    "net": -8.0,
                     "opening": 8.0, "closing": 0.0, "available_closing": 0.0,
                     "rows": [
                       {"date": "2026-02-07", "kind": "forfeited", "hours": -8.0,
@@ -537,6 +538,7 @@ class CoreModelsTest {
         assertEquals(8.0, entry?.forfeited ?: 0.0, 0.0)
         assertEquals(8.0, entry?.opening ?: 0.0, 0.0)
         assertEquals(0.0, entry?.closing ?: 0.0, 0.0)
+        assertEquals(-8.0, entry?.net ?: 0.0, 0.0)
         assertEquals(false, entry?.tracking)
         val row = entry?.rows?.single()
         assertEquals(-8.0, row?.hours ?: 0.0, 0.0)
