@@ -35,7 +35,7 @@ from ..read_api import (
 from ..read_api import (
     pay_period as read_pay_period,
 )
-from ..report_format import format_hours, format_hours_compact
+from ..report_format import format_hours, format_hours_compact, format_hours_signed
 from ..storage import load_json
 
 
@@ -307,6 +307,24 @@ def pay_period_summary(
             console.print(
                 f"  {category}: earned={format_hours(earned)} used={format_hours(used)} net={format_hours(net)}"
             )
+    # H-8/ACCT-006: the movement breakdown explains every balance change
+    # (expiry, forfeiture, payout, adjustments and availability losses are
+    # not use, and never count against FMLA).
+    movements = activity.get("movements") or {}
+    for category in sorted(movements):
+        entry = movements[category]
+        if entry.get("tracking"):
+            continue
+        for kind in ("expired", "forfeited", "paid_out"):
+            hours = entry.get(kind, 0.0)
+            if hours:
+                console.print(f"  {category}: {kind}={format_hours(hours)}")
+        adjustment = entry.get("adjustment", 0.0)
+        if adjustment:
+            console.print(f"  {category}: adjustment={format_hours_signed(adjustment)}")
+        availability = entry.get("availability_only", 0.0)
+        if availability:
+            console.print(f"  {category}: unavailable after deadline={format_hours(availability)}")
 
     console.print("")
     console.print(f"Balances at end of pay period {pay_period.get('pay_period_number')}:")
@@ -349,6 +367,16 @@ def pay_periods_summary(
         console.print(f"[red]ERROR:[/red] {exc}")
         raise typer.Exit(code=2)
 
+    # H-8/ACCT-006: one movement replay for the whole-report horizon (the
+    # last period end); every period row takes its movements from it.
+    from ..ledger import resolve_accounting_activity
+
+    movement_activity = resolve_accounting_activity(
+        leave_year,
+        horizon=parse_iso_date(final_accrual_date),
+        today=_date.today(),
+    )
+
     summaries = []
     if not json_output:
         console.print(f"Pay period summary for {year}:")
@@ -358,7 +386,9 @@ def pay_periods_summary(
             )
 
     for pay_period in pay_periods:
-        activity = calculate_pay_period_activity(leave_year, pay_period["start_date"])
+        activity = calculate_pay_period_activity(
+            leave_year, pay_period["start_date"], activity=movement_activity
+        )
         activity_output = dict(activity)
         activity_output["pay_period"] = normalize_pay_period(activity["pay_period"])
         balances = calculate_balances(leave_year, until_date=pay_period["end_date"])
@@ -390,6 +420,23 @@ def pay_periods_summary(
                     )
         else:
             console.print("  no activity")
+        # H-8/ACCT-006: expiry, forfeiture, payout, adjustment and
+        # availability losses are explained separately from use.
+        movements = activity.get("movements") or {}
+        for category in sorted(movements):
+            entry = movements[category]
+            if entry.get("tracking"):
+                continue
+            for kind in ("expired", "forfeited", "paid_out"):
+                hours = entry.get(kind, 0.0)
+                if hours:
+                    console.print(f"  {category}: {kind}={format_hours(hours)}")
+            adjustment = entry.get("adjustment", 0.0)
+            if adjustment:
+                console.print(f"  {category}: adjustment={format_hours_signed(adjustment)}")
+            availability = entry.get("availability_only", 0.0)
+            if availability:
+                console.print(f"  {category}: unavailable after deadline={format_hours(availability)}")
         nonzero_balances = {category: amount for category, amount in sorted(balances.items()) if amount}
         balance_text = ", ".join(f"{category}={format_hours(amount)}" for category, amount in nonzero_balances.items())
         console.print(f"  ending balances: {balance_text or 'none'}")
@@ -544,6 +591,21 @@ def daily_activity(
         used = activity["used"].get(category, 0.0)
         net = activity["net"].get(category, 0.0)
         console.print(f"  {category}: earned={format_hours(earned)} used={format_hours(used)} net={format_hours(net)}")
+    # H-8/ACCT-006: dated movements explain the balance change (a forfeiture
+    # is never physical absence).
+    movements = activity.get("movements") or {}
+    for category in sorted(movements):
+        entry = movements[category]
+        for kind in ("expired", "forfeited", "paid_out"):
+            hours = entry.get(kind, 0.0)
+            if hours:
+                console.print(f"  {category}: {kind}={format_hours(hours)}")
+        adjustment = entry.get("adjustment", 0.0)
+        if adjustment:
+            console.print(f"  {category}: adjustment={format_hours_signed(adjustment)}")
+        availability = entry.get("availability_only", 0.0)
+        if availability:
+            console.print(f"  {category}: unavailable after deadline={format_hours(availability)}")
 
 
 @app.command(name="compare-leave-balances")

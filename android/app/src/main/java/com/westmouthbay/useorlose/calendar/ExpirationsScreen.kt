@@ -227,6 +227,23 @@ private fun LotRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // H-8/ACCT-006: a settled lot shows its disposition status and
+            // the first ineligible day (the deadline itself stays usable).
+            // Absent fields on old responses mean unknown - nothing guessed.
+            lot.status?.let { status ->
+                if (status != "active" && status != "warning") {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = context.getString(
+                            R.string.expirations_lot_status,
+                            status,
+                            lot.firstIneligibleDay.orEmpty(),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

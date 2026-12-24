@@ -50,15 +50,40 @@ def _display(value: float) -> str:
     return format_hours_compact(value)
 
 
+# H-8/ACCT-006: one sub-column per movement kind, so a row's ending balance
+# is explained by the same numbers the typed result carries. The order is the
+# conservation identity: Bal = opening + Earned + Adj - Used - Expired
+# - Forfeited - Paid out - Unavail. The loss columns show positive
+# magnitudes; Adj keeps its sign.
+_SUBCOLUMN_LABELS = ("Earned", "Used", "Expired", "Forfeited", "Paid out", "Adj", "Unavail", "Bal")
+_SUBCOLUMN_COUNT = len(_SUBCOLUMN_LABELS)
+_BALANCE_SUBCOLUMN = _SUBCOLUMN_LABELS.index("Bal")
+
+
+def _subcolumn_values(period: dict, category: str) -> tuple[float, ...]:
+    """The eight displayed values of one category cell group (positive
+    magnitudes for the loss columns; Adj and Bal keep their sign)."""
+    return (
+        float(period.get("earned", {}).get(category, 0.0)),
+        float(period.get("used", {}).get(category, 0.0)),
+        float(period.get("expired", {}).get(category, 0.0)),
+        float(period.get("forfeited", {}).get(category, 0.0)),
+        float(period.get("paid_out", {}).get(category, 0.0)),
+        float(period.get("adjustment", {}).get(category, 0.0)),
+        -float(period.get("availability_only", {}).get(category, 0.0)),
+        float(period.get("balance", {}).get(category, 0.0)),
+    )
+
+
 def _subcolumn_width(group_count: int) -> float:
     grid_left = MARGIN + NUM_COL + DATES_COL
     grid_right = WIDTH - MARGIN
-    return (grid_right - grid_left) / (group_count * 3)
+    return (grid_right - grid_left) / (group_count * _SUBCOLUMN_COUNT)
 
 
 def _group_left(index: int, subcolumn_width: float) -> float:
     grid_left = MARGIN + NUM_COL + DATES_COL
-    return grid_left + index * 3 * subcolumn_width
+    return grid_left + index * _SUBCOLUMN_COUNT * subcolumn_width
 
 
 def _covered_types_line(result: dict) -> str:
@@ -90,7 +115,7 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
         anchor="ct",
     )
     for index, category in enumerate(categories):
-        group_center = _group_left(index, subcolumn_width) + 1.5 * subcolumn_width
+        group_center = _group_left(index, subcolumn_width) + _SUBCOLUMN_COUNT * subcolumn_width / 2
         atlas.draw_text(
             fb, int(group_center), 14, full_label(category), HEADER_FONT, "bold", PAY_PERIOD_TEXT_ON_NAVY, anchor="ct"
         )
@@ -110,23 +135,24 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
     for index in range(len(categories)):
         group_left = _group_left(index, subcolumn_width)
         atlas.draw_text(fb, int(group_left), 70, year_label, FONT, "regular", PAY_PERIOD_TEXT_ON_NAVY, anchor="lt")
-    # Row 4: Earned / Used / Bal centered under each group.
+    # Row 4: one label per movement sub-column, centered under each group.
     for index in range(len(categories)):
         group_left = _group_left(index, subcolumn_width)
-        for sub in range(3):
-            label = ("Earned", "Used", "Bal")[sub]
+        for sub in range(_SUBCOLUMN_COUNT):
             center = int(group_left + sub * subcolumn_width + subcolumn_width / 2)
-            atlas.draw_text(fb, center, 96, label, HEADER_FONT, "bold", PAY_PERIOD_TEXT_ON_NAVY, anchor="ct")
+            atlas.draw_text(
+                fb, center, 96, _SUBCOLUMN_LABELS[sub], HEADER_FONT, "bold", PAY_PERIOD_TEXT_ON_NAVY, anchor="ct"
+            )
 
     # --- Data rows --------------------------------------------------------
     def shade_cell(x0: float, x1: float, y0: float, y1: float, sub: int) -> None:
-        color = PAY_PERIOD_PALE_BLUE if sub == 2 else PAY_PERIOD_CREAM
+        color = PAY_PERIOD_PALE_BLUE if sub == _BALANCE_SUBCOLUMN else PAY_PERIOD_CREAM
         fb.fill_rect(int(x0) + 1, int(y0) + 1, int(x1) - 1, int(y1) - 1, color)
 
     # --- Carry-over row (issue #128) --------------------------------------
     # The opening balances the year starts with, drawn as the first data row
     # above period 1: each category's Bal cell shows its opening balance and
-    # the Earned/Used cells stay blank.
+    # the movement cells stay blank.
     cy0 = HEADER_HEIGHT
     cy1 = cy0 + CARRYOVER_HEIGHT
     carryover_center_y = int(cy0 + CARRYOVER_HEIGHT / 2)
@@ -144,11 +170,11 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
     for group_index, category in enumerate(categories):
         group_left = _group_left(group_index, subcolumn_width)
         opening = float(carryover.get(category, 0.0))
-        for sub in range(3):
+        for sub in range(_SUBCOLUMN_COUNT):
             x0 = group_left + sub * subcolumn_width
             x1 = x0 + subcolumn_width
             shade_cell(x0, x1, cy0, cy1, sub)
-            text = "" if sub != 2 else _display(opening)
+            text = "" if sub != _BALANCE_SUBCOLUMN else _display(opening)
             center_x = int(x0 + subcolumn_width / 2)
             atlas.draw_text(fb, center_x, carryover_center_y, text, FONT, "regular", PAY_PERIOD_TEXT, anchor="cm")
 
@@ -173,21 +199,19 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
         atlas.draw_text(
             fb, MARGIN + NUM_COL + DATES_COL // 2, center_y, dates, FONT, "regular", PAY_PERIOD_TEXT, anchor="cm"
         )
-        # Per leave type.
+        # Per leave type: Earned / Used / Expired / Forfeited / Paid out /
+        # Adj / Unavail / Bal.
         for group_index, category in enumerate(categories):
             group_left = _group_left(group_index, subcolumn_width)
-            earned = float(period["earned"].get(category, 0.0))
-            used = float(period["used"].get(category, 0.0))
-            balance = float(period["balance"].get(category, 0.0))
-            values = (earned, used, balance)
-            for sub in range(3):
+            values = _subcolumn_values(period, category)
+            for sub in range(_SUBCOLUMN_COUNT):
                 x0 = group_left + sub * subcolumn_width
                 x1 = x0 + subcolumn_width
                 shade_cell(x0, x1, y0, y1, sub)
-                if sub == 2:
-                    text = _display(balance)
+                value = values[sub]
+                if sub == _BALANCE_SUBCOLUMN:
+                    text = _display(value)
                 else:
-                    value = values[sub]
                     text = "" if abs(value) < 1e-9 else _display(value)
                 center_x = int(x0 + subcolumn_width / 2)
                 atlas.draw_text(fb, center_x, center_y, text, FONT, "regular", PAY_PERIOD_TEXT, anchor="cm")
@@ -202,15 +226,16 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
     )
     for group_index, category in enumerate(categories):
         group_left = _group_left(group_index, subcolumn_width)
-        earned = float(totals["earned"].get(category, 0.0))
-        used = float(totals["used"].get(category, 0.0))
-        balance = float(totals["balance"].get(category, 0.0))
-        for sub in range(3):
+        values = _subcolumn_values(totals, category)
+        for sub in range(_SUBCOLUMN_COUNT):
             x0 = group_left + sub * subcolumn_width
             x1 = x0 + subcolumn_width
             shade_cell(x0, x1, ty0, ty1, sub)
-            value = (earned, used, balance)[sub]
-            text = "" if (sub != 2 and abs(value) < 1e-9) else _display(value)
+            value = values[sub]
+            if sub == _BALANCE_SUBCOLUMN:
+                text = _display(value)
+            else:
+                text = "" if abs(value) < 1e-9 else _display(value)
             center_x = int(x0 + subcolumn_width / 2)
             atlas.draw_text(fb, center_x, center_y, text, FONT, "bold", PAY_PERIOD_TEXT, anchor="cm")
 
@@ -220,7 +245,7 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
     fb.vline(MARGIN + NUM_COL + DATES_COL, HEADER_HEIGHT, bottom, PAY_PERIOD_GRID)
     for group_index in range(len(categories)):
         group_left = _group_left(group_index, subcolumn_width)
-        for sub in range(1, 3):
+        for sub in range(1, _SUBCOLUMN_COUNT):
             fb.vline(int(group_left + sub * subcolumn_width), HEADER_HEIGHT, bottom, PAY_PERIOD_GRID)
     # Issue #128: a darker vertical border between each leave-type group.
     for group_index in range(1, len(categories)):
@@ -279,7 +304,7 @@ def build_pay_period_pdf(result: dict) -> bytes:
         color=PAY_PERIOD_TEXT_ON_NAVY,
     )
     for index, category in enumerate(categories):
-        center = _group_left(index, subcolumn_width) + 1.5 * subcolumn_width
+        center = _group_left(index, subcolumn_width) + _SUBCOLUMN_COUNT * subcolumn_width / 2
         canvas.text(
             center,
             14,
@@ -312,11 +337,11 @@ def build_pay_period_pdf(result: dict) -> bytes:
         )
     for index in range(len(categories)):
         left = _group_left(index, subcolumn_width)
-        for sub in range(3):
+        for sub in range(_SUBCOLUMN_COUNT):
             canvas.text(
                 left + sub * subcolumn_width + subcolumn_width / 2,
                 96,
-                ("Earned", "Used", "Bal")[sub],
+                _SUBCOLUMN_LABELS[sub],
                 HEADER_FONT,
                 FONT_HELVETICA_BOLD,
                 anchor="ct",
@@ -324,7 +349,9 @@ def build_pay_period_pdf(result: dict) -> bytes:
             )
 
     def cell_fill(x0, x1, y0, y1, sub):
-        canvas.rect_fill(x0, y0, x1 - x0, y1 - y0, color=PAY_PERIOD_PALE_BLUE if sub == 2 else PAY_PERIOD_CREAM)
+        canvas.rect_fill(
+            x0, y0, x1 - x0, y1 - y0, color=PAY_PERIOD_PALE_BLUE if sub == _BALANCE_SUBCOLUMN else PAY_PERIOD_CREAM
+        )
 
     # Issue #128: the opening-balance (carry-over) row above period 1.
     cy0 = HEADER_HEIGHT
@@ -341,11 +368,11 @@ def build_pay_period_pdf(result: dict) -> bytes:
     for group_index, category in enumerate(categories):
         left = _group_left(group_index, subcolumn_width)
         opening = float(carryover.get(category, 0.0))
-        for sub in range(3):
+        for sub in range(_SUBCOLUMN_COUNT):
             x0 = left + sub * subcolumn_width
             x1 = x0 + subcolumn_width
             cell_fill(x0, x1, cy0, cy1, sub)
-            text = "" if sub != 2 else _display(opening)
+            text = "" if sub != _BALANCE_SUBCOLUMN else _display(opening)
             canvas.text(x0 + subcolumn_width / 2, cy0 + CARRYOVER_HEIGHT / 2, text, FONT, FONT_HELVETICA, anchor="ct")
 
     for row_index, period in enumerate(periods):
@@ -369,15 +396,16 @@ def build_pay_period_pdf(result: dict) -> bytes:
         )
         for group_index, category in enumerate(categories):
             left = _group_left(group_index, subcolumn_width)
-            earned = float(period["earned"].get(category, 0.0))
-            used = float(period["used"].get(category, 0.0))
-            balance = float(period["balance"].get(category, 0.0))
-            for sub in range(3):
+            values = _subcolumn_values(period, category)
+            for sub in range(_SUBCOLUMN_COUNT):
                 x0 = left + sub * subcolumn_width
                 x1 = x0 + subcolumn_width
                 cell_fill(x0, x1, y0, y1, sub)
-                value = (earned, used, balance)[sub]
-                text = "" if (sub != 2 and abs(value) < 1e-9) else _display(value)
+                value = values[sub]
+                if sub == _BALANCE_SUBCOLUMN:
+                    text = _display(value)
+                else:
+                    text = "" if abs(value) < 1e-9 else _display(value)
                 canvas.text(x0 + subcolumn_width / 2, y0 + ROW_HEIGHT / 2, text, FONT, FONT_HELVETICA, anchor="ct")
 
     ty0 = HEADER_HEIGHT + CARRYOVER_HEIGHT + len(periods) * ROW_HEIGHT
@@ -391,15 +419,16 @@ def build_pay_period_pdf(result: dict) -> bytes:
     )
     for group_index, category in enumerate(categories):
         left = _group_left(group_index, subcolumn_width)
-        earned = float(totals["earned"].get(category, 0.0))
-        used = float(totals["used"].get(category, 0.0))
-        balance = float(totals["balance"].get(category, 0.0))
-        for sub in range(3):
+        values = _subcolumn_values(totals, category)
+        for sub in range(_SUBCOLUMN_COUNT):
             x0 = left + sub * subcolumn_width
             x1 = x0 + subcolumn_width
             cell_fill(x0, x1, ty0, ty0 + TOTALS_HEIGHT, sub)
-            value = (earned, used, balance)[sub]
-            text = "" if (sub != 2 and abs(value) < 1e-9) else _display(value)
+            value = values[sub]
+            if sub == _BALANCE_SUBCOLUMN:
+                text = _display(value)
+            else:
+                text = "" if abs(value) < 1e-9 else _display(value)
             canvas.text(x0 + subcolumn_width / 2, ty0 + TOTALS_HEIGHT / 2, text, FONT, FONT_HELVETICA_BOLD, anchor="ct")
 
     # Gridlines.
@@ -412,7 +441,7 @@ def build_pay_period_pdf(result: dict) -> bytes:
         canvas.line(x, HEADER_HEIGHT, x, bottom, color=PAY_PERIOD_GRID)
     for group_index in range(len(categories)):
         left = _group_left(group_index, subcolumn_width)
-        for sub in range(1, 3):
+        for sub in range(1, _SUBCOLUMN_COUNT):
             canvas.line(
                 left + sub * subcolumn_width, HEADER_HEIGHT, left + sub * subcolumn_width, bottom, color=PAY_PERIOD_GRID
             )

@@ -18,6 +18,7 @@ from typing import Any
 from .cross_year import AccountingError, resolve_snapshot_from
 from .editing import is_editable_day_row, is_effective_day_row
 from .ledger import (
+    _movements_for_range,
     _parse_iso_date,
     calculate_balances,
     calculate_daily_activity,
@@ -227,6 +228,8 @@ def _pay_periods_for_range(
     range_end: _date,
     month_start: _date,
     month_end: _date,
+    *,
+    activity: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     rows = []
     for pay_period in leave_year.get("pay_periods", []):
@@ -237,32 +240,44 @@ def _pay_periods_for_range(
             continue
         if period_end < range_start or period_start > range_end:
             continue
-        activity = calculate_pay_period_activity(leave_year, period_start.isoformat())
+        period_activity = calculate_pay_period_activity(
+            leave_year, period_start.isoformat(), activity=activity
+        )
+        activity_totals = period_activity
         totals = {}
-        categories = sorted({*activity["earned"], *activity["used"], *activity["worked"], *activity["net"]})
+        categories = sorted(
+            {*activity_totals["earned"], *activity_totals["used"], *activity_totals["worked"], *activity_totals["net"]}
+        )
         for category in categories:
             totals[category] = {
-                "earned": activity["earned"].get(category, 0.0),
-                "used": activity["used"].get(category, 0.0),
-                "worked": activity["worked"].get(category, 0.0),
-                "net": activity["net"].get(category, 0.0),
+                "earned": activity_totals["earned"].get(category, 0.0),
+                "used": activity_totals["used"].get(category, 0.0),
+                "worked": activity_totals["worked"].get(category, 0.0),
+                "net": activity_totals["net"].get(category, 0.0),
             }
-        rows.append(
-            {
-                "number": pay_period.get("pay_period_number"),
-                "start": period_start.isoformat(),
-                "end": period_end.isoformat(),
-                "pay_date": pay_period_pay_date(pay_period),
-                "physical_absence_hours": _physical_absence_hours(
-                    leave_year, period_start.isoformat(), period_end.isoformat()
-                ),
-                "touches_display_month": not (period_end < month_start or period_start > month_end),
-                "totals": totals,
-                "ending_balances": dict(
-                    sorted(calculate_balances(leave_year, until_date=period_end.isoformat()).items())
-                ),
-            }
-        )
+        row = {
+            "number": pay_period.get("pay_period_number"),
+            "start": period_start.isoformat(),
+            "end": period_end.isoformat(),
+            "pay_date": pay_period_pay_date(pay_period),
+            "physical_absence_hours": _physical_absence_hours(
+                leave_year, period_start.isoformat(), period_end.isoformat()
+            ),
+            "touches_display_month": not (period_end < month_start or period_start > month_end),
+            "totals": totals,
+            "ending_balances": dict(
+                sorted(calculate_balances(leave_year, until_date=period_end.isoformat()).items())
+            ),
+        }
+        # H-8/ACCT-006: the month period rows carry the movement breakdown
+        # from the one shared replay, so the desktop popup explains losses
+        # (forfeited/expired/paid out) instead of showing an unexplained
+        # balance drop. Old responses without the key keep the legacy view.
+        if activity is not None:
+            row["movements"] = _movements_for_range(
+                activity, period_start.isoformat(), period_end.isoformat(), include_rows=False
+            )["movements"]
+        rows.append(row)
     return rows
 
 
@@ -517,7 +532,17 @@ def pay_period(
     pay_period_data = calculate_pay_period_activity(leave_year, date_value)["pay_period"]
     accrual_through = pay_period_data.get("accrual_date") or pay_period_data.get("end_date")
     added_accruals = ensure_automatic_accruals(leave_year, accrual_through)
-    activity = calculate_pay_period_activity(leave_year, date_value)
+    # H-8/ACCT-006: one replay for the whole declared period horizon. The
+    # movement stream is resolved once; every day and the period itself then
+    # take their openings, closings and movements from that same stream.
+    from .ledger import resolve_accounting_activity
+
+    movement_activity = resolve_accounting_activity(
+        leave_year,
+        horizon=_date.fromisoformat(pay_period_data["end_date"]),
+        today=_date.fromisoformat(local_date),
+    )
+    activity = calculate_pay_period_activity(leave_year, date_value, activity=movement_activity)
     pay_period_data = activity["pay_period"]
     ending_balances = calculate_balances(leave_year, until_date=pay_period_data.get("end_date"))
     daily_activity_rows: list[dict[str, Any]] | None = None
@@ -527,12 +552,15 @@ def pay_period(
         end = _date.fromisoformat(pay_period_data["end_date"])
         while current <= end:
             day = current.isoformat()
-            day_calculation = calculate_daily_activity(leave_year, day)
+            day_calculation = calculate_daily_activity(leave_year, day, activity=movement_activity)
             daily_activity_rows.append({"date": day, **day_calculation})
             current += _timedelta(days=1)
 
     activity_output = dict(activity)
     activity_output["pay_period"] = normalize_pay_period(activity["pay_period"])
+    # The period opening is a balance fact, surfaced beside ``ending_balances``,
+    # not inside the activity object.
+    period_opening = activity_output.pop("opening_balances", None)
     period_end = pay_period_data.get("end_date")
     return {
         "warnings": [
@@ -545,6 +573,9 @@ def pay_period(
         "activity": activity_output,
         "daily_activity": daily_activity_rows,
         "ending_balances": dict(sorted(ending_balances.items())),
+        # H-8/ACCT-006: the period's opening balances come from the same
+        # replay as the movements (never a second raw pass).
+        "opening_balances": period_opening,
         "parental": _parental_payload(leave_year, pay_period_data["end_date"], local_date=local_date),
         "physical_absence_hours": _physical_absence_hours(
             leave_year, pay_period_data["start_date"], pay_period_data["end_date"]
@@ -573,12 +604,23 @@ def day_activity(
         year = request.get("year") if isinstance(request.get("year"), int) else leave_year.get("leave_year")
 
     activity = calculate_daily_activity(leave_year, date_value)
+    # H-8/ACCT-006: the day's own movement replay. The horizon is the day
+    # itself, so a generated disposition lands on the first ineligible day
+    # and dated rows explain the balance change with zero physical absence.
+    from .ledger import resolve_accounting_activity
+
+    movement_activity = resolve_accounting_activity(
+        leave_year,
+        horizon=_date.fromisoformat(date_value),
+        today=_date.fromisoformat(local_date),
+    )
+    activity = calculate_daily_activity(leave_year, date_value, activity=movement_activity)
     has_activity = any(activity.values())
     return {
         "year": year,
         "date": date_value,
         "activity": activity,
-        "has_activity": has_activity,
+        "has_activity": bool(has_activity),
         "physical_absence_hours": _physical_absence_hours(leave_year, date_value, date_value) if has_activity else 0.0,
         "parental": _parental_payload(leave_year, date_value, local_date=local_date),
     }
@@ -614,7 +656,18 @@ def month_view(
     else:
         holiday_names = holidays
     transactions = _transactions_by_date(leave_year, calendar_start, calendar_end)
-    pay_period_rows = _pay_periods_for_range(leave_year, calendar_start, calendar_end, month_start, month_end)
+    # H-8/ACCT-006: one movement replay for the whole-report horizon (the
+    # leave-year end); each pay-period row slices it instead of recomputing.
+    from .ledger import resolve_accounting_activity
+
+    movement_activity = resolve_accounting_activity(
+        leave_year,
+        horizon=_parse_iso_date(str(leave_year.get("leave_year_end"))),
+        today=_date.fromisoformat(local_date),
+    )
+    pay_period_rows = _pay_periods_for_range(
+        leave_year, calendar_start, calendar_end, month_start, month_end, activity=movement_activity
+    )
     pay_dates = sorted(
         date_key
         for date_key in _dates_from_pay_periods(pay_period_rows, "pay_date")
@@ -1128,10 +1181,15 @@ def parental(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date
 
 
 def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
-    """The expiring-leave lots with remaining hours and inclusive deadlines."""
+    """The expiring-leave lots with remaining hours and inclusive deadlines.
+
+    H-8/ACCT-006 adds the disposition status/action, the first ineligible
+    day, the availability figure, the original lot provenance and the
+    reported totals; every pre-existing field is preserved.
+    """
     from copy import deepcopy
 
-    from .expirations import expiration_report, leave_year_schedule_from_files
+    from .expirations import expiration_report, expiration_rules, leave_year_schedule_from_files
 
     year = request.get("year")
     if not isinstance(year, int):
@@ -1143,8 +1201,10 @@ def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_d
     as_of = request.get("as_of")
     as_of_date = _parse_date(as_of, "as_of", local_date) if as_of else None
     report = expiration_report(ledger, config, as_of=as_of_date, schedule=leave_year_schedule_from_files(files))
+    rules = expiration_rules(config)
     rows = []
     for row in report.get("lots", []):
+        rule = rules.get(str(row.get("category")), {})
         rows.append(
             {
                 "year": year,
@@ -1153,14 +1213,30 @@ def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_d
                 "earned_date": row.get("earned_date"),
                 "earned_hours": row.get("earned_hours"),
                 "remaining_hours": row.get("remaining_hours"),
+                "available_hours": row.get("available_hours"),
                 "expiration_date": row.get("expiration_date"),
+                "last_eligible_usage_date": row.get("last_eligible_usage_date"),
+                "first_ineligible_day": row.get("expiration_effective_date"),
                 "pay_periods_remaining": row.get("pay_periods_remaining"),
+                "status": row.get("status"),
+                "action": str(rule.get("expiration_action") or "warn"),
+                "origin_leave_year": row.get("origin_leave_year"),
+                "original_lot_id": row.get("origin_transaction_id"),
                 "allow_extension": bool(
                     (config.get("rules", {}).get(row.get("category"), {}) or {}).get("allow_extension", False)
                 ),
             }
         )
-    return {"year": year, "rows": rows, "warnings": report.get("warnings", [])}
+    return {
+        "year": year,
+        "rows": rows,
+        "warnings": report.get("warnings", []),
+        "totals": {
+            "hours_expiring_within_pay_periods": report.get("hours_expiring_within_pay_periods"),
+            "expired_or_forfeited_this_leave_year": report.get("expired_or_forfeited_this_leave_year"),
+            "earliest_expiration_date": report.get("earliest_expiration_date"),
+        },
+    }
 
 
 _OPERATIONS: dict[str, Callable[..., dict[str, Any]]] = {
