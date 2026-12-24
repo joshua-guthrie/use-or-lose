@@ -3162,6 +3162,11 @@ def _pay_period_rows(period: dict[str, Any]) -> list[list[str]]:
             label = CATEGORY_LABELS.get(category, (category, category))[1]
             rows.append([label, earned, used, balance])
             continue
+        # Modern totals come from the breakdown when it is present: a
+        # generated-only forfeiture shows used empty and forfeited 8, never
+        # the legacy rollup's used=8 (planner finding A03).
+        earned = _fmt(movement.get("earned")) if movement else earned
+        used = _fmt(movement.get("used")) if movement else used
         expired = _fmt(movement.get("expired"))
         forfeited = _fmt(movement.get("forfeited"))
         paid_out = _fmt(movement.get("paid_out"))
