@@ -70,3 +70,97 @@ def test_section_headings_are_bold(monkeypatch):
 
     assert window.pay_periods_label.font().bold() is True
     assert window.as_of_today_label.font().bold() is True
+
+
+def _period_with_movements(number: int) -> dict:
+    return {
+        "number": number,
+        "start": "2026-06-28",
+        "end": "2026-07-11",
+        "pay_date": "2026-07-17",
+        "touches_display_month": True,
+        "totals": {
+            "annual": {"earned": 6.0, "used": 2.0, "worked": 0.0, "net": 4.0},
+            "travel_comp": {"earned": 0.0, "used": 0.0, "worked": 0.0, "net": 0.0},
+        },
+        "ending_balances": {"annual": 14.0, "travel_comp": 0.0},
+        "movements": {
+            "annual": {
+                "earned": 6.0,
+                "used": 2.0,
+                "expired": 0.0,
+                "forfeited": 0.0,
+                "paid_out": 0.0,
+                "adjustment": 0.0,
+                "availability_only": 0.0,
+                "opening": 10.0,
+                "closing": 14.0,
+                "available_closing": 14.0,
+            },
+            "travel_comp": {
+                "earned": 0.0,
+                "used": 0.0,
+                "expired": 0.0,
+                "forfeited": 8.0,
+                "paid_out": 0.0,
+                "adjustment": 0.0,
+                "availability_only": 0.0,
+                "opening": 8.0,
+                "closing": 0.0,
+                "available_closing": 0.0,
+            },
+        },
+    }
+
+
+def test_pay_period_rows_include_the_movement_columns_when_present():
+    assert _pay_period_rows(_period_with_movements(14)) == [
+        ["Annual Leave", "6", "2", "", "", "", "", "", "14"],
+        ["Travel Comp", "", "", "", "8", "", "", "", ""],
+    ]
+
+
+def test_gui_renders_movement_columns_when_the_payload_carries_them(monkeypatch):
+    _application()
+    monkeypatch.setattr(MainWindow, "refresh", lambda self: None)
+    window = MainWindow()
+    window.month_json = {"pay_periods": [_period_with_movements(14)]}
+
+    window._render_pay_periods()
+
+    assert len(window.pay_period_tables) == 1
+    table = window.pay_period_tables[0]
+    assert [table.horizontalHeaderItem(column).text() for column in range(9)] == [
+        "Leave Category",
+        "Earned",
+        "Used",
+        "Expired",
+        "Forfeited",
+        "Paid out",
+        "Adjustment",
+        "Unavailable",
+        "Balance",
+    ]
+    assert table.rowCount() == 2
+    assert [table.item(0, column).text() for column in range(9)] == [
+        "Annual Leave",
+        "6",
+        "2",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "14",
+    ]
+    assert [table.item(1, column).text() for column in range(9)] == [
+        "Travel Comp",
+        "",
+        "",
+        "",
+        "8",
+        "",
+        "",
+        "",
+        "",
+    ]

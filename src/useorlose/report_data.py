@@ -260,6 +260,17 @@ def _balance_result(files: Mapping[str, Any], request: ReportRequest, local_date
     cutoff = request.cutoff or local_date
     _parse_date(cutoff, "cutoff")
 
+    # H-8/ACCT-006: the full-year chart synthesizes the due automatic
+    # accruals on its private resolved copy, so a sparse store (E14) shows
+    # the same final point as the seeded one and as the balance itself. A
+    # seeded store gains nothing and its pinned points stay byte-identical.
+    from .ledger import ensure_automatic_accruals
+
+    stored_periods = snapshot.get("pay_periods", [])
+    last_end = str(stored_periods[-1].get("end_date") or "") if stored_periods else ""
+    if last_end:
+        ensure_automatic_accruals(snapshot, last_end)
+
     points: list[tuple[str, str]] = []
     maximum = Decimal("0")
     for period in snapshot.get("pay_periods", []):
@@ -580,17 +591,75 @@ def _pay_period_report_result(
     periods: list[dict] = []
     total_earned = {category: 0.0 for category in candidates}
     total_used = {category: 0.0 for category in candidates}
-    for period in snapshot.get("pay_periods", []):
+    total_expired = {category: 0.0 for category in candidates}
+    total_forfeited = {category: 0.0 for category in candidates}
+    total_paid_out = {category: 0.0 for category in candidates}
+    total_adjustment = {category: 0.0 for category in candidates}
+    total_availability_only = {category: 0.0 for category in candidates}
+
+    # H-8/ACCT-006: one movement replay for the explicit whole-report
+    # horizon (the last period end). Every period row reads the same stream,
+    # so generated dispositions, due accruals, derived credit-cap reductions
+    # and availability-only transitions each appear exactly once. The
+    # balance column keeps its availability semantics (planner decision
+    # 2026-12-23); the stream's per-category closing/available_closing agree
+    # with it for every balance-tracked bank (pinned by the parity test).
+    from .ledger import _movements_for_range, ensure_automatic_accruals, resolve_accounting_activity
+
+    stored_periods = snapshot.get("pay_periods", [])
+    horizon_end = str(stored_periods[-1].get("end_date") or "") if stored_periods else None
+    movement_activity = None
+    if horizon_end:
+        # Due accruals land on the private resolved copy once, so the balance
+        # column and the movement stream read the same sparse store (E14).
+        ensure_automatic_accruals(snapshot, horizon_end)
+        movement_activity = resolve_accounting_activity(
+            snapshot,
+            horizon=_parse_date(horizon_end, "end_date"),
+            today=_parse_date(local_date, "local_date"),
+        )
+
+    for period in stored_periods:
         end = str(period.get("end_date") or period.get("end") or "")
         start = str(period.get("start_date") or period.get("start") or "")
-        activity = calculate_pay_period_activity(snapshot, end)
+        if movement_activity is not None:
+            breakdown = _movements_for_range(movement_activity, start, end, include_rows=False)
+            earned = {category: 0.0 for category in candidates}
+            used = {category: 0.0 for category in candidates}
+            expired = {category: 0.0 for category in candidates}
+            forfeited = {category: 0.0 for category in candidates}
+            paid_out = {category: 0.0 for category in candidates}
+            adjustment = {category: 0.0 for category in candidates}
+            availability_only = {category: 0.0 for category in candidates}
+            for category, entry in breakdown["movements"].items():
+                if category not in candidates:
+                    continue
+                earned[category] = float(entry.get("earned", 0.0))
+                used[category] = float(entry.get("used", 0.0))
+                expired[category] = float(entry.get("expired", 0.0))
+                forfeited[category] = float(entry.get("forfeited", 0.0))
+                paid_out[category] = float(entry.get("paid_out", 0.0))
+                adjustment[category] = float(entry.get("adjustment", 0.0))
+                availability_only[category] = float(entry.get("availability_only", 0.0))
+        else:
+            activity = calculate_pay_period_activity(snapshot, end)
+            earned = {category: float(activity["earned"].get(category, 0.0)) for category in candidates}
+            used = {category: float(activity["used"].get(category, 0.0)) for category in candidates}
+            expired = {category: 0.0 for category in candidates}
+            forfeited = {category: 0.0 for category in candidates}
+            paid_out = {category: 0.0 for category in candidates}
+            adjustment = {category: 0.0 for category in candidates}
+            availability_only = {category: 0.0 for category in candidates}
         balances = calculate_balances(snapshot, until_date=end)
-        earned = {category: float(activity["earned"].get(category, 0.0)) for category in candidates}
-        used = {category: float(activity["used"].get(category, 0.0)) for category in candidates}
         balance = {category: float(balances.get(category, 0.0)) for category in candidates}
         for category in candidates:
             total_earned[category] += earned[category]
             total_used[category] += used[category]
+            total_expired[category] += expired[category]
+            total_forfeited[category] += forfeited[category]
+            total_paid_out[category] += paid_out[category]
+            total_adjustment[category] += adjustment[category]
+            total_availability_only[category] += availability_only[category]
         periods.append(
             {
                 "number": period.get("pay_period_number"),
@@ -599,6 +668,11 @@ def _pay_period_report_result(
                 "pay_date": period.get("pay_date") or "",
                 "earned": earned,
                 "used": used,
+                "expired": expired,
+                "forfeited": forfeited,
+                "paid_out": paid_out,
+                "adjustment": adjustment,
+                "availability_only": availability_only,
                 "balance": balance,
             }
         )
@@ -609,6 +683,11 @@ def _pay_period_report_result(
     totals = {
         "earned": total_earned,
         "used": total_used,
+        "expired": total_expired,
+        "forfeited": total_forfeited,
+        "paid_out": total_paid_out,
+        "adjustment": total_adjustment,
+        "availability_only": total_availability_only,
         "balance": dict(ending_balances),
     }
     # Issue #105: drop the always-zero leave types, keeping Annual and Sick.

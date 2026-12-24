@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date as _date
 from pathlib import Path
+from typing import Any
 
 import typer
 from typer.models import OptionInfo
@@ -16,6 +17,7 @@ from ..ledger import (
     calculate_balances,
     calculate_pay_period_activity,
     ensure_automatic_accruals,
+    resolve_accounting_activity,
 )
 from ..payperiods import normalize_pay_period
 from ..read_api import (
@@ -35,7 +37,7 @@ from ..read_api import (
 from ..read_api import (
     pay_period as read_pay_period,
 )
-from ..report_format import format_hours, format_hours_compact
+from ..report_format import format_hours, format_hours_compact, format_hours_signed
 from ..storage import load_json
 
 
@@ -43,6 +45,49 @@ def _show_accounting_warnings(leave_year: dict, json_output: bool) -> None:
     if not json_output:
         for warning in getattr(leave_year, "warnings", []):
             console.print(f"{warning['code']}: {warning.get('message', '')}")
+
+
+def _movement_line(entry: dict | None) -> str:
+    """The compact movement line for one category's breakdown (planner-approved labels).
+
+    Earned/used already appear on the activity line; this line adds the loss
+    buckets only when one of them is non-zero: ``expired=``, ``forfeited=``,
+    ``paid out=``, signed ``adjustment=`` and ``unavailable=`` (the
+    availability-only loss, shown positive).
+    """
+    if not entry:
+        return ""
+    parts: list[str] = []
+    for label, key in (("expired", "expired"), ("forfeited", "forfeited"), ("paid out", "paid_out")):
+        value = float(entry.get(key, 0.0))
+        if abs(value) > 1e-9:
+            parts.append(f"{label}={format_hours(value)}")
+    adjustment = float(entry.get("adjustment", 0.0))
+    if abs(adjustment) > 1e-9:
+        parts.append(f"adjustment={format_hours_signed(adjustment)}")
+    unavailable = float(entry.get("availability_only", 0.0))
+    if abs(unavailable) > 1e-9:
+        parts.append(f"unavailable={format_hours(unavailable)}")
+    return ", ".join(parts)
+
+
+def _whole_year_movements(leave_year: dict, local_date: str) -> dict[str, Any]:
+    """The one replay for the whole-report horizon (the last period end).
+
+    ``pay-periods`` shows every period of the year, so the movement stream is
+    resolved once against the last period end and each period slices it.
+    """
+    pay_periods = leave_year.get("pay_periods", [])
+    if not pay_periods:
+        return {}
+    horizon = str(pay_periods[-1].get("end_date") or "")
+    if not horizon:
+        return {}
+    return resolve_accounting_activity(
+        leave_year,
+        horizon=_date.fromisoformat(horizon),
+        today=_date.fromisoformat(local_date),
+    )
 
 
 def _holiday_names_by_date(year: int, data_dir: Path | None) -> dict[str, str]:
@@ -276,7 +321,14 @@ def pay_period_summary(
         for row in daily_activity_rows:
             day = row["date"]
             day_activity = {key: value for key, value in row.items() if key != "date"}
-            day_categories = sorted({*day_activity["earned"], *day_activity["used"], *day_activity["net"]})
+            day_categories = sorted(
+                {
+                    *day_activity["earned"],
+                    *day_activity["used"],
+                    *day_activity["net"],
+                    *(day_activity.get("movements") or {}),
+                }
+            )
             if day_categories:
                 console.print(f"  {day}:")
                 for category in day_categories:
@@ -286,10 +338,21 @@ def pay_period_summary(
                     console.print(
                         f"    {category}: earned={format_hours(earned)} used={format_hours(used)} net={format_hours(net)}"
                     )
+                    movement_line = _movement_line(day_activity.get("movements", {}).get(category))
+                    if movement_line:
+                        console.print(f"      movements: {movement_line}")
             else:
                 console.print(f"  {day}: no activity")
 
-    categories = sorted({*activity["earned"], *activity["used"], *activity["worked"], *activity["net"]})
+    categories = sorted(
+        {
+            *activity["earned"],
+            *activity["used"],
+            *activity["worked"],
+            *activity["net"],
+            *(activity.get("movements") or {}),
+        }
+    )
     if not categories:
         console.print("No leave or overtime activity recorded for this pay period.")
         return
@@ -307,6 +370,9 @@ def pay_period_summary(
             console.print(
                 f"  {category}: earned={format_hours(earned)} used={format_hours(used)} net={format_hours(net)}"
             )
+        movement_line = _movement_line(activity.get("movements", {}).get(category))
+        if movement_line:
+            console.print(f"    movements: {movement_line}")
 
     console.print("")
     console.print(f"Balances at end of pay period {pay_period.get('pay_period_number')}:")
@@ -357,16 +423,23 @@ def pay_periods_summary(
                 f"Posted {added_accruals} automatic annual/sick accrual transactions through {final_accrual_date}."
             )
 
+    # H-8/ACCT-006: one replay for the whole-report horizon; every period row
+    # slices the same stream instead of recomputing its own.
+    movement_activity = _whole_year_movements(leave_year, _date.today().isoformat())
     for pay_period in pay_periods:
-        activity = calculate_pay_period_activity(leave_year, pay_period["start_date"])
+        activity = calculate_pay_period_activity(
+            leave_year, pay_period["start_date"], activity=movement_activity or None
+        )
         activity_output = dict(activity)
         activity_output["pay_period"] = normalize_pay_period(activity["pay_period"])
+        period_opening = activity_output.pop("opening_balances", None)
         balances = calculate_balances(leave_year, until_date=pay_period["end_date"])
         summaries.append(
             {
                 "pay_period": normalize_pay_period(pay_period),
                 "activity": activity_output,
                 "ending_balances": dict(sorted(balances.items())),
+                "opening_balances": period_opening,
             }
         )
         if json_output:
@@ -375,7 +448,15 @@ def pay_periods_summary(
             f"Pay period {pay_period.get('pay_period_number')} "
             f"({pay_period.get('start_date')} to {pay_period.get('end_date')})"
         )
-        categories = sorted({*activity["earned"], *activity["used"], *activity["worked"], *activity["net"]})
+        categories = sorted(
+            {
+                *activity["earned"],
+                *activity["used"],
+                *activity["worked"],
+                *activity["net"],
+                *(activity.get("movements") or {}),
+            }
+        )
         if categories:
             for category in categories:
                 earned = activity["earned"].get(category, 0.0)
@@ -388,6 +469,9 @@ def pay_periods_summary(
                     console.print(
                         f"  {category}: earned={format_hours(earned)} used={format_hours(used)} net={format_hours(net)}"
                     )
+                movement_line = _movement_line(activity.get("movements", {}).get(category))
+                if movement_line:
+                    console.print(f"    movements: {movement_line}")
         else:
             console.print("  no activity")
         nonzero_balances = {category: amount for category, amount in sorted(balances.items()) if amount}
@@ -539,11 +623,16 @@ def daily_activity(
         return
 
     console.print(f"Leave activity for {date} ({year}):")
-    for category in sorted({*activity["earned"], *activity["used"], *activity["net"]}):
+    for category in sorted(
+        {*activity["earned"], *activity["used"], *activity["net"], *(activity.get("movements") or {})}
+    ):
         earned = activity["earned"].get(category, 0.0)
         used = activity["used"].get(category, 0.0)
         net = activity["net"].get(category, 0.0)
         console.print(f"  {category}: earned={format_hours(earned)} used={format_hours(used)} net={format_hours(net)}")
+        movement_line = _movement_line(activity.get("movements", {}).get(category))
+        if movement_line:
+            console.print(f"    movements: {movement_line}")
 
 
 @app.command(name="compare-leave-balances")

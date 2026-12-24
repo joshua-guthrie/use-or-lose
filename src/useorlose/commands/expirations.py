@@ -116,6 +116,18 @@ def expirations(
             f"{row.get('expiration_pay_period_year')}; {row['pay_periods_remaining']} PP; "
             f"{format_hours(row['hours_per_pay_period_to_use'])} hours/PP)"
         )
+        # H-8/ACCT-006: explain the disposition and the first ineligible day
+        # (the day after the inclusive last eligible usage date).
+        details: list[str] = []
+        if row.get("expiration_effective_date"):
+            details.append(f"first ineligible {row['expiration_effective_date']}")
+        status = row.get("status")
+        if status:
+            details.append(f"status {status}")
+        if row.get("origin_transaction_id"):
+            details.append(f"original lot {row['origin_transaction_id']}")
+        if details:
+            console.print(f"  ({', '.join(details)})")
 
 
 @app.command("expiration-extend")

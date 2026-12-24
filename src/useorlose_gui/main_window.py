@@ -1363,7 +1363,7 @@ class ExpirationStatusDialog(QDialog):
                 f"{format_hours(float(payload.get('expired_or_forfeited_this_leave_year', 0.0)))} hours"
             )
         )
-        self.table = QTableWidget(len(lots), 8)
+        self.table = QTableWidget(len(lots), 10)
         self.table.setHorizontalHeaderLabels(
             [
                 "Leave Category",
@@ -1371,6 +1371,8 @@ class ExpirationStatusDialog(QDialog):
                 "Original Hours",
                 "Remaining",
                 "Last Eligible",
+                "First Ineligible",
+                "Status",
                 "PP Left",
                 "Use / PP",
                 "Lot ID",
@@ -1380,7 +1382,7 @@ class ExpirationStatusDialog(QDialog):
         alignments = (
             [TABLE_TEXT_ALIGNMENT, TABLE_TEXT_ALIGNMENT]
             + [TABLE_NUMBER_ALIGNMENT] * 2
-            + [TABLE_TEXT_ALIGNMENT]
+            + [TABLE_TEXT_ALIGNMENT, TABLE_TEXT_ALIGNMENT, TABLE_TEXT_ALIGNMENT]
             + [TABLE_NUMBER_ALIGNMENT] * 2
             + [TABLE_TEXT_ALIGNMENT]
         )
@@ -1392,14 +1394,16 @@ class ExpirationStatusDialog(QDialog):
                 format_hours(float(row.get("earned_hours", 0.0))),
                 format_hours(float(row.get("remaining_hours", 0.0))),
                 str(row.get("expiration_date", "")),
+                str(row.get("expiration_effective_date", "")),
+                str(row.get("status", "")),
                 str(row.get("pay_periods_remaining", "")),
                 format_hours(float(row.get("hours_per_pay_period_to_use", 0.0))),
             ]
             for column, value in enumerate(values):
                 self.table.setItem(row_number, column, _table_item(value, alignments[column]))
-        for column in range(7):
+        for column in range(9):
             self.table.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(9, QHeaderView.Stretch)
         self.table.setAlternatingRowColors(True)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         layout.addWidget(self.table, 1)
@@ -2140,6 +2144,13 @@ class MainWindow(QMainWindow):
             self.pay_period_layout.addWidget(QLabel("No pay periods touch this month."))
             self.pay_period_layout.addStretch(1)
             return
+        # H-8/ACCT-006: when the month payload carries the movement
+        # breakdown, the table explains losses (expired/forfeited/paid out,
+        # adjustments and availability-only) instead of showing an
+        # unexplained balance drop. Old payloads keep the legacy 4 columns.
+        has_movements = any(period.get("movements") is not None for period in periods)
+        columns = _PAY_PERIOD_COLUMNS if has_movements else _PAY_PERIOD_COLUMNS_LEGACY
+        alignments = _PAY_PERIOD_ALIGNMENTS if has_movements else _PAY_PERIOD_ALIGNMENTS_LEGACY
         for period in periods:
             title = f"PP {period.get('number') or ''}: {period.get('start') or ''} to {period.get('end') or ''}"
             group = QGroupBox(title)
@@ -2149,24 +2160,16 @@ class MainWindow(QMainWindow):
             group_layout.addWidget(pay_date)
 
             rows = _pay_period_rows(period)
-            table = _PayPeriodTable(len(rows), 4, self._refit_pay_period_table)
-            table.setHorizontalHeaderLabels(["Leave Category", "Earned", "Used", "Balance"])
+            table = _PayPeriodTable(len(rows), len(columns), self._refit_pay_period_table)
+            table.setHorizontalHeaderLabels(list(columns))
             table.verticalHeader().setVisible(False)
-            _set_table_header_alignments(
-                table,
-                [TABLE_TEXT_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT],
-            )
+            _set_table_header_alignments(table, list(alignments))
             table.horizontalHeader().setStretchLastSection(False)
             table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
             table.setSelectionMode(QTableWidget.NoSelection)
             table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             for row, values in enumerate(rows):
-                self._set_row(
-                    table,
-                    row,
-                    values,
-                    [TABLE_TEXT_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT],
-                )
+                self._set_row(table, row, values, list(alignments))
             table.resizeRowsToContents()
             group_layout.addWidget(table)
             self.pay_period_layout.addWidget(group)
@@ -3140,18 +3143,55 @@ def _monday_first(days: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _pay_period_rows(period: dict[str, Any]) -> list[list[str]]:
     totals = period.get("totals") or {}
     balances = period.get("ending_balances") or {}
-    categories = sorted({*totals, *balances})
+    movements = period.get("movements") or {}
+    # H-8/ACCT-006: when the period carries the movement breakdown, the rows
+    # include the loss columns so a balance drop is explained. Periods from
+    # old payloads keep the legacy Earned/Used/Balance shape.
+    has_movements = period.get("movements") is not None
+    categories = sorted({*totals, *balances, *movements})
     rows: list[list[str]] = []
     for category in categories:
         category_totals = totals.get(category) or {}
+        movement = movements.get(category) or {}
         earned = _fmt(category_totals.get("earned"))
         used = _fmt(category_totals.get("used"))
         balance = _fmt(balances.get(category))
-        if not any((earned, used, balance)):
+        if not has_movements:
+            if not any((earned, used, balance)):
+                continue
+            label = CATEGORY_LABELS.get(category, (category, category))[1]
+            rows.append([label, earned, used, balance])
+            continue
+        expired = _fmt(movement.get("expired"))
+        forfeited = _fmt(movement.get("forfeited"))
+        paid_out = _fmt(movement.get("paid_out"))
+        adjustment = _fmt(movement.get("adjustment"), signed=True)
+        unavailable = _fmt(movement.get("availability_only"))
+        if not any((earned, used, balance, expired, forfeited, paid_out, adjustment, unavailable)):
             continue
         label = CATEGORY_LABELS.get(category, (category, category))[1]
-        rows.append([label, earned, used, balance])
+        rows.append([label, earned, used, expired, forfeited, paid_out, adjustment, unavailable, balance])
     return rows
+
+
+# H-8/ACCT-006: the movement columns on the month-view pay-period table
+# (planner-approved view change; the shared export is untouched).
+_PAY_PERIOD_COLUMNS = (
+    "Leave Category",
+    "Earned",
+    "Used",
+    "Expired",
+    "Forfeited",
+    "Paid out",
+    "Adjustment",
+    "Unavailable",
+    "Balance",
+)
+_PAY_PERIOD_COLUMNS_LEGACY = ("Leave Category", "Earned", "Used", "Balance")
+_PAY_PERIOD_ALIGNMENTS = (TABLE_TEXT_ALIGNMENT,) + (TABLE_NUMBER_ALIGNMENT,) * (len(_PAY_PERIOD_COLUMNS) - 1)
+_PAY_PERIOD_ALIGNMENTS_LEGACY = (TABLE_TEXT_ALIGNMENT,) + (TABLE_NUMBER_ALIGNMENT,) * (
+    len(_PAY_PERIOD_COLUMNS_LEGACY) - 1
+)
 
 
 def _apply_payday_offset(month_json: dict[str, Any], payday_offset_days: int) -> dict[str, Any]:
