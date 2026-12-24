@@ -776,6 +776,11 @@ def synchronize_expirations(
                 "source": "expiration-engine",
                 "description": f"Automatic {direction} from lot {lot_id}",
                 "earned_transaction_id": lot_id,
+                # The original lot identity travels with the generated row,
+                # so provenance survives into carried successors and the
+                # movement stream.
+                "origin_transaction_id": lot.get("origin_transaction_id", lot_id),
+                "origin_leave_year": lot.get("origin_leave_year", leave_year.get("leave_year")),
                 "created_at": effective.isoformat() + "T00:00:00",
                 "updated_at": effective.isoformat() + "T00:00:00",
             }
@@ -810,7 +815,12 @@ def expiration_report(
             for tx in leave_year["transactions"]
             if _active(tx) and tx.get("earned_transaction_id") == lot["id"] and str(tx["date"]) <= as_of.isoformat()
         ]
-        disposal = next((tx["direction"] for tx in disposals if tx.get("source") == "expiration-engine"), None)
+        # The disposition status is the ACTUAL latest effective disposal of
+        # the lot — recorded or engine-generated, never the configured
+        # action alone (a payroll-recorded forfeiture is a forfeiture, not
+        # "used").
+        disposals.sort(key=lambda tx: str(tx["date"]))
+        disposal = disposals[-1]["direction"] if disposals else None
         rows.append(
             {
                 "transaction_id": lot["id"],

@@ -260,22 +260,36 @@ def _balance_result(files: Mapping[str, Any], request: ReportRequest, local_date
     cutoff = request.cutoff or local_date
     _parse_date(cutoff, "cutoff")
 
-    # H-8/ACCT-006: the full-year chart synthesizes the due automatic
-    # accruals on its private resolved copy, so a sparse store (E14) shows
-    # the same final point as the seeded one and as the balance itself. A
-    # seeded store gains nothing and its pinned points stay byte-identical.
-    from .ledger import ensure_automatic_accruals
+    # H-8/ACCT-006: every chart point reads the same movement replay that
+    # closes the balance (including the due accruals a sparse store E14
+    # shows), never a second per-period balance calculation. A seeded store
+    # gains nothing and its pinned points stay byte-identical.
+    from .ledger import _movements_for_range, resolve_accounting_activity
 
     stored_periods = snapshot.get("pay_periods", [])
-    last_end = str(stored_periods[-1].get("end_date") or "") if stored_periods else ""
-    if last_end:
-        ensure_automatic_accruals(snapshot, last_end)
+    last_end = str(stored_periods[-1].get("end_date") or "") if stored_periods else None
+    movement_activity = (
+        resolve_accounting_activity(
+            snapshot,
+            horizon=_parse_date(last_end, "end_date"),
+            today=_parse_date(local_date, "local_date"),
+        )
+        if last_end
+        else None
+    )
 
     points: list[tuple[str, str]] = []
     maximum = Decimal("0")
     for period in snapshot.get("pay_periods", []):
         end = str(period.get("end_date") or period.get("end") or "")
-        value = Decimal(str(calculate_balances(snapshot, until_date=end).get(request.category, 0.0)))
+        if movement_activity is not None:
+            start = str(period.get("start_date") or period.get("start") or end)
+            closing = _movements_for_range(movement_activity, start, end, include_rows=False)["closing_balances"].get(
+                request.category, 0.0
+            )
+            value = Decimal(str(closing))
+        else:
+            value = Decimal(str(calculate_balances(snapshot, until_date=end).get(request.category, 0.0)))
         maximum = max(maximum, value)
         points.append((end, format_hours(value)))
 
@@ -568,10 +582,14 @@ _PAY_PERIOD_ALWAYS_SHOWN = ("annual", "sick")
 _ZERO = 1e-9
 
 
-def _category_is_visible(category: str, periods: list[dict]) -> bool:
+def _category_is_visible(category: str, periods: list[dict], carryover: dict[str, float]) -> bool:
     """A leave type is shown when its balance is non-zero at any point in the
-    year: a non-zero period-end balance, or any earned/used activity inside a
-    period (activity implies the balance left zero at some moment)."""
+    year: a non-zero period-end balance, any earned/used or loss activity
+    inside a period (activity implies the balance left zero at some moment),
+    or a non-zero year opening — a bank that opens nonzero and is disposed of
+    before its first close must not disappear."""
+    if abs(float(carryover.get(category, 0.0))) > _ZERO:
+        return True
     for period in periods:
         if abs(float(period["balance"].get(category, 0.0))) > _ZERO:
             return True
@@ -579,6 +597,9 @@ def _category_is_visible(category: str, periods: list[dict]) -> bool:
             return True
         if abs(float(period["used"].get(category, 0.0))) > _ZERO:
             return True
+        for bucket in ("expired", "forfeited", "paid_out", "adjustment", "availability_only"):
+            if abs(float(period[bucket].get(category, 0.0))) > _ZERO:
+                return True
     return False
 
 
@@ -598,20 +619,23 @@ def _pay_period_report_result(
     total_availability_only = {category: 0.0 for category in candidates}
 
     # H-8/ACCT-006: one movement replay for the explicit whole-report
-    # horizon (the last period end). Every period row reads the same stream,
-    # so generated dispositions, due accruals, derived credit-cap reductions
-    # and availability-only transitions each appear exactly once. The
-    # balance column keeps its availability semantics (planner decision
-    # 2026-12-23); the stream's per-category closing/available_closing agree
-    # with it for every balance-tracked bank (pinned by the parity test).
+    # horizon (the last period end). Every period row reads the same stream
+    # for the movement buckets and the displayed boundary, so generated
+    # dispositions, due accruals, derived credit-cap reductions and
+    # availability-only transitions each appear exactly once and no closing
+    # comes from a second balance pass. The legacy ``earned``/``used``
+    # columns keep their old gross-rollup meaning (the export contract),
+    # with the due accruals synthesized once on the private copy so a sparse
+    # store reads like the seeded one.
     from .ledger import _movements_for_range, ensure_automatic_accruals, resolve_accounting_activity
 
     stored_periods = snapshot.get("pay_periods", [])
     horizon_end = str(stored_periods[-1].get("end_date") or "") if stored_periods else None
     movement_activity = None
     if horizon_end:
-        # Due accruals land on the private resolved copy once, so the balance
-        # column and the movement stream read the same sparse store (E14).
+        # Due accruals land on the private resolved copy once, so the legacy
+        # earned column and the movement stream read the same sparse store
+        # (E14).
         ensure_automatic_accruals(snapshot, horizon_end)
         movement_activity = resolve_accounting_activity(
             snapshot,
@@ -622,36 +646,30 @@ def _pay_period_report_result(
     for period in stored_periods:
         end = str(period.get("end_date") or period.get("end") or "")
         start = str(period.get("start_date") or period.get("start") or "")
+        # The legacy gross rollup (compatibility + export semantics).
+        activity = calculate_pay_period_activity(snapshot, end)
+        earned = {category: float(activity["earned"].get(category, 0.0)) for category in candidates}
+        used = {category: float(activity["used"].get(category, 0.0)) for category in candidates}
+        expired = {category: 0.0 for category in candidates}
+        forfeited = {category: 0.0 for category in candidates}
+        paid_out = {category: 0.0 for category in candidates}
+        adjustment = {category: 0.0 for category in candidates}
+        availability_only = {category: 0.0 for category in candidates}
         if movement_activity is not None:
             breakdown = _movements_for_range(movement_activity, start, end, include_rows=False)
-            earned = {category: 0.0 for category in candidates}
-            used = {category: 0.0 for category in candidates}
-            expired = {category: 0.0 for category in candidates}
-            forfeited = {category: 0.0 for category in candidates}
-            paid_out = {category: 0.0 for category in candidates}
-            adjustment = {category: 0.0 for category in candidates}
-            availability_only = {category: 0.0 for category in candidates}
             for category, entry in breakdown["movements"].items():
                 if category not in candidates:
                     continue
-                earned[category] = float(entry.get("earned", 0.0))
-                used[category] = float(entry.get("used", 0.0))
                 expired[category] = float(entry.get("expired", 0.0))
                 forfeited[category] = float(entry.get("forfeited", 0.0))
                 paid_out[category] = float(entry.get("paid_out", 0.0))
                 adjustment[category] = float(entry.get("adjustment", 0.0))
                 availability_only[category] = float(entry.get("availability_only", 0.0))
+            # The displayed balance column closes with the same replay.
+            balance = {category: float(breakdown["closing_balances"].get(category, 0.0)) for category in candidates}
         else:
-            activity = calculate_pay_period_activity(snapshot, end)
-            earned = {category: float(activity["earned"].get(category, 0.0)) for category in candidates}
-            used = {category: float(activity["used"].get(category, 0.0)) for category in candidates}
-            expired = {category: 0.0 for category in candidates}
-            forfeited = {category: 0.0 for category in candidates}
-            paid_out = {category: 0.0 for category in candidates}
-            adjustment = {category: 0.0 for category in candidates}
-            availability_only = {category: 0.0 for category in candidates}
-        balances = calculate_balances(snapshot, until_date=end)
-        balance = {category: float(balances.get(category, 0.0)) for category in candidates}
+            balances = calculate_balances(snapshot, until_date=end)
+            balance = {category: float(balances.get(category, 0.0)) for category in candidates}
         for category in candidates:
             total_earned[category] += earned[category]
             total_used[category] += used[category]
@@ -690,12 +708,6 @@ def _pay_period_report_result(
         "availability_only": total_availability_only,
         "balance": dict(ending_balances),
     }
-    # Issue #105: drop the always-zero leave types, keeping Annual and Sick.
-    categories = tuple(
-        category
-        for category in candidates
-        if category in _PAY_PERIOD_ALWAYS_SHOWN or _category_is_visible(category, periods)
-    )
     # Issue #128: the opening balances the year starts with (the prior-year
     # carry-over). The resolved snapshot already carries them in
     # ``carryover_from_previous_year`` (the carried amounts, including carried
@@ -704,6 +716,12 @@ def _pay_period_report_result(
     # not a new accounting derivation.
     opening = snapshot.get("carryover_from_previous_year") or snapshot.get("starting_balances", {})
     carryover = {category: float(opening.get(category, 0.0)) for category in candidates}
+    # Issue #105: drop the always-zero leave types, keeping Annual and Sick.
+    categories = tuple(
+        category
+        for category in candidates
+        if category in _PAY_PERIOD_ALWAYS_SHOWN or _category_is_visible(category, periods, carryover)
+    )
     return PayPeriodReportResult(
         title=f"Pay Period Report — {year}",
         year=year,

@@ -115,6 +115,31 @@ def _snapshot(files: Mapping[str, Any], year: int, *, today: str | None = None) 
         raise ReadApiError(exc.code, "leave_year", str(exc)) from exc
 
 
+def _movements_have_content(movements: dict[str, Any] | None) -> bool:
+    """True when a movement breakdown carries real activity content.
+
+    A PPL windows entry with only boundary state (a quiet day inside a
+    window's lifetime) is not activity; a bank entry with any non-zero
+    bucket or a dated row is.
+    """
+    if not movements:
+        return False
+    for category, entry in movements.items():
+        if category == "ppl":
+            for window in entry.get("windows", []):
+                if any(abs(float(window.get(key, 0.0) or 0.0)) > 1e-9 for key in ("earned", "used", "expired")):
+                    return True
+            continue
+        if any(
+            abs(float(entry.get(name, 0.0) or 0.0)) > 1e-9
+            for name in ("earned", "used", "expired", "forfeited", "paid_out", "adjustment", "availability_only")
+        ):
+            return True
+        if entry.get("rows"):
+            return True
+    return False
+
+
 def _physical_absence_hours(ledger: dict[str, Any], start: str, end: str) -> float:
     return sum(
         float(row["hours"])
@@ -263,7 +288,13 @@ def _pay_periods_for_range(
             ),
             "touches_display_month": not (period_end < month_start or period_start > month_end),
             "totals": totals,
-            "ending_balances": dict(sorted(calculate_balances(leave_year, until_date=period_end.isoformat()).items())),
+            "ending_balances": (
+                _movements_for_range(activity, period_start.isoformat(), period_end.isoformat(), include_rows=False)[
+                    "closing_balances"
+                ]
+                if activity is not None
+                else dict(sorted(calculate_balances(leave_year, until_date=period_end.isoformat()).items()))
+            ),
         }
         # H-8/ACCT-006: the month period rows carry the movement breakdown
         # from the one shared replay, so a balance drop is explained by the
@@ -538,7 +569,13 @@ def pay_period(
     )
     activity = calculate_pay_period_activity(leave_year, date_value, activity=movement_activity)
     pay_period_data = activity["pay_period"]
-    ending_balances = calculate_balances(leave_year, until_date=pay_period_data.get("end_date"))
+    # The displayed boundary closes with the same replay that produced the
+    # movements (availability semantics, canonical PPL/FMLA), never a second
+    # balance pass.
+    boundary = _movements_for_range(
+        movement_activity, pay_period_data["start_date"], pay_period_data["end_date"], include_rows=False
+    )
+    ending_balances = boundary["closing_balances"]
     daily_activity_rows: list[dict[str, Any]] | None = None
     if bool(request.get("daily")):
         daily_activity_rows = []
@@ -606,7 +643,14 @@ def day_activity(
         today=_date.fromisoformat(local_date),
     )
     activity = calculate_daily_activity(leave_year, date_value, activity=movement_activity)
-    has_activity = any(activity.values())
+    # A quiet day inside a PPL window's lifetime must not report activity:
+    # content counts legacy rollup entries and real movement content only.
+    has_activity = (
+        any(activity["earned"].values())
+        or any(activity["used"].values())
+        or any(activity["net"].values())
+        or _movements_have_content(activity.get("movements"))
+    )
     return {
         "year": year,
         "date": date_value,
@@ -1188,7 +1232,13 @@ def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_d
     ledger = deepcopy(_load_year(files, year))
     config = _config(files)
     as_of = request.get("as_of")
-    as_of_date = _parse_date(as_of, "as_of", local_date) if as_of else None
+    # An omitted as-of must use the injected local day, never the bridge
+    # host's wall clock.
+    as_of_date = (
+        _parse_date(as_of, "as_of", local_date)
+        if as_of is not None
+        else _parse_date(local_date, "local_date", local_date)
+    )
     report = expiration_report(ledger, config, as_of=as_of_date, schedule=leave_year_schedule_from_files(files))
     rules = expiration_rules(config)
     rows = []

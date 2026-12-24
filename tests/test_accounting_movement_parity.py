@@ -15,8 +15,9 @@ here. C is the legacy calendar fixture (day use 2, PP1 use 14, earns annual
 
 from __future__ import annotations
 
+import copy
 import json
-from datetime import date
+from datetime import date, timedelta
 from hashlib import sha256
 from pathlib import Path
 from runpy import run_path
@@ -26,7 +27,13 @@ import pytest
 from leave_year_support import save, tx
 from leave_year_support import store as disk_store
 from useorlose.config import Config
-from useorlose.ledger import MOVEMENT_KINDS, _movements_for_range, resolve_accounting_activity
+from useorlose.ledger import (
+    MOVEMENT_KINDS,
+    TRANSACTION_CATEGORIES,
+    _movements_for_range,
+    calculate_balances,
+    resolve_accounting_activity,
+)
 from useorlose.read_api import ReadApiError, dated_balance, day_activity, expirations, month_view, pay_period
 from useorlose.report_data import ReportRequest, build_report, result_to_dict
 
@@ -131,8 +138,10 @@ def _assert_conserved(entry: dict) -> None:
     buckets = _buckets(entry)
     closing = float(entry["closing"])
     available_closing = float(entry["available_closing"])
+    opening = float(entry["opening"])
+    available_opening = float(entry.get("available_opening", opening))
     expected = (
-        float(entry["opening"])
+        opening
         + buckets["earned"]
         + buckets["adjustment"]
         - buckets["used"]
@@ -141,7 +150,11 @@ def _assert_conserved(entry: dict) -> None:
         - buckets["paid_out"]
     )
     assert abs(closing - expected) < EPSILON, f"conservation broke: {entry}"
-    assert abs(available_closing - (closing - buckets["availability_only"])) < EPSILON, f"availability broke: {entry}"
+    # available = available_opening + in-range ledger change + in-range
+    # availability events; the bucket is the net availability loss.
+    assert abs(available_closing - (available_opening + closing - opening - buckets["availability_only"])) < EPSILON, (
+        f"availability broke: {entry}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -655,3 +668,348 @@ class TestCalendarFixtureBreakdown:
         assert movements["annual"]["used"] == 14.0
         _assert_conserved(movements["annual"])
         assert "rows" not in movements["annual"], "month rows carry aggregates only"
+
+
+# ---------------------------------------------------------------------------
+# Planner R3 repair gates (A01-A05)
+# ---------------------------------------------------------------------------
+
+
+class TestOneReplayIsTheOnlyClosingCalculation:
+    def test_typed_report_and_chart_call_no_balance_calculator(self, monkeypatch) -> None:
+        """A01: the 27-period typed report and the chart must close every
+        boundary from the one replay — zero calculate_balances calls and one
+        expiration synchronization in production."""
+        from useorlose import report_data as report_data_module
+        from useorlose.expirations import synchronize_expirations
+
+        balance_calls = 0
+        sync_calls = 0
+
+        def counting_balances(*args, **kwargs):
+            nonlocal balance_calls
+            balance_calls += 1
+            return calculate_balances(*args, **kwargs)
+
+        def counting_sync(*args, **kwargs):
+            nonlocal sync_calls
+            sync_calls += 1
+            return synchronize_expirations(*args, **kwargs)
+
+        monkeypatch.setattr(report_data_module, "calculate_balances", counting_balances)
+        monkeypatch.setattr("useorlose.expirations.synchronize_expirations", counting_sync)
+
+        files = _files(
+            _mixed_year_transactions(),
+            rules={"comp": {"expires": False}, "time_off_award": {"expires": True, "expiration_action": "warn"}},
+        )
+        year = files["leave_years/2026.json"]
+        from useorlose.payperiods import generate_pay_periods
+
+        year["pay_period_count"] = 27
+        year["pay_periods"] = generate_pay_periods(date(2026, 1, 11), 27)
+        year["leave_year_end"] = "2027-01-23"
+
+        result = build_report(
+            files, ReportRequest(family="pay_period", year=2026, cutoff="2027-01-23"), local_date="2027-01-23"
+        )
+        assert len(result.periods) == 27
+        assert balance_calls == 0, f"the typed report called calculate_balances {balance_calls} times"
+        assert sync_calls == 1, f"the typed report synchronized expirations {sync_calls} times"
+
+        balance_calls = 0
+        sync_calls = 0
+        chart = build_report(
+            files, ReportRequest(family="balance", category="annual", cutoff="2027-01-23"), local_date="2027-01-23"
+        )
+        assert len(chart.points) == 27
+        assert balance_calls == 0, f"the chart called calculate_balances {balance_calls} times"
+        assert sync_calls == 1, f"the chart synchronized expirations {sync_calls} times"
+
+    def test_all_378_day_boundaries_chain_from_one_replay(self) -> None:
+        """A01: every one of the 27 x 14 day boundaries — including quiet
+        days and rolled-opening intervals — opens where the previous day
+        closed, per bank, from the same replay."""
+        files = _files(
+            _mixed_year_transactions(),
+            rules={"comp": {"expires": False}, "time_off_award": {"expires": True, "expiration_action": "warn"}},
+        )
+        year = files["leave_years/2026.json"]
+        from useorlose.payperiods import generate_pay_periods
+
+        year["pay_period_count"] = 27
+        year["pay_periods"] = generate_pay_periods(date(2026, 1, 11), 27)
+        year["leave_year_end"] = "2027-01-23"
+        # A rolled-in credit opening: a carried lot row that must enter the
+        # opening once and never count as earned.
+        year["transactions"].append(
+            dict(tx("carried-credit", "2026-01-11", "credit", "earned", 4.0, carryover_generated=True))
+        )
+        # Resolve once so the canonical calculator and the replay share the
+        # same policy context (the plain dict's snapshot_rules predate the
+        # rules patch).
+        from useorlose.cross_year import resolve_snapshot_from
+
+        snapshot = resolve_snapshot_from(
+            lambda requested: files[f"leave_years/{requested}.json"], 2026, files["config.json"]
+        )
+        snapshot["pay_period_count"] = 27
+        snapshot["pay_periods"] = year["pay_periods"]
+        snapshot["leave_year_end"] = "2027-01-23"
+        snapshot["transactions"] = year["transactions"]
+
+        stream = resolve_accounting_activity(
+            snapshot, horizon=date(2027, 1, 23), config=files["config.json"], today=date(2027, 1, 23)
+        )
+        assert stream["opening"]["credit"] == 4.0
+
+        previous_ledger: dict[str, float] = {}
+        previous_available: dict[str, float] = {}
+        day = date(2026, 1, 11)
+        counted = 0
+        while day <= date(2027, 1, 23):
+            day_text = day.isoformat()
+            slice_result = _movements_for_range(stream, day_text, day_text, include_rows=False)
+            opening = slice_result["opening_balances"]
+            available_opening = slice_result["available_opening_balances"]
+            ledger_closing = slice_result["ledger_closing_balances"]
+            available_closing = slice_result["closing_balances"]
+            for category in TRANSACTION_CATEGORIES:
+                if category == "fmla":
+                    continue
+                if category in previous_ledger:
+                    assert abs(opening.get(category, 0.0) - previous_ledger[category]) < EPSILON, (
+                        f"{category} ledger chain broke at {day_text}"
+                    )
+                    assert abs(available_opening.get(category, 0.0) - previous_available[category]) < EPSILON, (
+                        f"{category} available chain broke at {day_text}"
+                    )
+                previous_ledger[category] = ledger_closing.get(category, 0.0)
+                previous_available[category] = available_closing.get(category, 0.0)
+            day += timedelta(days=1)
+            counted += 1
+        assert counted == 378
+        # The canonical calculator agrees with the replay at every period end.
+        for period in snapshot["pay_periods"]:
+            slice_result = _movements_for_range(stream, period["start_date"], period["end_date"], include_rows=False)
+            oracle = calculate_balances(snapshot, until_date=period["end_date"])
+            for category in TRANSACTION_CATEGORIES:
+                if category in {"ppl", "fmla"}:
+                    continue
+                assert (
+                    abs(slice_result["closing_balances"].get(category, 0.0) - float(oracle.get(category, 0.0)))
+                    < EPSILON
+                ), f"{category} replay/oracle mismatch at {period['end_date']}"
+
+
+class TestHorizonInvariance:
+    """A02: a later disposition or horizon must never rewrite an earlier
+    availability loss; the loss is dated from the deadline state per lot and
+    released hour for hour when the same lot is disposed of later."""
+
+    def _store(self) -> dict:
+        return _files(
+            [
+                tx(
+                    "w1",
+                    "2026-02-03",
+                    "comp",
+                    "earned",
+                    8.0,
+                    expiration_date="2026-02-05",
+                    original_earned_date="2026-02-03",
+                ),
+                tx("p1", "2026-02-10", "comp", "paid_out", 4.0, earned_transaction_id="w1"),
+            ],
+            rules={"comp": {"expires": True, "expiration_pay_periods_after_earned": 26, "expiration_action": "warn"}},
+        )
+
+    def test_the_deadline_loss_is_identical_in_short_and_full_horizons(self) -> None:
+        files = self._store()
+        short = resolve_accounting_activity(
+            files["leave_years/2026.json"],
+            horizon=date(2026, 2, 7),
+            config=files["config.json"],
+            today=date(2026, 2, 7),
+        )
+        full = resolve_accounting_activity(
+            files["leave_years/2026.json"],
+            horizon=date(2027, 1, 9),
+            config=files["config.json"],
+            today=date(2027, 1, 9),
+        )
+        for stream in (short, full):
+            day = _movements_for_range(stream, "2026-02-06", "2026-02-06", include_rows=False)
+            entry = day["movements"]["comp"]
+            assert entry["availability_only"] == 8.0, f"the Feb 6 loss changed with the horizon: {entry}"
+            assert entry["closing"] == 8.0
+            assert entry["available_closing"] == 0.0
+            _assert_conserved(entry)
+
+    def test_the_later_payout_releases_only_the_disposed_hours(self) -> None:
+        files = self._store()
+        stream = resolve_accounting_activity(
+            files["leave_years/2026.json"],
+            horizon=date(2027, 1, 9),
+            config=files["config.json"],
+            today=date(2027, 1, 9),
+        )
+        # Feb 6: full 8-hour loss, ledger 8, available 0.
+        loss_day = _movements_for_range(stream, "2026-02-06", "2026-02-06", include_rows=False)
+        assert loss_day["movements"]["comp"]["availability_only"] == 8.0
+        # Feb 10: the 4-hour payout drops the ledger and releases 4 hours of
+        # the availability deduction; available stays 0 (never negative).
+        payout_day = _movements_for_range(stream, "2026-02-10", "2026-02-10", include_rows=False)
+        entry = payout_day["movements"]["comp"]
+        assert entry["paid_out"] == 4.0
+        assert entry["availability_only"] == -4.0, "the payout must release exactly its own hours"
+        assert entry["closing"] == 4.0
+        assert entry["available_closing"] == 0.0
+        _assert_conserved(entry)
+        # The canonical calculator agrees at every boundary of the window.
+        for day_text in ("2026-02-05", "2026-02-06", "2026-02-09", "2026-02-10", "2026-02-11"):
+            slice_result = _movements_for_range(stream, day_text, day_text, include_rows=False)
+            oracle = calculate_balances(files["leave_years/2026.json"], until_date=day_text)
+            assert abs(slice_result["closing_balances"]["comp"] - float(oracle["comp"])) < EPSILON, day_text
+
+
+class TestE06QuietDay:
+    def test_a_quiet_day_inside_a_ppl_window_reports_no_activity(self) -> None:
+        """A02: E06's quiet 2026-03-10 (inside the grant window, no use) must
+        not report activity, and its windows slice at the day's boundary."""
+        from test_parental_details_parity import e06_files
+
+        files = e06_files()
+        result = day_activity(files, {"date": "2027-03-10"}, local_date="2027-03-10")
+        assert result["has_activity"] is False
+        assert result["physical_absence_hours"] == 0.0
+        # The windows are sliced at the boundary: 464 remaining (16 used by
+        # then), available, never the horizon state.
+        windows = result["activity"]["movements"]["ppl"]["windows"]
+        assert windows
+        _assert_hours(windows[0]["remaining_hours"], 464.0)
+        _assert_hours(windows[0]["available_hours"], 464.0)
+
+
+class TestCompatibilityViews:
+    def test_stored_forfeiture_day_legacy_and_modern_totals_differ(self) -> None:
+        """A03: a stored E08 forfeiture keeps the legacy gross rollup
+        (used=8) while the movement breakdown shows used=0/forfeited=8 with
+        an exposed signed net of -8."""
+        files = _e08_files([tx("t2", "2026-02-07", "travel_comp", "forfeited", 8.0, earned_transaction_id="t1")])
+        result = day_activity(files, {"date": "2026-02-07"}, local_date=FROZEN_DATE)
+        assert result["activity"]["used"]["travel_comp"] == 8.0  # legacy compat view
+        entry = result["activity"]["movements"]["travel_comp"]
+        assert entry["used"] == 0.0
+        assert entry["forfeited"] == 8.0
+        assert entry["net"] == -8.0
+
+    def test_cli_renders_modern_totals_from_the_breakdown(self, tmp_path) -> None:
+        from typer.testing import CliRunner
+
+        from useorlose.cli import app
+
+        base = _e08_scratch(
+            tmp_path, [tx("t2", "2026-02-07", "travel_comp", "forfeited", 8.0, earned_transaction_id="t1")]
+        )
+        result = CliRunner().invoke(
+            app, ["activity", "--year", "2026", "--date", "2026-02-07", "--data-dir", str(base)]
+        )
+        assert result.exit_code == 0, result.output
+        assert "used=0" in result.output
+        assert "forfeited=8" in result.output
+        assert "used=8" not in result.output
+
+    def test_report_keeps_the_legacy_export_columns(self) -> None:
+        """A05: the typed report's earned/used columns keep the old gross
+        rollup meaning (the export contract), while the buckets carry the
+        true breakdown."""
+        files = _e08_files([tx("t2", "2026-02-07", "travel_comp", "forfeited", 8.0, earned_transaction_id="t1")])
+        report = build_report(
+            files, ReportRequest(family="pay_period", year=2026, cutoff="2026-02-07"), local_date="2026-02-07"
+        )
+        pp1 = next(p for p in report.periods if p["end_date"] == "2026-01-24")
+        pp2 = next(p for p in report.periods if p["end_date"] == "2026-02-07")
+        assert pp1["earned"]["travel_comp"] == 8.0  # legacy rollup (export semantics)
+        assert pp2["used"]["travel_comp"] == 8.0  # legacy rollup counts the forfeiture as used
+        assert pp2["forfeited"]["travel_comp"] == 8.0  # true breakdown
+
+    def test_opening_disposed_bank_stays_visible(self) -> None:
+        """A05: a bank that opens nonzero and is forfeited before its first
+        close must not disappear from the typed report."""
+        files = _files([])
+        year = files["leave_years/2026.json"]
+        year["carryover_from_previous_year"] = {"travel_comp": 8.0}
+        year["starting_balances"] = {}
+        year["transactions"] = [
+            tx("c1", "2026-01-11", "travel_comp", "earned", 8.0, carryover_generated=True),
+            tx("t2", "2026-01-20", "travel_comp", "forfeited", 8.0, earned_transaction_id="c1"),
+        ]
+        report = build_report(
+            files, ReportRequest(family="pay_period", year=2026, cutoff="2026-01-24"), local_date="2026-01-24"
+        )
+        assert "travel_comp" in report.categories
+        assert "travel_comp" in report.totals["balance"]
+
+
+class TestExpirationProvenance:
+    def test_recorded_forfeiture_status_is_forfeited_not_used(self) -> None:
+        """A04: a fully recorded E08 forfeiture reports status=forfeited
+        (the actual disposition), never used, with the configured action."""
+        files = _e08_files([tx("t2", "2026-02-07", "travel_comp", "forfeited", 8.0, earned_transaction_id="t1")])
+        result = expirations(files, {"year": 2026}, local_date="2026-02-07")
+        (row,) = result["rows"]
+        assert row["status"] == "forfeited"
+        assert row["action"] == "forfeit"
+        assert row["original_lot_id"] == "t1"
+
+    def test_omitted_as_of_uses_the_injected_local_day_not_the_wall_clock(self) -> None:
+        """A04: the bridge's omitted as-of must equal an explicit as-of of
+        the injected local day."""
+        files = _e08_files()
+        omitted = expirations(files, {"year": 2026}, local_date="2026-02-07")
+        explicit = expirations(files, {"year": 2026, "as_of": "2026-02-07"}, local_date="2026-02-07")
+        assert omitted == explicit
+
+    def test_generated_disposal_carries_the_original_lot_identity(self) -> None:
+        """A04: the generated forfeiture row and its movement event retain
+        the original lot id through the provenance chain."""
+        files = _e08_files()
+        stream = resolve_accounting_activity(
+            files["leave_years/2026.json"],
+            horizon=date(2026, 2, 7),
+            config=files["config.json"],
+            today=date(2026, 2, 7),
+        )
+        forfeiture = [event for event in stream["events"] if event["kind"] == "forfeited"]
+        assert len(forfeiture) == 1
+        assert forfeiture[0]["origin"] == "expiration-engine"
+        assert forfeiture[0]["lot_id"] == "t1"
+        assert forfeiture[0]["original_lot_id"] == "t1"
+
+
+class TestStandardProfileSparse:
+    def test_standard_profile_sparse_reads_the_ten_hour_final_period_once(self) -> None:
+        """Port-in from candidate B: D1 + E14 together — a sparse
+        standard-profile Calendar copy reads 160 earned / 243 closing like
+        the seeded store, with exactly one final ten-hour movement."""
+        base = {
+            "config.json": json.loads((FIXTURE / "config.json").read_text(encoding="utf-8")),
+            "leave_years/2026.json": json.loads((FIXTURE / "leave_years/2026.json").read_text(encoding="utf-8")),
+        }
+        base["config.json"]["rules"]["annual"]["standard_schedule_from_leave_year"] = 2026
+        sparse = copy.deepcopy(base)
+        sparse["leave_years/2026.json"]["transactions"] = [
+            row for row in sparse["leave_years/2026.json"]["transactions"] if row.get("source") != "auto_accrual"
+        ]
+        for files in (base, sparse):
+            report = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
+            assert report.totals["earned"]["annual"] == 160.0
+            assert report.totals["balance"]["annual"] == 243.0
+            period = pay_period(files, {"year": 2026, "date": "2027-01-09"}, local_date=FROZEN_DATE)
+            entry = period["activity"]["movements"]["annual"]
+            assert entry["earned"] == 10.0
+            assert entry["closing"] == 243.0
+            rows = period["activity"]["movements"]["annual"]["rows"]
+            ten_rows = [row for row in rows if row["kind"] == "earned" and row["hours"] == 10.0]
+            assert len(ten_rows) == 1
