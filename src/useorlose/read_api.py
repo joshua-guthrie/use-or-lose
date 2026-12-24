@@ -263,7 +263,18 @@ def _pay_periods_for_range(
             ),
             "touches_display_month": not (period_end < month_start or period_start > month_end),
             "totals": totals,
-            "ending_balances": dict(sorted(calculate_balances(leave_year, until_date=period_end.isoformat()).items())),
+            # H-8/ACCT-006: the row's closing balances come from the one
+            # replay's walk (never a second balance pass). FMLA is owned by
+            # the parental report and is not a bank figure here.
+            "ending_balances": dict(
+                sorted(
+                    (
+                        period_activity["closing_balances"].items()
+                        if activity is not None
+                        else calculate_balances(leave_year, until_date=period_end.isoformat()).items()
+                    )
+                )
+            ),
         }
         # H-8/ACCT-006: the month period rows carry the movement breakdown
         # from the one shared replay, so the desktop popup explains losses
@@ -540,7 +551,16 @@ def pay_period(
     )
     activity = calculate_pay_period_activity(leave_year, date_value, activity=movement_activity)
     pay_period_data = activity["pay_period"]
-    ending_balances = calculate_balances(leave_year, until_date=pay_period_data.get("end_date"))
+    # H-8/ACCT-006: the ending balances come from the same replay's walk
+    # (never a second balance pass). FMLA alone is owned by the parental
+    # report, computed once at the same period-end boundary.
+    parental_payload = _parental_payload(leave_year, pay_period_data["end_date"], local_date=local_date)
+    ending_balances = dict(activity.get("closing_balances") or {})
+    if parental_payload is not None:
+        ending_balances["fmla"] = (parental_payload.get("fmla") or {}).get("balance")
+    else:
+        ending_balances["fmla"] = 0.0
+    ending_balances = {category: ending_balances.get(category, 0.0) for category in sorted(ending_balances)}
     daily_activity_rows: list[dict[str, Any]] | None = None
     if bool(request.get("daily")):
         daily_activity_rows = []
@@ -557,6 +577,7 @@ def pay_period(
     # The period opening is a balance fact, surfaced beside ``ending_balances``,
     # not inside the activity object.
     period_opening = activity_output.pop("opening_balances", None)
+    activity_output.pop("closing_balances", None)
     period_end = pay_period_data.get("end_date")
     return {
         "warnings": [
@@ -572,7 +593,7 @@ def pay_period(
         # H-8/ACCT-006: the period's opening balances come from the same
         # replay as the movements (never a second raw pass).
         "opening_balances": period_opening,
-        "parental": _parental_payload(leave_year, pay_period_data["end_date"], local_date=local_date),
+        "parental": parental_payload,
         "physical_absence_hours": _physical_absence_hours(
             leave_year, pay_period_data["start_date"], pay_period_data["end_date"]
         ),

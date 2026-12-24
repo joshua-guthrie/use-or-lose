@@ -54,8 +54,9 @@ def _display(value: float) -> str:
 # is explained by the same numbers the typed result carries. The order is the
 # conservation identity: Bal = opening + Earned + Adj - Used - Expired
 # - Forfeited - Paid out - Unavail. The loss columns show positive
-# magnitudes; Adj keeps its sign.
-_SUBCOLUMN_LABELS = ("Earned", "Used", "Expired", "Forfeited", "Paid out", "Adj", "Unavail", "Bal")
+# magnitudes; Adj keeps its sign. The labels are measured against the atlas
+# (FONT bold) so even a five-bank sheet keeps a visible gap between headers.
+_SUBCOLUMN_LABELS = ("Earned", "Used", "Expired", "Forfeit", "Paid out", "Adj", "Unavail", "Bal")
 _SUBCOLUMN_COUNT = len(_SUBCOLUMN_LABELS)
 _BALANCE_SUBCOLUMN = _SUBCOLUMN_LABELS.index("Bal")
 
@@ -70,7 +71,7 @@ def _subcolumn_values(period: dict, category: str) -> tuple[float, ...]:
         float(period.get("forfeited", {}).get(category, 0.0)),
         float(period.get("paid_out", {}).get(category, 0.0)),
         float(period.get("adjustment", {}).get(category, 0.0)),
-        -float(period.get("availability_only", {}).get(category, 0.0)),
+        float(period.get("availability_only", {}).get(category, 0.0)),
         float(period.get("balance", {}).get(category, 0.0)),
     )
 
@@ -136,13 +137,13 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
         group_left = _group_left(index, subcolumn_width)
         atlas.draw_text(fb, int(group_left), 70, year_label, FONT, "regular", PAY_PERIOD_TEXT_ON_NAVY, anchor="lt")
     # Row 4: one label per movement sub-column, centered under each group.
+    # FONT (not HEADER_FONT) keeps the labels from overlapping on wide
+    # many-bank sheets (the labels were measured against the atlas).
     for index in range(len(categories)):
         group_left = _group_left(index, subcolumn_width)
         for sub in range(_SUBCOLUMN_COUNT):
             center = int(group_left + sub * subcolumn_width + subcolumn_width / 2)
-            atlas.draw_text(
-                fb, center, 96, _SUBCOLUMN_LABELS[sub], HEADER_FONT, "bold", PAY_PERIOD_TEXT_ON_NAVY, anchor="ct"
-            )
+            atlas.draw_text(fb, center, 96, _SUBCOLUMN_LABELS[sub], FONT, "bold", PAY_PERIOD_TEXT_ON_NAVY, anchor="ct")
 
     # --- Data rows --------------------------------------------------------
     def shade_cell(x0: float, x1: float, y0: float, y1: float, sub: int) -> None:
@@ -342,7 +343,7 @@ def build_pay_period_pdf(result: dict) -> bytes:
                 left + sub * subcolumn_width + subcolumn_width / 2,
                 96,
                 _SUBCOLUMN_LABELS[sub],
-                HEADER_FONT,
+                FONT,
                 FONT_HELVETICA_BOLD,
                 anchor="ct",
                 color=PAY_PERIOD_TEXT_ON_NAVY,

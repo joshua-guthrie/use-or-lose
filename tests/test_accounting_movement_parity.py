@@ -183,6 +183,7 @@ def test_e08_period_opens_8_forfeits_8_closes_0(e08_files):
         "opening": 8.0,
         "closing": 0.0,
         "available_closing": 0.0,
+        "net": -8.0,
     }
     assert result["opening_balances"]["travel_comp"] == 8.0
     assert result["ending_balances"]["travel_comp"] == 0.0
@@ -219,6 +220,11 @@ def test_e08_stored_disposals_never_double_count(e08_files):
     assert entry["forfeited"] == 8.0  # never 16
     kinds = [row["kind"] for row in result["activity"]["movements"]["travel_comp"]["rows"]]
     assert kinds == ["forfeited"]
+    # The recorded disposition is never labeled as leave taken.
+    assert result["activity"]["used"].get("travel_comp", 0.0) == 0.0
+    day = day_activity(files, {"year": 2026, "date": "2026-02-07"}, local_date="2026-02-07")
+    assert day["activity"]["used"].get("travel_comp", 0.0) == 0.0
+    assert day["activity"]["movements"]["travel_comp"]["forfeited"] == 8.0
 
     # A stored PARTIAL disposal (3 h): the engine generates only the residual
     # 5 h, so the total stays 8 (never 11).
@@ -229,6 +235,7 @@ def test_e08_stored_disposals_never_double_count(e08_files):
     result = pay_period(files, {"year": 2026, "date": "2026-02-07"}, local_date="2026-02-07")
     entry = _movements(result, "travel_comp")
     assert entry["forfeited"] == 8.0
+    assert result["activity"]["used"].get("travel_comp", 0.0) == 0.0
     rows = result["activity"]["movements"]["travel_comp"]["rows"]
     assert sorted(row["origin"] for row in rows) == ["expiration-engine", "recorded"]
     assert sum(abs(row["hours"]) for row in rows) == 8.0
@@ -448,14 +455,16 @@ def test_standard_profile_sparse_reads_the_ten_hour_final_period_once():
 
 def _seamed_year() -> dict:
     """A 27-period year with a counted seam: one accrual per period, one
-    travel forfeiture, one warn-only comp, one credit-cap reduction, one
-    payout, one signed adjustment and assorted annual uses."""
+    travel forfeiture, one warn-only comp with a payout dated AFTER its
+    deadline, one credit-cap reduction and assorted annual uses."""
     count = 27
     transactions = [
         _lot("2026-01-20", "travel_comp", 8.0, "2026-02-06", "001"),
         _lot("2026-03-10", "comp", 8.0, "2026-03-27", "002"),
         tx("credit-earn", "2026-01-23", "credit", "earned", 30),
-        tx("comp-payout", "2026-03-20", "comp", "paid_out", 4, earned_transaction_id="20260310-002"),
+        # The payout lands after the comp deadline: the availability-only
+        # loss dated on the first ineligible day must persist unchanged.
+        tx("comp-payout", "2026-04-10", "comp", "paid_out", 4, earned_transaction_id="20260310-002"),
         tx("annual-adj", "2026-06-10", "annual", "adjusted", 4),
         tx("annual-use-1", "2026-07-01", "annual", "used", 6),
         tx("annual-use-2", "2026-10-05", "annual", "used", 10),
@@ -486,6 +495,8 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
     prepared["snapshot_rules"] = seamed["config"]
     ensure_automatic_accruals(prepared, END)
 
+    # ONE replay for the whole 27-period horizon: every assertion below
+    # slices this same stream.
     activity = resolve_accounting_activity(
         prepared,
         horizon=date.fromisoformat(END),
@@ -495,16 +506,33 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
     assert activity["status"] == "ok"
 
     # A counted seam: the forfeiture, the availability loss, the cap
-    # reduction and the payout each appear exactly once in the stream.
-    assert len([e for e in activity["events"] if e["kind"] == "forfeited"]) == 2  # travel + credit-cap
-    assert len([e for e in activity["events"] if e["kind"] == "availability_only"]) == 1
-    assert len([e for e in activity["events"] if e["kind"] == "paid_out"]) == 1
+    # reduction and the payout each appear exactly once in the stream, and
+    # the availability loss keeps its full deadline-time amount even though
+    # a later payout row follows it.
+    forfeitures = [e for e in activity["events"] if e["kind"] == "forfeited"]
+    availability = [e for e in activity["events"] if e["kind"] == "availability_only"]
+    payouts = [e for e in activity["events"] if e["kind"] == "paid_out"]
+    assert len(forfeitures) == 2  # travel + credit-cap
+    assert len(availability) == 1
+    assert availability[0]["hours"] == -8.0  # the later payout never erases it
+    assert len(payouts) == 1
 
-    # Every day's movement breakdown conserves its bank and agrees with the
-    # displayed balance - including day rows.
-    current = date.fromisoformat(START)
+    # Every day of the whole year - including every day row of the 27th
+    # period - conserves its banks and agrees with the displayed balance.
+    start_date = date.fromisoformat(START)
     end_date = date.fromisoformat(END)
-    checked = 0
+    checked_days: list[tuple[str, str]] = []
+
+    def cumulative_availability(day: str, category: str) -> float:
+        """The stream's availability offset through a day (the losses dated
+        on or before it)."""
+        return sum(
+            event["hours"]
+            for event in activity["events"]
+            if event["kind"] == "availability_only" and event["category"] == category and event["date"] <= day
+        )
+
+    current = start_date
     while current <= end_date:
         result = day_activity(
             files,
@@ -519,22 +547,49 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
             if entry.get("tracking") or "windows" in entry:
                 continue
             assert _conserved(entry) == pytest.approx(entry["closing"]), (current, category)
-            assert entry["available_closing"] == pytest.approx(entry["closing"] - entry["availability_only"]), (
-                current,
-                category,
-            )
+            # The availability-only loss subtracts only from the available
+            # closing (clamped at zero), never from the ledger closing. The
+            # offset is cumulative, so a day after the loss shows it even
+            # when the day's own bucket is empty.
+            offset = cumulative_availability(current.isoformat(), category)
+            assert entry["available_closing"] == pytest.approx(max(0.0, entry["closing"] + offset)), (current, category)
+            assert entry["net"] == pytest.approx(entry["closing"] - entry["opening"]), (current, category)
             # The availability-reduced close is the displayed balance.
             assert entry["available_closing"] == pytest.approx(balances.get(category, 0.0)), (current, category)
-            checked += 1
+            checked_days.append((current.isoformat(), category))
         current += timedelta(days=1)
-    assert checked > 60
+    assert checked_days
+    # The first movement day opens the walk; the last one is the final
+    # period's closing day, so the seam runs through every period including
+    # the 27th.
+    assert checked_days[0][0] == "2026-01-20"  # the travel lot's earning day
+    assert checked_days[-1][0] == END
+    assert any(day >= "2026-12-27" for day, _ in checked_days)  # PP27 day rows
+    assert len({day for day, _ in checked_days}) >= 27  # at least one day per period
+
+    # The 27-period report with day rows: one replay feeds the period row
+    # and every day row, through the final period.
+    result = pay_period(files, {"year": 2026, "date": END, "daily": True}, local_date=FROZEN_DATE)
+    # The final period's own row carries its final-period accrual.
+    assert result["activity"]["movements"]["annual"]["earned"] == 6.0
+    daily_rows = result["daily_activity"]
+    assert daily_rows is not None and len(daily_rows) == 14  # every day row of PP27
+    for row in daily_rows:
+        for category, entry in row["movements"].items():
+            if entry.get("tracking") or "windows" in entry:
+                continue
+            assert _conserved(entry) == pytest.approx(entry["closing"]), (row["date"], category)
+            assert entry["available_closing"] == pytest.approx(
+                max(0.0, entry["closing"] + cumulative_availability(row["date"], category))
+            ), (row["date"], category)
 
     # The whole-year totals reconcile to the final point for every bank.
     report = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
     totals = report.totals
     carryover = report.carryover
+    assert len(report.periods) == 27
     for category in report.categories:
-        identity = (
+        ledger_total = (
             carryover[category]
             + totals["earned"][category]
             + totals["adjustment"][category]
@@ -542,9 +597,17 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
             - totals["expired"][category]
             - totals["forfeited"][category]
             - totals["paid_out"][category]
-            - totals["availability_only"][category]
         )
-        assert identity == pytest.approx(totals["balance"][category]), category
+        # The availability-only loss subtracts only from the available
+        # closing (clamped at zero).
+        assert totals["balance"][category] == pytest.approx(
+            max(0.0, ledger_total - totals["availability_only"][category])
+        ), category
+    # The full-horizon availability loss persists in the report totals even
+    # though the later payout consumed part of the lot.
+    assert totals["availability_only"]["comp"] == pytest.approx(8.0)
+    assert totals["paid_out"]["comp"] == pytest.approx(4.0)
+    assert totals["balance"]["comp"] == pytest.approx(0.0)
 
     _assert_unchanged(files, before)
 

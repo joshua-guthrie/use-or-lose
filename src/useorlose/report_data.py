@@ -260,20 +260,31 @@ def _balance_result(files: Mapping[str, Any], request: ReportRequest, local_date
     cutoff = request.cutoff or local_date
     _parse_date(cutoff, "cutoff")
 
-    # H-8/ACCT-006: the full-year chart synthesizes the due automatic
-    # accruals on its private resolved copy, so a sparse store (E14) shows
-    # the same final point as the seeded one and as the balance itself.
-    from .ledger import ensure_automatic_accruals
+    # H-8/ACCT-006: the full-year chart resolves one movement replay at the
+    # last period end; each point is that replay's closing at its period
+    # boundary (never a second raw pass or a per-point balance pass), and the
+    # due automatic accruals are synthesized on the private resolved copy so
+    # a sparse store (E14) shows the same final point as the seeded one.
+    from .ledger import _movements_for_range, ensure_automatic_accruals, resolve_accounting_activity
 
-    last_end = str(snapshot.get("pay_periods", [{}])[-1].get("end_date") or "")
-    if last_end:
-        ensure_automatic_accruals(snapshot, last_end)
+    stored_periods = list(snapshot.get("pay_periods", []))
+    last_end = str(stored_periods[-1].get("end_date") or "") if stored_periods else ""
+    if not last_end:
+        raise ReadApiError("INVALID_REQUEST", "year", "The leave year has no pay periods.")
+    ensure_automatic_accruals(snapshot, last_end)
+    movement_activity = resolve_accounting_activity(
+        snapshot,
+        horizon=_parse_date(last_end, "end_date"),
+        today=_parse_date(local_date, "local_date"),
+    )
 
     points: list[tuple[str, str]] = []
     maximum = Decimal("0")
-    for period in snapshot.get("pay_periods", []):
+    for period in stored_periods:
         end = str(period.get("end_date") or period.get("end") or "")
-        value = Decimal(str(calculate_balances(snapshot, until_date=end).get(request.category, 0.0)))
+        start = str(period.get("start_date") or period.get("start") or "")
+        closing = _movements_for_range(movement_activity, start, end, include_rows=False)["closing_balances"]
+        value = Decimal(str(closing.get(request.category, 0.0)))
         maximum = max(maximum, value)
         points.append((end, format_hours(value)))
 
@@ -630,7 +641,7 @@ def _pay_period_report_result(
             adjustment = {category: 0.0 for category in candidates}
             availability_only = {category: 0.0 for category in candidates}
             for category, entry in breakdown["movements"].items():
-                if category not in candidates:
+                if category not in candidates or "windows" in entry:
                     continue
                 earned[category] = float(entry.get("earned", 0.0))
                 used[category] = float(entry.get("used", 0.0))
@@ -639,6 +650,9 @@ def _pay_period_report_result(
                 paid_out[category] = float(entry.get("paid_out", 0.0))
                 adjustment[category] = float(entry.get("adjustment", 0.0))
                 availability_only[category] = float(entry.get("availability_only", 0.0))
+            # The balance column is the same replay's availability-reduced
+            # closing at this period's boundary, never a second balance pass.
+            balance = {category: float(breakdown["closing_balances"].get(category, 0.0)) for category in candidates}
         else:
             activity = calculate_pay_period_activity(snapshot, end)
             earned = {category: float(activity["earned"].get(category, 0.0)) for category in candidates}
@@ -648,8 +662,8 @@ def _pay_period_report_result(
             paid_out = {category: 0.0 for category in candidates}
             adjustment = {category: 0.0 for category in candidates}
             availability_only = {category: 0.0 for category in candidates}
-        balances = calculate_balances(snapshot, until_date=end)
-        balance = {category: float(balances.get(category, 0.0)) for category in candidates}
+            balances = calculate_balances(snapshot, until_date=end)
+            balance = {category: float(balances.get(category, 0.0)) for category in candidates}
         for category in candidates:
             total_earned[category] += earned[category]
             total_used[category] += used[category]

@@ -13,7 +13,6 @@ from ..cli_helpers import load_read_snapshot as load_leave_year
 from ..cli_helpers import parse_iso_date, resolve_leave_year_for_date
 from ..config import get_default_data_dir
 from ..ledger import (
-    calculate_balances,
     calculate_pay_period_activity,
     ensure_automatic_accruals,
 )
@@ -389,7 +388,9 @@ def pay_periods_summary(
         activity = calculate_pay_period_activity(leave_year, pay_period["start_date"], activity=movement_activity)
         activity_output = dict(activity)
         activity_output["pay_period"] = normalize_pay_period(activity["pay_period"])
-        balances = calculate_balances(leave_year, until_date=pay_period["end_date"])
+        # H-8/ACCT-006: the ending balances are the one replay's walk at this
+        # period's boundary (FMLA stays with the parental report).
+        balances = activity_output.pop("closing_balances", None) or activity_output.pop("opening_balances", {}) or {}
         summaries.append(
             {
                 "pay_period": normalize_pay_period(pay_period),
