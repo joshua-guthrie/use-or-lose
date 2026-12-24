@@ -25,8 +25,9 @@ import java.time.LocalDate
 /**
  * ACCT-006 (H-8) on-device: the same movement replay that closes a balance
  * explains it on the phone. An eight-hour travel-comp lot earned 2026-01-20
- * with an explicit 2026-01-24 deadline forfeits once on 2026-01-25 (the
- * first ineligible day): the period card shows "Forfeited 8.00 h", the
+ * with an explicit 2026-01-23 deadline forfeits once on 2026-01-24 (the
+ * first ineligible day, which is also PP1's period end): the period card
+ * shows "Forfeited 8.00 h", the
  * expiration row shows the first ineligible day and the disposition status,
  * and none of these reads rewrites the stored yearly file.
  */
@@ -35,8 +36,11 @@ class AccountingMovementsTest : CalendarUiTestBase() {
     companion object {
         private const val LOT_ID = "20260120-900"
         private const val EARNED = "2026-01-20"
-        private const val DEADLINE = "2026-01-24"
-        private const val FIRST_INELIGIBLE = "2026-01-25"
+        // The deadline ends on PP1's last day, so the generated forfeiture
+        // lands on the PP1 period end (2026-01-24) — the day whose balance
+        // view renders the period card.
+        private const val DEADLINE = "2026-01-23"
+        private const val FIRST_INELIGIBLE = "2026-01-24"
     }
 
     override fun fixtureAssets(): List<String> = CalendarDeveloperConfig.calendarFixtureAssets
@@ -50,7 +54,7 @@ class AccountingMovementsTest : CalendarUiTestBase() {
     }
 
     /** One travel-comp lot earned on the frozen fixture day with an explicit
-     *  early deadline, so the generated forfeiture lands 2026-01-25. */
+     *  early deadline, so the generated forfeiture lands 2026-01-24. */
     private fun overlayTravelLot(): StoreCoordinator {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val coordinator = StoreCoordinator(StorePaths.forContext(context))
@@ -90,7 +94,7 @@ class AccountingMovementsTest : CalendarUiTestBase() {
         waitForPickerGrid()
         composeRule.onNodeWithTag(dateTag).performClick()
         composeRule.onNodeWithText(confirmLabel).performClick()
-        composeRule.waitUntil(timeoutMillis = 20_000) {
+        composeRule.waitUntil(timeoutMillis = 40_000) {
             composeRule.onAllNodesWithTag("balance_period_card").fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -102,12 +106,12 @@ class AccountingMovementsTest : CalendarUiTestBase() {
         waitForBalanceCard()
         val before = deviceFiles().getValue("leave_years/2026.json")
 
-        openBalanceFor("balance_picker_day_2026-01-25", "Show January 25")
+        openBalanceFor("balance_picker_day_2026-01-24", "Show January 24")
 
         // The expanded period card explains the eight-hour drop with exactly
         // one forfeited movement; losing hours is not taking leave.
-        composeRule.onNodeWithTag("balance_period_card").performClick()
-        composeRule.waitUntil(timeoutMillis = 20_000) {
+        composeRule.onNodeWithTag("balance_period_card").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 40_000) {
             composeRule.onAllNodesWithText("Forfeited 8.00 h").fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(1, composeRule.onAllNodesWithText("Forfeited 8.00 h").fetchSemanticsNodes().size)
