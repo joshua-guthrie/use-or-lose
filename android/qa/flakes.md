@@ -17,6 +17,8 @@ pass on the physical phone.
 
 | `CarryoverFlowTest.carryoverReviewCreatesTheSuccessorAndPreservesTheSource` | "No compose hierarchies found in the app" at the first wait (app activity never rendered) | Two consecutive failures on the issue/179 branch host (December 23), then a clean pass on the third run in the same session; `CreditCarryBoundaryTest` on the same fixture launched and passed in the same window | Host-load launch flake; passes on retry. Defer to handset pass |
 
+| `StandardAccrualProfileTest.settingsActivationChangesTheForecastWithoutRewritingTheYearFile` | "No compose hierarchies found in the app" at the first balance-card wait (the app activity renders — logcat shows "Displayed +2.4s" — but the compose test rule never sees hierarchies) | Reproduces on pristine `29f6afa0` (December 23, issue/180 host, one run) and six consecutive times on the issue/180 candidate heads with the same signature; in the same sessions `ScheduledYearEndForecastTest` (2/2) and `StandardAccrualProfileSetupTest` (1/1) pass, and the test passed on this host for the #176 worker's connected run | Host-load launch flake (test-rule/window race under RAM pressure); defer to handset pass |
+
 Rule of thumb: any new failure that reproduces on a clean master checkout
 gets ONE recorded baseline here; subsequent branches reference this file
 instead of re-running the baseline.

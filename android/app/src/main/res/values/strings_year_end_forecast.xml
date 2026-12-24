@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- D4 / ACCT-005: the scheduled year-end forecast tile on the balance
+     screen. The core resolves one leave-year-end horizon and labels the
+     same excess as projected risk before the close and a recorded loss
+     from the first day after it. -->
+<resources>
+    <string name="year_end_scheduled_close">Scheduled year end \u00b7 close %1$s</string>
+    <string name="year_end_projected_risk">%1$s h at risk at year end</string>
+    <string name="year_end_recorded_loss">%1$s h lost at year end</string>
+</resources>

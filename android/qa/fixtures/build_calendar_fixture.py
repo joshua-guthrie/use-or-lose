@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""Build the pinned Calendar 2026 Android fixtures and golden outputs."""
+"""Build the pinned Calendar 2026 Android fixtures and golden outputs.
+
+Two calendar modes exist: the default reproduces the fixture store from the
+archived CLI oracle, and ``--only calendar --goldens-from <C root>`` captures
+only the Calendar 2026 golden outputs from an existing pinned fixture tree
+(ACCT-005): the manifest-listed input hashes are verified, the canonical
+files are copied to scratch, the frozen CLI oracle runs from the archived
+candidate source, and only ``android/qa/golden/calendar-2026/*`` land in the
+empty output root. The pinned input provenance is never rewritten.
+"""
 
 from __future__ import annotations
 
@@ -682,6 +691,19 @@ def write_goldens(oracle: Oracle, data_dir: Path, golden_dir: Path) -> list[dict
     assert_expected("month today annual", month["balance_as_of_today"]["balances"]["annual"], 90.0)
     assert_expected("month today sick", month["balance_as_of_today"]["balances"]["sick"], 20.0)
     assert_expected("month today marker", [day["date"] for day in month["days"] if day["is_today"]], [FROZEN_DATE])
+    # ACCT-005: the accrual-only alias keeps its pinned due/forecast hours...
+    assert_expected("month accrual-only annual", month["projected_balance"]["balances"]["annual"], 246.0)
+    assert_expected("month accrual-only sick", month["projected_balance"]["balances"]["sick"], 124.0)
+    assert_expected("month accrual-only risk", month["projected_balance"]["use_or_lose"]["use_or_lose"], 6.0)
+    # ...and the new scheduled year-end key carries the scheduled scenario:
+    # 100 + 156 - 8 - 2 - 4 - 3 = 239 through the inclusive close.
+    scheduled = month["scheduled_year_end"]
+    assert_expected("month scheduled scenario", scheduled["scenario"], "scheduled_year_end")
+    assert_expected("month scheduled close", scheduled["project_to"], "2027-01-09")
+    assert_expected("month scheduled annual", scheduled["balances"]["annual"], 239.0)
+    assert_expected("month scheduled sick", scheduled["balances"]["sick"], 124.0)
+    assert_expected("month scheduled carry", scheduled["use_or_lose"]["annual_carryover"], 239.0)
+    assert_expected("month scheduled risk", scheduled["use_or_lose"]["use_or_lose"], 0.0)
     write_json(golden_dir / "month-2026-01.json", month)
     cases.append(
         {
@@ -898,6 +920,47 @@ def write_fixture_manifest(
     return digest
 
 
+def write_goldens_from(source_root: Path, oracle_revision: str, output: Path) -> None:
+    """The ACCT-005 golden generator: reproduce only the Calendar 2026
+    golden outputs from an existing pinned fixture tree.
+
+    The manifest-listed input hashes are verified first (every relative
+    name against its SHA-256, then the sorted tree digest); the canonical
+    files are copied to scratch; the frozen CLI oracle runs from the
+    archived candidate source; and only the named golden outputs land in
+    the empty output root. The pinned input provenance is never rewritten
+    and the generated fixture trees never travel back into the repository.
+    """
+    manifest_path = source_root.parent / f"{source_root.name}.manifest.json"
+    if not manifest_path.is_file():
+        raise ValueError(f"No manifest for the fixture root: {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    listed = manifest.get("store", {}).get("files")
+    if not isinstance(listed, dict):
+        raise ValueError("The manifest has no store.files hash map.")
+    for name in sorted(listed):
+        path = source_root / name
+        if not path.is_file():
+            raise ValueError(f"Manifest file missing from the fixture root: {name}")
+        if sha256(path) != listed[name]:
+            raise ValueError(f"Manifest hash mismatch for {name}")
+    recomputed = {name: sha256(source_root / name) for name in sorted(listed)}
+    if tree_digest(recomputed) != manifest.get("store", {}).get("tree_digest"):
+        raise ValueError("The fixture tree digest does not match the manifest.")
+
+    with tempfile.TemporaryDirectory(prefix="use-or-lose-goldens-work-") as directory:
+        work = Path(directory).resolve()
+        oracle = Oracle.extract(oracle_revision, work / "oracle")
+        store = work / "store"
+        # Canonical files only: the manifest excludes lock files and any
+        # unrelated fixtures, and the hash check above pinned each one.
+        copy_store(source_root, store, tuple(sorted(listed)))
+        write_goldens(oracle, store, output / GOLDEN_DIR)
+    print(f"goldens: {output / GOLDEN_DIR}")
+    for path in sorted((output / GOLDEN_DIR).glob("*.json")):
+        print(f"  {path.relative_to(output).as_posix()}: {sha256(path)}")
+
+
 def main() -> None:
     fixtures = {
         "calendar": (
@@ -957,11 +1020,26 @@ def main() -> None:
     )
     parser.add_argument("--oracle-revision", default="HEAD", help="Git revision of the desktop CLI source to archive.")
     parser.add_argument("--only", choices=fixtures, help="Reproduce just one fixture family.")
+    parser.add_argument(
+        "--goldens-from",
+        type=Path,
+        help="With --only calendar: capture only the Calendar 2026 goldens from this existing "
+        "fixture root. The manifest-listed input hashes are verified, the canonical files are "
+        "copied to scratch, the frozen CLI oracle runs from the archived candidate source, and "
+        "only android/qa/golden/calendar-2026/* land in the empty output root.",
+    )
     args = parser.parse_args()
     output = args.output_dir or Path(tempfile.mkdtemp(prefix="use-or-lose-fixtures-"))
     output = output.resolve()
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         parser.error("--output-dir must be a new or empty directory")
+
+    if args.goldens_from is not None:
+        if args.only != "calendar":
+            parser.error("--goldens-from requires --only calendar")
+        print(f"output: {output}")
+        write_goldens_from(args.goldens_from.resolve(), args.oracle_revision, output)
+        return
 
     print(f"output: {output}")
     with tempfile.TemporaryDirectory(prefix="use-or-lose-fixture-work-") as directory:

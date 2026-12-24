@@ -98,6 +98,55 @@ class CoreBridgeTest {
     }
 
     @Test
+    fun yearEndBalanceMatchesTheScheduledScenario() = runBlocking {
+        val snapshot = assetSnapshot()
+        val before = storeTree()
+        val bridge = CoreBridge()
+
+        val result = bridge.yearEndBalance(
+            snapshot,
+            asOf = frozen,
+            year = 2026,
+            localDate = frozen,
+        )
+
+        // The scheduled scenario: 100 + 156 - 17 = 239 through the close;
+        // carried 239, 0 at risk, projected before the close.
+        assertEquals("scheduled_year_end", result.scenario)
+        assertEquals(LocalDate.parse("2027-01-09"), result.projectTo)
+        assertEquals(239.0, result.balances.getValue("annual"), 0.0)
+        assertEquals(124.0, result.balances.getValue("sick"), 0.0)
+        assertEquals(239.0, result.useOrLose?.annualCarryover!!, 0.0)
+        assertEquals(0.0, result.useOrLose?.useOrLose!!, 0.0)
+        assertEquals("projected_risk", result.useOrLose?.lossState)
+        assertEquals(before, storeTree())
+    }
+
+    @Test
+    fun monthViewParsesTheScheduledYearEndBlockFromTheGolden() = runBlocking {
+        val snapshot = assetSnapshot()
+        val before = storeTree()
+        val bridge = CoreBridge()
+
+        val result = bridge.monthView(
+            snapshot,
+            MonthViewRequest(year = 2026, month = 1),
+            frozen,
+        )
+
+        // The new scheduled block beside the accrual-only alias: annual 239,
+        // sick 124, carried 239, 0 at risk.
+        val scheduled = result.scheduledYearEnd
+        assertEquals("scheduled_year_end", scheduled?.scenario)
+        assertEquals(LocalDate.parse("2027-01-09"), scheduled?.projectTo)
+        assertEquals(239.0, scheduled?.balances?.getValue("annual")!!, 0.0)
+        assertEquals(124.0, scheduled?.balances?.getValue("sick")!!, 0.0)
+        assertEquals(239.0, scheduled?.useOrLose?.annualCarryover!!, 0.0)
+        assertEquals("projected_risk", scheduled?.useOrLose?.lossState)
+        assertEquals(before, storeTree())
+    }
+
+    @Test
     fun monthViewMatchesPinnedGolden() = runBlocking {
         val snapshot = assetSnapshot()
         val before = storeTree()

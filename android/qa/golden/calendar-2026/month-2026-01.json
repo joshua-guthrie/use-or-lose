@@ -580,6 +580,39 @@
       "use_or_lose": 6.0
     }
   },
+  "scheduled_year_end": {
+    "balances": {
+      "admin": 0.0,
+      "annual": 239.0,
+      "comp": 0.0,
+      "court": 0.0,
+      "credit": 0.0,
+      "excused": 0.0,
+      "flex": 0.0,
+      "fmla": 0.0,
+      "holiday": 0.0,
+      "lwop": 0.0,
+      "military": 0.0,
+      "other": 0.0,
+      "overtime": 0.0,
+      "ppl": 0.0,
+      "religious_comp": 0.0,
+      "restored_annual": 0.0,
+      "sick": 124.0,
+      "time_off_award": 0.0,
+      "travel_comp": 0.0
+    },
+    "parental": null,
+    "project_to": "2027-01-09",
+    "scenario": "scheduled_year_end",
+    "use_or_lose": {
+      "annual_carryover": 239.0,
+      "carryover_limit": 240.0,
+      "loss_state": "projected_risk",
+      "use_or_lose": 0.0
+    },
+    "warnings": []
+  },
   "today": "2026-01-16",
   "warnings": [],
   "year": 2026

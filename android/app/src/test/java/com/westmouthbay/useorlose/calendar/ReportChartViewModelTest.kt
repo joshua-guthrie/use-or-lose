@@ -5,6 +5,7 @@ import com.westmouthbay.useorlose.core.DatedBalanceRequest
 import com.westmouthbay.useorlose.core.HitRegion
 import com.westmouthbay.useorlose.core.HistoryRow
 import com.westmouthbay.useorlose.core.DatedBalanceResult
+import com.westmouthbay.useorlose.core.ScheduledYearEndResult
 import com.westmouthbay.useorlose.core.DateRequest
 import com.westmouthbay.useorlose.core.DayActivityResult
 import com.westmouthbay.useorlose.core.ExpirationsResult
@@ -233,9 +234,8 @@ class ReportChartViewModelTest {
             snapshot: StorageSnapshot,
             asOf: LocalDate,
             year: Int,
-            yearEnd: LocalDate,
             localDate: LocalDate,
-        ): DatedBalanceResult = error("unused")
+        ): ScheduledYearEndResult = error("unused")
     }
 
     @Test

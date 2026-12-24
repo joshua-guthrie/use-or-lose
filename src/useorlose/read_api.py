@@ -121,19 +121,26 @@ def _physical_absence_hours(ledger: dict[str, Any], start: str, end: str) -> flo
     )
 
 
-def _parental_payload(ledger: dict[str, Any], as_of: str | None = None, *, local_date: str) -> dict[str, Any] | None:
-    from .parental import parental_report
+def _parental_payload(
+    ledger: dict[str, Any],
+    as_of: str | None = None,
+    *,
+    local_date: str,
+    freeze_use_at: str | None = None,
+) -> dict[str, Any] | None:
+    from .ledger import _parental_report_for_balances
 
     if not any(tx.get("category") in {"ppl", "fmla"} for tx in ledger.get("transactions", [])) and not getattr(
         ledger, "entitlement_history", []
     ):
         return None
     today = _parse_iso_date(local_date)
-    return parental_report(
+    return _parental_report_for_balances(
         ledger,
         getattr(ledger, "config", ledger.get("snapshot_rules")),
         as_of=_parse_iso_date(as_of) if as_of else today,
         today=today,
+        freeze_use_at=freeze_use_at,
     )
 
 
@@ -306,6 +313,51 @@ def _credit_cap_warning_rows(leave_year: dict[str, Any], *, horizon: str | None)
     return credit_cap_warnings(leave_year, horizon=horizon)
 
 
+def _scheduled_scenario(leave_year: dict[str, Any], as_of: str, *, local_date: str) -> dict[str, Any]:
+    """The scheduled year-end scenario for one resolved year (D4/ACCT-005).
+
+    One named leave-year-end horizon and one injected local day. Balances
+    include every effective scheduled ordinary transaction through the
+    inclusive close (denied, cancelled and void rows stay ineffective) plus
+    the accrued hours, and the accrual/expiration/cap rules apply for that
+    horizon. Projected risk turns into a recorded loss once the read day
+    moves past the close; the hours are the same, the label is not.
+    Pure: only the resolved snapshot copy is read.
+    """
+    horizon_raw = leave_year.get("leave_year_end")
+    if not horizon_raw:
+        raise ReadApiError("INVALID_DATE", "as_of", "Leave year is missing leave_year_end.")
+    horizon = _parse_iso_date(str(horizon_raw)).isoformat()
+    # Sparse stores: synthesize the missing automatic accruals through the
+    # cutoff in memory (idempotent on seeded stores); the projection below
+    # adds the accruals between the cutoff and the close.
+    ensure_automatic_accruals(leave_year, as_of)
+    balances = calculate_balances(
+        leave_year,
+        until_date=as_of,
+        include_projected=True,
+        project_until=horizon,
+        include_scheduled=True,
+        today=local_date,
+    )
+    config = getattr(leave_year, "config", leave_year.get("snapshot_rules"))
+    use_or_lose: dict[str, Any] = dict(calculate_use_or_lose(leave_year, balances, config))
+    use_or_lose["loss_state"] = "recorded_loss" if as_of > horizon else "projected_risk"
+    parental = _parental_payload(leave_year, horizon, local_date=local_date)
+    return {
+        "scenario": "scheduled_year_end",
+        "project_to": horizon,
+        "balances": dict(sorted(balances.items())),
+        "use_or_lose": use_or_lose,
+        "parental": parental,
+        "warnings": [
+            *getattr(leave_year, "warnings", []),
+            *((parental or {}).get("warnings", [])),
+            *_credit_cap_warning_rows(leave_year, horizon=horizon),
+        ],
+    }
+
+
 def dated_balance(
     files: Mapping[str, Any],
     request: Mapping[str, Any],
@@ -335,28 +387,60 @@ def dated_balance(
     project_to = _resolve_date(project_to_raw, leave_year, default_today=False, local_date=local_date)
     accrual_through = as_of
     assert accrual_through is not None
+    assert as_of is not None
     added_accruals = ensure_automatic_accruals(leave_year, accrual_through)
 
     include_projected = project_flag or use_or_lose_flag or project_to is not None
-    balances = calculate_balances(
-        leave_year,
-        until_date=as_of,
-        include_projected=include_projected,
-        project_until=project_to,
-    )
-    projection_label = project_to or leave_year.get("leave_year_end") or "year end"
-    use_or_lose_data = None
+    scenario: str | None = None
+    projection_label: str | None = None
+    warning_horizon: str | None = None
     if use_or_lose_flag:
-        config = getattr(leave_year, "config", leave_year.get("snapshot_rules"))
-        use_or_lose_data = calculate_use_or_lose(leave_year, balances, config)
+        # D4/ACCT-005: --use-or-lose is the scheduled year-end forecast and
+        # its horizon is the real leave-year end, never an arbitrary target.
+        horizon_raw = leave_year.get("leave_year_end")
+        if not horizon_raw:
+            raise ReadApiError("INVALID_DATE", "as_of", "Leave year is missing leave_year_end.")
+        horizon = _parse_iso_date(str(horizon_raw)).isoformat()
+        if project_to is not None and project_to != horizon:
+            raise ReadApiError(
+                "YEAR_END_HORIZON_MISMATCH",
+                "project_to",
+                f"--use-or-lose is the scheduled year-end forecast and always projects to the "
+                f"real leave-year end ({horizon}). To project to a different date, run "
+                f"'balance --project' or 'balance --project-to' without "
+                f"--use-or-lose; the 'use-or-lose' command is the year-end forecast.",
+            )
+        scheduled = _scheduled_scenario(leave_year, as_of, local_date=local_date)
+        balances = scheduled["balances"]
+        use_or_lose_data = scheduled["use_or_lose"]
+        parental = scheduled["parental"]
+        projection_label = horizon
+        warning_horizon = horizon
+        scenario = "scheduled_year_end"
+    else:
+        # The accrual-only mode: accruals and expiry/PPL windows progress to
+        # the resolved horizon, while future ordinary use (including future
+        # PPL/FMLA use) stays frozen at the as-of cutoff.
+        balances = calculate_balances(
+            leave_year,
+            until_date=as_of,
+            include_projected=include_projected,
+            project_until=project_to,
+            today=local_date,
+        )
+        projection_label = str(project_to or leave_year.get("leave_year_end") or "year end")
+        use_or_lose_data = None
+        parental = _parental_payload(
+            leave_year,
+            (project_to or leave_year.get("leave_year_end")) if include_projected else as_of,
+            local_date=local_date,
+            freeze_use_at=as_of if include_projected else None,
+        )
+        warning_horizon = project_to or (leave_year.get("leave_year_end") if include_projected else as_of)
+        if include_projected:
+            scenario = "accrual_only"
 
-    parental = _parental_payload(
-        leave_year,
-        (project_to or leave_year.get("leave_year_end")) if include_projected else as_of,
-        local_date=local_date,
-    )
-    warning_horizon = project_to or (leave_year.get("leave_year_end") if include_projected else as_of)
-    return {
+    result = {
         "warnings": [
             *getattr(leave_year, "warnings", []),
             *((parental or {}).get("warnings", [])),
@@ -372,6 +456,44 @@ def dated_balance(
         "automatic_accruals_posted_through": accrual_through,
         "use_or_lose": use_or_lose_data,
     }
+    if scenario is not None:
+        result["scenario"] = scenario
+    return result
+
+
+def scheduled_year_end(
+    files: Mapping[str, Any],
+    request: Mapping[str, Any],
+    *,
+    local_date: str,
+    snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The scheduled year-end forecast (D4/ACCT-005).
+
+    One resolved private year snapshot, one named leave-year-end horizon and
+    one injected local day. The phone ``yearEndBalance`` bridge operation and
+    the month payload's ``scheduled_year_end`` key both return this exact
+    shape: ``{scenario, project_to, balances, use_or_lose, parental,
+    warnings}``. The as-of only chooses the cutoff; the horizon is always the
+    real leave-year end.
+    """
+    if snapshot is None:
+        year = request.get("year")
+        if year is not None and (not isinstance(year, int) or isinstance(year, bool)):
+            raise ReadApiError("INVALID_REQUEST", "year", "year must be an integer.")
+        if year is None:
+            target = (
+                local_date
+                if request.get("as_of") is None or _is_leave_year_end_keyword(request.get("as_of"))
+                else request.get("as_of")
+            )
+            year = _find_year(files, _parse_date(target, "as_of", local_date))
+        leave_year = _snapshot(files, year, today=local_date)
+    else:
+        leave_year = snapshot
+    as_of = _resolve_date(request.get("as_of"), leave_year, default_today=True, local_date=local_date)
+    assert as_of is not None
+    return _scheduled_scenario(leave_year, as_of, local_date=local_date)
 
 
 def pay_period(
@@ -520,16 +642,18 @@ def month_view(
         )
         current += _timedelta(days=1)
 
-    today_balance = calculate_balances(leave_year, until_date=today)
+    today_balance = calculate_balances(leave_year, until_date=today, today=today)
     projected_balances = calculate_balances(
         leave_year,
         until_date=today,
         include_projected=True,
         project_until=leave_year.get("leave_year_end"),
+        today=today,
     )
     config = getattr(leave_year, "config", leave_year.get("snapshot_rules"))
     use_or_lose = calculate_use_or_lose(leave_year, projected_balances, config)
     credit_cap_warning_rows = _credit_cap_warning_rows(leave_year, horizon=today)
+    scheduled_year_end = _scheduled_scenario(leave_year, today, local_date=today)
 
     return {
         "year": display_year,
@@ -552,11 +676,19 @@ def month_view(
             "balances": dict(sorted(today_balance.items())),
         },
         "projected_balance": {
-            "parental": _parental_payload(leave_year, leave_year.get("leave_year_end"), local_date=local_date),
+            "parental": _parental_payload(
+                leave_year, leave_year.get("leave_year_end"), local_date=local_date, freeze_use_at=today
+            ),
             "project_to": leave_year.get("leave_year_end"),
             "balances": dict(sorted(projected_balances.items())),
             "use_or_lose": use_or_lose,
         },
+        # D4/ACCT-005: the scheduled year-end scenario sits beside the
+        # accrual-only alias above. ``projected_balance`` keeps its existing
+        # values (accruals projected, ordinary activity held at today);
+        # ``scheduled_year_end`` charges the scheduled rows through the
+        # inclusive close.
+        "scheduled_year_end": scheduled_year_end,
         "automatic_accruals_posted": added_accruals,
         "automatic_accruals_posted_through": calendar_end.isoformat(),
     }
@@ -1033,6 +1165,7 @@ def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_d
 
 _OPERATIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "dated_balance": dated_balance,
+    "scheduled_year_end": scheduled_year_end,
     "pay_period": pay_period,
     "day_activity": day_activity,
     "month_view": month_view,

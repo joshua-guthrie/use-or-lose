@@ -249,7 +249,7 @@ def test_balance_command_reports_projected_use_or_lose(tmp_path: Path, capsys):
     balance(year=2026, project=True, use_or_lose=True, data_dir=data_dir)
 
     output = capsys.readouterr().out
-    assert "Projected balances for 2026 as of 2027-01-09:" in output
+    assert "Scheduled year-end forecast for 2026 through the leave-year close 2027-01-09:" in output
     assert "Carryover limit: 240.00" in output
     assert "Projected annual carryover: 166.00" in output
     assert "Projected use-or-lose: 0.00" in output
@@ -262,7 +262,7 @@ def test_use_or_lose_command_reports_year_end_projection(tmp_path: Path, capsys)
     use_or_lose(year=2026, data_dir=data_dir)
 
     output = capsys.readouterr().out
-    assert "Projected balances for 2026 as of 2027-01-09:" in output
+    assert "Scheduled year-end forecast for 2026 through the leave-year close 2027-01-09:" in output
     assert "annual: 166.00" in output
     assert "Carryover limit: 240.00" in output
     assert "Projected annual carryover: 166.00" in output
