@@ -164,3 +164,17 @@ def test_gui_renders_movement_columns_when_the_payload_carries_them(monkeypatch)
         "",
         "",
     ]
+
+
+def test_pay_period_rows_use_modern_totals_when_the_breakdown_disagrees():
+    """A03: a stored forfeiture keeps the legacy rollup (used=8) while the
+    rendered table shows the modern breakdown (used empty, forfeited 8)."""
+    period = _period_with_movements(14)
+    period["totals"]["travel_comp"] = {"earned": 8.0, "used": 8.0, "worked": 0.0, "net": 0.0}
+    period["movements"]["travel_comp"]["earned"] = 8.0
+    period["ending_balances"]["travel_comp"] = 0.0
+    rows = _pay_period_rows(period)
+    travel = next(row for row in rows if row[0] == "Travel Comp")
+    assert travel[1] == "8"  # earned from the breakdown
+    assert travel[2] == ""  # modern used is zero; the legacy 8 is not shown
+    assert travel[4] == "8"  # forfeited column explains the drop
