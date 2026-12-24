@@ -118,7 +118,9 @@ class SplashScreenTest {
         composeRule.onNodeWithTag("splash_website_link").assertIsDisplayed()
         composeRule.onNodeWithText("https://useorloseapp.com").assertIsDisplayed()
         composeRule.onNodeWithText(
-            "This project is not associated with or endorsed by the U.S. federal government.",
+            "This project is not associated with or endorsed by the U.S. federal government.\n" +
+                "For the rules that apply to you, including carryover and use-or-lose limits, " +
+                "see the U.S. Office of Personnel Management at https://www.opm.gov/ and your local agency HR office.",
         ).assertIsDisplayed()
         composeRule.onNodeWithTag("splash_ok").assertIsDisplayed()
 
