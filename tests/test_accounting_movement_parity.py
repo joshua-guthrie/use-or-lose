@@ -386,6 +386,14 @@ def test_unknown_ppl_balance_is_unknown_not_zero():
     )
     assert chart.points
     assert all(formatted == "" for _, formatted in chart.points)
+    # R6: the shared PNG renderer must skip blank points instead of crashing
+    # on Decimal("") - the unknown bank's points are absent from the output.
+    from useorlose.render import render_png, render_png_hit_regions
+    from useorlose.report_data import result_payload
+
+    png = render_png(result_payload(chart, profile="balance-1610"))
+    assert png.startswith(b"\x89PNG")
+    assert render_png_hit_regions(result_payload(chart, profile="balance-1610")) == []
     _assert_unchanged(files, before)
 
 
