@@ -417,7 +417,6 @@ private fun movementLine(
     return parts.joinToString(" $join ")
 }
 
-@Composable
 /**
  * The earned/used display pair for one category on the period card
  * (H-8/ACCT-006 A03). A PRESENT movement breakdown is authoritative: a
@@ -437,6 +436,7 @@ internal fun periodCardTotals(
     }
 }
 
+@Composable
 private fun PeriodCard(
     period: PayPeriodDetailResult?,
     expanded: Boolean,
