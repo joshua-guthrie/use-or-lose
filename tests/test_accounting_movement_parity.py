@@ -18,7 +18,6 @@ from pathlib import Path
 
 import pytest
 
-from leave_year_support import store as disk_store
 from leave_year_support import tx
 from useorlose.ledger import (
     MOVEMENT_KINDS,
@@ -27,7 +26,7 @@ from useorlose.ledger import (
     resolve_accounting_activity,
 )
 from useorlose.payperiods import generate_pay_periods
-from useorlose.read_api import ReadApiError, day_activity, dated_balance, expirations, pay_period
+from useorlose.read_api import ReadApiError, dated_balance, day_activity, expirations, pay_period
 from useorlose.report_data import ReportRequest, build_report, result_to_dict
 
 FIXTURE = Path(__file__).resolve().parent.parent / "android" / "qa" / "fixtures" / "calendar-2026"
@@ -141,12 +140,14 @@ def e08_files() -> dict:
 def test_e08_balances_and_dated_day(e08_files):
     files = e08_files
     before = copy.deepcopy(files)
-    assert dated_balance(files, {"year": 2026, "as_of": "2026-02-06"}, local_date="2026-02-06")["balances"][
-        "travel_comp"
-    ] == 8.0
-    assert dated_balance(files, {"year": 2026, "as_of": "2026-02-07"}, local_date="2026-02-07")["balances"][
-        "travel_comp"
-    ] == 0.0
+    assert (
+        dated_balance(files, {"year": 2026, "as_of": "2026-02-06"}, local_date="2026-02-06")["balances"]["travel_comp"]
+        == 8.0
+    )
+    assert (
+        dated_balance(files, {"year": 2026, "as_of": "2026-02-07"}, local_date="2026-02-07")["balances"]["travel_comp"]
+        == 0.0
+    )
 
     result = day_activity(files, {"year": 2026, "date": "2026-02-07"}, local_date="2026-02-07")
     assert result["has_activity"] is True
@@ -269,7 +270,9 @@ def test_warn_only_ledger_8_available_0_without_invented_loss(warn_files):
     assert _conserved(entry) == entry["closing"]
     assert entry["available_closing"] == entry["closing"] - entry["availability_only"]
     # The displayed balance agrees with the availability-reduced close.
-    assert dated_balance(files, {"year": 2026, "as_of": "2026-02-07"}, local_date="2026-02-07")["balances"]["comp"] == 0.0
+    assert (
+        dated_balance(files, {"year": 2026, "as_of": "2026-02-07"}, local_date="2026-02-07")["balances"]["comp"] == 0.0
+    )
     _assert_unchanged(files, before)
 
 
@@ -311,7 +314,10 @@ def test_credit_cap_movement_explains_the_boundary_drop():
     )
     files = _files(ledger)
     before = copy.deepcopy(files)
-    assert dated_balance(files, {"year": 2026, "as_of": "2026-01-24"}, local_date="2026-01-24")["balances"]["credit"] == 30.0
+    assert (
+        dated_balance(files, {"year": 2026, "as_of": "2026-01-24"}, local_date="2026-01-24")["balances"]["credit"]
+        == 30.0
+    )
     result = day_activity(files, {"year": 2026, "date": "2026-01-25"}, local_date="2026-01-25")
     entry = result["activity"]["movements"]["credit"]
     assert entry["forfeited"] == 6.0
@@ -363,7 +369,9 @@ def test_sparse_annual_reads_182_on_chart_report_and_balance():
     for files in (sparse, seeded):
         before = copy.deepcopy(files)
         chart = build_report(
-            files, ReportRequest(family="balance", year=2026, category="annual", cutoff=FROZEN_DATE), local_date=FROZEN_DATE
+            files,
+            ReportRequest(family="balance", year=2026, category="annual", cutoff=FROZEN_DATE),
+            local_date=FROZEN_DATE,
         )
         points = dict(chart.points)
         assert points["2027-01-09"] == "182.00"
@@ -397,9 +405,7 @@ def test_seeded_and_sparse_c_fixture_agree():
     seeded = _fixture_files()
     sparse = copy.deepcopy(seeded)
     sparse["leave_years/2026.json"]["transactions"] = [
-        row
-        for row in sparse["leave_years/2026.json"]["transactions"]
-        if row.get("source") != "auto_accrual"
+        row for row in sparse["leave_years/2026.json"]["transactions"] if row.get("source") != "auto_accrual"
     ]
     for files in (seeded, sparse):
         report = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
@@ -407,7 +413,9 @@ def test_seeded_and_sparse_c_fixture_agree():
         assert report.totals["balance"]["annual"] == 239.0
         assert report.totals["balance"]["sick"] == 124.0
         chart = build_report(
-            files, ReportRequest(family="balance", year=2026, category="annual", cutoff=FROZEN_DATE), local_date=FROZEN_DATE
+            files,
+            ReportRequest(family="balance", year=2026, category="annual", cutoff=FROZEN_DATE),
+            local_date=FROZEN_DATE,
         )
         assert dict(chart.points)["2027-01-09"] == "239.00"
 
@@ -443,7 +451,6 @@ def _seamed_year() -> dict:
     travel forfeiture, one warn-only comp, one credit-cap reduction, one
     payout, one signed adjustment and assorted annual uses."""
     count = 27
-    end = (date.fromisoformat(START) + timedelta(days=count * 14 - 1)).isoformat()
     transactions = [
         _lot("2026-01-20", "travel_comp", 8.0, "2026-02-06", "001"),
         _lot("2026-03-10", "comp", 8.0, "2026-03-27", "002"),
@@ -489,7 +496,6 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
 
     # A counted seam: the forfeiture, the availability loss, the cap
     # reduction and the payout each appear exactly once in the stream.
-    kinds = {(event["category"], event["kind"]): [event] for event in activity["events"]}
     assert len([e for e in activity["events"] if e["kind"] == "forfeited"]) == 2  # travel + credit-cap
     assert len([e for e in activity["events"] if e["kind"] == "availability_only"]) == 1
     assert len([e for e in activity["events"] if e["kind"] == "paid_out"]) == 1
@@ -513,13 +519,12 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
             if entry.get("tracking") or "windows" in entry:
                 continue
             assert _conserved(entry) == pytest.approx(entry["closing"]), (current, category)
-            assert entry["available_closing"] == pytest.approx(
-                entry["closing"] - entry["availability_only"]
-            ), (current, category)
+            assert entry["available_closing"] == pytest.approx(entry["closing"] - entry["availability_only"]), (
+                current,
+                category,
+            )
             # The availability-reduced close is the displayed balance.
-            assert entry["available_closing"] == pytest.approx(
-                balances.get(category, 0.0)
-            ), (current, category)
+            assert entry["available_closing"] == pytest.approx(balances.get(category, 0.0)), (current, category)
             checked += 1
         current += timedelta(days=1)
     assert checked > 60
@@ -570,9 +575,7 @@ def test_historical_and_scheduled_splits_carry_their_basis():
 
     # The generated accrual dated after today is a forecast assumption.
     period = pay_period(files, {"year": 2026, "date": "2027-01-09"}, local_date=FROZEN_DATE)
-    accrual_rows = [
-        row for row in period["activity"]["movements"]["annual"]["rows"] if row["origin"] == "accrual"
-    ]
+    accrual_rows = [row for row in period["activity"]["movements"]["annual"]["rows"] if row["origin"] == "accrual"]
     assert accrual_rows and all(row["basis"] == "forecast" for row in accrual_rows)
     _assert_unchanged(files, before)
 

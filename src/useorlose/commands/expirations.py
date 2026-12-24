@@ -120,9 +120,7 @@ def expirations(
         # H-8/ACCT-006: the disposition status/action and the first
         # ineligible day explain what happened to a settled lot.
         if status not in {"active", "warning"}:
-            console.print(
-                f"    status: {status}; first ineligible day: {row.get('expiration_effective_date')}"
-            )
+            console.print(f"    status: {status}; first ineligible day: {row.get('expiration_effective_date')}")
 
 
 @app.command("expiration-extend")

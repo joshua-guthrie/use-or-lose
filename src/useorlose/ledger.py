@@ -1618,9 +1618,7 @@ def _movements_for_range(
                 if start_text <= earned_date <= end_text
                 else 0.0,
                 "used": sum(
-                    float(row["hours"])
-                    for row in window.get("uses", [])
-                    if start_text <= str(row["date"]) <= end_text
+                    float(row["hours"]) for row in window.get("uses", []) if start_text <= str(row["date"]) <= end_text
                 ),
                 "expired": float(window.get("expired_unused_hours", 0.0) or 0.0)
                 if start_text <= str(window.get("expiration_effective_date", "")) <= end_text

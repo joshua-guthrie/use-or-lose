@@ -240,9 +240,7 @@ def _pay_periods_for_range(
             continue
         if period_end < range_start or period_start > range_end:
             continue
-        period_activity = calculate_pay_period_activity(
-            leave_year, period_start.isoformat(), activity=activity
-        )
+        period_activity = calculate_pay_period_activity(leave_year, period_start.isoformat(), activity=activity)
         activity_totals = period_activity
         totals = {}
         categories = sorted(
@@ -265,9 +263,7 @@ def _pay_periods_for_range(
             ),
             "touches_display_month": not (period_end < month_start or period_start > month_end),
             "totals": totals,
-            "ending_balances": dict(
-                sorted(calculate_balances(leave_year, until_date=period_end.isoformat()).items())
-            ),
+            "ending_balances": dict(sorted(calculate_balances(leave_year, until_date=period_end.isoformat()).items())),
         }
         # H-8/ACCT-006: the month period rows carry the movement breakdown
         # from the one shared replay, so the desktop popup explains losses

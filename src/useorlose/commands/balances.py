@@ -386,9 +386,7 @@ def pay_periods_summary(
             )
 
     for pay_period in pay_periods:
-        activity = calculate_pay_period_activity(
-            leave_year, pay_period["start_date"], activity=movement_activity
-        )
+        activity = calculate_pay_period_activity(leave_year, pay_period["start_date"], activity=movement_activity)
         activity_output = dict(activity)
         activity_output["pay_period"] = normalize_pay_period(activity["pay_period"])
         balances = calculate_balances(leave_year, until_date=pay_period["end_date"])

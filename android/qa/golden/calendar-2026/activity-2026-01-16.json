@@ -3,6 +3,33 @@
     "earned": {
       "annual": 0.0
     },
+    "movements": {
+      "annual": {
+        "adjustment": 0.0,
+        "availability_only": 0.0,
+        "available_closing": 90.0,
+        "closing": 90.0,
+        "earned": 0.0,
+        "expired": 0.0,
+        "forfeited": 0.0,
+        "opening": 92.0,
+        "paid_out": 0.0,
+        "rows": [
+          {
+            "basis": null,
+            "date": "2026-01-16",
+            "hours": -2.0,
+            "kind": "used",
+            "origin": "recorded",
+            "scheduled": false,
+            "source_leave_year": 2026,
+            "status": "approved",
+            "transaction_id": "20260116-001"
+          }
+        ],
+        "used": 2.0
+      }
+    },
     "net": {
       "annual": -2.0
     },

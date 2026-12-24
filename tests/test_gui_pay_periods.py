@@ -28,10 +28,47 @@ def _period(number: int, *, touches: bool = True) -> dict:
 
 
 def test_pay_period_rows_match_month_report_layout():
-    assert _pay_period_rows(_period(14)) == [
+    rows, headers = _pay_period_rows(_period(14))
+    assert headers == ["Leave Category", "Earned", "Used", "Balance"]
+    assert rows == [
         ["Annual Leave", "6", "2", "14"],
         ["Sick Leave", "", "", "20"],
     ]
+
+
+def test_pay_period_rows_explain_losses_when_movements_are_present():
+    period = _period(14)
+    period["movements"] = {
+        "annual": {
+            "earned": 6.0,
+            "used": 2.0,
+            "expired": 0.0,
+            "forfeited": 0.0,
+            "paid_out": 0.0,
+            "adjustment": 0.0,
+            "availability_only": 0.0,
+            "opening": 8.0,
+            "closing": 12.0,
+            "available_closing": 12.0,
+        },
+        "travel_comp": {
+            "earned": 0.0,
+            "used": 0.0,
+            "expired": 0.0,
+            "forfeited": 8.0,
+            "paid_out": 0.0,
+            "adjustment": 0.0,
+            "availability_only": 0.0,
+            "opening": 8.0,
+            "closing": 0.0,
+            "available_closing": 0.0,
+        },
+    }
+    rows, headers = _pay_period_rows(period)
+    assert headers == ["Leave Category", "Earned", "Used", "Expired", "Forfeited", "Paid out", "Balance"]
+    assert ["Travel Comp", "", "", "", "8", "", ""] in rows
+    # The forfeiture is never merged into the Used column.
+    assert any(row[0] == "Travel Comp" and row[2] == "" for row in rows)
 
 
 def test_gui_renders_separate_table_for_each_visible_pay_period(monkeypatch):

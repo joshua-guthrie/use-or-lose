@@ -621,9 +621,7 @@ def _pay_period_report_result(
         end = str(period.get("end_date") or period.get("end") or "")
         start = str(period.get("start_date") or period.get("start") or "")
         if movement_activity is not None:
-            breakdown = _movements_for_range(
-                movement_activity, start, end, include_rows=False
-            )
+            breakdown = _movements_for_range(movement_activity, start, end, include_rows=False)
             earned = {category: 0.0 for category in candidates}
             used = {category: 0.0 for category in candidates}
             expired = {category: 0.0 for category in candidates}

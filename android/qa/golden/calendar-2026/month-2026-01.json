@@ -486,6 +486,32 @@
         "time_off_award": 0.0,
         "travel_comp": 0.0
       },
+      "movements": {
+        "annual": {
+          "adjustment": 0.0,
+          "availability_only": 0.0,
+          "available_closing": 92.0,
+          "closing": 92.0,
+          "earned": 6.0,
+          "expired": 0.0,
+          "forfeited": 0.0,
+          "opening": 100.0,
+          "paid_out": 0.0,
+          "used": 14.0
+        },
+        "sick": {
+          "adjustment": 0.0,
+          "availability_only": 0.0,
+          "available_closing": 24.0,
+          "closing": 24.0,
+          "earned": 4.0,
+          "expired": 0.0,
+          "forfeited": 0.0,
+          "opening": 20.0,
+          "paid_out": 0.0,
+          "used": 0.0
+        }
+      },
       "number": 1,
       "pay_date": "2026-01-30",
       "physical_absence_hours": 14.0,
@@ -528,6 +554,32 @@
         "sick": 28.0,
         "time_off_award": 0.0,
         "travel_comp": 0.0
+      },
+      "movements": {
+        "annual": {
+          "adjustment": 0.0,
+          "availability_only": 0.0,
+          "available_closing": 95.0,
+          "closing": 95.0,
+          "earned": 6.0,
+          "expired": 0.0,
+          "forfeited": 0.0,
+          "opening": 92.0,
+          "paid_out": 0.0,
+          "used": 3.0
+        },
+        "sick": {
+          "adjustment": 0.0,
+          "availability_only": 0.0,
+          "available_closing": 28.0,
+          "closing": 28.0,
+          "earned": 4.0,
+          "expired": 0.0,
+          "forfeited": 0.0,
+          "opening": 24.0,
+          "paid_out": 0.0,
+          "used": 0.0
+        }
       },
       "number": 2,
       "pay_date": "2026-02-13",
