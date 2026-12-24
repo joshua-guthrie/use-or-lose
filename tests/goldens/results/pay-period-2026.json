@@ -96,6 +96,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-01-30",
+      "ppl_windows": [],
       "start_date": "2026-01-11",
       "used": {
         "annual": 14.0,
@@ -190,6 +191,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-02-13",
+      "ppl_windows": [],
       "start_date": "2026-01-25",
       "used": {
         "annual": 3.0,
@@ -284,6 +286,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-02-27",
+      "ppl_windows": [],
       "start_date": "2026-02-08",
       "used": {
         "annual": 0.0,
@@ -378,6 +381,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-03-13",
+      "ppl_windows": [],
       "start_date": "2026-02-22",
       "used": {
         "annual": 0.0,
@@ -472,6 +476,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-03-27",
+      "ppl_windows": [],
       "start_date": "2026-03-08",
       "used": {
         "annual": 0.0,
@@ -566,6 +571,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-04-10",
+      "ppl_windows": [],
       "start_date": "2026-03-22",
       "used": {
         "annual": 0.0,
@@ -660,6 +666,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-04-24",
+      "ppl_windows": [],
       "start_date": "2026-04-05",
       "used": {
         "annual": 0.0,
@@ -754,6 +761,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-05-08",
+      "ppl_windows": [],
       "start_date": "2026-04-19",
       "used": {
         "annual": 0.0,
@@ -848,6 +856,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-05-22",
+      "ppl_windows": [],
       "start_date": "2026-05-03",
       "used": {
         "annual": 0.0,
@@ -942,6 +951,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-06-05",
+      "ppl_windows": [],
       "start_date": "2026-05-17",
       "used": {
         "annual": 0.0,
@@ -1036,6 +1046,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-06-19",
+      "ppl_windows": [],
       "start_date": "2026-05-31",
       "used": {
         "annual": 0.0,
@@ -1130,6 +1141,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-07-03",
+      "ppl_windows": [],
       "start_date": "2026-06-14",
       "used": {
         "annual": 0.0,
@@ -1224,6 +1236,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-07-17",
+      "ppl_windows": [],
       "start_date": "2026-06-28",
       "used": {
         "annual": 0.0,
@@ -1318,6 +1331,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-07-31",
+      "ppl_windows": [],
       "start_date": "2026-07-12",
       "used": {
         "annual": 0.0,
@@ -1412,6 +1426,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-08-14",
+      "ppl_windows": [],
       "start_date": "2026-07-26",
       "used": {
         "annual": 0.0,
@@ -1506,6 +1521,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-08-28",
+      "ppl_windows": [],
       "start_date": "2026-08-09",
       "used": {
         "annual": 0.0,
@@ -1600,6 +1616,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-09-11",
+      "ppl_windows": [],
       "start_date": "2026-08-23",
       "used": {
         "annual": 0.0,
@@ -1694,6 +1711,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-09-25",
+      "ppl_windows": [],
       "start_date": "2026-09-06",
       "used": {
         "annual": 0.0,
@@ -1788,6 +1806,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-10-09",
+      "ppl_windows": [],
       "start_date": "2026-09-20",
       "used": {
         "annual": 0.0,
@@ -1882,6 +1901,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-10-23",
+      "ppl_windows": [],
       "start_date": "2026-10-04",
       "used": {
         "annual": 0.0,
@@ -1976,6 +1996,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-11-06",
+      "ppl_windows": [],
       "start_date": "2026-10-18",
       "used": {
         "annual": 0.0,
@@ -2070,6 +2091,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-11-20",
+      "ppl_windows": [],
       "start_date": "2026-11-01",
       "used": {
         "annual": 0.0,
@@ -2164,6 +2186,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-12-04",
+      "ppl_windows": [],
       "start_date": "2026-11-15",
       "used": {
         "annual": 0.0,
@@ -2258,6 +2281,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2026-12-18",
+      "ppl_windows": [],
       "start_date": "2026-11-29",
       "used": {
         "annual": 0.0,
@@ -2352,6 +2376,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2027-01-01",
+      "ppl_windows": [],
       "start_date": "2026-12-13",
       "used": {
         "annual": 0.0,
@@ -2446,6 +2471,7 @@
         "travel_comp": 0.0
       },
       "pay_date": "2027-01-15",
+      "ppl_windows": [],
       "start_date": "2026-12-27",
       "used": {
         "annual": 0.0,
