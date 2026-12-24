@@ -214,13 +214,18 @@ class SplashScreenTest {
         composeRule.onNodeWithTag("disclaimer_screen").assertIsDisplayed()
         composeRule.onNodeWithText("Terms of Use").assertIsDisplayed()
         // P-D6: the body is the owner-approved copy, pinned verbatim by its
-        // first and last sentences so a later wording drift fails here.
+        // first sentence, its old final sentence, and the new OPM source
+        // pointer sentence, so later wording drift fails here.
         composeRule.onNodeWithText(
             "Use or Lose is provided for your convenience and is not a substitute for official records.",
             substring = true,
         ).assertIsDisplayed()
         composeRule.onNodeWithText(
             "You are responsible for checking the results this app shows against official sources, and you use the app at your own risk.",
+            substring = true,
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "For the rules that apply to you, including carryover and use-or-lose limits, see the U.S. Office of Personnel Management at https://www.opm.gov/ and your local agency HR office.",
             substring = true,
         ).assertIsDisplayed()
         composeRule.onNodeWithTag("disclaimer_ok").assertIsDisplayed()

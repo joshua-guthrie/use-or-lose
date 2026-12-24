@@ -8,7 +8,7 @@
     <!-- The owner-approved copy (PR #148, December 17, 2026): three short
          paragraphs separated by blank lines. This is the verbatim fixture
          for the body-assertion test (P-D6). -->
-    <string name="disclaimer_body">Use or Lose is provided for your convenience and is not a substitute for official records.\n\nThe author is not responsible for errors in the software, or for any lost leave, mistakes, or over-use of leave that result from using it.\n\nYou are responsible for checking the results this app shows against official sources, and you use the app at your own risk.</string>
+    <string name="disclaimer_body">Use or Lose is provided for your convenience and is not a substitute for official records.\n\nThe author is not responsible for errors in the software, or for any lost leave, mistakes, or over-use of leave that result from using it.\n\nYou are responsible for checking the results this app shows against official sources, and you use the app at your own risk.\n\nFor the rules that apply to you, including carryover and use-or-lose limits, see the U.S. Office of Personnel Management at https://www.opm.gov/ and your local agency HR office.</string>
     <!-- The OK button pinned below the scrollable body in the splash-flow
          variant of the disclaimer screen. -->
     <string name="disclaimer_ok">OK</string>
