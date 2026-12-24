@@ -272,10 +272,16 @@ def _balance_result(files: Mapping[str, Any], request: ReportRequest, local_date
     if not last_end:
         raise ReadApiError("INVALID_REQUEST", "year", "The leave year has no pay periods.")
     ensure_automatic_accruals(snapshot, last_end)
+    from .read_api import _parental_payload, _parental_stream_inputs
+
+    chart_parental = _parental_payload(snapshot, last_end, local_date=local_date)
+    ppl_windows, ppl_derived_fmla = _parental_stream_inputs(chart_parental)
     movement_activity = resolve_accounting_activity(
         snapshot,
         horizon=_parse_date(last_end, "end_date"),
         today=_parse_date(local_date, "local_date"),
+        ppl_windows=ppl_windows,
+        ppl_derived_fmla=ppl_derived_fmla,
     )
 
     points: list[tuple[str, str]] = []
@@ -580,7 +586,9 @@ _ZERO = 1e-9
 def _category_is_visible(category: str, periods: list[dict]) -> bool:
     """A leave type is shown when its balance is non-zero at any point in the
     year: a non-zero period-end balance, or any earned/used activity inside a
-    period (activity implies the balance left zero at some moment)."""
+    period, or any loss movement (expired, forfeited, paid out, adjustment or
+    availability-only) — a bank whose only event is a first-period forfeiture
+    still appears, so the loss is never dropped from the export."""
     for period in periods:
         if abs(float(period["balance"].get(category, 0.0))) > _ZERO:
             return True
@@ -588,6 +596,9 @@ def _category_is_visible(category: str, periods: list[dict]) -> bool:
             return True
         if abs(float(period["used"].get(category, 0.0))) > _ZERO:
             return True
+        for column in ("expired", "forfeited", "paid_out", "adjustment", "availability_only"):
+            if abs(float(period[column].get(category, 0.0))) > _ZERO:
+                return True
     return False
 
 
@@ -622,10 +633,19 @@ def _pay_period_report_result(
         from .ledger import ensure_automatic_accruals
 
         ensure_automatic_accruals(snapshot, horizon_end)
+        # H-8/ACCT-006: the report route's ONE parental report (at the same
+        # horizon) supplies the stream's PPL window evidence and derived-FMLA
+        # contributions; the stream runs exactly one expiration sync.
+        from .read_api import _parental_payload, _parental_stream_inputs
+
+        report_parental = _parental_payload(snapshot, horizon_end, local_date=local_date)
+        ppl_windows, ppl_derived_fmla = _parental_stream_inputs(report_parental)
         movement_activity = resolve_accounting_activity(
             snapshot,
             horizon=_parse_date(horizon_end, "end_date"),
             today=_parse_date(local_date, "local_date"),
+            ppl_windows=ppl_windows,
+            ppl_derived_fmla=ppl_derived_fmla,
         )
 
     for period in stored_periods:
@@ -641,7 +661,17 @@ def _pay_period_report_result(
             adjustment = {category: 0.0 for category in candidates}
             availability_only = {category: 0.0 for category in candidates}
             for category, entry in breakdown["movements"].items():
-                if category not in candidates or "windows" in entry:
+                if category not in candidates:
+                    continue
+                if "windows" in entry:
+                    # PPL windows are never summed as an ordinary bank: the
+                    # report columns aggregate the window movements so the
+                    # balance drop (the expiry) is explained in the period
+                    # where it happens.
+                    for window in entry["windows"]:
+                        earned[category] += float(window.get("earned", 0.0))
+                        used[category] += float(window.get("used", 0.0))
+                        expired[category] += float(window.get("expired", 0.0))
                     continue
                 earned[category] = float(entry.get("earned", 0.0))
                 used[category] = float(entry.get("used", 0.0))

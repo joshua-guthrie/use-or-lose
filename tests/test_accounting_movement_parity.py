@@ -289,6 +289,130 @@ def test_warn_only_balance_stays_8_before_the_deadline(warn_files):
     assert result["balances"]["comp"] == 8.0
 
 
+def test_fresh_lot_plus_post_deadline_payout_matches_the_canonical_balance():
+    """R3: a fresh 6 h comp lot added beside an expired warn lot whose hours
+    a later payout consumed - the report must show the canonical balance
+    (6), never a double-subtracted 2."""
+    ledger = _year(
+        annual_rate=0.0,
+        sick_rate=0.0,
+        transactions=[
+            _lot("2026-03-10", "comp", 8.0, "2026-03-27", "002"),
+            _lot("2026-04-15", "comp", 6.0, "2027-03-27", "003"),
+            tx("comp-payout", "2026-04-20", "comp", "paid_out", 4, earned_transaction_id="20260310-002"),
+        ],
+    )
+    config = _config()
+    config["rules"]["comp"]["expiration_action"] = "warn"
+    files = {"config.json": config, "leave_years/2026.json": ledger}
+    before = copy.deepcopy(files)
+
+    from useorlose.ledger import calculate_balances, ensure_automatic_accruals
+
+    prepared = copy.deepcopy(ledger)
+    prepared["snapshot_rules"] = config
+    ensure_automatic_accruals(prepared, "2027-01-09")
+    assert calculate_balances(prepared, until_date="2027-01-09")["comp"] == pytest.approx(6.0)
+
+    report = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
+    assert report.totals["balance"]["comp"] == pytest.approx(6.0)
+    # The loss itself persists at its deadline-time amount.
+    assert report.totals["availability_only"]["comp"] == pytest.approx(8.0)
+    assert report.totals["paid_out"]["comp"] == pytest.approx(4.0)
+
+    # The dated day of the payout: ledger drops to 10, availability stays 6.
+    day = day_activity(files, {"year": 2026, "date": "2026-04-20"}, local_date="2026-04-20")
+    entry = day["activity"]["movements"]["comp"]
+    assert entry["opening"] == pytest.approx(14.0)
+    assert entry["closing"] == pytest.approx(10.0)
+    assert entry["available_closing"] == pytest.approx(6.0)
+    _assert_unchanged(files, before)
+
+
+def test_stored_forfeiture_status_is_forfeited_not_used():
+    """R3 4a: the expiration list shows the recorded disposition's own
+    category - a stored forfeiture is never labeled used."""
+    ledger = _year(transactions=[_lot("2026-01-20", "travel_comp", 8.0, "2026-02-06", "001")])
+    ledger["transactions"].append(
+        tx("stored-full", "2026-02-07", "travel_comp", "forfeited", 8, earned_transaction_id="20260120-001")
+    )
+    files = _files(ledger)
+    before = copy.deepcopy(files)
+    result = expirations(files, {"year": 2026, "as_of": "2026-02-07"}, local_date="2026-02-07")
+    row = result["rows"][0]
+    assert row["status"] == "forfeited"
+    assert row["action"] == "forfeit"
+    assert row["remaining_hours"] == 0.0
+    _assert_unchanged(files, before)
+
+
+def test_one_replay_sync_budget_for_the_e06_report():
+    """R3 1: the E06 year report runs exactly ONE expiration synchronization
+    inside resolve_accounting_activity plus the ONE parental report the route
+    requires; ancestry resolution synchronizes ZERO times."""
+    import useorlose.expirations as expirations_module
+    from test_parental_details_parity import e06_files
+
+    files = e06_files()  # fixture construction runs before the count starts
+    before = copy.deepcopy(files)
+
+    counts: dict[str, int] = {"ancestry": 0, "stream": 0, "parental": 0}
+    original = expirations_module.synchronize_expirations
+
+    def counting(*args, **kwargs):
+        import traceback
+
+        frames = [frame.name for frame in traceback.extract_stack()]
+        if any(name == "resolve_accounting_activity" for name in frames):
+            counts["stream"] += 1
+        elif any(name == "resolve_snapshot_from" for name in frames):
+            counts["ancestry"] += 1
+        elif any(name in {"parental_report", "ppl_windows"} for name in frames):
+            counts["parental"] += 1
+        return original(*args, **kwargs)
+
+    expirations_module.synchronize_expirations = counting
+    try:
+        report = build_report(files, ReportRequest(family="pay_period", year=2027), local_date="2027-01-10")
+    finally:
+        expirations_module.synchronize_expirations = original
+    assert counts["stream"] == 1, counts
+    assert counts["ancestry"] == 0, counts
+    # One parental report: its own three internal invocations.
+    assert counts["parental"] == 3, counts
+    assert len(report.periods) == 26
+    _assert_unchanged(files, before)
+
+
+def test_bank_whose_only_event_is_a_first_period_forfeiture_stays_visible():
+    """R3 5b: a leave type whose only movement is a first-period forfeiture
+    must not disappear from the exported report."""
+    ledger = _year(
+        annual_rate=0.0,
+        sick_rate=0.0,
+        transactions=[_lot("2026-01-11", "travel_comp", 8.0, "2026-01-13", "001")],
+    )
+    files = _files(ledger)
+    before = copy.deepcopy(files)
+    report = build_report(files, ReportRequest(family="pay_period", year=2026), local_date=FROZEN_DATE)
+    assert "travel_comp" in report.categories
+    assert report.totals["forfeited"]["travel_comp"] == 8.0
+    assert report.totals["balance"]["travel_comp"] == 0.0
+    _assert_unchanged(files, before)
+
+
+def test_quiet_day_with_ppl_windows_is_not_active():
+    """R3: a day with no events stays inactive even when PPL windows exist."""
+    from test_parental_details_parity import e06_files
+
+    files = e06_files()
+    before = copy.deepcopy(files)
+    result = day_activity(files, {"year": 2027, "date": "2027-03-01"}, local_date="2027-03-01")
+    assert result["has_activity"] is False
+    assert result["activity"]["movements"] == {}
+    _assert_unchanged(files, before)
+
+
 # ---- Overtime comp payout: 24 + 8 paid out -> 16 with used = 0 ---------------
 
 
@@ -491,15 +615,19 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
 
     from useorlose.ledger import ensure_automatic_accruals
 
+    # The real 27-period year: PP1 starts Jan 11 2026 and PP27 runs
+    # Jan 10 through Jan 23, 2027 (Jan 9 is the END of PP26).
+    year_end = (date.fromisoformat(START) + timedelta(days=27 * 14 - 1)).isoformat()
+    assert year_end == "2027-01-23"
     prepared = copy.deepcopy(files["leave_years/2026.json"])
     prepared["snapshot_rules"] = seamed["config"]
-    ensure_automatic_accruals(prepared, END)
+    ensure_automatic_accruals(prepared, year_end)
 
     # ONE replay for the whole 27-period horizon: every assertion below
     # slices this same stream.
     activity = resolve_accounting_activity(
         prepared,
-        horizon=date.fromisoformat(END),
+        horizon=date.fromisoformat(year_end),
         config=files["config.json"],
         today=date.fromisoformat(FROZEN_DATE),
     )
@@ -520,17 +648,27 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
     # Every day of the whole year - including every day row of the 27th
     # period - conserves its banks and agrees with the displayed balance.
     start_date = date.fromisoformat(START)
-    end_date = date.fromisoformat(END)
+    end_date = date.fromisoformat(year_end)
     checked_days: list[tuple[str, str]] = []
 
-    def cumulative_availability(day: str, category: str) -> float:
-        """The stream's availability offset through a day (the losses dated
-        on or before it)."""
-        return sum(
-            event["hours"]
-            for event in activity["events"]
-            if event["kind"] == "availability_only" and event["category"] == category and event["date"] <= day
-        )
+    def availability_reduction(day: str, category: str) -> float:
+        """The stream's own per-boundary availability reduction (the same
+        model the walk uses): each expired warn lot contributes its
+        remaining hours at the boundary, so a later payout lowers the
+        ledger without re-adding the lost hours."""
+        total = 0.0
+        for lot in activity["availability_lots"]:
+            if lot["category"] != category or lot["first_ineligible"] > day:
+                continue
+            disposed = sum(
+                event["hours"]
+                for event in activity["events"]
+                if event.get("lot_id") == lot["lot_id"]
+                and event.get("kind") in {"used", "expired", "forfeited", "paid_out"}
+                and event["date"] <= day
+            )
+            total += max(0.0, lot["hours"] + disposed)
+        return total
 
     current = start_date
     while current <= end_date:
@@ -547,12 +685,11 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
             if entry.get("tracking") or "windows" in entry:
                 continue
             assert _conserved(entry) == pytest.approx(entry["closing"]), (current, category)
-            # The availability-only loss subtracts only from the available
-            # closing (clamped at zero), never from the ledger closing. The
-            # offset is cumulative, so a day after the loss shows it even
-            # when the day's own bucket is empty.
-            offset = cumulative_availability(current.isoformat(), category)
-            assert entry["available_closing"] == pytest.approx(max(0.0, entry["closing"] + offset)), (current, category)
+            # The availability reduction subtracts only from the available
+            # closing, per expired lot, exactly like calculate_balances.
+            assert entry["available_closing"] == pytest.approx(
+                entry["closing"] - availability_reduction(current.isoformat(), category)
+            ), (current, category)
             assert entry["net"] == pytest.approx(entry["closing"] - entry["opening"]), (current, category)
             # The availability-reduced close is the displayed balance.
             assert entry["available_closing"] == pytest.approx(balances.get(category, 0.0)), (current, category)
@@ -563,24 +700,26 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
     # period's closing day, so the seam runs through every period including
     # the 27th.
     assert checked_days[0][0] == "2026-01-20"  # the travel lot's earning day
-    assert checked_days[-1][0] == END
-    assert any(day >= "2026-12-27" for day, _ in checked_days)  # PP27 day rows
+    assert checked_days[-1][0] == year_end  # the PP27 closing day
+    pp27_days = {day for day, _ in checked_days if "2027-01-10" <= day <= "2027-01-23"}
+    assert pp27_days  # the REAL PP27 day rows are covered
     assert len({day for day, _ in checked_days}) >= 27  # at least one day per period
 
     # The 27-period report with day rows: one replay feeds the period row
     # and every day row, through the final period.
-    result = pay_period(files, {"year": 2026, "date": END, "daily": True}, local_date=FROZEN_DATE)
+    result = pay_period(files, {"year": 2026, "date": year_end, "daily": True}, local_date=FROZEN_DATE)
     # The final period's own row carries its final-period accrual.
     assert result["activity"]["movements"]["annual"]["earned"] == 6.0
     daily_rows = result["daily_activity"]
     assert daily_rows is not None and len(daily_rows) == 14  # every day row of PP27
+    assert daily_rows[0]["date"] == "2027-01-10" and daily_rows[-1]["date"] == "2027-01-23"
     for row in daily_rows:
         for category, entry in row["movements"].items():
             if entry.get("tracking") or "windows" in entry:
                 continue
             assert _conserved(entry) == pytest.approx(entry["closing"]), (row["date"], category)
             assert entry["available_closing"] == pytest.approx(
-                max(0.0, entry["closing"] + cumulative_availability(row["date"], category))
+                entry["closing"] - availability_reduction(row["date"], category)
             ), (row["date"], category)
 
     # The whole-year totals reconcile to the final point for every bank.
@@ -588,6 +727,8 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
     totals = report.totals
     carryover = report.carryover
     assert len(report.periods) == 27
+    assert report.periods[-1]["start_date"] == "2027-01-10"
+    assert report.periods[-1]["end_date"] == "2027-01-23"
     for category in report.categories:
         ledger_total = (
             carryover[category]
@@ -598,10 +739,10 @@ def test_conservation_identity_reconciles_every_boundary_of_a_27_period_year():
             - totals["forfeited"][category]
             - totals["paid_out"][category]
         )
-        # The availability-only loss subtracts only from the available
-        # closing (clamped at zero).
+        # The balance column is the availability-reduced close: the ledger
+        # total minus the per-lot reduction at the final boundary.
         assert totals["balance"][category] == pytest.approx(
-            max(0.0, ledger_total - totals["availability_only"][category])
+            ledger_total - availability_reduction(year_end, category)
         ), category
     # The full-horizon availability loss persists in the report totals even
     # though the later payout consumed part of the lot.

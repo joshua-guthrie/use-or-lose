@@ -80,7 +80,15 @@ def _dimensions(family: str, profile_name: str, result: dict) -> tuple[int, int]
     if family == "seasonality":
         return profile.width, 700
     if family == "pay_period":
-        return profile.width, pay_period_height(len(result.get("periods", [])))
+        # H-8/ACCT-006: the sheet width follows the number of leave types
+        # (logical base-canvas units; the profile scale multiplies it), so
+        # the measured sub-column headers never overlap on many-bank sheets
+        # while the standard two-bank canvas stays exactly 2200 px.
+        from .layouts.pay_period import sheet_width as _pay_period_sheet_width
+
+        return _pay_period_sheet_width(len(result.get("categories", []))), pay_period_height(
+            len(result.get("periods", []))
+        )
     return profile.width, profile_height(profile)
 
 

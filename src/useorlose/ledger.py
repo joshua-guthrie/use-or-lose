@@ -701,10 +701,16 @@ def calculate_daily_activity(
             used[category] += hours
             net[category] -= hours
 
-    ppl_use = used.get("ppl", 0.0)
-    if ppl_use:
-        used["fmla"] = used.get("fmla", 0.0) + ppl_use
-        net["fmla"] = net.get("fmla", 0.0) - ppl_use
+    # The FMLA compatibility rollup derives from the parental engine's
+    # canonical contribution evidence (the derived-FMLA map the caller
+    # passed into the stream), never by copying PPL usage directly: each PPL
+    # event contributes to FMLA exactly once, even under overlapping
+    # eligibility (H-8/ACCT-006).
+    ppl_derived_fmla = (activity or {}).get("ppl_derived_fmla", {})
+    derived_fmla = float(ppl_derived_fmla.get(day, 0.0)) if activity is not None else used.get("ppl", 0.0)
+    if derived_fmla:
+        used["fmla"] = used.get("fmla", 0.0) + derived_fmla
+        net["fmla"] = net.get("fmla", 0.0) - derived_fmla
     result: dict[str, Any] = {"earned": earned, "used": used, "net": net}
     if activity is not None:
         # The movements carry the day's opening, closing and signed net per
@@ -1197,9 +1203,18 @@ def calculate_pay_period_activity(
             used[category] += hours
             net[category] -= hours
 
-    if used.get("ppl", 0.0):
-        used["fmla"] = used.get("fmla", 0.0) + used["ppl"]
-        net["fmla"] = net.get("fmla", 0.0) - used["ppl"]
+    # The FMLA compatibility rollup derives from the parental engine's
+    # canonical contribution evidence, never by copying PPL usage directly.
+    ppl_derived_fmla = (activity or {}).get("ppl_derived_fmla", {})
+    if activity is not None:
+        derived_fmla = sum(
+            float(hours) for day_text, hours in ppl_derived_fmla.items() if start <= _parse_iso_date(day_text) <= end
+        )
+    else:
+        derived_fmla = used.get("ppl", 0.0)
+    if derived_fmla:
+        used["fmla"] = used.get("fmla", 0.0) + derived_fmla
+        net["fmla"] = net.get("fmla", 0.0) - derived_fmla
     result: dict[str, Any] = {
         "pay_period": pay_period,
         "earned": earned,
@@ -1318,6 +1333,8 @@ def resolve_accounting_activity(
     horizon: date,
     config: dict[str, Any] | None = None,
     today: date | None = None,
+    ppl_windows: list[dict[str, Any]] | None = None,
+    ppl_derived_fmla: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Build the private dated movement stream for one resolved snapshot.
 
@@ -1329,13 +1346,28 @@ def resolve_accounting_activity(
     generated rows dated after it carry the declared ``forecast`` basis, so
     future movements are never presented as settled payroll.
 
+    Exactly ONE expiration synchronization runs inside this function (H-8).
+    The PPL window evidence and the derived-FMLA contribution map come from
+    the caller's own parental report — the one the route requires — via
+    ``ppl_windows`` and ``ppl_derived_fmla``; this function never computes a
+    parental report itself.
+
     The stream works on a private deep copy: due automatic accruals are
     synthesized, expirations are synchronized once for the horizon (so the
     generated disposition lands on the first ineligible day), the credit-cap
     reductions are derived once, and warn-only lots contribute their
     availability-only transitions. Returns a JSON-able dict:
 
-    ``{horizon, today, status, warnings, opening, events, ppl_windows}``
+    ``{horizon, today, status, opening, events, availability_lots,
+    ppl_windows, ppl_week, ppl_derived_fmla}``
+
+    ``availability_lots`` records every warn-only lot that loses availability
+    inside the horizon with its hours, deadline and first ineligible day, so
+    a boundary's available balance can be derived from the ledger walk minus
+    each expired lot's remaining hours — matching ``calculate_balances``
+    exactly even when a recorded disposal lands after the deadline. The
+    availability-only EVENT (the movement record) keeps the deadline-time
+    amount, so a later payout never erases the loss from the breakdown.
 
     ``status`` is ``"ok"`` or the credit-cap replay status. Pure: the
     supplied snapshot is only read and no stored file changes.
@@ -1456,6 +1488,7 @@ def resolve_accounting_activity(
             _movement_origin(transaction),
             transaction.get("id"),
             transaction.get("status"),
+            extra={"lot_id": transaction.get("earned_transaction_id")},
         )
 
     # Availability-only transitions: a warn-only lot loses, on the first
@@ -1463,8 +1496,13 @@ def resolve_accounting_activity(
     # (uses and recorded disposals dated on or before the deadline reduce
     # it). The generated forfeiture/expiry row already covers the
     # expire/forfeit actions, so this never double-counts them, and because
-    # the amount is fixed at the deadline, a later payout row can never
-    # erase the earlier loss from the whole-horizon stream.
+    # the event amount is fixed at the deadline, a later payout row can never
+    # erase the earlier loss from the whole-horizon movement breakdown.
+    # ``availability_lots`` records each such lot so the walk can derive any
+    # boundary's available balance exactly like ``calculate_balances``: the
+    # ledger walk minus each expired lot's remaining hours at that boundary
+    # (a post-deadline disposal lowers the ledger, not the loss).
+    availability_lots: list[dict[str, Any]] = []
     if expiration_state is not None:
         from .expirations import EPSILON as _EXPIRATION_EPSILON
 
@@ -1482,13 +1520,14 @@ def resolve_accounting_activity(
             action = str(rule.get("expiration_action", "warn")).lower()
             if action in {"expire", "expired", "forfeit", "forfeited"}:
                 continue
+            lot_id = str(lot.get("id"))
             # The lot's remaining hours at the deadline itself: the original
             # hours minus every use/disposal the date-ordered replay had
             # allocated to this lot on or before the deadline. This is the
             # amount that drops from availability that day.
             deadline_remaining = float(lot.get("hours", 0.0)) - sum(
                 float(alloc.get("hours", 0.0))
-                for alloc in allocations_by_lot.get(str(lot.get("id")), [])
+                for alloc in allocations_by_lot.get(lot_id, [])
                 if str(alloc.get("date", "")) <= deadline_text
             )
             if deadline_remaining <= _EXPIRATION_EPSILON:
@@ -1502,6 +1541,16 @@ def resolve_accounting_activity(
                 lot.get("id"),
                 None,
                 extra={"lot_deadline": deadline_text, "action": action},
+            )
+            availability_lots.append(
+                {
+                    "category": str(lot.get("category")),
+                    "lot_id": lot_id,
+                    "hours": float(lot.get("hours", 0.0)),
+                    "deadline": deadline_text,
+                    "first_ineligible": effective.isoformat(),
+                    "deadline_remaining": deadline_remaining,
+                }
             )
 
     # Derived credit-cap reductions (D2): the synthetic boundary loss lands
@@ -1527,22 +1576,24 @@ def resolve_accounting_activity(
 
     events.sort(key=lambda event: (event["date"], event["category"], event["kind"], str(event["transaction_id"] or "")))
 
-    ppl_windows: list[dict[str, Any]] = []
+    # The PPL window evidence and the derived-FMLA contribution map come
+    # from the caller's own parental report (H-8: this function never
+    # computes a parental report itself, so it contains exactly one
+    # expiration synchronization).
+    if ppl_windows is None:
+        ppl_windows = []
     ppl_week: float | None = None
-    has_parental = any(
-        transaction.get("category") in {"ppl", "fmla"} for transaction in work.get("transactions", [])
-    ) or getattr(work, "entitlement_history", None)
+    has_parental = (
+        bool(ppl_windows)
+        or any(transaction.get("category") in {"ppl", "fmla"} for transaction in work.get("transactions", []))
+        or getattr(work, "entitlement_history", None)
+    )
     if has_parental:
         from .parental import weekly_hours
 
-        parental = _parental_report_for_balances(
-            work,
-            getattr(work, "config", work.get("snapshot_rules")),
-            as_of=horizon,
-            today=today,
-        )
-        ppl_windows = parental.get("ppl_windows", []) or []
         ppl_week = float(weekly_hours(getattr(work, "config", work.get("snapshot_rules"))))
+    if ppl_derived_fmla is None:
+        ppl_derived_fmla = {}
 
     return {
         "horizon": horizon.isoformat(),
@@ -1550,8 +1601,10 @@ def resolve_accounting_activity(
         "status": cap_status or "ok",
         "opening": opening,
         "events": events,
+        "availability_lots": availability_lots,
         "ppl_windows": ppl_windows,
         "ppl_week": ppl_week,
+        "ppl_derived_fmla": ppl_derived_fmla,
     }
 
 
@@ -1582,26 +1635,49 @@ def _movements_for_range(
     opening = activity.get("opening", {})
 
     ledger: dict[str, float] = {category: 0.0 for category in TRANSACTION_CATEGORIES}
-    availability_offset: dict[str, float] = {category: 0.0 for category in TRANSACTION_CATEGORIES}
     tracked: dict[str, float] = {category: 0.0 for category in TRANSACTION_CATEGORIES}
     for category in TRANSACTION_CATEGORIES:
         ledger[category] = float(opening.get(category, 0.0))
 
-    def available_value(category: str) -> float:
+    # The availability reduction matches ``calculate_balances`` exactly: for
+    # every expired warn-only lot, its remaining hours at the boundary
+    # (original hours minus every disposal dated on or before it) leave the
+    # available balance. The availability-only EVENT keeps the deadline-time
+    # amount in the movement breakdown; a later disposal lowers the ledger
+    # and therefore the reduction, never below zero.
+    availability_lots = activity.get("availability_lots") or []
+    _DISPOSAL_KINDS = frozenset({"used", "expired", "forfeited", "paid_out"})
+
+    def availability_reduction(boundary: str, category: str) -> float:
+        total = 0.0
+        for lot in availability_lots:
+            if lot.get("category") != category or lot.get("first_ineligible", "") > boundary:
+                continue
+            disposed = sum(
+                event["hours"]
+                for event in events
+                if event.get("lot_id") == lot.get("lot_id")
+                and event.get("kind") in _DISPOSAL_KINDS
+                and event["date"] <= boundary
+            )
+            # Disposal event hours are signed negative; the lot's remaining
+            # at the boundary is its hours plus those signed effects.
+            total += max(0.0, float(lot.get("hours", 0.0)) + disposed)
+        return total
+
+    def available_value(category: str, boundary: str) -> float:
         # The availability-only loss subtracts only from the available
-        # closing; the clamp keeps a later disposal from pushing the
-        # displayed availability below zero.
-        return max(0.0, ledger[category] + availability_offset[category])
+        # closing; the per-lot reduction makes it match calculate_balances
+        # even when a recorded disposal lands after the deadline.
+        return ledger[category] - availability_reduction(boundary, category)
 
     # The range opening: the stream's running balance before the range.
     for event in events:
         if event["date"] >= start_text:
             break  # events are date-sorted
-        if event["kind"] == "availability_only":
-            availability_offset[event["category"]] += event["hours"]
-        elif event.get("tracking"):
+        if event.get("tracking"):
             tracked[event["category"]] += event["hours"]
-        else:
+        elif event["kind"] != "availability_only":
             ledger[event["category"]] += event["hours"]
 
     openings = {category: ledger[category] for category in ledger}
@@ -1615,16 +1691,17 @@ def _movements_for_range(
             break  # events are date-sorted
         category = event["category"]
         kind = event["kind"]
-        if kind == "availability_only":
-            availability_offset[category] += event["hours"]
-        elif event.get("tracking"):
+        if event.get("tracking"):
             tracked[category] += event["hours"]
             if category == "fmla":
                 fmla_used_in_range += -event["hours"]
+            continue  # tracking rows stay out of the bucket breakdown
+        if kind == "availability_only":
+            # The event itself is only a movement record; the running
+            # availability is derived from the lot records above.
+            pass
         else:
             ledger[category] += event["hours"]
-        if event.get("tracking"):
-            continue  # tracking rows stay out of the bucket breakdown
         bucket = buckets.setdefault(category, {name: 0.0 for name in MOVEMENT_KINDS})
         if kind in bucket:
             # The aggregated breakdown stores magnitudes: the loss buckets are
@@ -1652,18 +1729,15 @@ def _movements_for_range(
 
     movements: dict[str, dict[str, Any]] = {}
     for category, bucket in buckets.items():
-        tracking = category == "fmla"
         entry: dict[str, Any] = {
             **bucket,
             "opening": openings.get(category, 0.0),
             "closing": ledger[category],
-            "available_closing": available_value(category),
+            "available_closing": available_value(category, end_text),
             # ``net`` is the signed change of the interval, never hours
             # absent (H-8).
             "net": ledger[category] - openings.get(category, 0.0),
         }
-        if tracking:
-            entry["tracking"] = True
         if include_rows:
             entry["rows"] = rows_by_category.get(category, [])
         movements[category] = entry
@@ -1677,7 +1751,9 @@ def _movements_for_range(
         }
 
     # PPL windows: overlapping windows are shown separately, each with its
-    # own earned/used/expired figures, never summed as an ordinary bank.
+    # own earned/used/expired figures, never summed as an ordinary bank. The
+    # entry appears only when a window actually moves inside the range, so a
+    # quiet day never looks active just because windows exist.
     ppl_windows = activity.get("ppl_windows") or []
     window_entries: list[dict[str, Any]] = []
     ppl_available_at_end = 0.0
@@ -1722,7 +1798,8 @@ def _movements_for_range(
                     "last_eligible_usage_date": window.get("last_eligible_usage_date"),
                 }
             )
-        movements["ppl"] = {"windows": window_entries, "tracking": False}
+        if any(window["earned"] or window["used"] or window["expired"] for window in window_entries):
+            movements["ppl"] = {"windows": window_entries, "tracking": False}
 
     closing_balances: dict[str, float] = {}
     for category in TRANSACTION_CATEGORIES:
@@ -1735,7 +1812,7 @@ def _movements_for_range(
         if policy is not None and policy.mode == "usage_tracking":
             closing_balances[category] = ledger[category] + tracked[category]
         else:
-            closing_balances[category] = available_value(category)
+            closing_balances[category] = available_value(category, end_text)
 
     return {
         "movements": movements,

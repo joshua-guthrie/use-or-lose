@@ -322,6 +322,22 @@ def _parse_date(value: Any, field: str, local_date: str) -> _date:
         ) from None
 
 
+def _parental_stream_inputs(parental: dict[str, Any] | None) -> tuple[list[dict[str, Any]], dict[str, float]]:
+    """The PPL window evidence and the derived-FMLA contribution map a
+    movement stream needs, taken from the route's own parental report
+    (H-8/ACCT-006: the stream itself never computes a parental report)."""
+    if parental is None:
+        return [], {}
+    fmla = parental.get("fmla") or {}
+    derived: dict[str, float] = {}
+    for contribution in fmla.get("contributions", []) or []:
+        if not contribution.get("derived"):
+            continue
+        day = str(contribution.get("date", ""))
+        derived[day] = derived.get(day, 0.0) + float(contribution.get("hours", 0.0) or 0.0)
+    return parental.get("ppl_windows") or [], derived
+
+
 def _credit_cap_warning_rows(leave_year: dict[str, Any], *, horizon: str | None) -> list[dict[str, Any]]:
     """The credit carry-cap warnings for one read horizon (D2).
 
@@ -539,22 +555,26 @@ def pay_period(
     pay_period_data = calculate_pay_period_activity(leave_year, date_value)["pay_period"]
     accrual_through = pay_period_data.get("accrual_date") or pay_period_data.get("end_date")
     added_accruals = ensure_automatic_accruals(leave_year, accrual_through)
-    # H-8/ACCT-006: one replay for the whole declared period horizon. The
-    # movement stream is resolved once; every day and the period itself then
-    # take their openings, closings and movements from that same stream.
+    # H-8/ACCT-006: the route's ONE parental report (the required parental
+    # payload at the period end) also supplies the stream's PPL window
+    # evidence and derived-FMLA contributions; the stream itself then runs
+    # exactly one expiration synchronization.
+    parental_payload = _parental_payload(leave_year, pay_period_data["end_date"], local_date=local_date)
+    ppl_windows, ppl_derived_fmla = _parental_stream_inputs(parental_payload)
     from .ledger import resolve_accounting_activity
 
     movement_activity = resolve_accounting_activity(
         leave_year,
         horizon=_date.fromisoformat(pay_period_data["end_date"]),
         today=_date.fromisoformat(local_date),
+        ppl_windows=ppl_windows,
+        ppl_derived_fmla=ppl_derived_fmla,
     )
     activity = calculate_pay_period_activity(leave_year, date_value, activity=movement_activity)
     pay_period_data = activity["pay_period"]
     # H-8/ACCT-006: the ending balances come from the same replay's walk
     # (never a second balance pass). FMLA alone is owned by the parental
     # report, computed once at the same period-end boundary.
-    parental_payload = _parental_payload(leave_year, pay_period_data["end_date"], local_date=local_date)
     ending_balances = dict(activity.get("closing_balances") or {})
     if parental_payload is not None:
         ending_balances["fmla"] = (parental_payload.get("fmla") or {}).get("balance")
@@ -621,15 +641,21 @@ def day_activity(
         year = request.get("year") if isinstance(request.get("year"), int) else leave_year.get("leave_year")
 
     activity = calculate_daily_activity(leave_year, date_value)
-    # H-8/ACCT-006: the day's own movement replay. The horizon is the day
+    # H-8/ACCT-006: the route's ONE parental report supplies the stream's
+    # PPL window evidence and derived-FMLA contributions; the stream itself
+    # runs exactly one expiration synchronization. The horizon is the day
     # itself, so a generated disposition lands on the first ineligible day
     # and dated rows explain the balance change with zero physical absence.
+    parental_payload = _parental_payload(leave_year, date_value, local_date=local_date)
+    ppl_windows, ppl_derived_fmla = _parental_stream_inputs(parental_payload)
     from .ledger import resolve_accounting_activity
 
     movement_activity = resolve_accounting_activity(
         leave_year,
         horizon=_date.fromisoformat(date_value),
         today=_date.fromisoformat(local_date),
+        ppl_windows=ppl_windows,
+        ppl_derived_fmla=ppl_derived_fmla,
     )
     activity = calculate_daily_activity(leave_year, date_value, activity=movement_activity)
     has_activity = any(activity.values())
@@ -639,7 +665,7 @@ def day_activity(
         "activity": activity,
         "has_activity": bool(has_activity),
         "physical_absence_hours": _physical_absence_hours(leave_year, date_value, date_value) if has_activity else 0.0,
-        "parental": _parental_payload(leave_year, date_value, local_date=local_date),
+        "parental": parental_payload,
     }
 
 
@@ -675,20 +701,32 @@ def month_view(
     transactions = _transactions_by_date(leave_year, calendar_start, calendar_end)
     # H-8/ACCT-006: one movement replay for the whole-report horizon (the
     # leave-year end); each pay-period row slices it instead of recomputing.
-    # A ledger without a parseable leave-year end keeps the legacy rows
-    # (policy errors still surface, exactly as the period reads do).
+    # The route's own scheduled-scenario parental report (the same
+    # leave-year-end horizon) supplies the stream's PPL window evidence and
+    # derived-FMLA contributions, so the stream runs exactly one expiration
+    # synchronization. A ledger without a parseable leave-year end keeps the
+    # legacy rows (policy errors still surface, exactly as the period reads
+    # do).
     from .ledger import resolve_accounting_activity
 
     movement_activity = None
+    scheduled_year_end: dict[str, Any] | None = None
     try:
         horizon_end = _parse_iso_date(str(leave_year.get("leave_year_end")))
     except ValueError:
         horizon_end = None
     if horizon_end is not None:
+        # The route's scheduled year-end scenario (its own leave-year-end
+        # parental report) is computed once and reused for both the payload
+        # key and the stream's PPL inputs.
+        scheduled_year_end = _scheduled_scenario(leave_year, local_date, local_date=local_date)
+        ppl_windows, ppl_derived_fmla = _parental_stream_inputs(scheduled_year_end.get("parental"))
         movement_activity = resolve_accounting_activity(
             leave_year,
             horizon=horizon_end,
             today=_date.fromisoformat(local_date),
+            ppl_windows=ppl_windows,
+            ppl_derived_fmla=ppl_derived_fmla,
         )
     pay_period_rows = _pay_periods_for_range(
         leave_year, calendar_start, calendar_end, month_start, month_end, activity=movement_activity
@@ -731,7 +769,8 @@ def month_view(
     config = getattr(leave_year, "config", leave_year.get("snapshot_rules"))
     use_or_lose = calculate_use_or_lose(leave_year, projected_balances, config)
     credit_cap_warning_rows = _credit_cap_warning_rows(leave_year, horizon=today)
-    scheduled_year_end = _scheduled_scenario(leave_year, today, local_date=today)
+    if scheduled_year_end is None:
+        scheduled_year_end = _scheduled_scenario(leave_year, today, local_date=today)
 
     return {
         "year": display_year,

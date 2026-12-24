@@ -308,7 +308,10 @@ def resolve_snapshot_from(
     from .parental import validate_parental_state
 
     try:
-        validate_parental_state(snapshot, config, today=today)
+        # H-8/ACCT-006: read-side ancestry resolution validates fields only;
+        # it never synchronizes expirations (one replay per report). The
+        # strict conflict check stays on the write/preview paths.
+        validate_parental_state(snapshot, config, today=today, sync=False)
     except ValueError as exc:
         snapshot.warnings.append({"code": "INVALID_PARENTAL_HISTORY", "message": str(exc)})
     cache[year] = deepcopy(snapshot)

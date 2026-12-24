@@ -811,6 +811,13 @@ def expiration_report(
             if _active(tx) and tx.get("earned_transaction_id") == lot["id"] and str(tx["date"]) <= as_of.isoformat()
         ]
         disposal = next((tx["direction"] for tx in disposals if tx.get("source") == "expiration-engine"), None)
+        if disposal is None:
+            # H-8/ACCT-006: a recorded disposition keeps its own category
+            # (a stored forfeiture must never read as "used").
+            disposal = next(
+                (tx["direction"] for tx in disposals if tx.get("direction") in DISPOSAL_DIRECTIONS),
+                None,
+            )
         rows.append(
             {
                 "transaction_id": lot["id"],

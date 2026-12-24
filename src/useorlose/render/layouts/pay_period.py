@@ -79,7 +79,20 @@ def _subcolumn_values(period: dict, category: str) -> tuple[float, ...]:
 def _subcolumn_width(group_count: int) -> float:
     grid_left = MARGIN + NUM_COL + DATES_COL
     grid_right = WIDTH - MARGIN
-    return (grid_right - grid_left) / (group_count * _SUBCOLUMN_COUNT)
+    return max((grid_right - grid_left) / (group_count * _SUBCOLUMN_COUNT), MIN_SUBCOLUMN_WIDTH)
+
+
+# H-8/ACCT-006: the widest measured sub-column header (FONT bold) plus
+# padding. Below this cell width the headers would collide, so the sheet
+# grows for many-bank reports instead of shrinking the cells.
+MIN_SUBCOLUMN_WIDTH = 54.0
+
+
+def sheet_width(group_count: int) -> int:
+    """The logical sheet width: the standard 2200 px canvas whenever it
+    fits the measured headers, growing for many-bank sheets so the
+    sub-column labels never overlap (the maximum is the nine-bank report)."""
+    return int(MARGIN + NUM_COL + DATES_COL + group_count * _SUBCOLUMN_COUNT * _subcolumn_width(group_count) + MARGIN)
 
 
 def _group_left(index: int, subcolumn_width: float) -> float:
@@ -100,10 +113,11 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
     periods = list(result["periods"])
     totals = result["totals"]
     subcolumn_width = _subcolumn_width(len(categories))
+    width = sheet_width(len(categories))
     bottom = HEADER_HEIGHT + CARRYOVER_HEIGHT + len(periods) * ROW_HEIGHT + TOTALS_HEIGHT
 
     # --- Header band -----------------------------------------------------
-    fb.fill_rect(0, 0, WIDTH - 1, HEADER_HEIGHT - 1, PAY_PERIOD_NAVY)
+    fb.fill_rect(0, 0, width - 1, HEADER_HEIGHT - 1, PAY_PERIOD_NAVY)
     # Row 1: "Pay Periods" over the #/Dates columns; group names centered.
     atlas.draw_text(
         fb,
@@ -123,7 +137,7 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
     # Row 2 (issue #105): which leave types the report covers.
     atlas.draw_text(
         fb,
-        WIDTH // 2,
+        width // 2,
         42,
         _covered_types_line(result),
         FONT,
@@ -221,7 +235,7 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
     ty0 = HEADER_HEIGHT + CARRYOVER_HEIGHT + len(periods) * ROW_HEIGHT
     ty1 = ty0 + TOTALS_HEIGHT
     center_y = int(ty0 + TOTALS_HEIGHT / 2)
-    fb.hline(MARGIN, WIDTH - MARGIN, ty0, PAY_PERIOD_GRID)
+    fb.hline(MARGIN, width - MARGIN, ty0, PAY_PERIOD_GRID)
     atlas.draw_text(
         fb, MARGIN + (NUM_COL + DATES_COL) // 2, center_y, "Totals", HEADER_FONT, "bold", PAY_PERIOD_TEXT, anchor="cm"
     )
@@ -253,11 +267,11 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
         fb.vline(int(_group_left(group_index, subcolumn_width)), HEADER_HEIGHT, bottom, PAY_PERIOD_GROUP_SEPARATOR)
     # Horizontal gridlines: the header boundary, the carry-over row boundary,
     # each period boundary, the totals row boundary and the bottom edge.
-    fb.hline(MARGIN, WIDTH - MARGIN, HEADER_HEIGHT, PAY_PERIOD_GRID)
+    fb.hline(MARGIN, width - MARGIN, HEADER_HEIGHT, PAY_PERIOD_GRID)
     for row_index in range(len(periods) + 1):
         y = HEADER_HEIGHT + CARRYOVER_HEIGHT + row_index * ROW_HEIGHT
-        fb.hline(MARGIN, WIDTH - MARGIN, y, PAY_PERIOD_GRID)
-    fb.hline(MARGIN, WIDTH - MARGIN, bottom, PAY_PERIOD_GRID)
+        fb.hline(MARGIN, width - MARGIN, y, PAY_PERIOD_GRID)
+    fb.hline(MARGIN, width - MARGIN, bottom, PAY_PERIOD_GRID)
 
     return ()
 
@@ -289,12 +303,13 @@ def build_pay_period_pdf(result: dict) -> bytes:
     periods = list(result["periods"])
     totals = result["totals"]
     subcolumn_width = _subcolumn_width(len(categories))
+    width = sheet_width(len(categories))
     bottom = HEADER_HEIGHT + CARRYOVER_HEIGHT + len(periods) * ROW_HEIGHT + TOTALS_HEIGHT
     page_height = bottom + MARGIN
-    canvas = PdfCanvas(WIDTH, page_height)
+    canvas = PdfCanvas(width, page_height)
 
     # Navy header band.
-    canvas.rect_fill(0, 0, WIDTH, HEADER_HEIGHT, color=PAY_PERIOD_NAVY)
+    canvas.rect_fill(0, 0, width, HEADER_HEIGHT, color=PAY_PERIOD_NAVY)
     canvas.text(
         MARGIN + (NUM_COL + DATES_COL) / 2,
         14,
@@ -317,7 +332,7 @@ def build_pay_period_pdf(result: dict) -> bytes:
         )
     # Row 2 (issue #105): which leave types the report covers.
     canvas.text(
-        WIDTH / 2,
+        width / 2,
         42,
         _covered_types_line(result),
         FONT,
@@ -433,11 +448,11 @@ def build_pay_period_pdf(result: dict) -> bytes:
             canvas.text(x0 + subcolumn_width / 2, ty0 + TOTALS_HEIGHT / 2, text, FONT, FONT_HELVETICA_BOLD, anchor="ct")
 
     # Gridlines.
-    canvas.line(MARGIN, HEADER_HEIGHT, WIDTH - MARGIN, HEADER_HEIGHT, color=PAY_PERIOD_GRID)
+    canvas.line(MARGIN, HEADER_HEIGHT, width - MARGIN, HEADER_HEIGHT, color=PAY_PERIOD_GRID)
     for row_index in range(len(periods) + 1):
         y = HEADER_HEIGHT + CARRYOVER_HEIGHT + row_index * ROW_HEIGHT
-        canvas.line(MARGIN, y, WIDTH - MARGIN, y, color=PAY_PERIOD_GRID)
-    canvas.line(MARGIN, bottom, WIDTH - MARGIN, bottom, color=PAY_PERIOD_GRID)
+        canvas.line(MARGIN, y, width - MARGIN, y, color=PAY_PERIOD_GRID)
+    canvas.line(MARGIN, bottom, width - MARGIN, bottom, color=PAY_PERIOD_GRID)
     for x in [MARGIN + NUM_COL, MARGIN + NUM_COL + DATES_COL]:
         canvas.line(x, HEADER_HEIGHT, x, bottom, color=PAY_PERIOD_GRID)
     for group_index in range(len(categories)):
@@ -451,4 +466,4 @@ def build_pay_period_pdf(result: dict) -> bytes:
         x = _group_left(group_index, subcolumn_width)
         canvas.line(x, HEADER_HEIGHT, x, bottom, color=PAY_PERIOD_GROUP_SEPARATOR)
 
-    return write_pdf(WIDTH, page_height, canvas.content(), producer="use-or-lose", creation_date="")
+    return write_pdf(width, page_height, canvas.content(), producer="use-or-lose", creation_date="")

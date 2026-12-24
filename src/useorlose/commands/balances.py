@@ -367,13 +367,20 @@ def pay_periods_summary(
         raise typer.Exit(code=2)
 
     # H-8/ACCT-006: one movement replay for the whole-report horizon (the
-    # last period end); every period row takes its movements from it.
+    # last period end); every period row takes its movements from it. The
+    # command's own parental report supplies the stream's PPL inputs.
     from ..ledger import resolve_accounting_activity
+    from ..read_api import _parental_payload, _parental_stream_inputs
 
+    ppl_windows, ppl_derived_fmla = _parental_stream_inputs(
+        _parental_payload(leave_year, final_accrual_date, local_date=_date.today().isoformat())
+    )
     movement_activity = resolve_accounting_activity(
         leave_year,
         horizon=parse_iso_date(final_accrual_date),
         today=_date.today(),
+        ppl_windows=ppl_windows,
+        ppl_derived_fmla=ppl_derived_fmla,
     )
 
     summaries = []

@@ -395,8 +395,15 @@ def ppl_windows(ledger: dict, config: dict | None, as_of: date, *, today: date |
     return rows
 
 
-def validate_parental_state(ledger: dict, config: dict | None, *, today: date | None = None) -> None:
-    """Validate saved accounting, without imposing today's entry precision on history."""
+def validate_parental_state(ledger: dict, config: dict | None, *, today: date | None = None, sync: bool = True) -> None:
+    """Validate saved accounting, without imposing today's entry precision on history.
+
+    The field-level checks run on every caller. The final strict conflict
+    report (which synchronizes expirations) only runs when ``sync`` is true:
+    read-side ancestry resolution passes ``sync=False`` so resolving one
+    report never synchronizes expirations (H-8/ACCT-006: one replay per
+    report), while the write/preview paths keep the strict check.
+    """
     for category in CATEGORY_LABELS:
         if float(ledger.get("starting_balances", {}).get(category, 0.0)):
             raise ValueError("INVALID_PARENTAL_OPENING: PPL needs a dated earned entitlement; FMLA is usage only")
@@ -457,7 +464,8 @@ def validate_parental_state(ledger: dict, config: dict | None, *, today: date | 
                 if not tx.get("carryover_generated") and float(tx["hours"]) > 12 * grant_week + EPSILON:
                     raise ValueError("PPL_LIMIT_EXCEEDED: grant exceeds 12 scheduled workweeks")
     cutoff = max(date.fromisoformat(tx["date"]) for tx in relevant)
-    parental_report(ledger, config, as_of=cutoff, strict=True, today=today)
+    if sync:
+        parental_report(ledger, config, as_of=cutoff, strict=True, today=today)
 
 
 def _has_parental_activity(data: dict) -> bool:
