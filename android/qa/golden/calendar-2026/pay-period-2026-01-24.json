@@ -13,6 +13,7 @@
         "earned": 6.0,
         "expired": 0.0,
         "forfeited": 0.0,
+        "net": -8.0,
         "opening": 100.0,
         "paid_out": 0.0,
         "rows": [
@@ -71,6 +72,7 @@
         "earned": 4.0,
         "expired": 0.0,
         "forfeited": 0.0,
+        "net": 4.0,
         "opening": 20.0,
         "paid_out": 0.0,
         "rows": [

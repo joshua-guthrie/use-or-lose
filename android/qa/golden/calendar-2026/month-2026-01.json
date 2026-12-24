@@ -473,7 +473,6 @@
         "credit": 0.0,
         "excused": 0.0,
         "flex": 0.0,
-        "fmla": 0.0,
         "holiday": 0.0,
         "lwop": 0.0,
         "military": 0.0,
@@ -495,6 +494,7 @@
           "earned": 6.0,
           "expired": 0.0,
           "forfeited": 0.0,
+          "net": -8.0,
           "opening": 100.0,
           "paid_out": 0.0,
           "used": 14.0
@@ -507,6 +507,7 @@
           "earned": 4.0,
           "expired": 0.0,
           "forfeited": 0.0,
+          "net": 4.0,
           "opening": 20.0,
           "paid_out": 0.0,
           "used": 0.0
@@ -542,7 +543,6 @@
         "credit": 0.0,
         "excused": 0.0,
         "flex": 0.0,
-        "fmla": 0.0,
         "holiday": 0.0,
         "lwop": 0.0,
         "military": 0.0,
@@ -564,6 +564,7 @@
           "earned": 6.0,
           "expired": 0.0,
           "forfeited": 0.0,
+          "net": 3.0,
           "opening": 92.0,
           "paid_out": 0.0,
           "used": 3.0
@@ -576,6 +577,7 @@
           "earned": 4.0,
           "expired": 0.0,
           "forfeited": 0.0,
+          "net": 4.0,
           "opening": 24.0,
           "paid_out": 0.0,
           "used": 0.0
