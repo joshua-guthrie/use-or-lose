@@ -407,7 +407,7 @@ def dated_balance(
                 "project_to",
                 f"--use-or-lose is the scheduled year-end forecast and always projects to the "
                 f"real leave-year end ({horizon}). To project to a different date, run "
-                f"'use-or-lose balance --project' or 'balance --project-to' without "
+                f"'balance --project' or 'balance --project-to' without "
                 f"--use-or-lose; the 'use-or-lose' command is the year-end forecast.",
             )
         scheduled = _scheduled_scenario(leave_year, as_of, local_date=local_date)

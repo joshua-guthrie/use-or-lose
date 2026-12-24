@@ -345,10 +345,14 @@ def test_use_or_lose_with_a_non_year_end_target_is_a_typed_error(tmp_path: Path)
     assert info.value.code == "YEAR_END_HORIZON_MISMATCH"
     assert info.value.field == "project_to"
     message = str(info.value)
-    # The message names the two separate commands so the boundary is usable.
+    # The message names the two separate commands so the boundary is usable:
+    # 'balance --project' / 'balance --project-to' (accrual-only) versus the
+    # year-end 'use-or-lose' command / '--use-or-lose' flag. The quoted
+    # accrual-only form is asserted literally so a combined command name can
+    # never sneak back in (planner R3 finding).
     assert "use-or-lose" in message
     assert "--use-or-lose" in message
-    assert "balance --project" in message or "--project-to" in message
+    assert "'balance --project' or 'balance --project-to'" in message
     assert files == before
 
     _store(tmp_path, _e02_files())
