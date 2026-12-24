@@ -123,6 +123,8 @@ Rebuild the images with `python android/specification/artwork/mockups/render.py 
 
 **Calendar → Reports → Pay period report** turns the phone to landscape and shows an Excel-style sheet: one row per pay period for the whole selected year, with **Earned · Used · Bal** per earnable leave type (the nine balance/lot-carryover categories in registry order) and a totals row. The header is a navy band with three text rows (**Pay Periods**, the leave-type names, then Earned/Used/Bal). Earned and Used cells are cream, Bal cells pale-blue, all on a 1 px grid; Earned/Used stay blank when unused and Bal always shows a number. Share offers the shared renderer's PNG and a landscape PDF. The screen requests landscape for its lifetime and restores the prior orientation on Back.
 
+The report's typed result carries the per-period movement breakdown (earned, used, expired, forfeited, paid out, the signed adjustment and the availability-only loss) from the one replay that closes every balance; the desktop Calendar pay-period table and the phone period card surface the same loss columns so a falling balance is always explained (YEAR-MOVE-01). The shared PNG/PDF export keeps its three-column layout.
+
 ## Monthly heatmap under the year strip
 
 The Calendar heatmap's year view also renders a 3×4 monthly-calendar grid below the year strip (a small separation), with Monday-start weekday headers, rounded date cells showing day numbers, pastel fills on a fixed 0–12 h intensity scale, a four-swatch `0 h … 12 h` legend, and the red-outline future-scheduled marker (no "F"). Share sends both graphics as two PNG attachments.

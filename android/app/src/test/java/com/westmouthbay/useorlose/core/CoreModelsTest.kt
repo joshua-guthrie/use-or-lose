@@ -496,4 +496,151 @@ class CoreModelsTest {
         // Missing block in an older response means unknown, never a default.
         assertNull(MonthViewResult.fromJson(withoutBlock).scheduledYearEnd)
     }
+
+    @Test
+    fun payPeriodParsesTheMovementBreakdownAndOpeningBalances() {
+        val json = JSONObject(
+            """
+            {
+              "year": 2026, "date": "2026-02-07",
+              "pay_period": {
+                "pay_period_number": 2, "start_date": "2026-01-25",
+                "end_date": "2026-02-07", "pay_date": "2026-02-13",
+                "accrual_date": "2026-02-07"
+              },
+              "activity": {
+                "earned": {}, "used": {}, "worked": {}, "net": {},
+                "movements": {
+                  "travel_comp": {
+                    "earned": 0.0, "used": 0.0, "expired": 0.0, "forfeited": 8.0,
+                    "paid_out": 0.0, "adjustment": 0.0, "availability_only": 0.0,
+                    "opening": 8.0, "closing": 0.0, "available_closing": 0.0,
+                    "rows": [
+                      {"date": "2026-02-07", "kind": "forfeited", "hours": -8.0,
+                       "origin": "expiration-engine", "transaction_id": "x1",
+                       "source_leave_year": 2026, "status": "reconciled",
+                       "scheduled": false, "basis": null}
+                    ]
+                  }
+                }
+              },
+              "ending_balances": {"travel_comp": 0.0},
+              "opening_balances": {"travel_comp": 8.0},
+              "warnings": []
+            }
+            """.trimIndent(),
+        )
+        val result = PayPeriodDetailResult.fromJson(json)
+        val movements = result.movements
+        assertEquals(setOf("travel_comp"), movements?.keys)
+        val entry = movements?.getValue("travel_comp")
+        assertEquals(8.0, entry?.forfeited ?: 0.0, 0.0)
+        assertEquals(8.0, entry?.opening ?: 0.0, 0.0)
+        assertEquals(0.0, entry?.closing ?: 0.0, 0.0)
+        assertEquals(false, entry?.tracking)
+        val row = entry?.rows?.single()
+        assertEquals(-8.0, row?.hours ?: 0.0, 0.0)
+        assertEquals("expiration-engine", row?.origin)
+        assertEquals("forfeited", row?.kind)
+        assertEquals(8.0, result.openingBalances?.getValue("travel_comp") ?: 0.0, 0.0)
+    }
+
+    @Test
+    fun payPeriodWithoutMovementsMeansUnknownNotZero() {
+        val json = JSONObject(
+            """
+            {
+              "year": 2026, "date": "2026-01-24",
+              "pay_period": {
+                "pay_period_number": 1, "start_date": "2026-01-11",
+                "end_date": "2026-01-24", "pay_date": "2026-01-30"
+              },
+              "activity": {"earned": {}, "used": {}, "worked": {}, "net": {}},
+              "ending_balances": {},
+              "warnings": []
+            }
+            """.trimIndent(),
+        )
+        val result = PayPeriodDetailResult.fromJson(json)
+        assertNull(result.movements)
+        assertNull(result.openingBalances)
+    }
+
+    @Test
+    fun dayActivityParsesMovementsAndTrackingRows() {
+        val json = JSONObject(
+            """
+            {
+              "year": 2026, "date": "2026-02-07", "has_activity": true,
+              "activity": {
+                "earned": {}, "used": {}, "net": {},
+                "movements": {
+                  "fmla": {
+                    "earned": 0.0, "used": 8.0, "expired": 0.0, "forfeited": 0.0,
+                    "paid_out": 0.0, "adjustment": 0.0, "availability_only": 0.0,
+                    "opening": 0.0, "closing": 0.0, "available_closing": 0.0,
+                    "tracking": true,
+                    "rows": [
+                      {"date": "2026-02-07", "kind": "used", "hours": -8.0,
+                       "origin": "ppl-derived", "transaction_id": "p1",
+                       "source_leave_year": 2026, "status": "approved",
+                       "scheduled": false, "basis": null, "derived": true,
+                       "physical_absence": true}
+                    ]
+                  }
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+        val result = DayActivityResult.fromJson(json)
+        val fmla = result.movements?.getValue("fmla")
+        assertEquals(true, fmla?.tracking)
+        assertEquals(8.0, fmla?.used ?: 0.0, 0.0)
+        val row = fmla?.rows?.single()
+        assertEquals(true, row?.derived)
+        assertEquals(true, row?.physicalAbsence)
+    }
+
+    @Test
+    fun expirationsParseFirstIneligibleStatusAndTotals() {
+        val json = JSONObject(
+            """
+            {
+              "year": 2026,
+              "rows": [
+                {
+                  "year": 2026, "id": "t1", "category": "travel_comp",
+                  "earned_date": "2026-01-20", "earned_hours": 8.0,
+                  "remaining_hours": 0.0, "available_hours": 0.0,
+                  "expiration_date": "2026-02-06",
+                  "last_eligible_usage_date": "2026-02-06",
+                  "first_ineligible_day": "2026-02-07",
+                  "pay_periods_remaining": 0,
+                  "status": "forfeited", "action": "forfeit",
+                  "origin_leave_year": 2026, "original_lot_id": "t1",
+                  "allow_extension": true
+                }
+              ],
+              "warnings": [],
+              "totals": {
+                "hours_expiring_within_pay_periods": {"1": 0.0, "3": 0.0},
+                "expired_or_forfeited_this_leave_year": 8.0,
+                "earliest_expiration_date": "2026-02-06"
+              }
+            }
+            """.trimIndent(),
+        )
+        val result = ExpirationsResult.fromJson(json)
+        val lot = result.rows.single()
+        assertEquals("2026-02-07", lot.firstIneligibleDay)
+        assertEquals("forfeited", lot.status)
+        assertEquals("forfeit", lot.action)
+        assertEquals(2026, lot.originLeaveYear)
+        assertEquals("t1", lot.originalLotId)
+        assertEquals(0.0, lot.availableHours ?: -1.0, 0.0)
+        assertEquals(8.0, result.totals?.expiredOrForfeitedThisLeaveYear ?: -1.0, 0.0)
+        assertEquals(2, result.totals?.hoursExpiringWithinPayPeriods?.size)
+    }
+
 }

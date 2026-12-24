@@ -862,6 +862,8 @@ class CalendarViewModelTest {
                 ),
             ),
             endingBalances = mapOf("annual" to 92.0, "sick" to 24.0),
+            movements = null,
+            openingBalances = null,
             warnings = emptyList(),
         )
     }

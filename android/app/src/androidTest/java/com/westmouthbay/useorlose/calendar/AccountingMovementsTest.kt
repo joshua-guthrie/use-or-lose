@@ -1,0 +1,144 @@
+package com.westmouthbay.useorlose.calendar
+
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.platform.app.InstrumentationRegistry
+import com.westmouthbay.useorlose.core.MaintenanceBridge
+import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StorePaths
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.time.LocalDate
+
+/**
+ * ACCT-006 (H-8) on-device: the same movement replay that closes a balance
+ * explains it on the phone. An eight-hour travel-comp lot earned 2026-01-20
+ * with an explicit 2026-01-24 deadline forfeits once on 2026-01-25 (the
+ * first ineligible day): the period card shows "Forfeited 8.00 h", the
+ * expiration row shows the first ineligible day and the disposition status,
+ * and none of these reads rewrites the stored yearly file.
+ */
+class AccountingMovementsTest : CalendarUiTestBase() {
+
+    companion object {
+        private const val LOT_ID = "20260120-900"
+        private const val EARNED = "2026-01-20"
+        private const val DEADLINE = "2026-01-24"
+        private const val FIRST_INELIGIBLE = "2026-01-25"
+    }
+
+    override fun fixtureAssets(): List<String> = CalendarDeveloperConfig.calendarFixtureAssets
+
+    override fun fixtureBalanceText(): String = "90.00 h"
+
+    private fun deviceFiles(): Map<String, String> = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = StoreCoordinator(StorePaths.forContext(context))
+        (store.open() as OpenResult.Ready).snapshot.files
+    }
+
+    /** One travel-comp lot earned on the frozen fixture day with an explicit
+     *  early deadline, so the generated forfeiture lands 2026-01-25. */
+    private fun overlayTravelLot(): StoreCoordinator {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        runBlocking {
+            val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+            val ledger = JSONObject(snapshot.files.getValue("leave_years/2026.json"))
+            val transactions = ledger.getJSONArray("transactions")
+            transactions.put(
+                JSONObject()
+                    .put("id", LOT_ID)
+                    .put("date", EARNED)
+                    .put("category", "travel_comp")
+                    .put("direction", "earned")
+                    .put("hours", 8.0)
+                    .put("description", "")
+                    .put("status", "approved")
+                    .put("source", "manual")
+                    .put("created_at", "$EARNED" + "T00:00:00")
+                    .put("updated_at", "$EARNED" + "T00:00:00")
+                    .put("expiration_date", DEADLINE)
+                    .put("original_earned_date", EARNED),
+            )
+            ledger.put("transactions", transactions)
+            val candidate = com.westmouthbay.useorlose.storage.StoreCandidate(snapshot.files)
+                .put("leave_years/2026.json", ledger.toString())
+            val published = coordinator.publish(candidate, snapshot.generationId, "movements-travel-lot")
+            check(published is com.westmouthbay.useorlose.storage.PublishResult.Published) {
+                "Seeding the travel lot failed: $published"
+            }
+        }
+        return coordinator
+    }
+
+    private fun openBalanceFor(dateTag: String, confirmLabel: String) {
+        composeRule.onNodeWithTag("calendar_balance_card").performClick()
+        composeRule.onNodeWithText("Choose date").performClick()
+        waitForPickerGrid()
+        composeRule.onNodeWithTag(dateTag).performClick()
+        composeRule.onNodeWithText(confirmLabel).performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithTag("balance_period_card").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun forfeitureAppearsOnceInThePeriodCardAndReadsNeverRewriteTheStore() {
+        overlayTravelLot()
+        setAppContent()
+        waitForBalanceCard()
+        val before = deviceFiles().getValue("leave_years/2026.json")
+
+        openBalanceFor("balance_picker_day_2026-01-25", "Show January 25")
+
+        // The expanded period card explains the eight-hour drop with exactly
+        // one forfeited movement; losing hours is not taking leave.
+        composeRule.onNodeWithTag("balance_period_card").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Forfeited 8.00 h").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(1, composeRule.onAllNodesWithText("Forfeited 8.00 h").fetchSemanticsNodes().size)
+
+        // The read never rewrites the stored yearly file.
+        assertEquals(before, deviceFiles().getValue("leave_years/2026.json"))
+    }
+
+    @Test
+    fun expirationRowShowsTheFirstIneligibleDayAndTheDispositionStatus() {
+        val coordinator = overlayTravelLot()
+        val dependencies = createDependencies(InstrumentationRegistry.getInstrumentation().targetContext)
+        val viewModel = ExpirationsViewModel(
+            bridge = dependencies.bridge,
+            maintenance = MaintenanceBridge(),
+            store = coordinator,
+            providedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        )
+        val before = deviceFiles().getValue("leave_years/2026.json")
+        viewModel.begin(2026, LocalDate.parse(FIRST_INELIGIBLE))
+        runBlocking { viewModel.awaitIdle() }
+        composeRule.setContent { ExpirationsScreen(viewModel = viewModel, onBack = {}, onCreated = {}) }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithTag("expiring_lot_travel_comp").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("expiring_lot_travel_comp")
+            .performScrollTo()
+            .assert(hasText("First ineligible day: $FIRST_INELIGIBLE"))
+            .assert(hasText("Status: forfeited"))
+
+        // The read never rewrites the stored yearly file.
+        assertEquals(before, deviceFiles().getValue("leave_years/2026.json"))
+    }
+}

@@ -232,8 +232,20 @@ data class ExpiringLot(
     val earnedDate: String?,
     val earnedHours: Double?,
     val remainingHours: Double,
+    /** The availability figure: remaining before the deadline, zero after it. */
+    val availableHours: Double?,
     val expirationDate: String?,
+    val lastEligibleUsageDate: String?,
+    /** The first day usage is disallowed (the day after the inclusive deadline). */
+    val firstIneligibleDay: String?,
     val payPeriodsRemaining: Int?,
+    /** The disposition status (active/warning/used/expired/forfeited). */
+    val status: String?,
+    /** The configured disposition action for the category (warn/expire/forfeit). */
+    val action: String?,
+    val originLeaveYear: Int?,
+    /** The original lot identity (a carried lot keeps its source lot id). */
+    val originalLotId: String?,
     val allowExtension: Boolean,
     /** The internal identity, never shown to the user. */
     val id: String = "",
@@ -245,10 +257,32 @@ data class ExpiringLot(
             earnedDate = json.nullableString("earned_date"),
             earnedHours = json.nullableDouble("earned_hours"),
             remainingHours = json.optDouble("remaining_hours", 0.0),
+            availableHours = json.nullableDouble("available_hours"),
             expirationDate = json.nullableString("expiration_date"),
+            lastEligibleUsageDate = json.nullableString("last_eligible_usage_date"),
+            firstIneligibleDay = json.nullableString("first_ineligible_day"),
             payPeriodsRemaining = json.nullableInt("pay_periods_remaining"),
+            status = json.nullableString("status"),
+            action = json.nullableString("action"),
+            originLeaveYear = json.nullableInt("origin_leave_year"),
+            originalLotId = json.nullableString("original_lot_id"),
             allowExtension = json.optBoolean("allow_extension", false),
             id = json.nullableString("id") ?: "",
+        )
+    }
+}
+
+data class ExpirationTotals(
+    /** Remaining hours expiring within 1/3/6/12 pay periods, keyed by the string count. */
+    val hoursExpiringWithinPayPeriods: Map<String, Double>?,
+    val expiredOrForfeitedThisLeaveYear: Double?,
+    val earliestExpirationDate: String?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): ExpirationTotals = ExpirationTotals(
+            hoursExpiringWithinPayPeriods = json.nullableDoubleMap("hours_expiring_within_pay_periods"),
+            expiredOrForfeitedThisLeaveYear = json.nullableDouble("expired_or_forfeited_this_leave_year"),
+            earliestExpirationDate = json.nullableString("earliest_expiration_date"),
         )
     }
 }
@@ -258,6 +292,8 @@ data class ExpirationsResult(
     val rows: List<ExpiringLot>,
     /** Read-side warnings (legacy disabled travel, unusual stored dates). */
     val warnings: List<CoreWarning> = emptyList(),
+    /** The reported totals (H-8/ACCT-006); null on old responses. */
+    val totals: ExpirationTotals? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject): ExpirationsResult = ExpirationsResult(
@@ -266,6 +302,7 @@ data class ExpirationsResult(
                 (0 until array.length()).map { index -> ExpiringLot.fromJson(array.getJSONObject(index)) }
             } ?: emptyList(),
             warnings = json.warningList("warnings"),
+            totals = json.nullableObject("totals")?.let { ExpirationTotals.fromJson(it) },
         )
     }
 }
@@ -728,6 +765,127 @@ data class CategoryTotals(
     }
 }
 
+/**
+ * One dated row of a category's movement breakdown (H-8/ACCT-006). [hours]
+ * is the signed movement: negative for use and every loss, positive for a
+ * credit, and adjustment-typed rows keep their sign.
+ */
+data class MovementRow(
+    val date: LocalDate,
+    val kind: String,
+    val hours: Double,
+    val origin: String?,
+    val transactionId: String?,
+    val sourceLeaveYear: Int?,
+    val status: String?,
+    val scheduled: Boolean,
+    /** "scheduled" for a recorded future row, "forecast" for a generated one, null for settled. */
+    val basis: String?,
+    val derived: Boolean?,
+    val physicalAbsence: Boolean?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): MovementRow = MovementRow(
+            date = LocalDate.parse(json.getString("date")),
+            kind = json.getString("kind"),
+            hours = json.optDouble("hours", 0.0),
+            origin = json.nullableString("origin"),
+            transactionId = json.nullableString("transaction_id"),
+            sourceLeaveYear = json.nullableInt("source_leave_year"),
+            status = json.nullableString("status"),
+            scheduled = json.optBoolean("scheduled", false),
+            basis = json.nullableString("basis"),
+            derived = json.nullableBoolean("derived"),
+            physicalAbsence = json.nullableBoolean("physical_absence"),
+        )
+    }
+}
+
+/**
+ * One PPL window of a movement breakdown. Overlapping windows are listed
+ * separately and never summed into an ordinary bank.
+ */
+data class PplMovementWindow(
+    val sourceLeaveYear: Int?,
+    val transactionId: String?,
+    val earnedDate: String?,
+    val earned: Double,
+    val used: Double,
+    val expired: Double,
+    val remainingHours: Double?,
+    val availableHours: Double?,
+    val lastEligibleUsageDate: String?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): PplMovementWindow = PplMovementWindow(
+            sourceLeaveYear = json.nullableInt("source_leave_year"),
+            transactionId = json.nullableString("transaction_id"),
+            earnedDate = json.nullableString("earned_date"),
+            earned = json.optDouble("earned", 0.0),
+            used = json.optDouble("used", 0.0),
+            expired = json.optDouble("expired", 0.0),
+            remainingHours = json.nullableDouble("remaining_hours"),
+            availableHours = json.nullableDouble("available_hours"),
+            lastEligibleUsageDate = json.nullableString("last_eligible_usage_date"),
+        )
+    }
+}
+
+/**
+ * The per-category movement breakdown of one interval (H-8/ACCT-006).
+ *
+ * The bucket values are positive magnitudes except [adjustment], which keeps
+ * its sign; the conservation identity is
+ * `closing = opening + earned + adjustment - used - expired - forfeited
+ * - paidOut`. Availability-only losses reduce only [availableClosing].
+ * [tracking] marks FMLA (tracking only, no conservation) and a PPL entry
+ * carries [windows] instead of bank buckets.
+ *
+ * A null map means the response predates the breakdown (unknown, never a
+ * guessed zero); an empty map is a verified no-movement interval.
+ */
+data class CategoryMovements(
+    val earned: Double,
+    val used: Double,
+    val expired: Double,
+    val forfeited: Double,
+    val paidOut: Double,
+    val adjustment: Double,
+    val availabilityOnly: Double,
+    val opening: Double,
+    val closing: Double,
+    val availableClosing: Double,
+    val tracking: Boolean = false,
+    val rows: List<MovementRow> = emptyList(),
+    val windows: List<PplMovementWindow> = emptyList(),
+) {
+    companion object {
+        fun fromJson(json: JSONObject): CategoryMovements {
+            val rows = json.optJSONArray("rows")?.let { array ->
+                (0 until array.length()).map { index -> MovementRow.fromJson(array.getJSONObject(index)) }
+            } ?: emptyList()
+            val windows = json.optJSONArray("windows")?.let { array ->
+                (0 until array.length()).map { index -> PplMovementWindow.fromJson(array.getJSONObject(index)) }
+            } ?: emptyList()
+            return CategoryMovements(
+                earned = json.optDouble("earned", 0.0),
+                used = json.optDouble("used", 0.0),
+                expired = json.optDouble("expired", 0.0),
+                forfeited = json.optDouble("forfeited", 0.0),
+                paidOut = json.optDouble("paid_out", 0.0),
+                adjustment = json.optDouble("adjustment", 0.0),
+                availabilityOnly = json.optDouble("availability_only", 0.0),
+                opening = json.optDouble("opening", 0.0),
+                closing = json.optDouble("closing", 0.0),
+                availableClosing = json.optDouble("available_closing", 0.0),
+                tracking = json.optBoolean("tracking", false),
+                rows = rows,
+                windows = windows,
+            )
+        }
+    }
+}
+
 data class MonthDay(
     val date: LocalDate,
     val inDisplayMonth: Boolean,
@@ -841,6 +999,14 @@ data class PayPeriodDetailResult(
     val period: PeriodInfo?,
     val activity: Map<String, CategoryTotals>,
     val endingBalances: Map<String, Double>,
+    /**
+     * The per-category movement breakdown from the one replay (H-8/ACCT-006).
+     * Null means the response predates the breakdown (unknown, never a
+     * guessed ``used``); an empty map is a verified no-movement interval.
+     */
+    val movements: Map<String, CategoryMovements>?,
+    /** The period's opening balances from the same replay; null on old responses. */
+    val openingBalances: Map<String, Double>?,
     val warnings: List<CoreWarning>,
 ) {
     companion object {
@@ -850,6 +1016,8 @@ data class PayPeriodDetailResult(
             period = json.nullableObject("pay_period")?.let { PeriodInfo.fromJson(it) },
             activity = CategoryTotals.fromActivityObject(json.optJSONObject("activity") ?: JSONObject()),
             endingBalances = json.doubleMap("ending_balances"),
+            movements = json.nullableMovementsMap("activity", "movements"),
+            openingBalances = json.nullableDoubleMap("opening_balances"),
             warnings = json.warningList("warnings"),
         )
     }
@@ -860,6 +1028,11 @@ data class DayActivityResult(
     val date: LocalDate,
     val hasActivity: Boolean,
     val activity: Map<String, CategoryTotals>,
+    /**
+     * The day's movement breakdown from its own replay (H-8/ACCT-006); null
+     * on old responses, empty for a verified no-movement day.
+     */
+    val movements: Map<String, CategoryMovements>?,
 ) {
     companion object {
         fun fromJson(json: JSONObject): DayActivityResult = DayActivityResult(
@@ -867,6 +1040,7 @@ data class DayActivityResult(
             date = LocalDate.parse(json.getString("date")),
             hasActivity = json.optBoolean("has_activity"),
             activity = CategoryTotals.fromActivityObject(json.optJSONObject("activity") ?: JSONObject()),
+            movements = json.nullableMovementsMap("activity", "movements"),
         )
     }
 }
@@ -971,6 +1145,25 @@ internal fun JSONObject.warningList(key: String): List<CoreWarning> {
 private fun JSONObject.localDateSet(key: String): Set<LocalDate> {
     val array = optJSONArray(key) ?: return emptySet()
     return (0 until array.length()).map { LocalDate.parse(array.getString(it)) }.toSet()
+}
+
+/** Parse ``container[movementsKey]`` as a movement map; null when absent. */
+internal fun JSONObject.nullableMovementsMap(containerKey: String, movementsKey: String): Map<String, CategoryMovements>? {
+    val container = optJSONObject(containerKey) ?: return null
+    if (!container.has(movementsKey)) return null
+    val movements = container.optJSONObject(movementsKey) ?: return null
+    return movements.keys().asSequence().associateWith { key ->
+        CategoryMovements.fromJson(movements.getJSONObject(key))
+    }
+}
+
+/** Parse a string-to-number map; null when the key is absent or null. */
+internal fun JSONObject.nullableDoubleMap(key: String): Map<String, Double>? {
+    if (isNull(key)) return null
+    val objectValue = optJSONObject(key) ?: return null
+    return objectValue.keys().asSequence().associateWith { name ->
+        objectValue.optDouble(name, 0.0)
+    }
 }
 
 internal fun JSONObject.doubleMap(key: String): Map<String, Double> {

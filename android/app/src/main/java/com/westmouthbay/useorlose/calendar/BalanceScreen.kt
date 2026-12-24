@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
+import com.westmouthbay.useorlose.core.CategoryMovements
 import com.westmouthbay.useorlose.core.PayPeriodDetailResult
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -371,6 +372,50 @@ private fun UnavailableCard(
     }
 }
 
+/**
+ * The movement loss line for one category (H-8/ACCT-006): expired, forfeited,
+ * paid out, the signed adjustment and the availability-only loss, joined with
+ * a middot. Null when the breakdown is absent (old response) or every bucket
+ * is zero.
+ */
+private fun movementLine(
+    context: android.content.Context,
+    movements: CategoryMovements?,
+): String? {
+    if (movements == null) return null
+    val join = context.getString(R.string.movements_join)
+    val parts = buildList {
+        if (movements.expired > 1e-9) {
+            add(context.getString(R.string.movements_expired, BalancePresentation.formatHours(movements.expired)))
+        }
+        if (movements.forfeited > 1e-9) {
+            add(context.getString(R.string.movements_forfeited, BalancePresentation.formatHours(movements.forfeited)))
+        }
+        if (movements.paidOut > 1e-9) {
+            add(context.getString(R.string.movements_paid_out, BalancePresentation.formatHours(movements.paidOut)))
+        }
+        if (kotlin.math.abs(movements.adjustment) > 1e-9) {
+            val sign = if (movements.adjustment > 0) "+" else "\u2212"
+            add(
+                context.getString(
+                    R.string.movements_adjustment,
+                    sign + BalancePresentation.formatHours(kotlin.math.abs(movements.adjustment)),
+                ),
+            )
+        }
+        if (movements.availabilityOnly > 1e-9) {
+            add(
+                context.getString(
+                    R.string.movements_unavailable,
+                    BalancePresentation.formatHours(movements.availabilityOnly),
+                ),
+            )
+        }
+    }
+    if (parts.isEmpty()) return null
+    return parts.joinToString(" $join ")
+}
+
 @Composable
 private fun PeriodCard(
     period: PayPeriodDetailResult?,
@@ -440,6 +485,13 @@ private fun PeriodCard(
                                     BalancePresentation.formatHours(totals.used),
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        movementLine(context, period.movements?.get(category))?.let { line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }

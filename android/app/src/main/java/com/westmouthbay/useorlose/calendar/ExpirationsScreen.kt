@@ -227,6 +227,22 @@ private fun LotRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (lot.firstIneligibleDay != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = context.getString(R.string.expirations_first_ineligible, lot.firstIneligibleDay),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (lot.status != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = context.getString(R.string.expirations_lot_status, lot.status),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

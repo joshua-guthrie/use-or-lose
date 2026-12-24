@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ACCT-006 (H-8): the per-category movement breakdown that explains every
+     change between opening and closing balances in reports. -->
+<resources>
+    <!-- Period card: the movement loss line shown under a category's earned/used
+         totals when any of these buckets is non-zero. Adjustment keeps its sign. -->
+    <string name="movements_expired">Expired %1$s h</string>
+    <string name="movements_forfeited">Forfeited %1$s h</string>
+    <string name="movements_paid_out">Paid out %1$s h</string>
+    <string name="movements_adjustment">Adjustment %1$s h</string>
+    <string name="movements_unavailable">Unavailable %1$s h</string>
+    <string name="movements_join">\u00b7</string>
+
+    <!-- Expiration rows: the disposition status, the first ineligible day (the
+         day after the inclusive last eligible usage date) and the original lot. -->
+    <string name="expirations_first_ineligible">First ineligible day: %1$s</string>
+    <string name="expirations_lot_status">Status: %1$s</string>
+    <string name="expirations_original_lot">Original lot: %1$s</string>
+</resources>
