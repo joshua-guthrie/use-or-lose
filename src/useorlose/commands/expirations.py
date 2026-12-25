@@ -109,13 +109,26 @@ def expirations(
         console.print(f"Earliest expiration: {report['earliest_expiration_date']}")
     for threshold, hours in report["hours_expiring_within_pay_periods"].items():
         console.print(f"Within {threshold} pay period(s): {format_hours(hours)} hours")
+    # H-8/ACCT-006: the full disposition split - payouts and the
+    # availability residue of warn-only lots are never hidden.
+    paid_out = report.get("paid_out_this_leave_year") or 0.0
+    residue = report.get("unavailable_residue_hours") or 0.0
+    if paid_out:
+        console.print(f"Paid out this leave year: {format_hours(paid_out)} hours")
+    if residue:
+        console.print(f"Unavailable after deadline (warn-only): {format_hours(residue)} hours")
     for row in rows:
+        status = row.get("status") or "active"
         console.print(
             f"{row['transaction_id']}  {row['category']}  {format_hours(row['remaining_hours'])} hours  "
             f"expires {row['expiration_date']} (PP {row.get('expiration_pay_period') or '?'} of "
             f"{row.get('expiration_pay_period_year')}; {row['pay_periods_remaining']} PP; "
             f"{format_hours(row['hours_per_pay_period_to_use'])} hours/PP)"
         )
+        # H-8/ACCT-006: the disposition status/action and the first
+        # ineligible day explain what happened to a settled lot.
+        if status not in {"active", "warning"}:
+            console.print(f"    status: {status}; first ineligible day: {row.get('expiration_effective_date')}")
 
 
 @app.command("expiration-extend")

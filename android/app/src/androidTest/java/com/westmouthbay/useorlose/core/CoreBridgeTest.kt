@@ -194,8 +194,8 @@ class CoreBridgeTest {
         assertEquals(LocalDate.parse("2026-01-30"), period1.payDate)
         assertEquals(6.0, period1.totals.getValue("annual").earned, 0.0)
         assertEquals(14.0, period1.totals.getValue("annual").used, 0.0)
-        assertEquals(92.0, period1.endingBalances.getValue("annual"), 0.0)
-        assertEquals(24.0, period1.endingBalances.getValue("sick"), 0.0)
+        assertEquals(92.0, period1.endingBalances.getValue("annual")!!, 0.0)
+        assertEquals(24.0, period1.endingBalances.getValue("sick")!!, 0.0)
         assertEquals(before, storeTree())
     }
 
@@ -277,8 +277,8 @@ class CoreBridgeTest {
         assertEquals(14.0, result.activity.getValue("annual").used, 0.0)
         assertEquals(4.0, result.activity.getValue("sick").earned, 0.0)
         assertEquals(0.0, result.activity.getValue("sick").used, 0.0)
-        assertEquals(92.0, result.endingBalances.getValue("annual"), 0.0)
-        assertEquals(24.0, result.endingBalances.getValue("sick"), 0.0)
+        assertEquals(92.0, result.endingBalances.getValue("annual")!!, 0.0)
+        assertEquals(24.0, result.endingBalances.getValue("sick")!!, 0.0)
         assertEquals(before, storeTree())
     }
 

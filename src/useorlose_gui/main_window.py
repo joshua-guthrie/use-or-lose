@@ -1338,12 +1338,10 @@ class ExpirationStatusDialog(QDialog):
             label = QLabel(f"{warning['code']}: {warning.get('message', '')}")
             label.setWordWrap(True)
             layout.addWidget(label)
-        layout.addWidget(
-            QLabel("Expiration dates are inclusive last eligible usage dates; use is disallowed the following day.")
-        )
+        layout.addWidget(QLabel("You can still use the leave on the date shown under Last eligible."))
         for window in (payload.get("parental") or {}).get("ppl_windows", []):
             label = QLabel(
-                f"PPL source {window.get('source_leave_year') or '?'}: last use {window['last_eligible_usage_date']}; first ineligible {window['expiration_effective_date']}. Scheduled {format_hours(window['scheduled_used_hours'])} h; protected {format_hours(window['protected_scheduled_hours'])} h; potential unused loss {format_hours(window['potential_unused_loss_hours'])} h; expired unused {format_hours(window['expired_unused_hours'])} h."
+                f"PPL source {window.get('source_leave_year') or '?'}: Last eligible: {window['last_eligible_usage_date']}. Scheduled {format_hours(window['scheduled_used_hours'])} h; protected {format_hours(window['protected_scheduled_hours'])} h; potential unused loss {format_hours(window['potential_unused_loss_hours'])} h; expired unused {format_hours(window['expired_unused_hours'])} h."
             )
             label.setWordWrap(True)
             layout.addWidget(label)
@@ -1363,16 +1361,17 @@ class ExpirationStatusDialog(QDialog):
                 f"{format_hours(float(payload.get('expired_or_forfeited_this_leave_year', 0.0)))} hours"
             )
         )
-        self.table = QTableWidget(len(lots), 8)
+        self.table = QTableWidget(len(lots), 9)
         self.table.setHorizontalHeaderLabels(
             [
                 "Leave Category",
                 "Earned",
                 "Original Hours",
                 "Remaining",
-                "Last Eligible",
+                "Last eligible",
                 "PP Left",
                 "Use / PP",
+                "Status",
                 "Lot ID",
             ]
         )
@@ -1382,7 +1381,7 @@ class ExpirationStatusDialog(QDialog):
             + [TABLE_NUMBER_ALIGNMENT] * 2
             + [TABLE_TEXT_ALIGNMENT]
             + [TABLE_NUMBER_ALIGNMENT] * 2
-            + [TABLE_TEXT_ALIGNMENT]
+            + [TABLE_TEXT_ALIGNMENT, TABLE_TEXT_ALIGNMENT]
         )
         _set_table_header_alignments(self.table, alignments)
         for row_number, row in enumerate(lots):
@@ -1392,14 +1391,18 @@ class ExpirationStatusDialog(QDialog):
                 format_hours(float(row.get("earned_hours", 0.0))),
                 format_hours(float(row.get("remaining_hours", 0.0))),
                 str(row.get("expiration_date", "")),
+                # H-8/ACCT-006 owner-directed display amendment (2026-12-24):
+                # one eligibility date on the surface - the inclusive deadline
+                # stays under Last eligible and the disposition under Status.
                 str(row.get("pay_periods_remaining", "")),
                 format_hours(float(row.get("hours_per_pay_period_to_use", 0.0))),
+                str(row.get("status", "")),
             ]
             for column, value in enumerate(values):
                 self.table.setItem(row_number, column, _table_item(value, alignments[column]))
-        for column in range(7):
+        for column in range(8):
             self.table.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.Stretch)
         self.table.setAlternatingRowColors(True)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         layout.addWidget(self.table, 1)
@@ -2148,13 +2151,13 @@ class MainWindow(QMainWindow):
             pay_date.setStyleSheet("color: #475569;")
             group_layout.addWidget(pay_date)
 
-            rows = _pay_period_rows(period)
-            table = _PayPeriodTable(len(rows), 4, self._refit_pay_period_table)
-            table.setHorizontalHeaderLabels(["Leave Category", "Earned", "Used", "Balance"])
+            rows, headers = _pay_period_rows(period)
+            table = _PayPeriodTable(len(rows), len(headers), self._refit_pay_period_table)
+            table.setHorizontalHeaderLabels(headers)
             table.verticalHeader().setVisible(False)
             _set_table_header_alignments(
                 table,
-                [TABLE_TEXT_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT],
+                [TABLE_TEXT_ALIGNMENT] + [TABLE_NUMBER_ALIGNMENT] * (len(headers) - 1),
             )
             table.horizontalHeader().setStretchLastSection(False)
             table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
@@ -2165,13 +2168,17 @@ class MainWindow(QMainWindow):
                     table,
                     row,
                     values,
-                    [TABLE_TEXT_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT],
+                    [TABLE_TEXT_ALIGNMENT] + [TABLE_NUMBER_ALIGNMENT] * (len(headers) - 1),
                 )
             table.resizeRowsToContents()
             group_layout.addWidget(table)
             self.pay_period_layout.addWidget(group)
             self.pay_period_tables.append(table)
             QTimer.singleShot(0, lambda table=table: self._refit_pay_period_table(table))
+        note = QLabel(_PAY_PERIOD_USED_NOTE)
+        note.setWordWrap(True)
+        note.setStyleSheet("color: #475569;")
+        self.pay_period_layout.addWidget(note)
         self.pay_period_layout.addStretch(1)
 
     def _refit_pay_period_table(self, table: QTableWidget) -> None:
@@ -3137,21 +3144,52 @@ def _monday_first(days: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return reordered
 
 
-def _pay_period_rows(period: dict[str, Any]) -> list[list[str]]:
+# The exact note the desktop month-view tables render once in the section
+# footer (owner-directed display amendment, 2026-12-24).
+_PAY_PERIOD_USED_NOTE = (
+    "Used includes leave you took and any hours that expired, were forfeited, "
+    "or were paid out. Expired, forfeited, and paid-out hours do not count toward FMLA."
+)
+
+
+def _pay_period_rows(period: dict[str, Any]) -> tuple[list[list[str]], list[str]]:
+    """The month popup table rows for one period.
+
+    Always four columns: Leave Category | Earned | Used | Balance. With a
+    movement entry, Used aggregates leave taken plus the hours that expired,
+    were forfeited or were paid out (raw hours summed before display
+    rounding) - on this surface only; the movement stream keeps the
+    categories separate. Without a movement entry, the legacy
+    totals[category].used fallback applies and no loss is inferred from a
+    balance. A loss-only bank stays visible even when its closing balance
+    is zero.
+    """
     totals = period.get("totals") or {}
     balances = period.get("ending_balances") or {}
-    categories = sorted({*totals, *balances})
+    movements = period.get("movements") or {}
+    categories = sorted({*totals, *balances, *movements})
+    headers = ["Leave Category", "Earned", "Used", "Balance"]
     rows: list[list[str]] = []
     for category in categories:
+        entry = movements.get(category) or {}
         category_totals = totals.get(category) or {}
         earned = _fmt(category_totals.get("earned"))
-        used = _fmt(category_totals.get("used"))
+        if entry:
+            used_raw = (
+                float(entry.get("used") or 0.0)
+                + float(entry.get("expired") or 0.0)
+                + float(entry.get("forfeited") or 0.0)
+                + float(entry.get("paid_out") or 0.0)
+            )
+            used = _fmt(used_raw)
+        else:
+            used = _fmt(category_totals.get("used"))
         balance = _fmt(balances.get(category))
         if not any((earned, used, balance)):
             continue
         label = CATEGORY_LABELS.get(category, (category, category))[1]
         rows.append([label, earned, used, balance])
-    return rows
+    return rows, headers
 
 
 def _apply_payday_offset(month_json: dict[str, Any], payday_offset_days: int) -> dict[str, Any]:

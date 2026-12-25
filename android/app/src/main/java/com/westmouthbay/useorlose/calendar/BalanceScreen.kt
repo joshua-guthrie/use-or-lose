@@ -444,6 +444,44 @@ private fun PeriodCard(
                             )
                         }
                     }
+                    // H-8/ACCT-006: the movement breakdown explains losses
+                    // separately from leave taken. Absent (old responses)
+                    // means unknown - nothing is guessed.
+                    period.movements?.forEach { (category, movements) ->
+                        if (movements.tracking) return@forEach
+                        movementLine(context, category, movements.forfeited) {
+                            context.getString(R.string.period_movement_forfeited, it)
+                        }?.let { line ->
+                            movementRow(context, category, line)
+                        }
+                        movementLine(context, category, movements.expired) {
+                            context.getString(R.string.period_movement_expired, it)
+                        }?.let { line ->
+                            movementRow(context, category, line)
+                        }
+                        movementLine(context, category, movements.paidOut) {
+                            context.getString(R.string.period_movement_paid_out, it)
+                        }?.let { line ->
+                            movementRow(context, category, line)
+                        }
+                        movements.adjustment?.let { adjustment ->
+                            if (adjustment != 0.0) {
+                                movementRow(
+                                    context,
+                                    category,
+                                    context.getString(
+                                        R.string.period_movement_adjustment,
+                                        BalancePresentation.formatHours(adjustment),
+                                    ),
+                                )
+                            }
+                        }
+                        movementLine(context, category, movements.availabilityOnly) {
+                            context.getString(R.string.period_movement_unavailable, it)
+                        }?.let { line ->
+                            movementRow(context, category, line)
+                        }
+                    }
                 } else {
                     Box(
                         modifier = Modifier
@@ -462,6 +500,41 @@ private fun PeriodCard(
             }
         }
     }
+}
+
+@Composable
+private fun movementRow(
+    context: android.content.Context,
+    category: String,
+    line: String,
+) {
+    Spacer(Modifier.height(8.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = BalancePresentation.fullLabel(context, category),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = line,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** A nonzero loss magnitude rendered as its label, or null when zero. */
+private fun movementLine(
+    context: android.content.Context,
+    category: String,
+    hours: Double?,
+    label: (String) -> String,
+): String? {
+    if (hours == null || hours == 0.0) return null
+    return label(BalancePresentation.formatHours(hours))
 }
 
 @Composable

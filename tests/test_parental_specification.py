@@ -326,7 +326,10 @@ def test_voiding_source_grant_flags_orphaned_successor_use_as_unknown(tmp_path):
     report = cli(tmp_path, "balance", "--year", "2027", "--as-of", "2027-03-01")
     assert report["balances"]["ppl"] is None
     assert report["parental"]["ppl_usable_hours"] is None
-    assert any(row["code"] == "INVALID_PARENTAL_HISTORY" for row in report["warnings"])
+    # H-8/ACCT-006: read-side ancestry validation no longer synchronizes,
+    # so the orphaned-use conflict surfaces under the engine's own code via
+    # the parental report instead of the resolution-time wrapper.
+    assert any(row["code"] == "CONFLICTING_CARRYOVER" for row in report["warnings"])
     assert tree(tmp_path) == before
 
 

@@ -150,7 +150,7 @@ class CoreModelsTest {
         assertEquals(LocalDate.parse("2026-01-30"), period.payDate)
         assertEquals(6.0, period.totals.getValue("annual").earned, 0.0)
         assertEquals(14.0, period.totals.getValue("annual").used, 0.0)
-        assertEquals(92.0, period.endingBalances.getValue("annual"), 0.0)
+        assertEquals(92.0, period.endingBalances.getValue("annual")!!, 0.0)
         assertEquals(setOf(LocalDate.parse("2026-01-30")), result.payDates)
         assertEquals(setOf(LocalDate.parse("2026-01-24")), result.payPeriodEndDates)
     }
@@ -190,7 +190,7 @@ class CoreModelsTest {
         assertEquals(6.0, result.activity.getValue("annual").earned, 0.0)
         assertEquals(14.0, result.activity.getValue("annual").used, 0.0)
         assertEquals(0.0, result.activity.getValue("sick").used, 0.0)
-        assertEquals(92.0, result.endingBalances.getValue("annual"), 0.0)
+        assertEquals(92.0, result.endingBalances.getValue("annual")!!, 0.0)
     }
 
     @Test
@@ -495,5 +495,220 @@ class CoreModelsTest {
         )
         // Missing block in an older response means unknown, never a default.
         assertNull(MonthViewResult.fromJson(withoutBlock).scheduledYearEnd)
+    }
+
+    @Test
+    fun payPeriodDetailParsesTheMovementBreakdown() {
+        val json = JSONObject(
+            """
+            {
+              "year": 2026, "date": "2026-02-07",
+              "pay_period": {
+                "pay_period_number": 2, "start_date": "2026-01-25",
+                "end_date": "2026-02-07", "pay_date": "2026-02-13"
+              },
+              "activity": {
+                "earned": {}, "used": {}, "worked": {}, "net": {},
+                "movements": {
+                  "travel_comp": {
+                    "opening": 8.0, "earned": 0.0, "used": 0.0, "expired": 0.0,
+                    "forfeited": 8.0, "paid_out": 0.0, "adjustment": 0.0,
+                    "availability_only": 0.0, "closing": 0.0, "available_closing": 0.0,
+                    "rows": [
+                      {
+                        "date": "2026-02-07", "kind": "forfeited", "hours": -8.0,
+                        "origin": "expiration-engine", "transaction_id": "20260207-003",
+                        "source_leave_year": 2026, "status": "reconciled",
+                        "scheduled": false, "basis": null
+                      }
+                    ]
+                  }
+                }
+              },
+              "ending_balances": {"travel_comp": 0.0},
+              "opening_balances": {"travel_comp": 8.0},
+              "warnings": []
+            }
+            """.trimIndent(),
+        )
+        val result = PayPeriodDetailResult.fromJson(json)
+        assertEquals(8.0, result.openingBalances?.get("travel_comp")!!, 0.0)
+        val travel = result.movements?.get("travel_comp")
+        assertEquals(8.0, travel?.opening!!, 0.0)
+        assertEquals(8.0, travel.forfeited!!, 0.0)
+        assertEquals(0.0, travel.used!!, 0.0)
+        assertEquals(0.0, travel.closing!!, 0.0)
+        assertEquals(0.0, travel.availableClosing!!, 0.0)
+        assertEquals(1, travel.rows.size)
+        assertEquals("forfeited", travel.rows[0].kind)
+        assertEquals(-8.0, travel.rows[0].hours!!, 0.0)
+        assertEquals("expiration-engine", travel.rows[0].origin)
+    }
+
+    @Test
+    fun payPeriodDetailParsesAnUnknownPplBalanceAsNull() {
+        val json = JSONObject(
+            """
+            {
+              "year": 2027, "date": "2027-01-11",
+              "pay_period": {
+                "pay_period_number": 1, "start_date": "2027-01-10",
+                "end_date": "2027-01-23", "pay_date": "2027-01-29"
+              },
+              "activity": {"earned": {}, "used": {}, "worked": {}, "net": {}},
+              "ending_balances": {"ppl": null, "annual": 92.0},
+              "opening_balances": {"ppl": null, "annual": 92.0},
+              "warnings": []
+            }
+            """.trimIndent(),
+        )
+        // H-8 round 5: a null PPL capacity parses as unknown, never a crash
+        // and never a guessed zero.
+        val result = PayPeriodDetailResult.fromJson(json)
+        assertNull(result.endingBalances.getValue("ppl"))
+        assertEquals(92.0, result.endingBalances.getValue("annual")!!, 0.0)
+        assertNull(result.openingBalances?.getValue("ppl"))
+    }
+
+    @Test
+    fun monthPeriodRowParsesAnUnknownPplBalanceAsNull() {
+        val json = JSONObject(
+            """
+            {
+              "number": 1, "start": "2027-01-10", "end": "2027-01-23",
+              "pay_date": "2027-01-29", "touches_display_month": true,
+              "totals": {"annual": {"earned": 0.0, "used": 0.0, "worked": 0.0, "net": 0.0}},
+              "ending_balances": {"ppl": null, "annual": 92.0}
+            }
+            """.trimIndent(),
+        )
+        val row = PeriodRow.fromJson(json)
+        assertNull(row.endingBalances.getValue("ppl"))
+        assertEquals(92.0, row.endingBalances.getValue("annual")!!, 0.0)
+    }
+
+    @Test
+    fun absentMovementBreakdownMeansUnknownNeverAGuessedZero() {        val json = JSONObject(
+            """
+            {
+              "year": 2026, "date": "2026-01-24",
+              "pay_period": {
+                "pay_period_number": 1, "start_date": "2026-01-11",
+                "end_date": "2026-01-24", "pay_date": "2026-01-30"
+              },
+              "activity": {
+                "earned": {"annual": 6.0}, "used": {"annual": 14.0},
+                "worked": {}, "net": {"annual": -8.0}
+              },
+              "ending_balances": {"annual": 92.0},
+              "warnings": []
+            }
+            """.trimIndent(),
+        )
+        val result = PayPeriodDetailResult.fromJson(json)
+        // An old response carries no breakdown: null, never an empty map
+        // that the UI could mistake for a verified no-movement period.
+        assertNull(result.movements)
+        assertNull(result.openingBalances)
+    }
+
+    @Test
+    fun dayActivityParsesTheMovementBreakdownAndKeepsItNullWhenAbsent() {
+        val withMovements = JSONObject(
+            """
+            {
+              "year": 2026, "date": "2026-02-07", "has_activity": true,
+              "activity": {
+                "earned": {}, "used": {}, "net": {},
+                "movements": {
+                  "travel_comp": {
+                    "opening": 8.0, "earned": 0.0, "used": 0.0, "expired": 0.0,
+                    "forfeited": 8.0, "paid_out": 0.0, "adjustment": 0.0,
+                    "availability_only": 0.0, "closing": 0.0, "available_closing": 0.0,
+                    "rows": []
+                  }
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+        val parsed = DayActivityResult.fromJson(withMovements)
+        assertEquals(8.0, parsed.movements?.get("travel_comp")?.forfeited!!, 0.0)
+        assertTrue(parsed.hasActivity)
+
+        val without = JSONObject(
+            """
+            {
+              "year": 2026, "date": "2026-01-16", "has_activity": true,
+              "activity": {"earned": {"annual": 0.0}, "used": {"annual": 2.0}, "net": {"annual": -2.0}}
+            }
+            """.trimIndent(),
+        )
+        assertNull(DayActivityResult.fromJson(without).movements)
+    }
+
+    @Test
+    fun expirationsParseStatusActionFirstIneligibleDayAndTotals() {
+        val json = JSONObject(
+            """
+            {
+              "year": 2026,
+              "rows": [
+                {
+                  "year": 2026, "id": "20260120-001", "category": "travel_comp",
+                  "earned_date": "2026-01-20", "earned_hours": 8.0,
+                  "remaining_hours": 0.0, "available_hours": 0.0,
+                  "expiration_date": "2026-02-06", "last_eligible_usage_date": "2026-02-06",
+                  "first_ineligible_day": "2026-02-07", "pay_periods_remaining": 0,
+                  "status": "forfeited", "action": "forfeit",
+                  "origin_leave_year": 2026, "original_lot_id": "20260120-001",
+                  "allow_extension": true
+                }
+              ],
+              "warnings": [],
+              "totals": {
+                "hours_expiring_within_pay_periods": {"1": 0, "3": 0, "6": 0, "12": 0},
+                "expired_or_forfeited_this_leave_year": 8.0,
+                "earliest_expiration_date": null
+              }
+            }
+            """.trimIndent(),
+        )
+        val result = ExpirationsResult.fromJson(json)
+        val lot = result.rows.single()
+        assertEquals("forfeited", lot.status)
+        assertEquals("forfeit", lot.action)
+        assertEquals("2026-02-07", lot.firstIneligibleDay)
+        assertEquals(0.0, lot.availableHours!!, 0.0)
+        assertEquals("20260120-001", lot.originalLotId)
+        assertEquals(2026, lot.originLeaveYear)
+        assertEquals(8.0, result.totals?.expiredOrForfeitedThisLeaveYear!!, 0.0)
+        assertNull(result.totals?.earliestExpirationDate)
+        // H-8 round 4: the disposition split totals (absent on old responses).
+        assertNull(result.totals?.paidOutThisLeaveYear)
+        assertNull(result.totals?.unavailableResidueHours)
+
+        // Old responses keep the new fields null, never guessed values.
+        val old = JSONObject(
+            """
+            {
+              "year": 2026,
+              "rows": [
+                {
+                  "year": 2026, "id": "20260120-001", "category": "travel_comp",
+                  "earned_date": "2026-01-20", "earned_hours": 8.0,
+                  "remaining_hours": 8.0, "expiration_date": "2026-02-06",
+                  "pay_periods_remaining": 0, "allow_extension": true
+                }
+              ],
+              "warnings": []
+            }
+            """.trimIndent(),
+        )
+        val oldResult = ExpirationsResult.fromJson(old)
+        assertNull(oldResult.rows.single().status)
+        assertNull(oldResult.rows.single().firstIneligibleDay)
+        assertNull(oldResult.rows.single().availableHours)
+        assertNull(oldResult.totals)
     }
 }

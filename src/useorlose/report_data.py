@@ -260,11 +260,53 @@ def _balance_result(files: Mapping[str, Any], request: ReportRequest, local_date
     cutoff = request.cutoff or local_date
     _parse_date(cutoff, "cutoff")
 
+    # H-8/ACCT-006: the full-year chart resolves one movement replay at the
+    # last period end; each point is that replay's closing at its period
+    # boundary (never a second raw pass or a per-point balance pass), and the
+    # due automatic accruals are synthesized on the private resolved copy so
+    # a sparse store (E14) shows the same final point as the seeded one.
+    from .ledger import _movements_for_range, ensure_automatic_accruals, resolve_accounting_activity
+
+    stored_periods = list(snapshot.get("pay_periods", []))
+    last_end = str(stored_periods[-1].get("end_date") or "") if stored_periods else ""
+    if not last_end:
+        raise ReadApiError("INVALID_REQUEST", "year", "The leave year has no pay periods.")
+    ensure_automatic_accruals(snapshot, last_end)
+    from .read_api import _parental_payload, _parental_stream_inputs
+
+    chart_parental = _parental_payload(snapshot, last_end, local_date=local_date)
+    ppl_windows, ppl_derived_fmla = _parental_stream_inputs(chart_parental)
+    movement_activity = resolve_accounting_activity(
+        snapshot,
+        horizon=_parse_date(last_end, "end_date"),
+        today=_parse_date(local_date, "local_date"),
+        ppl_windows=ppl_windows,
+        ppl_derived_fmla=ppl_derived_fmla,
+    )
+    # H-8: an unknown PPL capacity renders as blank chart points (like the
+    # renderer's blank cells), never zero.
+    ppl_unknown = (
+        request.category == "ppl" and chart_parental is not None and chart_parental.get("ppl_available_hours") is None
+    )
+
     points: list[tuple[str, str]] = []
     maximum = Decimal("0")
-    for period in snapshot.get("pay_periods", []):
+    for period in stored_periods:
         end = str(period.get("end_date") or period.get("end") or "")
-        value = Decimal(str(calculate_balances(snapshot, until_date=end).get(request.category, 0.0)))
+        start = str(period.get("start_date") or period.get("start") or "")
+        if ppl_unknown:
+            # An unknown PPL capacity stays unknown on the chart: blank
+            # points, never zero.
+            points.append((end, ""))
+            continue
+        closing = _movements_for_range(movement_activity, start, end, include_rows=False)["closing_balances"]
+        raw = closing.get(request.category, 0.0)
+        if raw is None:
+            # An unknown balance stays unknown on the chart (a blank point),
+            # never zero.
+            points.append((end, ""))
+            continue
+        value = Decimal(str(raw))
         maximum = max(maximum, value)
         points.append((end, format_hours(value)))
 
@@ -560,14 +602,23 @@ _ZERO = 1e-9
 def _category_is_visible(category: str, periods: list[dict]) -> bool:
     """A leave type is shown when its balance is non-zero at any point in the
     year: a non-zero period-end balance, or any earned/used activity inside a
-    period (activity implies the balance left zero at some moment)."""
+    period, or any loss movement (expired, forfeited, paid out, adjustment or
+    availability-only) — a bank whose only event is a first-period forfeiture
+    still appears, so the loss is never dropped from the export. An unknown
+    (null) balance is not zero: the bank stays visible."""
     for period in periods:
-        if abs(float(period["balance"].get(category, 0.0))) > _ZERO:
+        balance = period["balance"].get(category, 0.0)
+        if balance is None:
+            return True
+        if abs(float(balance)) > _ZERO:
             return True
         if abs(float(period["earned"].get(category, 0.0))) > _ZERO:
             return True
         if abs(float(period["used"].get(category, 0.0))) > _ZERO:
             return True
+        for column in ("expired", "forfeited", "paid_out", "adjustment", "availability_only"):
+            if abs(float(period[column].get(category, 0.0))) > _ZERO:
+                return True
     return False
 
 
@@ -580,17 +631,98 @@ def _pay_period_report_result(
     periods: list[dict] = []
     total_earned = {category: 0.0 for category in candidates}
     total_used = {category: 0.0 for category in candidates}
-    for period in snapshot.get("pay_periods", []):
+    total_expired = {category: 0.0 for category in candidates}
+    total_forfeited = {category: 0.0 for category in candidates}
+    total_paid_out = {category: 0.0 for category in candidates}
+    total_adjustment = {category: 0.0 for category in candidates}
+    total_availability_only = {category: 0.0 for category in candidates}
+
+    # H-8/ACCT-006: one movement replay for the explicit whole-report
+    # horizon (the last period end). Every period row reads the same stream,
+    # so generated dispositions, due accruals, derived credit-cap reductions
+    # and availability-only transitions each appear exactly once and every
+    # closing balance is that replay's balance at that period's boundary.
+    from .ledger import _movements_for_range, resolve_accounting_activity
+
+    stored_periods = snapshot.get("pay_periods", [])
+    horizon_end = str(stored_periods[-1].get("end_date") or "") if stored_periods else None
+    movement_activity = None
+    report_parental = None
+    if horizon_end:
+        # Due accruals land on the private resolved copy once, so the balance
+        # column and the movement stream read the same sparse store (E14).
+        from .ledger import ensure_automatic_accruals
+
+        ensure_automatic_accruals(snapshot, horizon_end)
+        # H-8/ACCT-006: the report route's ONE parental report (at the same
+        # horizon) supplies the stream's PPL window evidence and derived-FMLA
+        # contributions; the stream runs exactly one expiration sync.
+        from .read_api import _parental_payload, _parental_stream_inputs
+
+        report_parental = _parental_payload(snapshot, horizon_end, local_date=local_date)
+        ppl_windows, ppl_derived_fmla = _parental_stream_inputs(report_parental)
+        movement_activity = resolve_accounting_activity(
+            snapshot,
+            horizon=_parse_date(horizon_end, "end_date"),
+            today=_parse_date(local_date, "local_date"),
+            ppl_windows=ppl_windows,
+            ppl_derived_fmla=ppl_derived_fmla,
+        )
+
+    for period in stored_periods:
         end = str(period.get("end_date") or period.get("end") or "")
         start = str(period.get("start_date") or period.get("start") or "")
-        activity = calculate_pay_period_activity(snapshot, end)
-        balances = calculate_balances(snapshot, until_date=end)
-        earned = {category: float(activity["earned"].get(category, 0.0)) for category in candidates}
-        used = {category: float(activity["used"].get(category, 0.0)) for category in candidates}
-        balance = {category: float(balances.get(category, 0.0)) for category in candidates}
+        if movement_activity is not None:
+            breakdown = _movements_for_range(movement_activity, start, end, include_rows=False)
+            earned = {category: 0.0 for category in candidates}
+            used = {category: 0.0 for category in candidates}
+            expired = {category: 0.0 for category in candidates}
+            forfeited = {category: 0.0 for category in candidates}
+            paid_out = {category: 0.0 for category in candidates}
+            adjustment = {category: 0.0 for category in candidates}
+            availability_only = {category: 0.0 for category in candidates}
+            for category, entry in breakdown["movements"].items():
+                if category not in candidates:
+                    continue
+                if "windows" in entry:
+                    # PPL windows are never summed as an ordinary bank: the
+                    # report columns take the entry's distinct-event totals
+                    # (overlapping windows never double-count), so the
+                    # balance drop (the expiry) is explained in the period
+                    # where it happens.
+                    earned[category] += float(entry.get("earned", 0.0))
+                    used[category] += float(entry.get("used", 0.0))
+                    expired[category] += float(entry.get("expired", 0.0))
+                    continue
+                earned[category] = float(entry.get("earned", 0.0))
+                used[category] = float(entry.get("used", 0.0))
+                expired[category] = float(entry.get("expired", 0.0))
+                forfeited[category] = float(entry.get("forfeited", 0.0))
+                paid_out[category] = float(entry.get("paid_out", 0.0))
+                adjustment[category] = float(entry.get("adjustment", 0.0))
+                availability_only[category] = float(entry.get("availability_only", 0.0))
+            # The balance column is the same replay's availability-reduced
+            # closing at this period's boundary, never a second balance pass.
+            balance = {category: float(breakdown["closing_balances"].get(category, 0.0)) for category in candidates}
+        else:
+            activity = calculate_pay_period_activity(snapshot, end)
+            earned = {category: float(activity["earned"].get(category, 0.0)) for category in candidates}
+            used = {category: float(activity["used"].get(category, 0.0)) for category in candidates}
+            expired = {category: 0.0 for category in candidates}
+            forfeited = {category: 0.0 for category in candidates}
+            paid_out = {category: 0.0 for category in candidates}
+            adjustment = {category: 0.0 for category in candidates}
+            availability_only = {category: 0.0 for category in candidates}
+            balances = calculate_balances(snapshot, until_date=end)
+            balance = {category: float(balances.get(category, 0.0)) for category in candidates}
         for category in candidates:
             total_earned[category] += earned[category]
             total_used[category] += used[category]
+            total_expired[category] += expired[category]
+            total_forfeited[category] += forfeited[category]
+            total_paid_out[category] += paid_out[category]
+            total_adjustment[category] += adjustment[category]
+            total_availability_only[category] += availability_only[category]
         periods.append(
             {
                 "number": period.get("pay_period_number"),
@@ -599,6 +731,11 @@ def _pay_period_report_result(
                 "pay_date": period.get("pay_date") or "",
                 "earned": earned,
                 "used": used,
+                "expired": expired,
+                "forfeited": forfeited,
+                "paid_out": paid_out,
+                "adjustment": adjustment,
+                "availability_only": availability_only,
                 "balance": balance,
             }
         )
@@ -609,8 +746,20 @@ def _pay_period_report_result(
     totals = {
         "earned": total_earned,
         "used": total_used,
+        "expired": total_expired,
+        "forfeited": total_forfeited,
+        "paid_out": total_paid_out,
+        "adjustment": total_adjustment,
+        "availability_only": total_availability_only,
         "balance": dict(ending_balances),
     }
+    # H-8: an unknown PPL capacity stays unknown in the report (never a
+    # zero) - the route's own parental report decides. Applied BEFORE the
+    # visibility pass so an unknown bank stays visible.
+    if report_parental is not None and report_parental.get("ppl_available_hours") is None:
+        for period in periods:
+            period["balance"]["ppl"] = None
+        totals["balance"]["ppl"] = None
     # Issue #105: drop the always-zero leave types, keeping Annual and Sick.
     categories = tuple(
         category

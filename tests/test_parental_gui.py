@@ -121,8 +121,13 @@ def test_expiration_dialog_shows_source_window_schedule_and_loss(qtbot):
     dialog = ExpirationStatusDialog(payload, [1, 3])
     qtbot.addWidget(dialog)
     text = " ".join(label.text() for label in dialog.findChildren(QLabel))
-    for expected in ("2026: last use", "2027-08-31", "2027-09-01", "Scheduled 80.00", "loss 280.00"):
+    # ACCT-006 display amendment: the PPL summary shows one eligibility
+    # date as "Last eligible:" - no "last use"/"first ineligible" pair and
+    # no second cutoff date. The hours breakdown stays.
+    for expected in ("2026: Last eligible: 2027-08-31", "Scheduled 80.00", "loss 280.00"):
         assert expected in text
+    assert "first ineligible" not in text
+    assert "2027-09-01" not in text
 
 
 class _FakeEditDialog(QDialog):

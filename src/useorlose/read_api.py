@@ -18,6 +18,7 @@ from typing import Any
 from .cross_year import AccountingError, resolve_snapshot_from
 from .editing import is_editable_day_row, is_effective_day_row
 from .ledger import (
+    _movements_for_range,
     _parse_iso_date,
     calculate_balances,
     calculate_daily_activity,
@@ -227,6 +228,8 @@ def _pay_periods_for_range(
     range_end: _date,
     month_start: _date,
     month_end: _date,
+    *,
+    activity: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     rows = []
     for pay_period in leave_year.get("pay_periods", []):
@@ -237,32 +240,51 @@ def _pay_periods_for_range(
             continue
         if period_end < range_start or period_start > range_end:
             continue
-        activity = calculate_pay_period_activity(leave_year, period_start.isoformat())
+        period_activity = calculate_pay_period_activity(leave_year, period_start.isoformat(), activity=activity)
+        activity_totals = period_activity
         totals = {}
-        categories = sorted({*activity["earned"], *activity["used"], *activity["worked"], *activity["net"]})
+        categories = sorted(
+            {*activity_totals["earned"], *activity_totals["used"], *activity_totals["worked"], *activity_totals["net"]}
+        )
         for category in categories:
             totals[category] = {
-                "earned": activity["earned"].get(category, 0.0),
-                "used": activity["used"].get(category, 0.0),
-                "worked": activity["worked"].get(category, 0.0),
-                "net": activity["net"].get(category, 0.0),
+                "earned": activity_totals["earned"].get(category, 0.0),
+                "used": activity_totals["used"].get(category, 0.0),
+                "worked": activity_totals["worked"].get(category, 0.0),
+                "net": activity_totals["net"].get(category, 0.0),
             }
-        rows.append(
-            {
-                "number": pay_period.get("pay_period_number"),
-                "start": period_start.isoformat(),
-                "end": period_end.isoformat(),
-                "pay_date": pay_period_pay_date(pay_period),
-                "physical_absence_hours": _physical_absence_hours(
-                    leave_year, period_start.isoformat(), period_end.isoformat()
-                ),
-                "touches_display_month": not (period_end < month_start or period_start > month_end),
-                "totals": totals,
-                "ending_balances": dict(
-                    sorted(calculate_balances(leave_year, until_date=period_end.isoformat()).items())
-                ),
-            }
-        )
+        row = {
+            "number": pay_period.get("pay_period_number"),
+            "start": period_start.isoformat(),
+            "end": period_end.isoformat(),
+            "pay_date": pay_period_pay_date(pay_period),
+            "physical_absence_hours": _physical_absence_hours(
+                leave_year, period_start.isoformat(), period_end.isoformat()
+            ),
+            "touches_display_month": not (period_end < month_start or period_start > month_end),
+            "totals": totals,
+            # H-8/ACCT-006: the row's closing balances come from the one
+            # replay's walk (never a second balance pass). FMLA is owned by
+            # the parental report and is not a bank figure here.
+            "ending_balances": dict(
+                sorted(
+                    (
+                        period_activity["closing_balances"].items()
+                        if activity is not None
+                        else calculate_balances(leave_year, until_date=period_end.isoformat()).items()
+                    )
+                )
+            ),
+        }
+        # H-8/ACCT-006: the month period rows carry the movement breakdown
+        # from the one shared replay, so the desktop popup explains losses
+        # (forfeited/expired/paid out) instead of showing an unexplained
+        # balance drop. Old responses without the key keep the legacy view.
+        if activity is not None:
+            row["movements"] = _movements_for_range(
+                activity, period_start.isoformat(), period_end.isoformat(), include_rows=False
+            )["movements"]
+        rows.append(row)
     return rows
 
 
@@ -298,6 +320,22 @@ def _parse_date(value: Any, field: str, local_date: str) -> _date:
         raise ReadApiError(
             "INVALID_DATE", field, f"Invalid date: {value}. Use YYYY-MM-DD, for example 2026-01-11, or today."
         ) from None
+
+
+def _parental_stream_inputs(parental: dict[str, Any] | None) -> tuple[list[dict[str, Any]], dict[str, float]]:
+    """The PPL window evidence and the derived-FMLA contribution map a
+    movement stream needs, taken from the route's own parental report
+    (H-8/ACCT-006: the stream itself never computes a parental report)."""
+    if parental is None:
+        return [], {}
+    fmla = parental.get("fmla") or {}
+    derived: dict[str, float] = {}
+    for contribution in fmla.get("contributions", []) or []:
+        if not contribution.get("derived"):
+            continue
+        day = str(contribution.get("date", ""))
+        derived[day] = derived.get(day, 0.0) + float(contribution.get("hours", 0.0) or 0.0)
+    return parental.get("ppl_windows") or [], derived
 
 
 def _credit_cap_warning_rows(leave_year: dict[str, Any], *, horizon: str | None) -> list[dict[str, Any]]:
@@ -517,9 +555,35 @@ def pay_period(
     pay_period_data = calculate_pay_period_activity(leave_year, date_value)["pay_period"]
     accrual_through = pay_period_data.get("accrual_date") or pay_period_data.get("end_date")
     added_accruals = ensure_automatic_accruals(leave_year, accrual_through)
-    activity = calculate_pay_period_activity(leave_year, date_value)
+    # H-8/ACCT-006: the route's ONE parental report (the required parental
+    # payload at the period end) also supplies the stream's PPL window
+    # evidence and derived-FMLA contributions; the stream itself then runs
+    # exactly one expiration synchronization.
+    parental_payload = _parental_payload(leave_year, pay_period_data["end_date"], local_date=local_date)
+    ppl_windows, ppl_derived_fmla = _parental_stream_inputs(parental_payload)
+    from .ledger import resolve_accounting_activity
+
+    movement_activity = resolve_accounting_activity(
+        leave_year,
+        horizon=_date.fromisoformat(pay_period_data["end_date"]),
+        today=_date.fromisoformat(local_date),
+        ppl_windows=ppl_windows,
+        ppl_derived_fmla=ppl_derived_fmla,
+    )
+    activity = calculate_pay_period_activity(leave_year, date_value, activity=movement_activity)
     pay_period_data = activity["pay_period"]
-    ending_balances = calculate_balances(leave_year, until_date=pay_period_data.get("end_date"))
+    # H-8/ACCT-006: the ending balances come from the same replay's walk
+    # (never a second balance pass). FMLA alone is owned by the parental
+    # report, computed once at the same period-end boundary.
+    ending_balances = dict(activity.get("closing_balances") or {})
+    if parental_payload is not None:
+        ending_balances["fmla"] = (parental_payload.get("fmla") or {}).get("balance")
+        # The parental report owns PPL/FMLA capacity: an unknown capacity
+        # stays unknown (null), never a zero.
+        ending_balances["ppl"] = parental_payload.get("ppl_available_hours")
+    else:
+        ending_balances["fmla"] = 0.0
+    ending_balances = {category: ending_balances.get(category, 0.0) for category in sorted(ending_balances)}
     daily_activity_rows: list[dict[str, Any]] | None = None
     if bool(request.get("daily")):
         daily_activity_rows = []
@@ -527,12 +591,16 @@ def pay_period(
         end = _date.fromisoformat(pay_period_data["end_date"])
         while current <= end:
             day = current.isoformat()
-            day_calculation = calculate_daily_activity(leave_year, day)
+            day_calculation = calculate_daily_activity(leave_year, day, activity=movement_activity)
             daily_activity_rows.append({"date": day, **day_calculation})
             current += _timedelta(days=1)
 
     activity_output = dict(activity)
     activity_output["pay_period"] = normalize_pay_period(activity["pay_period"])
+    # The period opening is a balance fact, surfaced beside ``ending_balances``,
+    # not inside the activity object.
+    period_opening = activity_output.pop("opening_balances", None)
+    activity_output.pop("closing_balances", None)
     period_end = pay_period_data.get("end_date")
     return {
         "warnings": [
@@ -545,7 +613,10 @@ def pay_period(
         "activity": activity_output,
         "daily_activity": daily_activity_rows,
         "ending_balances": dict(sorted(ending_balances.items())),
-        "parental": _parental_payload(leave_year, pay_period_data["end_date"], local_date=local_date),
+        # H-8/ACCT-006: the period's opening balances come from the same
+        # replay as the movements (never a second raw pass).
+        "opening_balances": period_opening,
+        "parental": parental_payload,
         "physical_absence_hours": _physical_absence_hours(
             leave_year, pay_period_data["start_date"], pay_period_data["end_date"]
         ),
@@ -573,14 +644,31 @@ def day_activity(
         year = request.get("year") if isinstance(request.get("year"), int) else leave_year.get("leave_year")
 
     activity = calculate_daily_activity(leave_year, date_value)
+    # H-8/ACCT-006: the route's ONE parental report supplies the stream's
+    # PPL window evidence and derived-FMLA contributions; the stream itself
+    # runs exactly one expiration synchronization. The horizon is the day
+    # itself, so a generated disposition lands on the first ineligible day
+    # and dated rows explain the balance change with zero physical absence.
+    parental_payload = _parental_payload(leave_year, date_value, local_date=local_date)
+    ppl_windows, ppl_derived_fmla = _parental_stream_inputs(parental_payload)
+    from .ledger import resolve_accounting_activity
+
+    movement_activity = resolve_accounting_activity(
+        leave_year,
+        horizon=_date.fromisoformat(date_value),
+        today=_date.fromisoformat(local_date),
+        ppl_windows=ppl_windows,
+        ppl_derived_fmla=ppl_derived_fmla,
+    )
+    activity = calculate_daily_activity(leave_year, date_value, activity=movement_activity)
     has_activity = any(activity.values())
     return {
         "year": year,
         "date": date_value,
         "activity": activity,
-        "has_activity": has_activity,
+        "has_activity": bool(has_activity),
         "physical_absence_hours": _physical_absence_hours(leave_year, date_value, date_value) if has_activity else 0.0,
-        "parental": _parental_payload(leave_year, date_value, local_date=local_date),
+        "parental": parental_payload,
     }
 
 
@@ -614,7 +702,45 @@ def month_view(
     else:
         holiday_names = holidays
     transactions = _transactions_by_date(leave_year, calendar_start, calendar_end)
-    pay_period_rows = _pay_periods_for_range(leave_year, calendar_start, calendar_end, month_start, month_end)
+    # H-8/ACCT-006: one movement replay for the whole-report horizon (the
+    # leave-year end); each pay-period row slices it instead of recomputing.
+    # The route's own scheduled-scenario parental report (the same
+    # leave-year-end horizon) supplies the stream's PPL window evidence and
+    # derived-FMLA contributions, so the stream runs exactly one expiration
+    # synchronization. A ledger without a parseable leave-year end keeps the
+    # legacy rows (policy errors still surface, exactly as the period reads
+    # do).
+    from .ledger import resolve_accounting_activity
+
+    movement_activity = None
+    scheduled_year_end: dict[str, Any] | None = None
+    try:
+        horizon_end = _parse_iso_date(str(leave_year.get("leave_year_end")))
+    except ValueError:
+        horizon_end = None
+    if horizon_end is not None:
+        # The route's scheduled year-end scenario (its own leave-year-end
+        # parental report) is computed once and reused for both the payload
+        # key and the stream's PPL inputs.
+        scheduled_year_end = _scheduled_scenario(leave_year, local_date, local_date=local_date)
+        ppl_windows, ppl_derived_fmla = _parental_stream_inputs(scheduled_year_end.get("parental"))
+        movement_activity = resolve_accounting_activity(
+            leave_year,
+            horizon=horizon_end,
+            today=_date.fromisoformat(local_date),
+            ppl_windows=ppl_windows,
+            ppl_derived_fmla=ppl_derived_fmla,
+        )
+    pay_period_rows = _pay_periods_for_range(
+        leave_year, calendar_start, calendar_end, month_start, month_end, activity=movement_activity
+    )
+    # H-8: an unknown PPL capacity stays unknown in the period rows too
+    # (never a zero) - the route's own parental report decides.
+    if scheduled_year_end is not None:
+        scheduled_parental = scheduled_year_end.get("parental")
+        if scheduled_parental is not None and scheduled_parental.get("ppl_available_hours") is None:
+            for row in pay_period_rows:
+                row["ending_balances"]["ppl"] = None
     pay_dates = sorted(
         date_key
         for date_key in _dates_from_pay_periods(pay_period_rows, "pay_date")
@@ -653,7 +779,8 @@ def month_view(
     config = getattr(leave_year, "config", leave_year.get("snapshot_rules"))
     use_or_lose = calculate_use_or_lose(leave_year, projected_balances, config)
     credit_cap_warning_rows = _credit_cap_warning_rows(leave_year, horizon=today)
-    scheduled_year_end = _scheduled_scenario(leave_year, today, local_date=today)
+    if scheduled_year_end is None:
+        scheduled_year_end = _scheduled_scenario(leave_year, today, local_date=today)
 
     return {
         "year": display_year,
@@ -1128,10 +1255,15 @@ def parental(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date
 
 
 def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
-    """The expiring-leave lots with remaining hours and inclusive deadlines."""
+    """The expiring-leave lots with remaining hours and inclusive deadlines.
+
+    H-8/ACCT-006 adds the disposition status/action, the first ineligible
+    day, the availability figure, the original lot provenance and the
+    reported totals; every pre-existing field is preserved.
+    """
     from copy import deepcopy
 
-    from .expirations import expiration_report, leave_year_schedule_from_files
+    from .expirations import expiration_report, expiration_rules, leave_year_schedule_from_files
 
     year = request.get("year")
     if not isinstance(year, int):
@@ -1143,8 +1275,10 @@ def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_d
     as_of = request.get("as_of")
     as_of_date = _parse_date(as_of, "as_of", local_date) if as_of else None
     report = expiration_report(ledger, config, as_of=as_of_date, schedule=leave_year_schedule_from_files(files))
+    rules = expiration_rules(config)
     rows = []
     for row in report.get("lots", []):
+        rule = rules.get(str(row.get("category")), {})
         rows.append(
             {
                 "year": year,
@@ -1153,14 +1287,33 @@ def expirations(files: Mapping[str, Any], request: Mapping[str, Any], *, local_d
                 "earned_date": row.get("earned_date"),
                 "earned_hours": row.get("earned_hours"),
                 "remaining_hours": row.get("remaining_hours"),
+                "paid_out_hours": row.get("paid_out_hours"),
+                "available_hours": row.get("available_hours"),
                 "expiration_date": row.get("expiration_date"),
+                "last_eligible_usage_date": row.get("last_eligible_usage_date"),
+                "first_ineligible_day": row.get("expiration_effective_date"),
                 "pay_periods_remaining": row.get("pay_periods_remaining"),
+                "status": row.get("status"),
+                "action": str(rule.get("expiration_action") or "warn"),
+                "origin_leave_year": row.get("origin_leave_year"),
+                "original_lot_id": row.get("origin_transaction_id"),
                 "allow_extension": bool(
                     (config.get("rules", {}).get(row.get("category"), {}) or {}).get("allow_extension", False)
                 ),
             }
         )
-    return {"year": year, "rows": rows, "warnings": report.get("warnings", [])}
+    return {
+        "year": year,
+        "rows": rows,
+        "warnings": report.get("warnings", []),
+        "totals": {
+            "hours_expiring_within_pay_periods": report.get("hours_expiring_within_pay_periods"),
+            "expired_or_forfeited_this_leave_year": report.get("expired_or_forfeited_this_leave_year"),
+            "paid_out_this_leave_year": report.get("paid_out_this_leave_year"),
+            "unavailable_residue_hours": report.get("unavailable_residue_hours"),
+            "earliest_expiration_date": report.get("earliest_expiration_date"),
+        },
+    }
 
 
 _OPERATIONS: dict[str, Callable[..., dict[str, Any]]] = {

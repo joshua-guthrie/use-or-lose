@@ -52,6 +52,23 @@ def _x_grid(fb: Framebuffer, xs: list[int]) -> None:
         fb.vline(x, PLOT_TOP, PLOT_BOTTOM, GRID_MINOR)
 
 
+def _known_runs(points: list[tuple[str, Decimal | None]]) -> list[list[tuple[int, str]]]:
+    """Contiguous runs of known points, as (original index, date) pairs.
+
+    A run breaks wherever a blank (unknown) point sits, so no line segment
+    ever spans an unknown period (H-8/ACCT-006 round 7).
+    """
+    runs: list[list[tuple[int, str]]] = []
+    for index, (date_text, value) in enumerate(points):
+        if value is None:
+            continue
+        if runs and runs[-1][-1][0] == index - 1:
+            runs[-1].append((index, date_text))
+        else:
+            runs.append([(index, date_text)])
+    return runs
+
+
 def draw_balance(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[HitRegion, ...]:
     _frame_and_title(fb, atlas, result["title"])
     _plot_frame(fb)
@@ -60,31 +77,52 @@ def draw_balance(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[
     y_step = Decimal(str(result["y_step"]))
     _y_grid(fb, atlas, y_axis, y_step)
 
-    points = [(str(p[0]), Decimal(str(p[1]))) for p in result["points"]]
+    # H-8/ACCT-006: a blank point (an unknown capacity, e.g. a conflicted
+    # PPL balance) is skipped in the rendered output, never converted to
+    # Decimal and never plotted as zero. The date labels stay for every
+    # period; the line, diamonds and hit regions cover only the known
+    # points.
+    def _point_value(raw: object) -> Decimal | None:
+        text = str(raw).strip()
+        if not text:
+            return None
+        return Decimal(text)
+
+    raw_points = result["points"]
+    points = [(str(p[0]), _point_value(p[1])) for p in raw_points]
     xs = x_positions(len(points), PLOT_LEFT, PLOT_RIGHT)
     _x_grid(fb, xs)
 
     from datetime import date as _date
 
     cutoff = _date.fromisoformat(result["cutoff"])
-    raw = [
-        (xs[i], y_to_px(value, Decimal(y_axis[0]), Decimal(y_axis[1]), PLOT_TOP, PLOT_BOTTOM))
-        for i, (_d, value) in enumerate(points)
-    ]
-    dated = [(points[i][0], raw[i][0], raw[i][1]) for i in range(len(points))]
-
-    future_index = next((i for i, (d, _x, _y) in enumerate(dated) if _date.fromisoformat(d) > cutoff), len(points))
-    historical = [(x, y) for _d, x, y in dated[:future_index]]
-    if len(historical) >= 2:
-        solid_line(fb, historical, BLUE, 5)
-    if future_index < len(points):
-        future = [(x, y) for _d, x, y in dated[future_index:]]
-        if future_index > 0:
-            future.insert(0, (dated[future_index - 1][1], dated[future_index - 1][2]))
-        dashed_line(fb, future, BLUE, 5, 18, 12)
+    # The known series is drawn per contiguous run: each run is its own
+    # segment (split at the cutoff into solid historical / dashed future),
+    # and a run never bridges an unknown period, so the line breaks where
+    # the balance is unknown (H-8/ACCT-006 round 7).
+    for run in _known_runs(points):
+        run_points = [
+            (xs[index], y_to_px(points[index][1], Decimal(y_axis[0]), Decimal(y_axis[1]), PLOT_TOP, PLOT_BOTTOM))
+            for index, _date_text in run
+        ]
+        future_index = next(
+            (j for j, (_index, date_text) in enumerate(run) if _date.fromisoformat(date_text) > cutoff),
+            len(run),
+        )
+        historical = run_points[:future_index]
+        if len(historical) >= 2:
+            solid_line(fb, historical, BLUE, 5)
+        if future_index < len(run_points):
+            future = run_points[future_index:]
+            if future_index > 0:
+                future.insert(0, run_points[future_index - 1])
+            dashed_line(fb, future, BLUE, 5, 18, 12)
 
     hit_regions = []
-    for i, (x, y) in enumerate(raw):
+    for i, (_d, value) in enumerate(points):
+        if value is None:
+            continue
+        x, y = xs[i], y_to_px(value, Decimal(y_axis[0]), Decimal(y_axis[1]), PLOT_TOP, PLOT_BOTTOM)
         fb.diamond_filled(x, y, 9, BLUE)
         hit_regions.append(HitRegion(f"period_end={points[i][0]}", (x - 9, y - 9, x + 9, y + 9)))
 

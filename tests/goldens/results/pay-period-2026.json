@@ -16,6 +16,28 @@
   ],
   "periods": [
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 92.0,
         "comp": 0.0,
@@ -39,7 +61,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-01-24",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 1,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-01-30",
       "start_date": "2026-01-11",
       "used": {
@@ -55,6 +110,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 95.0,
         "comp": 0.0,
@@ -78,7 +155,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-02-07",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 2,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-02-13",
       "start_date": "2026-01-25",
       "used": {
@@ -94,6 +204,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 101.0,
         "comp": 0.0,
@@ -117,7 +249,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-02-21",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 3,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-02-27",
       "start_date": "2026-02-08",
       "used": {
@@ -133,6 +298,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 107.0,
         "comp": 0.0,
@@ -156,7 +343,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-03-07",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 4,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-03-13",
       "start_date": "2026-02-22",
       "used": {
@@ -172,6 +392,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 113.0,
         "comp": 0.0,
@@ -195,7 +437,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-03-21",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 5,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-03-27",
       "start_date": "2026-03-08",
       "used": {
@@ -211,6 +486,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 119.0,
         "comp": 0.0,
@@ -234,7 +531,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-04-04",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 6,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-04-10",
       "start_date": "2026-03-22",
       "used": {
@@ -250,6 +580,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 125.0,
         "comp": 0.0,
@@ -273,7 +625,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-04-18",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 7,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-04-24",
       "start_date": "2026-04-05",
       "used": {
@@ -289,6 +674,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 131.0,
         "comp": 0.0,
@@ -312,7 +719,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-05-02",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 8,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-05-08",
       "start_date": "2026-04-19",
       "used": {
@@ -328,6 +768,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 137.0,
         "comp": 0.0,
@@ -351,7 +813,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-05-16",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 9,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-05-22",
       "start_date": "2026-05-03",
       "used": {
@@ -367,6 +862,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 143.0,
         "comp": 0.0,
@@ -390,7 +907,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-05-30",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 10,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-06-05",
       "start_date": "2026-05-17",
       "used": {
@@ -406,6 +956,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 149.0,
         "comp": 0.0,
@@ -429,7 +1001,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-06-13",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 11,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-06-19",
       "start_date": "2026-05-31",
       "used": {
@@ -445,6 +1050,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 155.0,
         "comp": 0.0,
@@ -468,7 +1095,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-06-27",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 12,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-07-03",
       "start_date": "2026-06-14",
       "used": {
@@ -484,6 +1144,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 161.0,
         "comp": 0.0,
@@ -507,7 +1189,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-07-11",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 13,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-07-17",
       "start_date": "2026-06-28",
       "used": {
@@ -523,6 +1238,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 167.0,
         "comp": 0.0,
@@ -546,7 +1283,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-07-25",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 14,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-07-31",
       "start_date": "2026-07-12",
       "used": {
@@ -562,6 +1332,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 173.0,
         "comp": 0.0,
@@ -585,7 +1377,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-08-08",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 15,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-08-14",
       "start_date": "2026-07-26",
       "used": {
@@ -601,6 +1426,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 179.0,
         "comp": 0.0,
@@ -624,7 +1471,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-08-22",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 16,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-08-28",
       "start_date": "2026-08-09",
       "used": {
@@ -640,6 +1520,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 185.0,
         "comp": 0.0,
@@ -663,7 +1565,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-09-05",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 17,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-09-11",
       "start_date": "2026-08-23",
       "used": {
@@ -679,6 +1614,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 191.0,
         "comp": 0.0,
@@ -702,7 +1659,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-09-19",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 18,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-09-25",
       "start_date": "2026-09-06",
       "used": {
@@ -718,6 +1708,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 197.0,
         "comp": 0.0,
@@ -741,7 +1753,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-10-03",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 19,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-10-09",
       "start_date": "2026-09-20",
       "used": {
@@ -757,6 +1802,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 203.0,
         "comp": 0.0,
@@ -780,7 +1847,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-10-17",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 20,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-10-23",
       "start_date": "2026-10-04",
       "used": {
@@ -796,6 +1896,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 209.0,
         "comp": 0.0,
@@ -819,7 +1941,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-10-31",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 21,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-11-06",
       "start_date": "2026-10-18",
       "used": {
@@ -835,6 +1990,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 215.0,
         "comp": 0.0,
@@ -858,7 +2035,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-11-14",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 22,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-11-20",
       "start_date": "2026-11-01",
       "used": {
@@ -874,6 +2084,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 221.0,
         "comp": 0.0,
@@ -897,7 +2129,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-11-28",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 23,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-12-04",
       "start_date": "2026-11-15",
       "used": {
@@ -913,6 +2178,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 227.0,
         "comp": 0.0,
@@ -936,7 +2223,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-12-12",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 24,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2026-12-18",
       "start_date": "2026-11-29",
       "used": {
@@ -952,6 +2272,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 233.0,
         "comp": 0.0,
@@ -975,7 +2317,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2026-12-26",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 25,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2027-01-01",
       "start_date": "2026-12-13",
       "used": {
@@ -991,6 +2366,28 @@
       }
     },
     {
+      "adjustment": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "availability_only": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "balance": {
         "annual": 239.0,
         "comp": 0.0,
@@ -1014,7 +2411,40 @@
         "travel_comp": 0.0
       },
       "end_date": "2027-01-09",
+      "expired": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
+      "forfeited": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "number": 26,
+      "paid_out": {
+        "annual": 0.0,
+        "comp": 0.0,
+        "credit": 0.0,
+        "ppl": 0.0,
+        "religious_comp": 0.0,
+        "restored_annual": 0.0,
+        "sick": 0.0,
+        "time_off_award": 0.0,
+        "travel_comp": 0.0
+      },
       "pay_date": "2027-01-15",
       "start_date": "2026-12-27",
       "used": {
@@ -1032,6 +2462,28 @@
   ],
   "title": "Pay Period Report \u2014 2026",
   "totals": {
+    "adjustment": {
+      "annual": 0.0,
+      "comp": 0.0,
+      "credit": 0.0,
+      "ppl": 0.0,
+      "religious_comp": 0.0,
+      "restored_annual": 0.0,
+      "sick": 0.0,
+      "time_off_award": 0.0,
+      "travel_comp": 0.0
+    },
+    "availability_only": {
+      "annual": 0.0,
+      "comp": 0.0,
+      "credit": 0.0,
+      "ppl": 0.0,
+      "religious_comp": 0.0,
+      "restored_annual": 0.0,
+      "sick": 0.0,
+      "time_off_award": 0.0,
+      "travel_comp": 0.0
+    },
     "balance": {
       "annual": 239.0,
       "comp": 0.0,
@@ -1051,6 +2503,39 @@
       "religious_comp": 0.0,
       "restored_annual": 0.0,
       "sick": 104.0,
+      "time_off_award": 0.0,
+      "travel_comp": 0.0
+    },
+    "expired": {
+      "annual": 0.0,
+      "comp": 0.0,
+      "credit": 0.0,
+      "ppl": 0.0,
+      "religious_comp": 0.0,
+      "restored_annual": 0.0,
+      "sick": 0.0,
+      "time_off_award": 0.0,
+      "travel_comp": 0.0
+    },
+    "forfeited": {
+      "annual": 0.0,
+      "comp": 0.0,
+      "credit": 0.0,
+      "ppl": 0.0,
+      "religious_comp": 0.0,
+      "restored_annual": 0.0,
+      "sick": 0.0,
+      "time_off_award": 0.0,
+      "travel_comp": 0.0
+    },
+    "paid_out": {
+      "annual": 0.0,
+      "comp": 0.0,
+      "credit": 0.0,
+      "ppl": 0.0,
+      "religious_comp": 0.0,
+      "restored_annual": 0.0,
+      "sick": 0.0,
       "time_off_award": 0.0,
       "travel_comp": 0.0
     },

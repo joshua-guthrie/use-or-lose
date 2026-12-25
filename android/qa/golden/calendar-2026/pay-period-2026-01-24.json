@@ -4,6 +4,93 @@
       "annual": 6.0,
       "sick": 4.0
     },
+    "movements": {
+      "annual": {
+        "adjustment": 0.0,
+        "availability_only": 0.0,
+        "available_closing": 92.0,
+        "closing": 92.0,
+        "earned": 6.0,
+        "expired": 0.0,
+        "forfeited": 0.0,
+        "net": -8.0,
+        "opening": 100.0,
+        "paid_out": 0.0,
+        "rows": [
+          {
+            "basis": null,
+            "date": "2026-01-13",
+            "hours": -8.0,
+            "kind": "used",
+            "origin": "recorded",
+            "scheduled": false,
+            "source_leave_year": 2026,
+            "status": "approved",
+            "transaction_id": "20260113-001"
+          },
+          {
+            "basis": null,
+            "date": "2026-01-16",
+            "hours": -2.0,
+            "kind": "used",
+            "origin": "recorded",
+            "scheduled": false,
+            "source_leave_year": 2026,
+            "status": "approved",
+            "transaction_id": "20260116-001"
+          },
+          {
+            "basis": "scheduled",
+            "date": "2026-01-22",
+            "hours": -4.0,
+            "kind": "used",
+            "origin": "recorded",
+            "scheduled": true,
+            "source_leave_year": 2026,
+            "status": "planned",
+            "transaction_id": "20260122-001"
+          },
+          {
+            "basis": "forecast",
+            "date": "2026-01-24",
+            "hours": 6.0,
+            "kind": "earned",
+            "origin": "accrual",
+            "scheduled": true,
+            "source_leave_year": 2026,
+            "status": "reconciled",
+            "transaction_id": "20260124-001"
+          }
+        ],
+        "used": 14.0
+      },
+      "sick": {
+        "adjustment": 0.0,
+        "availability_only": 0.0,
+        "available_closing": 24.0,
+        "closing": 24.0,
+        "earned": 4.0,
+        "expired": 0.0,
+        "forfeited": 0.0,
+        "net": 4.0,
+        "opening": 20.0,
+        "paid_out": 0.0,
+        "rows": [
+          {
+            "basis": "forecast",
+            "date": "2026-01-24",
+            "hours": 4.0,
+            "kind": "earned",
+            "origin": "accrual",
+            "scheduled": true,
+            "source_leave_year": 2026,
+            "status": "reconciled",
+            "transaction_id": "20260124-002"
+          }
+        ],
+        "used": 0.0
+      }
+    },
     "net": {
       "annual": -8.0,
       "sick": 4.0
@@ -46,6 +133,27 @@
     "religious_comp": 0.0,
     "restored_annual": 0.0,
     "sick": 24.0,
+    "time_off_award": 0.0,
+    "travel_comp": 0.0
+  },
+  "opening_balances": {
+    "admin": 0.0,
+    "annual": 100.0,
+    "comp": 0.0,
+    "court": 0.0,
+    "credit": 0.0,
+    "excused": 0.0,
+    "flex": 0.0,
+    "fmla": 0.0,
+    "holiday": 0.0,
+    "lwop": 0.0,
+    "military": 0.0,
+    "other": 0.0,
+    "overtime": 0.0,
+    "ppl": 0.0,
+    "religious_comp": 0.0,
+    "restored_annual": 0.0,
+    "sick": 20.0,
     "time_off_award": 0.0,
     "travel_comp": 0.0
   },

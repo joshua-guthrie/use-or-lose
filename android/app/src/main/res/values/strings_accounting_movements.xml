@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  H-8 / ACCT-006: movement strings for the pay-period card and the
+  expiring-leave list. Losses are shown separately from leave taken:
+  forfeiture, expiry, payout and availability losses are never counted
+  as "used" and never count against FMLA.
+-->
+<resources>
+    <string name="period_movement_forfeited">%1$s forfeited</string>
+    <string name="period_movement_expired">%1$s expired</string>
+    <string name="period_movement_paid_out">%1$s paid out</string>
+    <string name="period_movement_adjustment">%1$s adjustment</string>
+    <string name="period_movement_unavailable">%1$s unavailable after deadline</string>
+    <string name="expirations_lot_status">Status %1$s</string>
+</resources>

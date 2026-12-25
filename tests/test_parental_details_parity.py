@@ -331,7 +331,10 @@ def test_voided_grant_with_successor_only_use_is_unknown_not_full() -> None:
     assert detail["ppl_available_hours"] == balance["parental"]["ppl_available_hours"] is None
     assert detail["ppl_usable_hours"] == balance["parental"]["ppl_usable_hours"] is None
     codes = {warning.get("code") for warning in detail["warnings"]}
-    assert "INVALID_PARENTAL_HISTORY" in codes
+    # H-8/ACCT-006: read-side ancestry validation no longer synchronizes,
+    # so the conflict surfaces under the engine's own code (via the route's
+    # parental report) instead of the resolution-time wrapper.
+    assert "CONFLICTING_CARRYOVER" in codes
 
 
 # ---- E10 controls ----------------------------------------------------------

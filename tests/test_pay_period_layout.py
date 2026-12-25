@@ -24,9 +24,9 @@ RESULT_GOLDEN = REPO / "tests" / "goldens" / "results" / "pay-period-2026.json"
 CALENDAR_FIXTURE = REPO / "android" / "qa" / "fixtures" / "calendar-2026"
 
 
-def _manifest_entry() -> dict:
+def _manifest_entry(entry_id: str = "pay_period") -> dict:
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    return next(entry for entry in manifest["entries"] if entry["id"] == "pay_period")
+    return next(entry for entry in manifest["entries"] if entry["id"] == entry_id)
 
 
 def _typed_result() -> dict:
@@ -80,10 +80,11 @@ def test_pay_period_raster_matches_the_committed_golden():
 
     assert hashlib.sha256(png).hexdigest() == entry["sha256"]
     assert len(png) == entry["size"]
-    assert _png_dimensions(png) == (2200, 758)
+    # ACCT-006 display amendment: one extra row for the visible footer.
+    assert _png_dimensions(png) == (2200, 780)
     assert _png_dimensions(png) == tuple(entry["dimensions"])
     # The sheet height is the production geometry for 26 periods.
-    assert pay_period_height(26) == 758
+    assert pay_period_height(26) == 780
 
 
 def test_pay_period_typed_result_digest_is_pinned():
@@ -112,8 +113,85 @@ def test_pay_period_pdf_lists_all_26_periods_with_dates_and_labels():
     assert b"Totals" in pdf
     # The covered leave-type labels from the golden categories.
     assert b"Leave types shown: Annual, Sick" in pdf
+    # ACCT-006 display amendment: each leave-type group has exactly the five
+    # sub-columns Earned | Used | Adj | Unavail | Bal - and none of the
+    # removed loss columns (each canvas.text call is its own literal run, so
+    # "(Heading)" pins the header exactly; the all-lowercase footer text can
+    # never produce the capitalized runs).
+    for heading in (b"(Earned)", b"(Used)", b"(Adj)", b"(Unavail)", b"(Bal)"):
+        assert heading in pdf
+    assert b"(Expired)" not in pdf
+    assert b"(Forfeit)" not in pdf
+    assert b"(Paid out)" not in pdf
+    # The verbatim footer, once, below the Totals gridline.
+    assert (
+        b"Used includes leave you took and any hours that expired, were forfeited, "
+        b"or were paid out. Expired, forfeited, and paid-out hours do not count toward FMLA."
+    ) in pdf
     # One "start - end" date label per period row: 26 of them, first and last
     # pinned exactly.
     assert pdf.count(b" - ") == 26
     assert b"Jan 11 - Jan 24" in pdf
     assert b"Dec 27 - Jan 9" in pdf
+
+
+def test_pay_period_pdf_bytes_match_the_committed_golden():
+    """The exported PDF is byte-pinned: SHA-256, size and actual page
+    dimensions all match the committed manifest entry."""
+    entry = _manifest_entry("pay_period-pdf")
+    pdf = render_pay_period_pdf(_payload(_typed_result(), entry))
+
+    assert hashlib.sha256(pdf).hexdigest() == entry["sha256"]
+    assert len(pdf) == entry["size"]
+    # The recorded page dimensions are the real page geometry.
+    import re
+
+    match = re.search(rb"/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]", pdf)
+    assert match is not None
+    assert [int(float(match.group(1))), int(float(match.group(2)))] == entry["dimensions"]
+
+
+def test_pdf_used_cell_aggregates_all_four_loss_terms():
+    """A period row and the Totals row sum taken + expired + forfeited +
+    paid out into the single Used cell (raw hours before display rounding)."""
+    result = _typed_result()
+    period = result["periods"][0]
+    # Annual: 14 taken + 1.5 expired + 3.25 forfeited + 4.125 paid out.
+    period["expired"]["annual"] = 1.5
+    period["forfeited"]["annual"] = 3.25
+    period["paid_out"]["annual"] = 4.125
+    totals = result["totals"]
+    # Annual totals: 17 taken + the same four-term additions.
+    totals["expired"]["annual"] = 1.5
+    totals["forfeited"]["annual"] = 3.25
+    totals["paid_out"]["annual"] = 4.125
+    pdf = render_pay_period_pdf(_payload(result, _manifest_entry()))
+
+    # 14 + 1.5 + 3.25 + 4.125 = 22.875 -> "22.88" on the period row;
+    # 17 + 1.5 + 3.25 + 4.125 = 25.875 -> "25.88" on Totals.
+    assert b"22.88" in pdf
+    assert b"25.88" in pdf
+
+
+def test_subcolumn_values_keep_adj_signed_unavail_separate_and_unknown_balance_blank():
+    from useorlose.render.layouts.pay_period import _subcolumn_values
+
+    movement = {
+        "earned": {"annual": 6.0},
+        "used": {"annual": 2.0},
+        "expired": {"annual": 1.0},
+        "forfeited": {"annual": 3.0},
+        "paid_out": {"annual": 4.0},
+        "adjustment": {"annual": -1.5},
+        "availability_only": {"annual": 2.5},
+        "balance": {"annual": 10.0},
+    }
+    # Earned | Used (2+1+3+4) | Adj (signed) | Unavail (separate) | Bal.
+    assert _subcolumn_values(movement, "annual") == (6.0, 10.0, -1.5, 2.5, 10.0)
+    # An unknown balance stays None and renders blank, never zero.
+    movement["balance"]["annual"] = None
+    values = _subcolumn_values(movement, "annual")
+    assert values[4] is None
+    assert values[:4] == (6.0, 10.0, -1.5, 2.5)
+    # The same shared adapter feeds the Totals row.
+    assert _subcolumn_values(movement, "annual")[1] == 10.0

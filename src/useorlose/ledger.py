@@ -644,12 +644,32 @@ def calculate_use_or_lose(
     }
 
 
-def calculate_daily_activity(leave_year: dict[str, Any], day: str) -> dict[str, dict[str, float]]:
-    """Summarize effective earned, used, and net hours for one date."""
+def calculate_daily_activity(
+    leave_year: dict[str, Any],
+    day: str,
+    *,
+    activity: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Summarize effective earned, used, and net hours for one date.
+
+    The legacy ``earned``/``used``/``net`` rollup is preserved exactly when
+    no stream is supplied. With a ``resolve_accounting_activity`` stream
+    (H-8/ACCT-006, the modern surfaces), the rollup keeps its shape but the
+    buckets stay honest: ``earned`` counts only bank credits (``earned`` and
+    ``restored``), ``used`` counts only effective ``used`` rows — expired,
+    forfeited and paid-out dispositions never appear as leave taken and
+    adjustments never appear as earned; the movements carry them under their
+    own buckets. The result additionally carries ``movements`` from that
+    same replay.
+    """
     target = _parse_iso_date(day)
     earned: dict[str, float] = {}
     used: dict[str, float] = {}
     net: dict[str, float] = {}
+    # The modern path never labels a disposition as use: these directions
+    # stay out of the legacy buckets and appear only in the movements.
+    exclude_from_used = {"expired", "forfeited", "paid_out"} if activity is not None else set()
+    exclude_from_earned = _ADJUSTMENT_DIRECTIONS if activity is not None else set()
 
     for transaction in leave_year.get("transactions", []):
         if not transaction_is_effective(transaction):
@@ -662,6 +682,10 @@ def calculate_daily_activity(leave_year: dict[str, Any], day: str) -> dict[str, 
 
         category = transaction["category"]
         direction = transaction["direction"]
+        if direction in exclude_from_used:
+            continue
+        if direction in exclude_from_earned:
+            continue
         hours = abs(signed_balance_effect(transaction))
 
         if category not in earned:
@@ -677,11 +701,23 @@ def calculate_daily_activity(leave_year: dict[str, Any], day: str) -> dict[str, 
             used[category] += hours
             net[category] -= hours
 
-    ppl_use = used.get("ppl", 0.0)
-    if ppl_use:
-        used["fmla"] = used.get("fmla", 0.0) + ppl_use
-        net["fmla"] = net.get("fmla", 0.0) - ppl_use
-    return {"earned": earned, "used": used, "net": net}
+    # The FMLA compatibility rollup derives from the parental engine's
+    # canonical contribution evidence (the derived-FMLA map the caller
+    # passed into the stream), never by copying PPL usage directly: each PPL
+    # event contributes to FMLA exactly once, even under overlapping
+    # eligibility (H-8/ACCT-006). Without a stream there is no canonical
+    # evidence, so the derivation is omitted rather than guessed.
+    if activity is not None:
+        derived_fmla = float(activity.get("ppl_derived_fmla", {}).get(day, 0.0))
+        if derived_fmla:
+            used["fmla"] = used.get("fmla", 0.0) + derived_fmla
+            net["fmla"] = net.get("fmla", 0.0) - derived_fmla
+    result: dict[str, Any] = {"earned": earned, "used": used, "net": net}
+    if activity is not None:
+        # The movements carry the day's opening, closing and signed net per
+        # category; a top-level opening map would make quiet days look active.
+        result["movements"] = _movements_for_range(activity, day, day)["movements"]
+    return result
 
 
 def find_pay_period(leave_year: dict[str, Any], day: str) -> dict[str, Any]:
@@ -1107,8 +1143,22 @@ def ensure_automatic_accruals(leave_year: dict[str, Any], through_date: str, *, 
     return added
 
 
-def calculate_pay_period_activity(leave_year: dict[str, Any], day: str) -> dict[str, Any]:
-    """Summarize effective activity for the pay period containing ``day``."""
+def calculate_pay_period_activity(
+    leave_year: dict[str, Any],
+    day: str,
+    *,
+    activity: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Summarize effective activity for the pay period containing ``day``.
+
+    The legacy ``earned``/``used``/``worked``/``net`` rollup is preserved
+    exactly. When a ``resolve_accounting_activity`` stream is supplied
+    (H-8/ACCT-006), the result additionally carries ``movements`` for the
+    whole period, including generated dispositions, due accruals, derived
+    credit-cap reductions and availability-only transitions, plus the
+    period's ``opening_balances`` — both from that same replay, never from a
+    second pass over the raw ledger.
+    """
     pay_period = find_pay_period(leave_year, day)
     start = _parse_iso_date(pay_period["start_date"])
     end = _parse_iso_date(pay_period["end_date"])
@@ -1116,6 +1166,10 @@ def calculate_pay_period_activity(leave_year: dict[str, Any], day: str) -> dict[
     used: dict[str, float] = {}
     worked: dict[str, float] = {}
     net: dict[str, float] = {}
+    # The modern path never labels a disposition as use: these directions
+    # stay out of the legacy buckets and appear only in the movements.
+    exclude_from_used = {"expired", "forfeited", "paid_out"} if activity is not None else set()
+    exclude_from_earned = _ADJUSTMENT_DIRECTIONS if activity is not None else set()
 
     for transaction in leave_year.get("transactions", []):
         if transaction.get("direction") == "starting_balance" or transaction.get("source") == "expiration-rollover":
@@ -1128,6 +1182,8 @@ def calculate_pay_period_activity(leave_year: dict[str, Any], day: str) -> dict[
 
         category = transaction["category"]
         direction = transaction["direction"]
+        if direction in exclude_from_used or direction in exclude_from_earned:
+            continue
         hours = abs(signed_balance_effect(transaction))
         earned.setdefault(category, 0.0)
         used.setdefault(category, 0.0)
@@ -1148,15 +1204,656 @@ def calculate_pay_period_activity(leave_year: dict[str, Any], day: str) -> dict[
             used[category] += hours
             net[category] -= hours
 
-    if used.get("ppl", 0.0):
-        used["fmla"] = used.get("fmla", 0.0) + used["ppl"]
-        net["fmla"] = net.get("fmla", 0.0) - used["ppl"]
-    return {
+    # The FMLA compatibility rollup derives from the parental engine's
+    # canonical contribution evidence, never by copying PPL usage directly;
+    # without a stream there is no canonical evidence, so it is omitted.
+    if activity is not None:
+        derived_fmla = sum(
+            float(hours)
+            for day_text, hours in activity.get("ppl_derived_fmla", {}).items()
+            if start <= _parse_iso_date(day_text) <= end
+        )
+        if derived_fmla:
+            used["fmla"] = used.get("fmla", 0.0) + derived_fmla
+            net["fmla"] = net.get("fmla", 0.0) - derived_fmla
+    result: dict[str, Any] = {
         "pay_period": pay_period,
         "earned": earned,
         "used": used,
         "worked": worked,
         "net": net,
+    }
+    if activity is not None:
+        breakdown = _movements_for_range(activity, pay_period["start_date"], pay_period["end_date"])
+        result["movements"] = breakdown["movements"]
+        result["opening_balances"] = breakdown["opening_balances"]
+        result["closing_balances"] = breakdown["closing_balances"]
+    return result
+
+
+# ---------------------------------------------------------------------------
+# H-8 / ACCT-006: one replay explains report balances and movements.
+#
+# ``resolve_accounting_activity`` builds ONE private dated movement stream for
+# a resolved snapshot and a declared whole-report horizon. Every day or pay
+# period then takes its opening and closing balances from that stream as of
+# its own boundary: never a second raw pass over the ledger, and never a
+# final-state snapshot relabeled as a historical slice. The stream carries
+# the genuine events, the due automatic accruals, the generated disposition,
+# the derived credit-cap reductions and the availability-only transitions,
+# each with its provenance. The stored ledger is never changed.
+#
+# Movement kinds, per balance-tracked bank:
+#
+#     closing           = opening + earned + adjustment - used - expired
+#                         - forfeited - paid_out
+#     available_closing = max(0, closing + availability_only)
+#
+# The availability-only loss is dated on the first ineligible day and its
+# amount is what the lot still held at the deadline itself, so a later
+# payout row never erases the earlier loss from the stream. ``worked`` and
+# FMLA are tracking only and never ordinary bank credits; actual usage is
+# always the effective ``used`` rows. PPL windows are reported separately
+# and are never summed as an ordinary bank. Every movement entry carries
+# ``net``, the signed change of the interval.
+# ---------------------------------------------------------------------------
+
+# The seven movement buckets of the ACCT-006 movement schema.
+MOVEMENT_KINDS = (
+    "earned",
+    "used",
+    "expired",
+    "forfeited",
+    "paid_out",
+    "adjustment",
+    "availability_only",
+)
+
+# Directions that credit a bank: ``restored`` is a lot credit just like
+# ``earned`` for lot-carryover categories.
+_CREDIT_DIRECTIONS = frozenset({"earned", "restored"})
+
+# Signed adjustments: payroll corrections and forced balances keep their sign
+# (a forced decrease is a negative adjustment, never a use).
+_ADJUSTMENT_DIRECTIONS = frozenset({"adjusted", "corrected", "reconciled", "forced_increase", "forced_decrease"})
+
+# A tiny epsilon for zero-comparisons in the stream (kept dependency-free).
+_STREAM_EPSILON = 1e-9
+
+
+def _is_opening_row(transaction: dict[str, Any]) -> bool:
+    """True when the row belongs to the opening balance, never the activity.
+
+    Mirror ``starting_balance`` rows and rolled-in carried lots enter the
+    opening exactly once (H-8): the mirror is already represented by
+    ``starting_balances`` and the carried lot by the carryover amount, so
+    neither is an ``earned`` movement.
+    """
+    return transaction.get("direction") == "starting_balance" or bool(
+        transaction.get("carryover_generated") or transaction.get("source") == "expiration-rollover"
+    )
+
+
+def _movement_kind(transaction: dict[str, Any]) -> tuple[str, float]:
+    """The movement kind and signed hours of one effective transaction.
+
+    ``earned``/``restored`` are bank credits; each disposal direction maps to
+    its own bucket; ``adjusted``/``corrected``/``reconciled``/``forced_*``
+    form the signed adjustment; ``worked`` returns ``"tracking"`` and never
+    enters a bank identity.
+    """
+    direction = str(transaction.get("direction", ""))
+    signed = signed_balance_effect(transaction)
+    if direction in _ADJUSTMENT_DIRECTIONS:
+        return "adjustment", signed
+    if direction in _CREDIT_DIRECTIONS:
+        return "earned", abs(signed)
+    if direction in {"used", "expired", "forfeited", "paid_out"}:
+        return direction, -abs(signed)
+    return "tracking", signed
+
+
+def _movement_origin(transaction: dict[str, Any]) -> str:
+    """The provenance label of one movement row.
+
+    Generated rows keep their engine source; everything else is a recorded
+    row. The label lets a consumer tell a derived disposition apart from a
+    payroll-recorded event without trusting a description string.
+    """
+    source = str(transaction.get("source", ""))
+    if source == "expiration-engine":
+        return "expiration-engine"
+    if source == "auto_accrual":
+        return "accrual"
+    return "recorded"
+
+
+def resolve_accounting_activity(
+    leave_year: dict[str, Any],
+    *,
+    horizon: date,
+    config: dict[str, Any] | None = None,
+    today: date | None = None,
+    ppl_windows: list[dict[str, Any]] | None = None,
+    ppl_derived_fmla: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """Build the private dated movement stream for one resolved snapshot.
+
+    ``horizon`` is the inclusive whole-report date, chosen once per report:
+    the last period end for a full-year report, the period end for a selected
+    period, or the day itself for a single day. ``today`` is the injected
+    local day that separates historical rows from scheduled/forecast rows:
+    recorded rows dated after it carry the declared ``scheduled`` basis and
+    generated rows dated after it carry the declared ``forecast`` basis, so
+    future movements are never presented as settled payroll.
+
+    Exactly ONE expiration synchronization runs inside this function (H-8).
+    The PPL window evidence and the derived-FMLA contribution map come from
+    the caller's own parental report — the one the route requires — via
+    ``ppl_windows`` and ``ppl_derived_fmla``; this function never computes a
+    parental report itself.
+
+    The stream works on a private deep copy: due automatic accruals are
+    synthesized, expirations are synchronized once for the horizon (so the
+    generated disposition lands on the first ineligible day), the credit-cap
+    reductions are derived once, and warn-only lots contribute their
+    availability-only transitions. Returns a JSON-able dict:
+
+    ``{horizon, today, status, opening, events, availability_lots,
+    ppl_windows, ppl_week, ppl_derived_fmla}``
+
+    ``availability_lots`` records every warn-only lot that loses availability
+    inside the horizon with its hours, deadline and first ineligible day, so
+    a boundary's available balance can be derived from the ledger walk minus
+    each expired lot's remaining hours — matching ``calculate_balances``
+    exactly even when a recorded disposal lands after the deadline. The
+    availability-only EVENT (the movement record) keeps the deadline-time
+    amount, so a later payout never erases the loss from the breakdown.
+
+    ``status`` is ``"ok"`` or the credit-cap replay status. Pure: the
+    supplied snapshot is only read and no stored file changes.
+    """
+    if config is None:
+        config = _config_from_ledger(leave_year)
+    work = deepcopy(leave_year)
+    # Due accruals: seeded stores are unchanged; sparse stores (E14) get the
+    # same dated rows a saved ledger would carry.
+    ensure_automatic_accruals(work, horizon.isoformat(), config=config)
+
+    from .expirations import synchronize_expirations
+
+    expiration_state = None
+    if hasattr(leave_year, "config") or "snapshot_rules" in leave_year:
+        expiration_state = synchronize_expirations(
+            work,
+            getattr(work, "config", work.get("snapshot_rules")),
+            as_of=horizon,
+        )
+    cap_movements, cap_status = credit_boundary_movements(work, config=config)
+
+    year_number = int(work.get("leave_year") or 0)
+    starting = work.get("starting_balances", {})
+    opening: dict[str, float] = {category: 0.0 for category in TRANSACTION_CATEGORIES}
+    for category, amount in starting.items():
+        opening[category] = float(amount or 0.0)
+    # Rolled-in lot credits are openings: add every carried row that the
+    # stored opening balances do not already mirror. Non-mirrored
+    # ``starting_balance`` rows (legacy files) are openings too.
+    for transaction in work.get("transactions", []):
+        if not transaction_is_effective(transaction):
+            continue
+        if not _is_opening_row(transaction):
+            continue
+        if transaction.get("direction") == "starting_balance" and transaction.get("category") in starting:
+            continue
+        opening[transaction["category"]] = opening.get(transaction["category"], 0.0) + signed_balance_effect(
+            transaction
+        )
+
+    events: list[dict[str, Any]] = []
+    today_iso = today.isoformat() if today is not None else None
+
+    def event_from(
+        date_text: str,
+        category: str,
+        kind: str,
+        hours: float,
+        origin: str,
+        transaction_id: Any,
+        status: Any,
+        *,
+        tracking: bool = False,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
+        event_date = _parse_iso_date(date_text)
+        if event_date > horizon:
+            return
+        scheduled = today is not None and event_date > today
+        event: dict[str, Any] = {
+            "date": event_date.isoformat(),
+            "category": category,
+            "kind": kind,
+            "hours": hours,
+            "origin": origin,
+            "transaction_id": transaction_id,
+            "source_leave_year": year_number,
+            "status": status,
+            "scheduled": scheduled,
+            # A recorded future row is a declared schedule entry; a generated
+            # future row is a declared forecast assumption. Neither is
+            # settled payroll.
+            "basis": "scheduled" if (scheduled and origin == "recorded") else ("forecast" if scheduled else None),
+            "tracking": tracking,
+        }
+        if extra:
+            event.update(extra)
+        events.append(event)
+
+    for transaction in work.get("transactions", []):
+        if not transaction_is_effective(transaction):
+            continue
+        if _is_opening_row(transaction):
+            continue
+        category = str(transaction.get("category", ""))
+        kind, hours = _movement_kind(transaction)
+        if abs(hours) < _STREAM_EPSILON:
+            continue
+        if category == "ppl":
+            # PPL movements are reported per window (overlapping windows are
+            # never summed as an ordinary bank); the window aggregation below
+            # uses the parental report, so the raw rows stay out of the bank
+            # walk.
+            continue
+        policy = CATEGORY_POLICIES.get(category)
+        if policy is not None and policy.mode == "usage_tracking":
+            # Usage-tracking rows (worked hours, admin/lwop/court/holiday
+            # absence, explicit FMLA use) stay in the stream as tracking
+            # events: they accumulate their own running figure but never
+            # enter a bank identity.
+            event_from(
+                str(transaction.get("date", "")),
+                category,
+                kind if kind != "tracking" else str(transaction.get("direction", "worked")),
+                hours,
+                _movement_origin(transaction),
+                transaction.get("id"),
+                transaction.get("status"),
+                tracking=True,
+            )
+            continue
+        event_from(
+            str(transaction.get("date", "")),
+            category,
+            kind,
+            hours,
+            _movement_origin(transaction),
+            transaction.get("id"),
+            transaction.get("status"),
+            extra={
+                "lot_id": transaction.get("earned_transaction_id"),
+                "direction": str(transaction.get("direction", "")),
+            },
+        )
+
+    # Availability-only transitions: a warn-only lot loses, on the first
+    # ineligible day, exactly the hours it still held at the deadline itself
+    # (uses and recorded disposals dated on or before the deadline reduce
+    # it). The generated forfeiture/expiry row already covers the
+    # expire/forfeit actions, so this never double-counts them, and because
+    # the event amount is fixed at the deadline, a later payout row can never
+    # erase the earlier loss from the whole-horizon movement breakdown.
+    # ``availability_lots`` records each such lot so the walk can derive any
+    # boundary's available balance exactly like ``calculate_balances``: the
+    # ledger walk minus each expired lot's remaining hours at that boundary
+    # (a post-deadline disposal lowers the ledger, not the loss).
+    availability_lots: list[dict[str, Any]] = []
+    if expiration_state is not None:
+        from .expirations import EPSILON as _EXPIRATION_EPSILON
+
+        allocations_by_lot: dict[str, list[dict[str, Any]]] = {}
+        for allocation in expiration_state.get("allocations", []):
+            allocations_by_lot.setdefault(str(allocation.get("lot_id")), []).append(allocation)
+        for lot in expiration_state["lots"]:
+            deadline_text = lot.get("expiration_date")
+            if not deadline_text:
+                continue
+            effective = _parse_iso_date(str(deadline_text)) + timedelta(days=1)
+            if effective > horizon:
+                continue
+            rule = expiration_state["rules"].get(str(lot.get("category")), {})
+            action = str(rule.get("expiration_action", "warn")).lower()
+            if action in {"expire", "expired", "forfeit", "forfeited"}:
+                continue
+            lot_id = str(lot.get("id"))
+            # The lot's remaining hours at the deadline itself: the original
+            # hours minus every use/disposal the date-ordered replay had
+            # allocated to this lot on or before the deadline. This is the
+            # amount that drops from availability that day.
+            deadline_remaining = float(lot.get("hours", 0.0)) - sum(
+                float(alloc.get("hours", 0.0))
+                for alloc in allocations_by_lot.get(lot_id, [])
+                if str(alloc.get("date", "")) <= deadline_text
+            )
+            if deadline_remaining <= _EXPIRATION_EPSILON:
+                continue
+            event_from(
+                effective.isoformat(),
+                str(lot.get("category")),
+                "availability_only",
+                -deadline_remaining,
+                "availability",
+                lot.get("id"),
+                None,
+                extra={"lot_deadline": deadline_text, "action": action},
+            )
+            availability_lots.append(
+                {
+                    "category": str(lot.get("category")),
+                    "lot_id": lot_id,
+                    "hours": float(lot.get("hours", 0.0)),
+                    "deadline": deadline_text,
+                    "first_ineligible": effective.isoformat(),
+                    "deadline_remaining": deadline_remaining,
+                }
+            )
+
+    # Derived credit-cap reductions (D2): the synthetic boundary loss lands
+    # on the opening of the next period and carries its deterministic derived
+    # origin (the boundary date), never a fabricated transaction id.
+    for movement in cap_movements:
+        reduction = float(movement.get("reduction", 0.0))
+        if reduction <= _STREAM_EPSILON:
+            continue
+        effective = _parse_iso_date(str(movement.get("effective_date", "")))
+        if effective > horizon:
+            continue
+        event_from(
+            effective.isoformat(),
+            "credit",
+            "forfeited",
+            -reduction,
+            "credit-cap",
+            None,
+            None,
+            extra={"boundary": movement.get("boundary"), "cap": movement.get("cap")},
+        )
+
+    events.sort(key=lambda event: (event["date"], event["category"], event["kind"], str(event["transaction_id"] or "")))
+
+    # The PPL window evidence and the derived-FMLA contribution map come
+    # from the caller's own parental report (H-8: this function never
+    # computes a parental report itself, so it contains exactly one
+    # expiration synchronization).
+    if ppl_windows is None:
+        ppl_windows = []
+    ppl_week: float | None = None
+    has_parental = (
+        bool(ppl_windows)
+        or any(transaction.get("category") in {"ppl", "fmla"} for transaction in work.get("transactions", []))
+        or getattr(work, "entitlement_history", None)
+    )
+    if has_parental:
+        from .parental import weekly_hours
+
+        ppl_week = float(weekly_hours(getattr(work, "config", work.get("snapshot_rules"))))
+    if ppl_derived_fmla is None:
+        ppl_derived_fmla = {}
+
+    return {
+        "horizon": horizon.isoformat(),
+        "today": today_iso,
+        "status": cap_status or "ok",
+        "opening": opening,
+        "events": events,
+        "availability_lots": availability_lots,
+        "ppl_windows": ppl_windows,
+        "ppl_week": ppl_week,
+        "ppl_derived_fmla": ppl_derived_fmla,
+    }
+
+
+def _movements_for_range(
+    activity: dict[str, Any],
+    start: str,
+    end: str,
+    *,
+    include_rows: bool = True,
+) -> dict[str, Any]:
+    """The per-category movement breakdown of one inclusive date range.
+
+    Slices the once-resolved ``resolve_accounting_activity`` stream: the
+    range opening is the stream's running balance before the range, the
+    ledger closing follows the bucket identity, and the availability-only
+    loss is subtracted from the available closing only (clamped at zero, so
+    a later ledger row never pushes availability below zero). Tracking
+    categories (FMLA) carry ``tracking: true`` and no conservation; PPL
+    windows are listed separately. Every entry carries ``net``, the signed
+    change of the interval. Returns ``{"movements", "opening_balances",
+    "closing_balances"}``; ``closing_balances`` covers every category except
+    FMLA (which the parental report owns) with the displayed
+    (availability-reduced) balances.
+    """
+    start_text = _parse_iso_date(start).isoformat()
+    end_text = _parse_iso_date(end).isoformat()
+    events = activity.get("events", [])
+    opening = activity.get("opening", {})
+
+    ledger: dict[str, float] = {category: 0.0 for category in TRANSACTION_CATEGORIES}
+    tracked: dict[str, float] = {category: 0.0 for category in TRANSACTION_CATEGORIES}
+    for category in TRANSACTION_CATEGORIES:
+        ledger[category] = float(opening.get(category, 0.0))
+
+    # The availability reduction matches ``calculate_balances`` exactly: for
+    # every expired warn-only lot, its remaining hours at the boundary
+    # (original hours minus every disposal dated on or before it) leave the
+    # available balance. The availability-only EVENT keeps the deadline-time
+    # amount in the movement breakdown; a later disposal lowers the ledger
+    # and therefore the reduction, never below zero.
+    availability_lots = activity.get("availability_lots") or []
+    # A linked forced decrease is a lot disposal too: the engine allocates
+    # it against the lot exactly like a use, payout or forfeiture, so the
+    # availability reduction must count it (H-8). Matching uses the raw
+    # direction the event carries, not its movement bucket.
+    _DISPOSAL_DIRECTIONS = frozenset({"used", "expired", "forfeited", "paid_out", "forced_decrease"})
+
+    def availability_reduction(boundary: str, category: str) -> float:
+        total = 0.0
+        for lot in availability_lots:
+            if lot.get("category") != category or lot.get("first_ineligible", "") > boundary:
+                continue
+            disposed = sum(
+                event["hours"]
+                for event in events
+                if event.get("lot_id") == lot.get("lot_id")
+                and event.get("direction") in _DISPOSAL_DIRECTIONS
+                and event["date"] <= boundary
+            )
+            # Disposal event hours are signed negative; the lot's remaining
+            # at the boundary is its hours plus those signed effects.
+            total += max(0.0, float(lot.get("hours", 0.0)) + disposed)
+        return total
+
+    def available_value(category: str, boundary: str) -> float:
+        # The availability-only loss subtracts only from the available
+        # closing; the per-lot reduction makes it match calculate_balances
+        # even when a recorded disposal lands after the deadline.
+        return ledger[category] - availability_reduction(boundary, category)
+
+    # The range opening: the stream's running balance before the range.
+    for event in events:
+        if event["date"] >= start_text:
+            break  # events are date-sorted
+        if event.get("tracking"):
+            tracked[event["category"]] += event["hours"]
+        elif event["kind"] != "availability_only":
+            ledger[event["category"]] += event["hours"]
+
+    openings = {category: ledger[category] for category in ledger}
+    buckets: dict[str, dict[str, float]] = {}
+    rows_by_category: dict[str, list[dict[str, Any]]] = {}
+    fmla_used_in_range = 0.0
+    for event in events:
+        if event["date"] < start_text:
+            continue
+        if event["date"] > end_text:
+            break  # events are date-sorted
+        category = event["category"]
+        kind = event["kind"]
+        if event.get("tracking"):
+            tracked[category] += event["hours"]
+            if category == "fmla":
+                fmla_used_in_range += -event["hours"]
+            continue  # tracking rows stay out of the bucket breakdown
+        if kind == "availability_only":
+            # The event itself is only a movement record; the running
+            # availability is derived from the lot records above.
+            pass
+        else:
+            ledger[category] += event["hours"]
+        bucket = buckets.setdefault(category, {name: 0.0 for name in MOVEMENT_KINDS})
+        if kind in bucket:
+            # The aggregated breakdown stores magnitudes: the loss buckets are
+            # positive and the conservation identity subtracts them (closing =
+            # opening + earned + adjustment - used - expired - forfeited
+            # - paid_out); adjustment keeps its sign. Event rows stay signed.
+            if kind in {"earned", "adjustment"}:
+                bucket[kind] += event["hours"]
+            else:
+                bucket[kind] += -event["hours"]
+        if include_rows and kind in bucket:
+            rows_by_category.setdefault(category, []).append(
+                {
+                    "date": event["date"],
+                    "kind": kind,
+                    "hours": event["hours"],
+                    "origin": event["origin"],
+                    "transaction_id": event["transaction_id"],
+                    "source_leave_year": event["source_leave_year"],
+                    "status": event["status"],
+                    "scheduled": event["scheduled"],
+                    "basis": event["basis"],
+                }
+            )
+
+    movements: dict[str, dict[str, Any]] = {}
+    for category, bucket in buckets.items():
+        entry: dict[str, Any] = {
+            **bucket,
+            "opening": openings.get(category, 0.0),
+            "closing": ledger[category],
+            "available_closing": available_value(category, end_text),
+            # ``net`` is the signed change of the interval, never hours
+            # absent (H-8).
+            "net": ledger[category] - openings.get(category, 0.0),
+        }
+        if include_rows:
+            entry["rows"] = rows_by_category.get(category, [])
+        movements[category] = entry
+
+    # Explicit FMLA rows are tracking: used hours only, no conservation.
+    if fmla_used_in_range > _STREAM_EPSILON:
+        movements["fmla"] = {
+            "used": fmla_used_in_range,
+            "tracking": True,
+            "net": -fmla_used_in_range,
+        }
+
+    # PPL windows: overlapping windows are shown separately, each with its
+    # own earned/used/expired figures, never summed as an ordinary bank. The
+    # entry appears only when a window actually moves inside the range, so a
+    # quiet day never looks active just because windows exist.
+    ppl_windows = activity.get("ppl_windows") or []
+    window_entries: list[dict[str, Any]] = []
+    ppl_available_at_end = 0.0
+    if ppl_windows:
+        week = float(activity.get("ppl_week") or 0.0)
+        active_remainings: list[float] = []
+        for window in ppl_windows:
+            earned_date = str(window.get("earned_date", ""))
+            if not earned_date or earned_date > end_text:
+                # A window renders only within its grant bounds: it never
+                # appears before its grant date.
+                continue
+            grant_week = float(window.get("weekly_hours_at_grant", 0.0) or 0.0)
+            charge_cap = (
+                float(window.get("earned_hours", 0.0) or 0.0) * week / grant_week
+                if week > 0 and grant_week > 0
+                else 0.0
+            )
+            uses = window.get("uses", [])
+            charged_through_end = sum(
+                float(row.get("current_schedule_hours", 0.0)) for row in uses if str(row.get("date", "")) <= end_text
+            )
+            remaining_at_end = max(0.0, charge_cap - charged_through_end)
+            expiration_effective = str(window.get("expiration_effective_date", ""))
+            expired = bool(expiration_effective and end_text >= expiration_effective)
+            available_at_end = 0.0 if expired else remaining_at_end
+            if not expired:
+                active_remainings.append(remaining_at_end)
+            earned_in_range = (
+                float(window.get("earned_hours", 0.0) or 0.0) if start_text <= earned_date <= end_text else 0.0
+            )
+            used_in_range = sum(float(row["hours"]) for row in uses if start_text <= str(row["date"]) <= end_text)
+            expired_in_range = (
+                float(window.get("expired_unused_hours", 0.0) or 0.0)
+                if start_text <= expiration_effective <= end_text
+                else 0.0
+            )
+            window_entries.append(
+                {
+                    "source_leave_year": window.get("source_leave_year"),
+                    "transaction_id": window.get("transaction_id"),
+                    "earned_date": earned_date,
+                    "earned": earned_in_range,
+                    "used": used_in_range,
+                    "expired": expired_in_range,
+                    "net": earned_in_range - used_in_range - expired_in_range,
+                    "remaining_hours": remaining_at_end,
+                    "available_hours": available_at_end,
+                    "last_eligible_usage_date": window.get("last_eligible_usage_date"),
+                }
+            )
+        # Overlapping windows provide the minimum remaining allowance, never
+        # a sum (parental parity); an expired window is not active.
+        ppl_available_at_end = min(active_remainings) if active_remainings else 0.0
+        if any(window["earned"] or window["used"] or window["expired"] for window in window_entries):
+            # Distinct use events across the windows, so overlapping windows
+            # never double-count the same use.
+            distinct_uses: dict[tuple, float] = {}
+            for window in ppl_windows:
+                if str(window.get("earned_date", "")) > end_text:
+                    continue
+                for use in window.get("uses", []):
+                    date_text = str(use.get("date", ""))
+                    if not (start_text <= date_text <= end_text):
+                        continue
+                    key = (str(use.get("transaction_id")), date_text)
+                    distinct_uses[key] = float(use.get("hours", 0.0) or 0.0)
+            movements["ppl"] = {
+                "windows": window_entries,
+                "tracking": False,
+                "earned": sum(window["earned"] for window in window_entries),
+                "used": sum(distinct_uses.values()),
+                "expired": sum(window["expired"] for window in window_entries),
+            }
+
+    closing_balances: dict[str, float] = {}
+    for category in TRANSACTION_CATEGORIES:
+        if category == "fmla":
+            continue  # the parental report owns the FMLA capacity
+        if category == "ppl":
+            closing_balances[category] = ppl_available_at_end
+            continue
+        policy = CATEGORY_POLICIES.get(category)
+        if policy is not None and policy.mode == "usage_tracking":
+            closing_balances[category] = ledger[category] + tracked[category]
+        else:
+            closing_balances[category] = available_value(category, end_text)
+
+    return {
+        "movements": movements,
+        "opening_balances": {category: value for category, value in sorted(openings.items())},
+        "closing_balances": {category: value for category, value in sorted(closing_balances.items())},
     }
 
 
