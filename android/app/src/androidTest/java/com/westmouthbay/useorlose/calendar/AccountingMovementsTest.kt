@@ -1,7 +1,9 @@
 package com.westmouthbay.useorlose.calendar
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -23,8 +25,8 @@ import org.junit.Test
  * deadline is overlaid on the pinned Calendar fixture (the frozen device
  * day is Jan 16, so the disposition is historical on the device). The
  * forfeiture is explained on the pay-period card as a forfeiture (never as
- * leave used), and the expiring-leave list shows the disposition status and
- * the first ineligible day through the real bridge.
+ * leave used), and the expiring-leave list shows the disposition status
+ * with one eligibility date through the real bridge.
  */
 class AccountingMovementsTest : CalendarUiTestBase() {
 
@@ -105,13 +107,17 @@ class AccountingMovementsTest : CalendarUiTestBase() {
             .performScrollTo()
             .assertIsDisplayed()
         // The legacy earned/used line stays separate: the forfeiture is
-        // never merged into leave taken.
-        composeRule.onAllNodesWithText("Travel comp 8 earned \u00b7 0 used")
-            .fetchSemanticsNodes()
+        // never merged into leave taken. The category label and the totals
+        // are separate text nodes on the card; the totals node reads
+        // "8.00 earned · 0.00 used" (formatHours always renders two
+        // decimals).
+        composeRule.onNodeWithText("8.00 earned \u00b7 0.00 used")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test
-    fun expirationListShowsStatusAndFirstIneligibleDay() {
+    fun expirationListShowsStatusWithoutFirstIneligibleDay() {
         overlayTravelLot()
         setAppContent()
         waitForBalanceCard()
@@ -121,15 +127,26 @@ class AccountingMovementsTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(hasTestTag("expiring_lot_travel_comp")).fetchSemanticsNodes().isNotEmpty()
         }
-        // The settled lot names its status and the first ineligible day
-        // right in the list.
+        // The settled lot keeps its inclusive deadline (Jan 13) and names
+        // its disposition status - one eligibility date on the card.
         composeRule.waitUntil(timeoutMillis = 20_000) {
-            composeRule.onAllNodesWithText(
-                "Status forfeited \u00b7 first ineligible 2026-01-14",
-            ).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("last eligible 2026-01-13", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Status forfeited \u00b7 first ineligible 2026-01-14")
+        composeRule.onNodeWithText("last eligible 2026-01-13", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
+        composeRule.onNodeWithText("Status forfeited")
+            .performScrollTo()
+            .assertIsDisplayed()
+        // No first-ineligible text and no Jan 14 (the day after the
+        // deadline) anywhere on the card.
+        composeRule.onNode(
+            hasTestTag("expiring_lot_travel_comp")
+                and hasAnyDescendant(hasText("first ineligible", substring = true)),
+        ).assertDoesNotExist()
+        composeRule.onNode(
+            hasTestTag("expiring_lot_travel_comp") and hasAnyDescendant(hasText("2026-01-14")),
+        ).assertDoesNotExist()
     }
 }

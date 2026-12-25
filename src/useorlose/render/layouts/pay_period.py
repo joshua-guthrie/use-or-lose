@@ -38,10 +38,17 @@ TITLE_FONT = 13
 CARRYOVER_LABEL = "Carry-over"
 
 
+# The exact note both export formats render below the Totals gridline.
+FOOTER_TEXT = (
+    "Used includes leave you took and any hours that expired, were forfeited, "
+    "or were paid out. Expired, forfeited, and paid-out hours do not count toward FMLA."
+)
+
+
 def pay_period_height(period_count: int) -> int:
     """The sheet height: header band + the carry-over row + one row per period
-    + the totals row."""
-    return HEADER_HEIGHT + CARRYOVER_HEIGHT + period_count * ROW_HEIGHT + TOTALS_HEIGHT + MARGIN
+    + the totals row + one reserved row for the visible footer."""
+    return HEADER_HEIGHT + CARRYOVER_HEIGHT + period_count * ROW_HEIGHT + TOTALS_HEIGHT + ROW_HEIGHT + MARGIN
 
 
 def _display(value: float) -> str:
@@ -50,27 +57,38 @@ def _display(value: float) -> str:
     return format_hours_compact(value)
 
 
-# H-8/ACCT-006: one sub-column per movement kind, so a row's ending balance
-# is explained by the same numbers the typed result carries. The order is the
-# conservation identity: Bal = opening + Earned + Adj - Used - Expired
-# - Forfeited - Paid out - Unavail. The loss columns show positive
-# magnitudes; Adj keeps its sign. The labels are measured against the atlas
-# (FONT bold) so even a five-bank sheet keeps a visible gap between headers.
-_SUBCOLUMN_LABELS = ("Earned", "Used", "Expired", "Forfeit", "Paid out", "Adj", "Unavail", "Bal")
+# H-8/ACCT-006 owner-directed display amendment (2026-12-24): the exported
+# sheet shows Earned | Used | Adj | Unavail | Bal. "Used" aggregates leave
+# taken plus the hours that expired, were forfeited or were paid out - on
+# this surface only; the typed movement stream keeps the categories
+# separate. Adj stays signed and Unavail stays separate; neither is part of
+# Used. Bal is the supplied balance, never recalculated from the printed
+# cells. The labels are measured against the atlas (FONT bold) so even a
+# nine-bank sheet keeps a visible gap between headers.
+_SUBCOLUMN_LABELS = ("Earned", "Used", "Adj", "Unavail", "Bal")
 _SUBCOLUMN_COUNT = len(_SUBCOLUMN_LABELS)
 _BALANCE_SUBCOLUMN = _SUBCOLUMN_LABELS.index("Bal")
 
 
 def _subcolumn_values(period: dict, category: str) -> tuple[float | None, ...]:
-    """The eight displayed values of one category cell group (positive
-    magnitudes for the loss columns; Adj and Bal keep their sign; an unknown
-    (null) balance stays None and renders as a blank cell, never zero)."""
+    """The five displayed values of one category cell group.
+
+    "Used" aggregates leave taken plus expired, forfeited and paid-out
+    hours (raw hours summed before display rounding) - the display-only
+    aggregation the owner directed; the typed movement stream keeps the
+    categories separate. Adj keeps its sign and Unavail its positive
+    magnitude; neither is part of Used. An unknown (null) balance stays
+    None and renders as a blank cell, never zero.
+    """
+    used = (
+        float(period.get("used", {}).get(category, 0.0))
+        + float(period.get("expired", {}).get(category, 0.0))
+        + float(period.get("forfeited", {}).get(category, 0.0))
+        + float(period.get("paid_out", {}).get(category, 0.0))
+    )
     return (
         float(period.get("earned", {}).get(category, 0.0)),
-        float(period.get("used", {}).get(category, 0.0)),
-        float(period.get("expired", {}).get(category, 0.0)),
-        float(period.get("forfeited", {}).get(category, 0.0)),
-        float(period.get("paid_out", {}).get(category, 0.0)),
+        used,
         float(period.get("adjustment", {}).get(category, 0.0)),
         float(period.get("availability_only", {}).get(category, 0.0)),
         period.get("balance", {}).get(category, 0.0),
@@ -215,8 +233,7 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
         atlas.draw_text(
             fb, MARGIN + NUM_COL + DATES_COL // 2, center_y, dates, FONT, "regular", PAY_PERIOD_TEXT, anchor="cm"
         )
-        # Per leave type: Earned / Used / Expired / Forfeited / Paid out /
-        # Adj / Unavail / Bal.
+        # Per leave type: Earned / Used / Adj / Unavail / Bal.
         for group_index, category in enumerate(categories):
             group_left = _group_left(group_index, subcolumn_width)
             values = _subcolumn_values(period, category)
@@ -278,6 +295,12 @@ def draw_pay_period(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tup
         fb.hline(MARGIN, width - MARGIN, y, PAY_PERIOD_GRID)
     fb.hline(MARGIN, width - MARGIN, bottom, PAY_PERIOD_GRID)
 
+    # The visible footer below the Totals gridline (one reserved row).
+    _w, h = atlas.measure(FOOTER_TEXT, FONT, "regular")
+    atlas.draw_text(
+        fb, MARGIN, bottom + (ROW_HEIGHT + h) // 2 - 2, FOOTER_TEXT, FONT, "regular", PAY_PERIOD_TEXT, anchor="lt"
+    )
+
     return ()
 
 
@@ -310,7 +333,7 @@ def build_pay_period_pdf(result: dict) -> bytes:
     subcolumn_width = _subcolumn_width(len(categories))
     width = sheet_width(len(categories))
     bottom = HEADER_HEIGHT + CARRYOVER_HEIGHT + len(periods) * ROW_HEIGHT + TOTALS_HEIGHT
-    page_height = bottom + MARGIN
+    page_height = bottom + ROW_HEIGHT + MARGIN
     canvas = PdfCanvas(width, page_height)
 
     # Navy header band.
@@ -462,6 +485,8 @@ def build_pay_period_pdf(result: dict) -> bytes:
         y = HEADER_HEIGHT + CARRYOVER_HEIGHT + row_index * ROW_HEIGHT
         canvas.line(MARGIN, y, width - MARGIN, y, color=PAY_PERIOD_GRID)
     canvas.line(MARGIN, bottom, width - MARGIN, bottom, color=PAY_PERIOD_GRID)
+    # The visible footer below the Totals gridline (one reserved row).
+    canvas.text(MARGIN, bottom + ROW_HEIGHT / 2 + 3, FOOTER_TEXT, FONT, FONT_HELVETICA, anchor="lt")
     for x in [MARGIN + NUM_COL, MARGIN + NUM_COL + DATES_COL]:
         canvas.line(x, HEADER_HEIGHT, x, bottom, color=PAY_PERIOD_GRID)
     for group_index in range(len(categories)):

@@ -21,7 +21,7 @@ FROZEN_DATE = "2026-01-16"
 
 sys.path.insert(0, str(REPO / "src"))
 
-from useorlose.render import ATLAS_VERSION, RENDERER_VERSION, render_calendar_pdf, render_png  # noqa: E402
+from useorlose.render import ATLAS_VERSION, RENDERER_VERSION, render_calendar_pdf, render_pay_period_pdf, render_png  # noqa: E402
 from useorlose.report_data import ReportRequest, build_report, result_payload, result_sha256  # noqa: E402
 
 
@@ -86,6 +86,16 @@ def _dimensions(family: str, data: bytes) -> list[int]:
 
     image = Image.open(io.BytesIO(data))
     return [image.width, image.height]
+
+
+def _pdf_page_dimensions(pdf: bytes) -> list[int]:
+    """The actual MediaBox of a generated PDF page, parsed from the bytes."""
+    import re
+
+    match = re.search(rb"/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]", pdf)
+    if not match:
+        raise RuntimeError("No MediaBox in generated PDF")
+    return [int(float(match.group(1))), int(float(match.group(2)))]
 
 
 def capture(manifest: dict) -> None:
@@ -241,6 +251,15 @@ def capture(manifest: dict) -> None:
         {"year": 2026, "local_date": FROZEN_DATE},
         result,
     )
+
+    # ACCT-006 owner-directed display amendment (2026-12-24): the exported
+    # pay-period PDF is now a first-class artifact. Pin its bytes, size and
+    # actual page dimensions next to the PNG goldens (same typed result,
+    # pay-period-2200 input profile).
+    pdf = render_pay_period_pdf(result_payload(result, profile="pay-period-2200"))
+    entry = _entry("pay_period", "pay-period-2200", {"year": 2026, "local_date": FROZEN_DATE}, result)
+    entry["id"] = "pay_period-pdf"
+    _record(manifest, entry, pdf, _pdf_page_dimensions(pdf))
 
     # Calendar PDF.
     pdf = render_calendar_pdf(calendar, 2026, 1, local_date=FROZEN_DATE)

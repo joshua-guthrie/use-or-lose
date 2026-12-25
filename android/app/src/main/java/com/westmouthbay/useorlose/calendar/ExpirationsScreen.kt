@@ -227,9 +227,11 @@ private fun LotRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // H-8/ACCT-006: a settled lot shows its disposition status and
-            // the first ineligible day (the deadline itself stays usable).
-            // Absent fields on old responses mean unknown - nothing guessed.
+            // H-8/ACCT-006 owner-directed display amendment (2026-12-24): a
+            // settled lot shows its disposition status only - one eligibility
+            // date on the surface, no trailing first-ineligible date. The
+            // deadline itself stays usable. Absent fields on old responses
+            // mean unknown - nothing guessed.
             lot.status?.let { status ->
                 if (status != "active" && status != "warning") {
                     Spacer(Modifier.height(2.dp))
@@ -237,7 +239,6 @@ private fun LotRow(
                         text = context.getString(
                             R.string.expirations_lot_status,
                             status,
-                            lot.firstIneligibleDay.orEmpty(),
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

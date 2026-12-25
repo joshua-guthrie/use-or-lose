@@ -11,5 +11,5 @@
     <string name="period_movement_paid_out">%1$s paid out</string>
     <string name="period_movement_adjustment">%1$s adjustment</string>
     <string name="period_movement_unavailable">%1$s unavailable after deadline</string>
-    <string name="expirations_lot_status">Status %1$s \u00b7 first ineligible %2$s</string>
+    <string name="expirations_lot_status">Status %1$s</string>
 </resources>

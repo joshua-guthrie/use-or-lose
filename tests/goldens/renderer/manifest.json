@@ -504,7 +504,7 @@
       "assets_version": "2",
       "dimensions": [
         2200,
-        758
+        780
       ],
       "family": "pay_period",
       "id": "pay_period",
@@ -514,15 +514,15 @@
         "local_date": "2026-01-16",
         "year": 2026
       },
-      "sha256": "5384089c43d1f2caad71c94798e68b7c2ba2513bda43df4817fe55dcc5709f4a",
-      "size": 1668581,
+      "sha256": "478b5a98b422d94295b6b3dec058cbbd311089835bdbafdb896f7a22f16075cb",
+      "size": 1717008,
       "typed_result_sha256": "bc839425f75546d7f9bf7e1aa23d6b649f6a660c6acabfe9cb5a3c9f5e2959c1"
     },
     {
       "assets_version": "2",
       "dimensions": [
         8800,
-        3032
+        3120
       ],
       "family": "pay_period",
       "id": "pay_period-hi",
@@ -532,8 +532,26 @@
         "local_date": "2026-01-16",
         "year": 2026
       },
-      "sha256": "b8877444f9b21b02d225474dbec9f122a2e6e94f8497d5b9012dd573dbfa3eeb",
-      "size": 26686765,
+      "sha256": "2a1a957530c242dee65dd691b8ea73b83c9ad282fbf89c5e776d5cf3a90689ed",
+      "size": 27461308,
+      "typed_result_sha256": "bc839425f75546d7f9bf7e1aa23d6b649f6a660c6acabfe9cb5a3c9f5e2959c1"
+    },
+    {
+      "assets_version": "2",
+      "dimensions": [
+        2200,
+        780
+      ],
+      "family": "pay_period",
+      "id": "pay_period-pdf",
+      "profile": "pay-period-2200",
+      "renderer_version": "1",
+      "request": {
+        "local_date": "2026-01-16",
+        "year": 2026
+      },
+      "sha256": "ba764854aa5c27d8ff6f969a0820af45329f6a233dcdbc043864f950dc403eed",
+      "size": 44032,
       "typed_result_sha256": "bc839425f75546d7f9bf7e1aa23d6b649f6a660c6acabfe9cb5a3c9f5e2959c1"
     },
     {
