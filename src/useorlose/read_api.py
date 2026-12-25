@@ -122,6 +122,173 @@ def _physical_absence_hours(ledger: dict[str, Any], start: str, end: str) -> flo
     )
 
 
+# CORE-001 (H-2): the Summary headline is leave taken through today. The
+# three leave rows exclude every comp category and credit, and exclude
+# generated openings/disposals; those hours stay in their own labeled rows.
+_SUMMARY_EXCLUDED_CATEGORIES = frozenset({"comp", "travel_comp", "religious_comp", "credit"})
+# The owner-directed date split (2026-12-25) makes the date, not an approval
+# or confirmation label, the only thing that separates taken from scheduled:
+# every effective used entry counts, whatever its status.
+_SUMMARY_BASIS_TAKEN = "Leave-year start through today, clipped at leave-year end"
+_SUMMARY_BASIS_SCHEDULED = "Day after today through leave-year end, clipped to the selected year"
+_SUMMARY_BASIS_FULL_YEAR = "Taken plus scheduled, summed before display rounding"
+_SUMMARY_BASIS_FULL_YEAR_METRIC = "Full leave year"
+
+
+def _summary_used_selector(row: Mapping[str, Any]) -> bool:
+    """Whether one ledger row belongs in the Summary leave rows.
+
+    The canonical physical-absence predicate already requires an effective
+    (nonvoid, not denied/cancelled) ``used`` entry and excludes standalone
+    FMLA (tracking only). This selector additionally drops the comp and
+    credit categories, which the Summary reports in their own rows, and
+    drops generated carryover/expiration bookkeeping so a generated opening
+    or disposal can never inflate taken or scheduled leave.
+    """
+    if not transaction_is_physical_absence(row):
+        return False
+    if str(row.get("category", "")) in _SUMMARY_EXCLUDED_CATEGORIES:
+        return False
+    if row.get("carryover_generated") or row.get("source") == "expiration-rollover":
+        return False
+    return True
+
+
+def summary_rows(ledger: Mapping[str, Any], *, local_date: str) -> list[dict[str, Any]]:
+    """The one raw labeled Summary calculation shared by every surface.
+
+    Rows are stable and ordered: ``taken_through_today``,
+    ``future_scheduled``, ``full_leave_year``, then the separate comp,
+    credit and overtime rows. Each row carries a ``key``, a ``label``,
+    the raw numeric ``hours`` (never display-rounded; D4 applies only at
+    presentation), inclusive ``start_date``/``end_date`` basis dates
+    (null when the counting window is empty), and a plain-text ``basis``.
+
+    The split follows the owner's 2026-12-25 rule: the date alone separates
+    taken from scheduled, so every effective used entry dated on or before
+    ``local_date`` counts as taken and every effective used entry after it
+    counts as scheduled, regardless of status. Denied, cancelled and void
+    entries count zero on either side (the canonical predicate). A selected
+    leave year entirely in the future has zero taken; taken is clipped at
+    the leave-year end and scheduled starts the day after ``local_date``.
+    """
+    start = _parse_date(ledger.get("leave_year_start"), "leave_year_start", local_date)
+    end = _parse_date(ledger.get("leave_year_end"), "leave_year_end", local_date)
+    today = _parse_date(local_date, "local_date", local_date)
+
+    def _in_year_hours(predicate: Callable[[_date], bool]) -> float:
+        total = 0.0
+        for row in ledger.get("transactions", []):
+            if not isinstance(row, Mapping) or not _summary_used_selector(row):
+                continue
+            try:
+                day = _parse_date(row.get("date"), "date", local_date)
+            except ReadApiError:
+                continue
+            if start <= day <= end and predicate(day):
+                total += float(row.get("hours", 0.0) or 0.0)
+        return total
+
+    taken_end = min(today, end)
+    has_taken_window = today >= start
+    taken = _in_year_hours(lambda day: day <= taken_end) if has_taken_window else 0.0
+
+    scheduled_start = max(today + _timedelta(days=1), start)
+    has_scheduled_window = today < end
+    scheduled = _in_year_hours(lambda day: day >= scheduled_start) if has_scheduled_window else 0.0
+
+    def _full_year_sum(category: str, direction: str) -> float:
+        total = 0.0
+        for row in ledger.get("transactions", []):
+            if not isinstance(row, Mapping):
+                continue
+            if str(row.get("category", "")) != category or str(row.get("direction", "")) != direction:
+                continue
+            if not transaction_is_effective(row):
+                continue
+            if row.get("carryover_generated") or row.get("source") == "expiration-rollover":
+                continue
+            try:
+                day = _parse_date(row.get("date"), "date", local_date)
+            except ReadApiError:
+                continue
+            if start <= day <= end:
+                total += float(row.get("hours", 0.0) or 0.0)
+        return total
+
+    def _row(
+        key: str,
+        label: str,
+        hours: float,
+        window_start: _date | None,
+        window_end: _date | None,
+        basis: str,
+    ) -> dict[str, Any]:
+        return {
+            "key": key,
+            "label": label,
+            "hours": hours,
+            "start_date": window_start.isoformat() if window_start is not None else None,
+            "end_date": window_end.isoformat() if window_end is not None else None,
+            "basis": basis,
+        }
+
+    full_year = taken + scheduled
+    return [
+        _row(
+            "taken_through_today",
+            "Leave taken through today",
+            taken,
+            start if has_taken_window else None,
+            taken_end if has_taken_window else None,
+            _SUMMARY_BASIS_TAKEN,
+        ),
+        _row(
+            "future_scheduled",
+            "Scheduled after today",
+            scheduled,
+            scheduled_start if has_scheduled_window else None,
+            end if has_scheduled_window else None,
+            _SUMMARY_BASIS_SCHEDULED,
+        ),
+        _row("full_leave_year", "Full leave year (includes scheduled leave)", full_year, start, end, _SUMMARY_BASIS_FULL_YEAR),
+        _row(
+            "comp_used",
+            "Comp used",
+            _full_year_sum("comp", "used"),
+            start,
+            end,
+            f"{_SUMMARY_BASIS_FULL_YEAR_METRIC}; separate comp metric",
+        ),
+        _row(
+            "travel_comp_used",
+            "Travel comp used",
+            _full_year_sum("travel_comp", "used"),
+            start,
+            end,
+            f"{_SUMMARY_BASIS_FULL_YEAR_METRIC}; separate travel comp metric",
+        ),
+        _row(
+            "religious_comp_used",
+            "Religious comp used",
+            _full_year_sum("religious_comp", "used"),
+            start,
+            end,
+            f"{_SUMMARY_BASIS_FULL_YEAR_METRIC}; separate religious comp metric",
+        ),
+        _row("credit_used", "Credit used", _full_year_sum("credit", "used"), start, end, _SUMMARY_BASIS_FULL_YEAR_METRIC),
+        _row("credit_earned", "Credit earned", _full_year_sum("credit", "earned"), start, end, _SUMMARY_BASIS_FULL_YEAR_METRIC),
+        _row(
+            "overtime_worked",
+            "Overtime worked",
+            _full_year_sum("overtime", "worked"),
+            start,
+            end,
+            _SUMMARY_BASIS_FULL_YEAR_METRIC,
+        ),
+    ]
+
+
 def _parental_payload(
     ledger: dict[str, Any],
     as_of: str | None = None,
@@ -1135,6 +1302,11 @@ def reports(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date:
             "comp_hours": comp,
             "credit_hours": credit,
         },
+        # CORE-001: the labeled Summary rows (the one shared calculation).
+        # Legacy totals/categories/months/days above stay byte-compatible
+        # for other consumers; readers that lack this key show Unavailable,
+        # never a derived fallback with different semantics.
+        "summary_rows": summary_rows(ledger, local_date=local_date),
         "warnings": [str(w.get("code", "")) for w in ledger.get("accounting_warnings", [])],
     }
 

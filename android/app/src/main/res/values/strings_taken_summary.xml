@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        CORE-001: the Summary headline is "Leave taken through today"
+        (T-REP-SUM-01). The row labels and basis sentences themselves come
+        from the shared core so the phone and the desktop always show the
+        same words; this file holds the presentation-only strings around
+        them. No approval or confirmation wording is allowed anywhere in
+        the Summary.
+    -->
+    <!-- "2026-01-11 – 2026-01-16 · Leave-year start through today, ..." -->
+    <string name="summary_basis_range">%1$s – %2$s · %3$s</string>
+</resources>

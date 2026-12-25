@@ -390,7 +390,14 @@ def test_analytics_builds_every_required_summary_and_seasonality_table():
     assert len(result["heatmap"]) == 365
     assert next(row for row in result["overtime_months"] if row["month"] == "May 2026")["through_today"] == 3
     summary_metrics = {row["metric"] for row in result["summary"]}
-    assert "Total Leave Used or Scheduled" in summary_metrics
+    # CORE-001: the shared labeled headline replaces the old combined row;
+    # the highest-month/highest-period metrics stay in place.
+    assert "Leave taken through today" in summary_metrics
+    assert "Scheduled after today" in summary_metrics
+    assert "Full leave year (includes scheduled leave)" in summary_metrics
+    assert "Highest Leave-Use Month" in summary_metrics
+    assert "Highest Leave-Use Pay Period" in summary_metrics
+    assert "Total Leave Used or Scheduled" not in summary_metrics
     assert "Highest Leave-Use Weekday" not in summary_metrics
 
 
@@ -481,7 +488,10 @@ def test_denied_and_disposition_transactions_are_not_absence_hours():
         date(2026, 2, 15),
     )
 
-    assert next(row for row in result["summary"] if row["metric"] == "Total Leave Used or Scheduled")["value"] == 2
+    assert (
+        next(row for row in result["summary"] if row["metric"] == "Full leave year (includes scheduled leave)")["value"]
+        == 2
+    )
     assert result["source"]["transactions_received"] == 3
     assert result["source"]["transactions_included"] == 2
 
@@ -579,3 +589,73 @@ def test_analytics_package_entrypoint_supports_direct_execution():
 
     assert result.returncode == 0
     assert "Read-only Use or Lose seasonality" in result.stdout
+
+
+def test_analytics_summary_headline_is_the_shared_labeled_calculation():
+    data = payload(
+        [
+            {
+                "id": "past",
+                "date": "2026-01-10",
+                "category": "annual",
+                "direction": "used",
+                "hours": 5,
+                "status": "planned",
+            },
+            {
+                "id": "comp",
+                "date": "2026-01-11",
+                "category": "comp",
+                "direction": "used",
+                "hours": 2,
+                "status": "approved",
+            },
+            {
+                "id": "future",
+                "date": "2026-10-01",
+                "category": "sick",
+                "direction": "used",
+                "hours": 4,
+                "status": "planned",
+            },
+        ]
+    )
+    result = analyze_leave_year(data, date(2026, 6, 1))
+    rows = {row["metric"]: row for row in result["summary"]}
+
+    # The shared headline: planned leave dated before today is taken.
+    assert rows["Leave taken through today"]["value"] == 5
+    assert rows["Leave taken through today"]["period_or_date"] == "2026-01-01 to 2026-06-01"
+    assert rows["Scheduled after today"]["value"] == 4
+    assert rows["Scheduled after today"]["period_or_date"] == "2026-06-02 to 2026-12-31"
+    assert rows["Full leave year (includes scheduled leave)"]["value"] == 9
+    # Comp stays out of the headline and in its own labeled row.
+    assert rows["Comp used"]["value"] == 2
+    # The existing specific metrics remain beside the new headline.
+    assert "Overtime Worked" in rows
+    assert "Current Outstanding Comp" in rows
+    assert "Credit Hours Used" in rows
+    assert "Total Leave Used or Scheduled" not in rows
+
+
+def test_analytics_summary_basis_text_and_order_match_the_shared_contract():
+    data = payload([])
+    result = analyze_leave_year(data, date(2026, 6, 1))
+    rows = result["summary"]
+    assert [row["metric"] for row in rows[:9]] == [
+        "Leave taken through today",
+        "Scheduled after today",
+        "Full leave year (includes scheduled leave)",
+        "Comp used",
+        "Travel comp used",
+        "Religious comp used",
+        "Credit used",
+        "Credit earned",
+        "Overtime worked",
+    ]
+    assert rows[0]["basis"] == "Leave-year start through today, clipped at leave-year end"
+    assert rows[1]["basis"] == "Day after today through leave-year end, clipped to the selected year"
+    assert rows[2]["basis"] == "Taken plus scheduled, summed before display rounding"
+    assert all(row["units"] == "hours" for row in rows[:9])
+    # The highest-month and highest-period rows follow the headline.
+    assert [row["metric"] for row in rows[9:11]] == ["Highest Leave-Use Month", "Highest Leave-Use Pay Period"]

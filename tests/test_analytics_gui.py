@@ -78,7 +78,9 @@ def test_main_window_has_required_pages_controls_without_backend_diagnostics():
         "Calendar Heatmap",
         "Cumulative Usage",
     ]
-    assert window.summary_table.rowCount() == 15
+    # CORE-001: the nine shared labeled rows replace the old combined
+    # headline row (15 - 1 + 9), and every specific metric stays.
+    assert window.summary_table.rowCount() == 23
     assert window.refresh_button.text() == "Refresh"
     assert window.open_chart_button.text() == "Open Chart"
     assert all("CSV" not in button.text() for button in window.findChildren(QPushButton))
@@ -94,6 +96,28 @@ def test_main_window_has_required_pages_controls_without_backend_diagnostics():
     assert "/data/useorlose" not in window.notice_label.text()
     assert "/opt/useorlose" not in window.notice_label.text()
     assert [window.year_combo.itemData(index) for index in range(window.year_combo.count())] == [2025, 2026]
+
+
+def test_summary_headline_rows_use_the_shared_labels_and_d4_hours():
+    _application()
+    window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)
+    window.set_data(_data())
+
+    table = window.summary_table
+    assert table.item(0, 0).text() == "Leave taken through today"
+    assert table.item(0, 1).text() == "8"
+    assert table.item(0, 2).text() == "hours"
+    assert table.item(0, 3).text() == "2026-01-01 to 2026-06-01"
+    assert table.item(0, 4).text() == "Leave-year start through today, clipped at leave-year end"
+
+    assert table.item(1, 0).text() == "Scheduled after today"
+    assert table.item(1, 1).text() == "4"
+    assert table.item(2, 0).text() == "Full leave year (includes scheduled leave)"
+    assert table.item(2, 1).text() == "12"
+    assert table.item(3, 0).text() == "Comp used"
+    assert table.item(8, 0).text() == "Overtime worked"
+    assert table.item(9, 0).text() == "Highest Leave-Use Month"
+    assert table.item(10, 0).text() == "Highest Leave-Use Pay Period"
 
 
 def test_seasonality_views_are_explained_and_populated():

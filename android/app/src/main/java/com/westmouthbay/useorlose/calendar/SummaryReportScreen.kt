@@ -1,5 +1,6 @@
 package com.westmouthbay.useorlose.calendar
 
+import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,16 +21,20 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
-import com.westmouthbay.useorlose.core.ReportsResult
+import com.westmouthbay.useorlose.core.SummaryRow
 
 /**
- * 8B Summary (`T-REP-SUM-01`). Data source note: until the planner lands the
- * typed Summary adapter (admission brief Q4), this screen reads the I13
- * `read_api.reports` result; the adapter swaps the source without changing
- * this layout.
+ * 8B Summary (`T-REP-SUM-01`), CORE-001: the headline is "Leave taken
+ * through today", computed once by the shared `read_api.summary_rows`
+ * contract the desktop Analytics uses too. Every row shows the shared
+ * label, the D4-rounded hours, and the shared basis text with its
+ * inclusive dates, so the phone and the desktop answer the same question
+ * with the same words. A response without Summary rows (an older core)
+ * shows Unavailable — never a derived fallback with different semantics.
  */
 @Composable
 fun SummaryReportScreen(
@@ -82,27 +87,52 @@ fun SummaryReportScreen(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Spacer(Modifier.height(4.dp))
-                    ReportRow(
-                        context,
-                        context.getString(R.string.reports_absence),
-                        BalancePresentation.formatHours(result.totals.physicalAbsenceHours) + " h",
-                        "summary_absence",
-                    )
-                    ReportRow(
-                        context,
-                        context.getString(R.string.reports_overtime),
-                        BalancePresentation.formatHours(result.totals.overtimeHours) + " h",
-                        "summary_overtime",
-                    )
-                    ReportRow(
-                        context,
-                        context.getString(R.string.reports_credit),
-                        BalancePresentation.formatHours(result.totals.creditHours) + " h",
-                        "summary_credit",
-                    )
+                    val rows = result.summaryRows
+                    if (rows.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.unavailable),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("summary_unavailable"),
+                        )
+                    } else {
+                        rows.forEach { row ->
+                            SummaryMetricRow(context, row)
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+/** One labeled Summary row: the shared label, D4 hours, and basis text. */
+@Composable
+private fun SummaryMetricRow(context: Context, row: SummaryRow) {
+    ReportRow(
+        context,
+        row.label,
+        BalancePresentation.formatHours(row.hours) + " h",
+        "summary_${row.key}",
+    )
+    Text(
+        text = summaryBasisText(context, row),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(start = 4.dp, end = 4.dp, bottom = 8.dp)
+            .testTag("summary_${row.key}_basis"),
+    )
+}
+
+/** The inclusive basis dates plus the shared plain-text basis. */
+private fun summaryBasisText(context: Context, row: SummaryRow): String {
+    val start = row.startDate
+    val end = row.endDate
+    return if (start != null && end != null) {
+        context.getString(R.string.summary_basis_range, start.toString(), end.toString(), row.basis)
+    } else {
+        row.basis
     }
 }
