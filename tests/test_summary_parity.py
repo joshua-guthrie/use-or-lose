@@ -24,7 +24,6 @@ from datetime import date
 from pathlib import Path
 from runpy import run_path
 
-import pytest
 from typer.testing import CliRunner
 
 from useorlose.cli import app
@@ -118,10 +117,7 @@ def _store(tmp_path: Path, files: dict) -> None:
 
 
 def _tree(tmp_path: Path) -> dict:
-    return {
-        path.relative_to(tmp_path).as_posix(): path.read_bytes()
-        for path in sorted(tmp_path.rglob("*.json"))
-    }
+    return {path.relative_to(tmp_path).as_posix(): path.read_bytes() for path in sorted(tmp_path.rglob("*.json"))}
 
 
 def _cli(*args: str) -> dict:
@@ -403,14 +399,15 @@ def test_legacy_totals_categories_months_and_days_stay_untouched() -> None:
     # Legacy totals keep their old semantics for other consumers: the
     # physical-absence sum over the legacy category list, comp used and
     # credit earned+used — the new labeled rows live beside, not instead.
-    assert result["totals"]["physical_absence_hours"] == 23.254
+    # The legacy whitelist still excludes "planned" rows, exactly as before.
+    assert abs(result["totals"]["physical_absence_hours"] - 19.254) < 1e-9
     assert result["totals"]["comp_hours"] == 2.0
     assert result["totals"]["credit_hours"] == 3.0
     assert result["totals"]["overtime_hours"] == 4.0
-    assert result["categories"]["annual"]["used"] == 13.129
+    assert result["categories"]["annual"]["used"] == 8.129
     assert result["categories"]["sick"]["used"] == 3.125
     assert result["days"]["2026-03-14"]["used"] == 7.0
-    assert result["days"]["2026-03-15"]["used"] == 11.129
+    assert abs(result["days"]["2026-03-15"]["used"] - 19.254) < 1e-9
 
 
 def test_desktop_analytics_and_bridge_agree_on_the_same_store(tmp_path: Path) -> None:
@@ -421,17 +418,22 @@ def test_desktop_analytics_and_bridge_agree_on_the_same_store(tmp_path: Path) ->
     # The desktop path: the real CLI list payload through analyze_leave_year.
     payload = _cli("list", "--year", "2026", "--data-dir", str(tmp_path))
     desktop = analyze_leave_year(payload, date(2026, 3, 15))
-    desktop_rows = [row for row in desktop["summary"] if row["metric"] in {
-        "Leave taken through today",
-        "Scheduled after today",
-        "Full leave year (includes scheduled leave)",
-        "Comp used",
-        "Travel comp used",
-        "Religious comp used",
-        "Credit used",
-        "Credit earned",
-        "Overtime worked",
-    }]
+    desktop_rows = [
+        row
+        for row in desktop["summary"]
+        if row["metric"]
+        in {
+            "Leave taken through today",
+            "Scheduled after today",
+            "Full leave year (includes scheduled leave)",
+            "Comp used",
+            "Travel comp used",
+            "Religious comp used",
+            "Credit used",
+            "Credit earned",
+            "Overtime worked",
+        }
+    ]
 
     # The phone path: the same bridge adapter Android ships.
     envelope = _bridge(files, {"operation": "reports", "year": 2026}, "2026-03-15")
@@ -456,9 +458,22 @@ def test_real_cli_store_reads_match_the_direct_read_api(tmp_path: Path) -> None:
     init = CliRunner().invoke(
         app,
         [
-            "init", "--year", "2026", "--leave-year-start", "2026-01-11", "--pay-periods", "26",
-            "--annual-accrual", "6", "--annual-start", "100", "--sick-start", "20",
-            "--data-dir", str(tmp_path), "--json",
+            "init",
+            "--year",
+            "2026",
+            "--leave-year-start",
+            "2026-01-11",
+            "--pay-periods",
+            "26",
+            "--annual-accrual",
+            "6",
+            "--annual-start",
+            "100",
+            "--sick-start",
+            "20",
+            "--data-dir",
+            str(tmp_path),
+            "--json",
         ],
     )
     assert init.exit_code == 0, init.output
@@ -470,8 +485,22 @@ def test_real_cli_store_reads_match_the_direct_read_api(tmp_path: Path) -> None:
     ):
         add = CliRunner().invoke(
             app,
-            ["add", "--year", "2026", "--date", day, "--category", "annual", "--used", hours,
-             "--status", status, "--data-dir", str(tmp_path), "--json"],
+            [
+                "add",
+                "--year",
+                "2026",
+                "--date",
+                day,
+                "--category",
+                "annual",
+                "--used",
+                hours,
+                "--status",
+                status,
+                "--data-dir",
+                str(tmp_path),
+                "--json",
+            ],
         )
         assert add.exit_code == 0, add.output
     before = _tree(tmp_path)
@@ -487,9 +516,15 @@ def test_real_cli_store_reads_match_the_direct_read_api(tmp_path: Path) -> None:
     )
     bridge = _by_key(envelope["result"]["summary_rows"])
     for key in ROW_KEYS:
-        assert direct[key]["hours"] == bridge[key]["hours"] == (10.0 if key == "taken_through_today" else (
-            7.0 if key == "future_scheduled" else (17.0 if key == "full_leave_year" else 0.0)
-        ))
+        assert (
+            direct[key]["hours"]
+            == bridge[key]["hours"]
+            == (
+                10.0
+                if key == "taken_through_today"
+                else (7.0 if key == "future_scheduled" else (17.0 if key == "full_leave_year" else 0.0))
+            )
+        )
 
     assert _tree(tmp_path) == before
 

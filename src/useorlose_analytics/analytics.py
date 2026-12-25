@@ -247,7 +247,6 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
         row for row in transactions if (transaction_date := _date(row)) and start <= transaction_date <= end
     ]
     absence = [row for row in transactions if transaction_is_physical_absence(row)]
-    total_absence = sum(_hours(row) for row in absence)
     visible_categories = _visible_categories(payload, transactions)
     derived_fmla = [
         {**row, "category": "fmla", "derived": True, "source_transaction_id": row.get("id")}
@@ -670,91 +669,92 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
     )
     summary.extend(
         [
-        {
-            "metric": "Overtime Worked",
-            "value": lifecycle_lookup[("overtime", "worked")]["full_leave_year"],
-            "units": "hours",
-            "period_or_date": "Full leave year",
-            "basis": "Overtime worked transactions",
-        },
-        {
-            "metric": "Comp Earned Instead of Paid Overtime",
-            "value": comp_earned["full_leave_year"],
-            "units": "hours",
-            "period_or_date": "Full leave year",
-            "basis": "Comp earned transactions",
-        },
-        {
-            "metric": "Comp Used",
-            "value": lifecycle_lookup[("comp", "used")]["full_leave_year"],
-            "units": "hours",
-            "period_or_date": "Full leave year",
-            "basis": "Comp used transactions",
-        },
-        {
-            "metric": "Comp Paid Out",
-            "value": lifecycle_lookup[("comp", "paid_out")]["full_leave_year"],
-            "units": "hours",
-            "period_or_date": "Full leave year",
-            "basis": "Comp paid-out transactions",
-        },
-        {
-            "metric": "Comp Forfeited",
-            "value": lifecycle_lookup[("comp", "forfeited")]["full_leave_year"],
-            "units": "hours",
-            "period_or_date": "Full leave year",
-            "basis": "Comp forfeited transactions",
-        },
-        {
-            "metric": "Current Outstanding Comp",
-            "value": starting_comp + net_today,
-            "units": "hours",
-            "period_or_date": today.isoformat(),
-            "basis": "Opening balance plus earned, less dispositions through today",
-        },
-        {
-            "metric": "Average Days Between Earning and Using Comp",
-            "value": average_days,
-            "units": "days",
-            "period_or_date": "Through today",
-            "basis": "Hour-weighted allocated comp usage",
-        },
-        {
-            "metric": "Oldest Outstanding Comp Lot",
-            "value": oldest_lot["remaining_today"] if oldest_lot else None,
-            "units": "hours",
-            "period_or_date": f"Earned {oldest_lot['earned_date']}" if oldest_lot else "N/A",
-            "basis": f"{oldest_lot['age']} days old as of today" if oldest_lot else "No open dated comp lot",
-        },
-        {
-            "metric": "Percentage Consumed Before Expiration",
-            "value": consumed_percentage,
-            "units": "percent",
-            "period_or_date": "Matured lots",
-            "basis": "Allocated use on or before expiration",
-        },
-        {
-            "metric": "Credit Hours Earned or Worked",
-            "value": credit_values["earned"]["full_leave_year"] + credit_values["worked"]["full_leave_year"],
-            "units": "hours",
-            "period_or_date": "Full leave year",
-            "basis": "Credit earned and worked transactions",
-        },
-        {
-            "metric": "Credit Hours Used",
-            "value": credit_values["used"]["full_leave_year"],
-            "units": "hours",
-            "period_or_date": "Full leave year",
-            "basis": "Credit used transactions",
-        },
-        {
-            "metric": "Current Outstanding Credit Hours",
-            "value": credit_starting + credit_net_today,
-            "units": "hours",
-            "period_or_date": today.isoformat(),
-            "basis": "Opening balance plus earned or worked, less dispositions through today",
-        },
-    ])
+            {
+                "metric": "Overtime Worked",
+                "value": lifecycle_lookup[("overtime", "worked")]["full_leave_year"],
+                "units": "hours",
+                "period_or_date": "Full leave year",
+                "basis": "Overtime worked transactions",
+            },
+            {
+                "metric": "Comp Earned Instead of Paid Overtime",
+                "value": comp_earned["full_leave_year"],
+                "units": "hours",
+                "period_or_date": "Full leave year",
+                "basis": "Comp earned transactions",
+            },
+            {
+                "metric": "Comp Used",
+                "value": lifecycle_lookup[("comp", "used")]["full_leave_year"],
+                "units": "hours",
+                "period_or_date": "Full leave year",
+                "basis": "Comp used transactions",
+            },
+            {
+                "metric": "Comp Paid Out",
+                "value": lifecycle_lookup[("comp", "paid_out")]["full_leave_year"],
+                "units": "hours",
+                "period_or_date": "Full leave year",
+                "basis": "Comp paid-out transactions",
+            },
+            {
+                "metric": "Comp Forfeited",
+                "value": lifecycle_lookup[("comp", "forfeited")]["full_leave_year"],
+                "units": "hours",
+                "period_or_date": "Full leave year",
+                "basis": "Comp forfeited transactions",
+            },
+            {
+                "metric": "Current Outstanding Comp",
+                "value": starting_comp + net_today,
+                "units": "hours",
+                "period_or_date": today.isoformat(),
+                "basis": "Opening balance plus earned, less dispositions through today",
+            },
+            {
+                "metric": "Average Days Between Earning and Using Comp",
+                "value": average_days,
+                "units": "days",
+                "period_or_date": "Through today",
+                "basis": "Hour-weighted allocated comp usage",
+            },
+            {
+                "metric": "Oldest Outstanding Comp Lot",
+                "value": oldest_lot["remaining_today"] if oldest_lot else None,
+                "units": "hours",
+                "period_or_date": f"Earned {oldest_lot['earned_date']}" if oldest_lot else "N/A",
+                "basis": f"{oldest_lot['age']} days old as of today" if oldest_lot else "No open dated comp lot",
+            },
+            {
+                "metric": "Percentage Consumed Before Expiration",
+                "value": consumed_percentage,
+                "units": "percent",
+                "period_or_date": "Matured lots",
+                "basis": "Allocated use on or before expiration",
+            },
+            {
+                "metric": "Credit Hours Earned or Worked",
+                "value": credit_values["earned"]["full_leave_year"] + credit_values["worked"]["full_leave_year"],
+                "units": "hours",
+                "period_or_date": "Full leave year",
+                "basis": "Credit earned and worked transactions",
+            },
+            {
+                "metric": "Credit Hours Used",
+                "value": credit_values["used"]["full_leave_year"],
+                "units": "hours",
+                "period_or_date": "Full leave year",
+                "basis": "Credit used transactions",
+            },
+            {
+                "metric": "Current Outstanding Credit Hours",
+                "value": credit_starting + credit_net_today,
+                "units": "hours",
+                "period_or_date": today.isoformat(),
+                "basis": "Opening balance plus earned or worked, less dispositions through today",
+            },
+        ]
+    )
 
     if starting_comp > EPSILON and not lots:
         warnings.append(

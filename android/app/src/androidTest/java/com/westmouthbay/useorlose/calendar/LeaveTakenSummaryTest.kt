@@ -1,0 +1,160 @@
+package com.westmouthbay.useorlose.calendar
+
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.platform.app.InstrumentationRegistry
+import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.StoreCandidate
+import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StorePaths
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * CORE-001 on the device: the Summary screen renders the same labeled rows
+ * the desktop Analytics shows — "Leave taken through today" as the
+ * headline — with the pinned fixture values (10 taken, 7 scheduled, 17
+ * full year, zero comp/credit/overtime) and the shared basis text, all
+ * readable by accessibility services. No approval or confirmation wording
+ * appears anywhere on the screen, and changing the selected year can never
+ * show the prior year's headline.
+ */
+class LeaveTakenSummaryTest : CalendarUiTestBase() {
+
+    override fun captureDirectory(): String = "qa/I184"
+
+    private val labels = listOf(
+        "Leave taken through today",
+        "Scheduled after today",
+        "Full leave year (includes scheduled leave)",
+        "Comp used",
+        "Travel comp used",
+        "Religious comp used",
+        "Credit used",
+        "Credit earned",
+        "Overtime worked",
+    )
+
+    @Before
+    fun addASecondYear() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        val ledger = """
+            {
+              "schema_version": 1,
+              "leave_year": 2027,
+              "leave_year_start": "2027-01-10",
+              "leave_year_end": "2028-01-08",
+              "starting_balances": {"annual": 50.0},
+              "carryover_from_previous_year": {},
+              "pay_periods": [],
+              "transactions": []
+            }
+        """.trimIndent()
+        runBlocking {
+            val opened = coordinator.open()
+            assertTrue(opened is OpenResult.Ready)
+            val snapshot = (opened as OpenResult.Ready).snapshot
+            val candidate = StoreCandidate(snapshot.files)
+                .put("leave_years/2027.json", ledger)
+            val published = coordinator.publish(candidate, snapshot.generationId, "summary-second-year")
+            assertTrue(published is com.westmouthbay.useorlose.storage.PublishResult.Published)
+        }
+    }
+
+    private fun openSummary() {
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("tab_reports").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithTag("reports_year").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reports_summary").performScrollTo().performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithTag("summary_taken_through_today").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun summaryShowsTheSharedLabeledRowsAndTheirBasisText() {
+        openSummary()
+
+        for (label in labels) {
+            composeRule.onAllNodesWithText(label).fetchSemanticsNodes().let { nodes ->
+                assertTrue("label missing: $label", nodes.isNotEmpty())
+            }
+        }
+        // The pinned fixture: 10 h through Jan 16, 7 h scheduled, 17 h total.
+        composeRule.onAllNodesWithText("10.00 h").fetchSemanticsNodes().let { nodes ->
+            assertTrue(nodes.isNotEmpty())
+        }
+        composeRule.onAllNodesWithText("7.00 h").fetchSemanticsNodes().let { nodes ->
+            assertTrue(nodes.isNotEmpty())
+        }
+        composeRule.onAllNodesWithText("17.00 h").fetchSemanticsNodes().let { nodes ->
+            assertTrue(nodes.isNotEmpty())
+        }
+        // The shared basis text with its inclusive dates.
+        composeRule.onNodeWithTag("summary_taken_through_today_basis")
+            .assert(hasText("2026-01-11 – 2026-01-16", substring = true))
+        composeRule.onNodeWithTag("summary_taken_through_today_basis")
+            .assert(hasText("Leave-year start through today", substring = true))
+        composeRule.onNodeWithTag("summary_future_scheduled_basis")
+            .assert(hasText("2026-01-17 – 2027-01-09", substring = true))
+
+        // No approval or confirmation wording anywhere on the Summary.
+        composeRule.onAllNodesWithText("approved", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("Approved", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("confirmed", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("Confirmed", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun changingTheSelectedYearNeverShowsThePriorHeadline() {
+        openSummary()
+        composeRule.onAllNodesWithText("10.00 h").fetchSemanticsNodes().let { nodes ->
+            assertTrue(nodes.isNotEmpty())
+        }
+
+        // Back to the Reports list, switch to 2027, and reopen Summary.
+        pressBack()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithTag("reports_year").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reports_year").performClick()
+        composeRule.onNodeWithText("2027").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Year 2027", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reports_summary").performScrollTo().performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithTag("summary_taken_through_today").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // The 2027 headline is the all-zero rows of the empty second year;
+        // the 2026 headline hours are gone, never shown for 2027.
+        composeRule.onAllNodesWithText("Leave taken through today").fetchSemanticsNodes().let { nodes ->
+            assertTrue(nodes.isNotEmpty())
+        }
+        composeRule.onAllNodesWithText("10.00 h").assertCountEquals(0)
+        composeRule.onAllNodesWithText("7.00 h").assertCountEquals(0)
+        composeRule.onAllNodesWithText("17.00 h").assertCountEquals(0)
+    }
+
+    /** Fresh visual evidence; not a replacement for the raw golden checks. */
+    @Test
+    fun captureSummaryScreenEvidence() {
+        openSummary()
+        composeRule.waitForIdle()
+        capture("summary-taken-through-today")
+    }
+}

@@ -281,6 +281,67 @@ class CoreModelsTest {
         assertNull(error.field)
     }
     @Test
+    fun reportsResultParsesTheLabeledSummaryRows() {
+        val json = JSONObject(
+            """
+            {
+              "year": 2026, "start": "2026-01-11", "end": "2027-01-09",
+              "categories": {}, "months": {}, "days": {},
+              "totals": {"physical_absence_hours": 10.0, "overtime_hours": 0.0,
+                         "comp_hours": 0.0, "credit_hours": 0.0},
+              "warnings": [],
+              "summary_rows": [
+                {
+                  "key": "taken_through_today", "label": "Leave taken through today",
+                  "hours": 10.0, "start_date": "2026-01-11", "end_date": "2026-01-16",
+                  "basis": "Leave-year start through today, clipped at leave-year end"
+                },
+                {
+                  "key": "future_scheduled", "label": "Scheduled after today",
+                  "hours": 0.0, "start_date": null, "end_date": null,
+                  "basis": "Day after today through leave-year end, clipped to the selected year"
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        val result = ReportsResult.fromJson(json)
+        assertEquals(2, result.summaryRows.size)
+        val taken = result.summaryRows[0]
+        assertEquals("taken_through_today", taken.key)
+        assertEquals("Leave taken through today", taken.label)
+        assertEquals(10.0, taken.hours, 0.0)
+        assertEquals(LocalDate.parse("2026-01-11"), taken.startDate)
+        assertEquals(LocalDate.parse("2026-01-16"), taken.endDate)
+        assertEquals("Leave-year start through today, clipped at leave-year end", taken.basis)
+        // An empty counting window (a closed year's scheduled row) parses
+        // with null dates, never a guessed range.
+        val scheduled = result.summaryRows[1]
+        assertNull(scheduled.startDate)
+        assertNull(scheduled.endDate)
+    }
+
+    @Test
+    fun reportsResultWithoutSummaryRowsParsesEmptyForUnavailable() {
+        val json = JSONObject(
+            """
+            {
+              "year": 2026, "start": "2026-01-11", "end": "2027-01-09",
+              "categories": {}, "months": {}, "days": {},
+              "totals": {"physical_absence_hours": 10.0, "overtime_hours": 0.0,
+                         "comp_hours": 0.0, "credit_hours": 0.0},
+              "warnings": []
+            }
+            """.trimIndent(),
+        )
+        val result = ReportsResult.fromJson(json)
+        // An older response carries no Summary rows: the screen shows
+        // Unavailable, never a derived fallback with different semantics.
+        assertTrue(result.summaryRows.isEmpty())
+        assertEquals(10.0, result.totals.physicalAbsenceHours, 0.0)
+    }
+
+    @Test
     fun reportResultEnvelopeParsesFamilyProfileAndRawResult() {
         val envelope = ReportResultEnvelope.fromJson(
             JSONObject(

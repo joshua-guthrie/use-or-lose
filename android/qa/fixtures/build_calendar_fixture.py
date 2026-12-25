@@ -757,10 +757,7 @@ def write_goldens(oracle: Oracle, data_dir: Path, golden_dir: Path) -> list[dict
     assert_expected("summary hours", [row["hours"] for row in summary_rows], [10.0, 7.0, 17.0, 0, 0, 0, 0, 0, 0])
     assert_expected(
         "summary basis dates",
-        [
-            (row["start_date"], row["end_date"])
-            for row in summary_rows[:3]
-        ],
+        [(row["start_date"], row["end_date"]) for row in summary_rows[:3]],
         [
             ("2026-01-11", "2026-01-16"),
             ("2026-01-17", "2027-01-09"),
@@ -776,10 +773,7 @@ def write_goldens(oracle: Oracle, data_dir: Path, golden_dir: Path) -> list[dict
             "expected_file": f"android/qa/golden/{FIXTURE_ID}/summary-2026-01-16.json",
             "expected": {
                 "year": 2026,
-                "summary_rows": [
-                    {"key": row["key"], "hours": row["hours"]}
-                    for row in summary_rows
-                ],
+                "summary_rows": [{"key": row["key"], "hours": row["hours"]} for row in summary_rows],
             },
             "stored_state": "unchanged",
         }

@@ -251,7 +251,14 @@ def summary_rows(ledger: Mapping[str, Any], *, local_date: str) -> list[dict[str
             end if has_scheduled_window else None,
             _SUMMARY_BASIS_SCHEDULED,
         ),
-        _row("full_leave_year", "Full leave year (includes scheduled leave)", full_year, start, end, _SUMMARY_BASIS_FULL_YEAR),
+        _row(
+            "full_leave_year",
+            "Full leave year (includes scheduled leave)",
+            full_year,
+            start,
+            end,
+            _SUMMARY_BASIS_FULL_YEAR,
+        ),
         _row(
             "comp_used",
             "Comp used",
@@ -276,8 +283,17 @@ def summary_rows(ledger: Mapping[str, Any], *, local_date: str) -> list[dict[str
             end,
             f"{_SUMMARY_BASIS_FULL_YEAR_METRIC}; separate religious comp metric",
         ),
-        _row("credit_used", "Credit used", _full_year_sum("credit", "used"), start, end, _SUMMARY_BASIS_FULL_YEAR_METRIC),
-        _row("credit_earned", "Credit earned", _full_year_sum("credit", "earned"), start, end, _SUMMARY_BASIS_FULL_YEAR_METRIC),
+        _row(
+            "credit_used", "Credit used", _full_year_sum("credit", "used"), start, end, _SUMMARY_BASIS_FULL_YEAR_METRIC
+        ),
+        _row(
+            "credit_earned",
+            "Credit earned",
+            _full_year_sum("credit", "earned"),
+            start,
+            end,
+            _SUMMARY_BASIS_FULL_YEAR_METRIC,
+        ),
         _row(
             "overtime_worked",
             "Overtime worked",
