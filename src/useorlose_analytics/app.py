@@ -527,7 +527,11 @@ class AnalyticsWindow(QMainWindow):
         """
         self._load_generation += 1
         if self._load_thread is not None and self._load_thread.isRunning():
-            if self._loader_year == year:
+            # A repeat for the year the CURRENT generation is loading is the
+            # Refresh no-op. If a clear/round-trip already invalidated the
+            # running load, the repeat must instead queue as pending so the
+            # year is loaded fresh once the thread exits.
+            if self._loader_year == year and self._loader_generation == self._load_generation - 1:
                 return
             self._pending_year = year
             return
@@ -763,19 +767,24 @@ class AnalyticsWindow(QMainWindow):
             return
         self.year = int(selected)
         self.comparer.set_source(self.backend, self.data_dir, self.year)
-        if self.pages.currentWidget() is self.comparer:
-            # The comparer page drives its own source and runs no analytics
-            # load (the pre-existing refresh_data behavior).
-            return
         # CORE-001: clear the prior year's headline the moment the
         # selection changes, then load the new year. A superseded load's
         # late response is dropped by the generation token in _loaded.
         self._clear_for_year_change()
+        if self.pages.currentWidget() is self.comparer:
+            # The comparer page drives its own source and runs no analytics
+            # load (the pre-existing refresh_data behavior), but the Summary
+            # data above was already cleared so a stale headline can never
+            # survive a year switch made from the Cumulative Usage tab.
+            return
         self._start_load(self.year)
 
     def _clear_for_year_change(self) -> None:
         """Drop the prior year's data so its headline cannot show under the
-        newly selected year while the matching result is still pending."""
+        newly selected year while the matching result is still pending, and
+        invalidate any in-flight load so its late response can never
+        republish the old year's numbers."""
+        self._load_generation += 1
         self.data = None
         self._default_notice_text = "No data loaded yet."
         self.notice_label.setText(self._default_notice_text)

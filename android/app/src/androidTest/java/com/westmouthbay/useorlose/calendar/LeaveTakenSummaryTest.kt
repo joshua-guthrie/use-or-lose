@@ -15,6 +15,8 @@ import com.westmouthbay.useorlose.storage.StoreCandidate
 import com.westmouthbay.useorlose.storage.StoreCoordinator
 import com.westmouthbay.useorlose.storage.StorePaths
 import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -136,6 +138,49 @@ class LeaveTakenSummaryTest : CalendarUiTestBase() {
         composeRule.onAllNodesWithText("Approved", substring = true).assertCountEquals(0)
         composeRule.onAllNodesWithText("confirmed", substring = true).assertCountEquals(0)
         composeRule.onAllNodesWithText("Confirmed", substring = true).assertCountEquals(0)
+    }
+
+    private fun storeTree(): Map<String, String> {
+        val dir = StorePaths.forContext(InstrumentationRegistry.getInstrumentation().targetContext)
+        if (!dir.exists()) {
+            return emptyMap()
+        }
+        return Files.walk(dir.toPath())
+            .filter { Files.isRegularFile(it) }
+            .toList()
+            .associate { it.toString() to it.toFile().readText(Charsets.UTF_8) }
+    }
+
+    @Test
+    fun repeatedSummaryReadsLeaveTheStoreByteIdentical() {
+        openSummary()
+        val coordinator = StoreCoordinator(
+            StorePaths.forContext(InstrumentationRegistry.getInstrumentation().targetContext)
+        )
+        val baselineId = runBlocking {
+            val opened = coordinator.open()
+            assertTrue(opened is OpenResult.Ready)
+            (opened as OpenResult.Ready).snapshot.generationId
+        }
+        val baselineTree = storeTree()
+
+        // Re-read the Summary twice: leave to the Reports list and reopen,
+        // then once more, so every read path is exercised after the baseline.
+        repeat(2) {
+            pressBack()
+            composeRule.onNodeWithTag("reports_summary").performScrollTo().performClick()
+            composeRule.waitUntil(20_000) {
+                composeRule.onAllNodesWithTag("summary_taken_through_today").fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+
+        val afterId = runBlocking {
+            val opened = coordinator.open()
+            assertTrue(opened is OpenResult.Ready)
+            (opened as OpenResult.Ready).snapshot.generationId
+        }
+        assertEquals(baselineId, afterId)
+        assertEquals(baselineTree, storeTree())
     }
 
     @Test

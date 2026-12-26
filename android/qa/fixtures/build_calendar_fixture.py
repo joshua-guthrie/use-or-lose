@@ -735,6 +735,11 @@ def write_goldens(oracle: Oracle, data_dir: Path, golden_dir: Path) -> list[dict
         )
     }
     summary = read_api.reports(summary_files, {"year": 2026}, local_date=FROZEN_DATE)
+    # Legacy-only capture: an oracle revision that predates CORE-001 has no
+    # summary_rows; write the nine legacy outputs without the Summary golden
+    # instead of failing the whole capture.
+    if "summary_rows" not in summary:
+        return cases
     summary_rows = summary["summary_rows"]
     assert_expected(
         "summary row keys",

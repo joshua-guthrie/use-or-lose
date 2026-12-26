@@ -723,3 +723,62 @@ def test_seasonality_loaded_from_readonly_exact_datastore_never_writes(qtbot, tm
     finally:
         year_file.parent.chmod(0o755)
         year_file.chmod(0o644)
+
+
+def test_year_switch_from_the_cumulative_usage_tab_clears_the_summary_headline(qtbot, monkeypatch):
+    """I184-P02: a year change made while the Cumulative Usage (comparer)
+    tab is current must still clear the Summary headline; the comparer
+    drives its own source, so no analytics load is started for it."""
+    _application()
+    window = _controlled_window(qtbot, monkeypatch)
+    window.set_data(_data())
+    assert window.summary_table.item(0, 1).text() == "8"
+
+    # Pretend the Cumulative Usage (comparer) tab is current without really
+    # switching pages, so the comparer's own planning thread never starts
+    # (its snapshot load would outlive this test's window).
+    monkeypatch.setattr(window.pages, "currentWidget", lambda: window.comparer)
+
+    window.year_combo.setCurrentIndex(window.year_combo.findData(2025))
+
+    assert window.summary_table.rowCount() == 0
+    assert window.year_combo.currentData() == 2025
+    # The comparer path starts no analytics loader for the new year.
+    assert ControlledLoader.launched_years == []
+
+
+def test_round_trip_through_another_year_while_a_refresh_is_held_open(qtbot, monkeypatch):
+    """I184-P02: with a 2026 refresh held open, selecting 2026 -> 2025 ->
+    2026 must end with the fresh 2026 headline, not the abandoned 2025
+    selection and not a blank Summary."""
+    _application()
+    window = _controlled_window(qtbot, monkeypatch)
+    window.set_data(_data())
+    assert window.summary_table.item(0, 1).text() == "8"
+
+    first_gate = threading.Event()
+    second_gate = threading.Event()
+    ControlledLoader.gates.extend([first_gate, second_gate])
+    ControlledLoader.payloads.extend(
+        [_year_data(2026, 5, available=[2025, 2026]), _year_data(2026, 12, available=[2025, 2026])]
+    )
+
+    # Hold a 2026 refresh open.
+    window.refresh_data()
+    qtbot.waitUntil(lambda: ControlledLoader.launched_years == [2026])
+
+    # Round-trip through 2025 while the refresh is still in flight.
+    window.year_combo.setCurrentIndex(window.year_combo.findData(2025))
+    window.year_combo.setCurrentIndex(window.year_combo.findData(2026))
+    assert window.summary_table.rowCount() == 0
+
+    # The superseded refresh's response is dropped; the newest selection
+    # (2026) is then loaded fresh.
+    first_gate.set()
+    qtbot.waitUntil(lambda: ControlledLoader.launched_years == [2026, 2026])
+    assert window.summary_table.rowCount() == 0
+
+    second_gate.set()
+    qtbot.waitUntil(lambda: window.summary_table.rowCount() == 23)
+    assert window.summary_table.item(0, 1).text() == "12"
+    assert window.year_combo.currentData() == 2026
