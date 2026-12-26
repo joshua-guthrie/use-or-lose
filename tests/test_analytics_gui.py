@@ -239,6 +239,94 @@ def test_late_response_for_a_superseded_year_never_repopulates_the_headline(qtbo
     assert window.year_combo.currentData() == 2026
 
 
+def test_comparer_year_change_reloads_the_comparer_and_loads_the_summary_on_return(qtbot, monkeypatch):
+    _application()
+    calls: list[str] = []
+    monkeypatch.setattr(analytics_app.ComparisonWidget, "activate", lambda self: calls.append("activate"))
+    monkeypatch.setattr(analytics_app.ComparisonWidget, "load_source", lambda self: calls.append("load_source"))
+    monkeypatch.setattr(analytics_app, "AnalyticsLoader", ControlledLoader)
+    ControlledLoader.gates.clear()
+    ControlledLoader.payloads.clear()
+    ControlledLoader.launched_years.clear()
+
+    window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False, initial_view="comparison")
+    qtbot.addWidget(window)
+    calls.clear()  # the construction-time comparer activation is not ours
+
+    gate = threading.Event()
+    ControlledLoader.gates.append(gate)
+    ControlledLoader.payloads.append(_year_data(2025, 30, available=[2025, 2026]))
+
+    # Changing the year on the Cumulative Usage page reloads the comparer
+    # (its pre-existing behavior) and runs no analytics load yet.
+    window.year_combo.addItem("2025", 2025)
+    window.year_combo.setCurrentIndex(window.year_combo.findData(2025))
+    assert calls == ["load_source"]
+    assert ControlledLoader.launched_years == []
+    assert window.summary_table.rowCount() == 0
+
+    # Returning to the Summary page starts the deferred analytics read for
+    # the newly selected year instead of leaving the Summary blank.
+    window.pages.setCurrentIndex(0)
+    qtbot.waitUntil(lambda: ControlledLoader.launched_years == [2025])
+
+    gate.set()
+    qtbot.waitUntil(lambda: window.summary_table.rowCount() == 23)
+    assert window.summary_table.item(0, 1).text() == "30"
+    assert window.year_combo.currentData() == 2025
+
+
+def test_duplicate_refresh_keeps_the_inflight_result_valid(qtbot, monkeypatch):
+    _application()
+    window = _controlled_window(qtbot, monkeypatch)
+    window.set_data(_data())
+    assert window.summary_table.item(0, 1).text() == "8"
+
+    gate = threading.Event()
+    ControlledLoader.gates.append(gate)
+    ControlledLoader.payloads.append(_year_data(2026, 99, available=[2025, 2026]))
+
+    window.refresh_data()
+    qtbot.waitUntil(lambda: ControlledLoader.launched_years == [2026])
+
+    # A second Refresh for the same in-flight selection is a true no-op: it
+    # must keep the in-flight request valid instead of discarding it.
+    window.refresh_data()
+
+    gate.set()
+    qtbot.waitUntil(lambda: window.summary_table.rowCount() == 23)
+    assert window.summary_table.item(0, 1).text() == "99"
+    assert ControlledLoader.launched_years == [2026]
+
+
+def test_close_with_a_pending_selection_never_starts_a_new_worker(qtbot, monkeypatch):
+    _application()
+    window = _controlled_window(qtbot, monkeypatch)
+    window.set_data(_data())
+    assert window.summary_table.item(0, 1).text() == "8"
+
+    gate = threading.Event()
+    ControlledLoader.gates.append(gate)
+    ControlledLoader.payloads.append(_year_data(2026, 99, available=[2025, 2026]))
+
+    window.refresh_data()
+    qtbot.waitUntil(lambda: ControlledLoader.launched_years == [2026])
+
+    # A new selection arrives while the 2026 load is held: it becomes the
+    # pending replacement.
+    window.year_combo.setCurrentIndex(window.year_combo.findData(2025))
+    assert ControlledLoader.launched_years == [2026]
+
+    # Closing invalidates the pending request: releasing the old worker
+    # must never start a load for 2025 after the close.
+    window.close()
+    gate.set()
+    qtbot.waitUntil(lambda: window._load_thread is None)
+    qtbot.wait(200)
+    assert ControlledLoader.launched_years == [2026]
+    assert window.summary_table.rowCount() == 0
+
+
 def test_seasonality_views_are_explained_and_populated():
     _application()
     window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)

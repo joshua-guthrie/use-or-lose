@@ -280,6 +280,7 @@ class AnalyticsWindow(QMainWindow):
         self._loader_generation = 0
         self._loader_year: int | None = None
         self._pending_year: int | None = None
+        self._summary_load_deferred = False
         self._chart_windows: list[AnalyticsChartWindow] = []
         self._defaulted_splitters: set[int] = set()
         self._seasonality_result: dict | None = None
@@ -519,22 +520,24 @@ class AnalyticsWindow(QMainWindow):
 
         CORE-001: the headline must never show another year's numbers
         while the selected year's result is pending, and a late response
-        for a superseded selection must never republish. Each request
-        bumps the generation token; a running load for a different year
-        is marked stale and the newest selection loads as soon as it
-        finishes. A repeat request for the year already loading is a
-        no-op (the Refresh button keeps its old behavior).
+        for a superseded selection must never republish. A duplicate
+        Refresh for the in-flight, still-current selection is a true
+        no-op: it keeps the current result AND the in-flight request
+        valid (no generation bump). A different selection (or a same-year
+        load already invalidated by a clear) supersedes the running load
+        and queues the newest selection to load once the thread exits.
+        Nothing starts while the window is closing.
         """
-        self._load_generation += 1
+        if self._closing:
+            return
         if self._load_thread is not None and self._load_thread.isRunning():
-            # A repeat for the year the CURRENT generation is loading is the
-            # Refresh no-op. If a clear/round-trip already invalidated the
-            # running load, the repeat must instead queue as pending so the
-            # year is loaded fresh once the thread exits.
-            if self._loader_year == year and self._loader_generation == self._load_generation - 1:
+            if self._loader_year == year and self._loader_generation == self._load_generation:
+                self._pending_year = None
                 return
+            self._load_generation += 1
             self._pending_year = year
             return
+        self._load_generation += 1
         self._pending_year = None
         self._launch_load(year)
 
@@ -566,9 +569,16 @@ class AnalyticsWindow(QMainWindow):
 
     @Slot()
     def _thread_finished(self) -> None:
-        """The worker's loop has exited: it is safe to replace or close."""
+        """The tracked worker's loop has exited; only that worker may
+        advance the window's load state, and nothing continues once the
+        window is closing."""
+        if self._load_thread is not None and self.sender() is not self._load_thread:
+            # A newer worker already replaced this one: leave its state
+            # alone (defensive; a thread's finished signal fires once).
+            return
         self._load_thread = None
-        self._continue_pending_load()
+        if not self._closing:
+            self._continue_pending_load()
 
     def _teardown_load(self) -> None:
         """Reset the result bookkeeping; the thread reference survives until
@@ -582,7 +592,7 @@ class AnalyticsWindow(QMainWindow):
         """After a stale response is dropped, load the newest selection."""
         pending = self._pending_year
         self._pending_year = None
-        if pending is not None:
+        if pending is not None and not self._closing:
             self._start_load(pending)
 
     @Slot(dict)
@@ -768,15 +778,17 @@ class AnalyticsWindow(QMainWindow):
         self.year = int(selected)
         self.comparer.set_source(self.backend, self.data_dir, self.year)
         # CORE-001: clear the prior year's headline the moment the
-        # selection changes, then load the new year. A superseded load's
-        # late response is dropped by the generation token in _loaded.
+        # selection changes, whatever page is showing.
         self._clear_for_year_change()
         if self.pages.currentWidget() is self.comparer:
-            # The comparer page drives its own source and runs no analytics
-            # load (the pre-existing refresh_data behavior), but the Summary
-            # data above was already cleared so a stale headline can never
-            # survive a year switch made from the Cumulative Usage tab.
+            # The comparer page drives its own content: reload it now (its
+            # pre-existing behavior) and defer the analytics read for the
+            # new year until the user returns to the Analytics pages, so a
+            # blank or stale Summary can never survive the switch.
+            self._summary_load_deferred = True
+            self.comparer.load_source()
             return
+        self._summary_load_deferred = False
         self._start_load(self.year)
 
     def _clear_for_year_change(self) -> None:
@@ -810,6 +822,13 @@ class AnalyticsWindow(QMainWindow):
             self.comparer.set_source(self.backend, self.data_dir, self.year)
             self.comparer.activate()
             return
+        # Returning to the Analytics pages: a year switch made on the
+        # comparer page deferred the analytics read — start it now so the
+        # Summary loads fresh for the selected year instead of staying
+        # blank or stale.
+        if self._summary_load_deferred:
+            self._summary_load_deferred = False
+            self._start_load(self.year)
         page = self.pages.currentIndex()
         self.open_chart_button.setEnabled(page != 0)
         if page == 2:
@@ -939,6 +958,10 @@ class AnalyticsWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._closing = True
+        # A pending replacement is moot once the window is closing: never
+        # start a worker after close.
+        self._pending_year = None
+        self._summary_load_deferred = False
         self.comparer.shutdown()
         if self._load_thread and self._load_thread.isRunning():
             # Hide promptly, retain the worker's owner, then close after its

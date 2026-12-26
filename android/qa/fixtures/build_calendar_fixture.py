@@ -735,11 +735,17 @@ def write_goldens(oracle: Oracle, data_dir: Path, golden_dir: Path) -> list[dict
         )
     }
     summary = read_api.reports(summary_files, {"year": 2026}, local_date=FROZEN_DATE)
-    # Legacy-only capture: an oracle revision that predates CORE-001 has no
-    # summary_rows; write the nine legacy outputs without the Summary golden
-    # instead of failing the whole capture.
-    if "summary_rows" not in summary:
+    # Legacy-only capture is scoped to HISTORICAL oracles: only a revision
+    # whose read API predates CORE-001 (no summary_rows function) may omit
+    # the Summary output. A candidate that defines summary_rows but returns
+    # a response without the key fails the capture outright — a missing
+    # Summary must never pass silently.
+    if not hasattr(read_api, "summary_rows"):
         return cases
+    if "summary_rows" not in summary:
+        raise AssertionError(
+            "CORE-001: the candidate read API defines summary_rows but the reports response omits it."
+        )
     summary_rows = summary["summary_rows"]
     assert_expected(
         "summary row keys",
