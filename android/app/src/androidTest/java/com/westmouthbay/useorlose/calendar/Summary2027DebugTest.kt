@@ -87,7 +87,6 @@ class Summary2027DebugTest : CalendarUiTestBase() {
         println("SUMMARY2027DBG row-or-unavailable-found=$found")
         Thread.sleep(2_000)
         dismissAnrDialogs()
-        println("SUMMARY2027DBG tree:\n" + composeRule.onRoot().printToString())
         capture("summary-2027-debug")
         println("SUMMARY2027DBG done")
     }
