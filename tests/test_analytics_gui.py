@@ -294,7 +294,9 @@ def test_duplicate_refresh_keeps_the_inflight_result_valid(qtbot, monkeypatch):
     window.refresh_data()
 
     gate.set()
-    qtbot.waitUntil(lambda: window.summary_table.rowCount() == 23)
+    # The current result stays (23 rows) until the fresh result replaces
+    # it, so wait for the value itself to change.
+    qtbot.waitUntil(lambda: window.summary_table.item(0, 1).text() == "99")
     assert window.summary_table.item(0, 1).text() == "99"
     assert ControlledLoader.launched_years == [2026]
 
