@@ -797,6 +797,10 @@ class AnalyticsWindow(QMainWindow):
         invalidate any in-flight load so its late response can never
         republish the old year's numbers."""
         self._load_generation += 1
+        # The pending queue belongs to the superseded selection: a later
+        # switch must not resume it (a cross-tab change with no new load
+        # would otherwise launch the abandoned year's request).
+        self._pending_year = None
         self.data = None
         self._default_notice_text = "No data loaded yet."
         self.notice_label.setText(self._default_notice_text)

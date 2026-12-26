@@ -872,3 +872,42 @@ def test_round_trip_through_another_year_while_a_refresh_is_held_open(qtbot, mon
     qtbot.waitUntil(lambda: window.summary_table.rowCount() == 23)
     assert window.summary_table.item(0, 1).text() == "12"
     assert window.year_combo.currentData() == 2026
+
+
+def test_cross_tab_round_trip_never_launches_the_abandoned_year(qtbot, monkeypatch):
+    """I184-P02 cross-tab: a 2026 refresh is held open; 2025 is selected on
+    Summary (queued as pending), then the user switches to the Cumulative
+    Usage tab and selects 2026. Releasing the refresh must NOT launch the
+    abandoned 2025 load, and the Summary must stay cleared."""
+    _application()
+    window = _controlled_window(qtbot, monkeypatch)
+    window.set_data(_data())
+    assert window.summary_table.item(0, 1).text() == "8"
+
+    gate = threading.Event()
+    ControlledLoader.gates.append(gate)
+    ControlledLoader.payloads.append(_year_data(2026, 5, available=[2025, 2026]))
+
+    # Hold a 2026 refresh open.
+    window.refresh_data()
+    qtbot.waitUntil(lambda: ControlledLoader.launched_years == [2026])
+
+    # 2025 on Summary queues it as the pending year (the refresh is busy).
+    window.year_combo.setCurrentIndex(window.year_combo.findData(2025))
+    assert window.summary_table.rowCount() == 0
+
+    # Cross to the Cumulative Usage tab and select 2026: this supersedes the
+    # pending 2025 request; no analytics load starts for either year. The
+    # comparer's own source/planning machinery is disabled so its worker
+    # cannot outlive the test window.
+    monkeypatch.setattr(window.comparer, "set_source", lambda *args, **kwargs: None)
+    monkeypatch.setattr(window.pages, "currentWidget", lambda: window.comparer)
+    window.year_combo.setCurrentIndex(window.year_combo.findData(2026))
+    assert ControlledLoader.launched_years == [2026]
+
+    # The stale refresh response drops, and nothing else launches: the
+    # abandoned 2025 request must never resume.
+    gate.set()
+    qtbot.wait(200)
+    assert ControlledLoader.launched_years == [2026]
+    assert window.summary_table.rowCount() == 0

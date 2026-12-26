@@ -141,6 +141,10 @@ class LeaveTakenSummaryTest : CalendarUiTestBase() {
     }
 
     private fun storeTree(): Map<String, String> {
+        // Raw bytes, compared as per-file SHA-256 digests: text decoding can
+        // mask byte-level corruption (encoding loss), so the immutability
+        // baseline must be byte-exact.
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
         val dir = StorePaths.forContext(InstrumentationRegistry.getInstrumentation().targetContext)
         if (!dir.exists()) {
             return emptyMap()
@@ -148,7 +152,11 @@ class LeaveTakenSummaryTest : CalendarUiTestBase() {
         return Files.walk(dir.toPath())
             .filter { Files.isRegularFile(it) }
             .toList()
-            .associate { it.toString() to it.toFile().readText(Charsets.UTF_8) }
+            .associate {
+                val bytes = Files.readAllBytes(it)
+                val hash = digest.digest(bytes).joinToString("") { b -> "%02x".format(b) }
+                it.toString() to hash
+            }
     }
 
     @Test
