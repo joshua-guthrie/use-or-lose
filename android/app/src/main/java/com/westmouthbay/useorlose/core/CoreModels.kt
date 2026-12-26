@@ -559,8 +559,13 @@ data class SummaryRow(
             key = json.optString("key", ""),
             label = json.optString("label", ""),
             hours = json.optDouble("hours", 0.0),
-            startDate = json.optString("start_date").takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
-            endDate = json.optString("end_date").takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
+            // P01: nullableDate, never optString().takeIf. On Android's
+            // org.json, optString coerces an explicit JSON null to the
+            // string "null", so LocalDate.parse would throw on the valid
+            // empty windows (a future year's taken row, a closed year's
+            // scheduled row). null stays the wire representation.
+            startDate = json.nullableDate("start_date"),
+            endDate = json.nullableDate("end_date"),
             basis = json.optString("basis", ""),
         )
     }

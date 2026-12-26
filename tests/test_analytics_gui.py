@@ -1,4 +1,5 @@
 import os
+import threading
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QTableWidg
 
 from qt_column_sanity import assert_table_columns_sane, assert_table_requires_long_probe
 from test_analytics import seasonal_payload, seasonal_tx
+from useorlose_analytics import app as analytics_app
 from useorlose_analytics.analytics import analyze_leave_year
 from useorlose_analytics.app import SEASONALITY_VIEWS, AnalyticsWindow, TransactionDialog
 from useorlose_analytics.charts import (
@@ -118,6 +120,123 @@ def test_summary_headline_rows_use_the_shared_labels_and_d4_hours():
     assert table.item(8, 0).text() == "Overtime worked"
     assert table.item(9, 0).text() == "Highest Leave-Use Month"
     assert table.item(10, 0).text() == "Highest Leave-Use Pay Period"
+
+
+def _year_data(year: int, taken_hours: float, available: list[int] | None = None) -> dict:
+    """A year-distinct analytics payload with one past approved use row."""
+    return analyze_leave_year(
+        {
+            "year": year,
+            "leave_year_start": f"{year}-01-01",
+            "leave_year_end": f"{year}-12-31",
+            "starting_balances": {"annual": 100},
+            "carryover_from_previous_year": {},
+            "available_leave_years": available if available is not None else [year],
+            "pay_periods": [{"pay_period_number": 1, "start_date": f"{year}-01-01", "end_date": f"{year}-01-14"}],
+            "transactions": [
+                {
+                    "id": "1",
+                    "date": f"{year}-02-03",
+                    "category": "annual",
+                    "direction": "used",
+                    "hours": taken_hours,
+                    "status": "approved",
+                    "description": "Leave",
+                    "source": "manual",
+                }
+            ],
+        },
+        date(year, 6, 1),
+    )
+
+
+class ControlledLoader(analytics_app.AnalyticsLoader):
+    """A loader whose worker waits on a gate before emitting its payload.
+
+    The window launches one loader per load request; the class-level lists
+    feed them in launch order and record the requested year, so tests can
+    hold responses pending and release them in a chosen order.
+    """
+
+    gates: list[threading.Event] = []
+    payloads: list[dict] = []
+    launched_years: list[int] = []
+
+    def run(self) -> None:
+        self.__class__.launched_years.append(self.year)
+        gate = self.__class__.gates.pop(0)
+        payload = self.__class__.payloads.pop(0)
+        gate.wait(timeout=30)
+        self.finished.emit(payload)
+
+
+def _controlled_window(qtbot, monkeypatch, year: int = 2026) -> AnalyticsWindow:
+    monkeypatch.setattr(analytics_app, "AnalyticsLoader", ControlledLoader)
+    ControlledLoader.gates.clear()
+    ControlledLoader.payloads.clear()
+    ControlledLoader.launched_years.clear()
+    window = AnalyticsWindow(Path("use-or-lose"), "/data", year, auto_load=False)
+    qtbot.addWidget(window)
+    return window
+
+
+def test_year_change_clears_the_headline_and_loads_the_new_year(qtbot, monkeypatch):
+    _application()
+    window = _controlled_window(qtbot, monkeypatch)
+    window.set_data(_data())
+    assert window.summary_table.rowCount() == 23
+    assert window.summary_table.item(0, 1).text() == "8"
+
+    gate = threading.Event()
+    ControlledLoader.gates.append(gate)
+    ControlledLoader.payloads.append(_year_data(2025, 30, available=[2025, 2026]))
+
+    window.year_combo.setCurrentIndex(window.year_combo.findData(2025))
+
+    # The prior headline is cleared the moment the selection changes, while
+    # the 2025 result is still pending on the gate.
+    assert window.summary_table.rowCount() == 0
+    assert window.notice_label.text() == "Loading normalized leave-year data from useorlose…"
+    qtbot.waitUntil(lambda: ControlledLoader.launched_years == [2025])
+
+    gate.set()
+    qtbot.waitUntil(lambda: window.summary_table.rowCount() == 23)
+    assert window.summary_table.item(0, 1).text() == "30"
+    assert window.year_combo.currentData() == 2025
+
+
+def test_late_response_for_a_superseded_year_never_repopulates_the_headline(qtbot, monkeypatch):
+    _application()
+    window = _controlled_window(qtbot, monkeypatch)
+    window.set_data(_data())
+    assert window.summary_table.item(0, 1).text() == "8"
+
+    first_gate = threading.Event()
+    second_gate = threading.Event()
+    ControlledLoader.gates.extend([first_gate, second_gate])
+    ControlledLoader.payloads.extend(
+        [_year_data(2025, 30, available=[2025, 2026]), _year_data(2026, 12, available=[2025, 2026])]
+    )
+
+    # Select 2025: its load starts and stays pending on the first gate.
+    window.year_combo.setCurrentIndex(window.year_combo.findData(2025))
+    qtbot.waitUntil(lambda: ControlledLoader.launched_years == [2025])
+    assert window.summary_table.rowCount() == 0
+
+    # Supersede with 2026 while the 2025 load is still in flight.
+    window.year_combo.setCurrentIndex(window.year_combo.findData(2026))
+    assert window.summary_table.rowCount() == 0
+
+    # The late 2025 response arrives: it must never repopulate, and the
+    # latest selection (2026) loads right after it is dropped.
+    first_gate.set()
+    qtbot.waitUntil(lambda: ControlledLoader.launched_years == [2025, 2026])
+    assert window.summary_table.rowCount() == 0
+
+    second_gate.set()
+    qtbot.waitUntil(lambda: window.summary_table.rowCount() == 23)
+    assert window.summary_table.item(0, 1).text() == "12"
+    assert window.year_combo.currentData() == 2026
 
 
 def test_seasonality_views_are_explained_and_populated():

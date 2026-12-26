@@ -342,6 +342,82 @@ class CoreModelsTest {
     }
 
     @Test
+    fun reportsResultParsesExplicitJsonNullWindowDatesAsNull() {
+        // P01: the shared core emits JSON null (not the string "null") for
+        // an empty counting window — a future year's taken row and a closed
+        // year's scheduled row. Native parsing must keep null and never
+        // throw, so the Summary screen renders the basis without dates.
+        val taken = JSONObject()
+            .put("key", "taken_through_today")
+            .put("label", "Leave taken through today")
+            .put("hours", 0.0)
+            .put("start_date", JSONObject.NULL)
+            .put("end_date", JSONObject.NULL)
+            .put("basis", "Leave-year start through today, clipped at leave-year end")
+        val scheduled = JSONObject()
+            .put("key", "future_scheduled")
+            .put("label", "Scheduled after today")
+            .put("hours", 0.0)
+            .put("start_date", JSONObject.NULL)
+            .put("end_date", JSONObject.NULL)
+            .put("basis", "Day after today through leave-year end, clipped to the selected year")
+        val json = JSONObject()
+            .put("year", 2027)
+            .put("start", "2027-01-10")
+            .put("end", "2028-01-08")
+            .put("categories", JSONObject())
+            .put("months", JSONObject())
+            .put("days", JSONObject())
+            .put("totals", JSONObject())
+            .put("summary_rows", org.json.JSONArray().put(taken).put(scheduled))
+            .put("warnings", org.json.JSONArray())
+
+        val result = ReportsResult.fromJson(json)
+        assertEquals(2, result.summaryRows.size)
+        val takenRow = result.summaryRows[0]
+        assertNull(takenRow.startDate)
+        assertNull(takenRow.endDate)
+        assertEquals(0.0, takenRow.hours, 0.0)
+        val scheduledRow = result.summaryRows[1]
+        assertNull(scheduledRow.startDate)
+        assertNull(scheduledRow.endDate)
+        assertEquals(
+            "Day after today through leave-year end, clipped to the selected year",
+            scheduledRow.basis,
+        )
+    }
+
+    @Test
+    fun reportsResultParsesMixedNullAndDatedWindows() {
+        // A store where the taken window is empty (future year) but the
+        // full-year and metric windows always carry dates.
+        val json = JSONObject(
+            """
+            {
+              "year": 2027, "start": "2027-01-10", "end": "2028-01-08",
+              "categories": {}, "months": {}, "days": {},
+              "totals": {"physical_absence_hours": 0.0},
+              "warnings": [],
+              "summary_rows": [
+                {"key": "taken_through_today", "label": "Leave taken through today",
+                 "hours": 0.0, "start_date": null, "end_date": null,
+                 "basis": "Leave-year start through today, clipped at leave-year end"},
+                {"key": "full_leave_year", "label": "Full leave year (includes scheduled leave)",
+                 "hours": 0.0, "start_date": "2027-01-10", "end_date": "2028-01-08",
+                 "basis": "Taken plus scheduled, summed before display rounding"}
+              ]
+            }
+            """.trimIndent(),
+        )
+        val result = ReportsResult.fromJson(json)
+        assertEquals(2, result.summaryRows.size)
+        assertNull(result.summaryRows[0].startDate)
+        assertNull(result.summaryRows[0].endDate)
+        assertEquals(LocalDate.parse("2027-01-10"), result.summaryRows[1].startDate)
+        assertEquals(LocalDate.parse("2028-01-08"), result.summaryRows[1].endDate)
+    }
+
+    @Test
     fun reportResultEnvelopeParsesFamilyProfileAndRawResult() {
         val envelope = ReportResultEnvelope.fromJson(
             JSONObject(

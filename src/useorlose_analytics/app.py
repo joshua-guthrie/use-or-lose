@@ -273,6 +273,13 @@ class AnalyticsWindow(QMainWindow):
         self.data: dict[str, Any] | None = None
         self._load_thread: QThread | None = None
         self._loader: AnalyticsLoader | None = None
+        # CORE-001: the Summary headline belongs to the selected year. A
+        # monotonically bumped generation token decides which load result
+        # may publish; a response for a superseded selection never does.
+        self._load_generation = 0
+        self._loader_generation = 0
+        self._loader_year: int | None = None
+        self._pending_year: int | None = None
         self._chart_windows: list[AnalyticsChartWindow] = []
         self._defaulted_splitters: set[int] = set()
         self._seasonality_result: dict | None = None
@@ -505,42 +512,92 @@ class AnalyticsWindow(QMainWindow):
             self.comparer.set_source(self.backend, self.data_dir, self.year)
             self.comparer.load_source()
             return
-        if self._load_thread and self._load_thread.isRunning():
+        self._start_load(self.year)
+
+    def _start_load(self, year: int) -> None:
+        """Begin loading the selected year, superseding any older request.
+
+        CORE-001: the headline must never show another year's numbers
+        while the selected year's result is pending, and a late response
+        for a superseded selection must never republish. Each request
+        bumps the generation token; a running load for a different year
+        is marked stale and the newest selection loads as soon as it
+        finishes. A repeat request for the year already loading is a
+        no-op (the Refresh button keeps its old behavior).
+        """
+        self._load_generation += 1
+        if self._load_thread is not None and self._load_thread.isRunning():
+            if self._loader_year == year:
+                return
+            self._pending_year = year
             return
+        self._pending_year = None
+        self._launch_load(year)
+
+    def _launch_load(self, year: int) -> None:
+        self._loader_year = year
+        self._loader_generation = self._load_generation
         self.refresh_button.setEnabled(False)
         self.progress.show()
         self.notice_label.setText("Loading normalized leave-year data from useorlose…")
         self._load_thread = QThread(self)
-        self._loader = AnalyticsLoader(self.backend, self.data_dir, self.year)
+        self._loader = AnalyticsLoader(self.backend, self.data_dir, year)
         self._loader.moveToThread(self._load_thread)
-        self._load_thread.started.connect(self._loader.run)
-        self._loader.finished.connect(self._loaded)
-        self._loader.failed.connect(self._load_failed)
-        self._loader.finished.connect(self._load_thread.quit)
-        self._loader.failed.connect(self._load_thread.quit)
+        # Explicit connection types: the worker runs in the new thread and
+        # its result is delivered back on the GUI thread, so the window can
+        # never touch widgets from a foreign thread (a mis-resolved auto
+        # connection crashes under a plain-Python loader implementation).
+        self._load_thread.started.connect(self._loader.run, Qt.ConnectionType.DirectConnection)
+        self._loader.finished.connect(self._loaded, Qt.ConnectionType.QueuedConnection)
+        self._loader.failed.connect(self._load_failed, Qt.ConnectionType.QueuedConnection)
+        self._loader.finished.connect(self._load_thread.quit, Qt.ConnectionType.QueuedConnection)
+        self._loader.failed.connect(self._load_thread.quit, Qt.ConnectionType.QueuedConnection)
         self._load_thread.finished.connect(self._loader.deleteLater)
         self._load_thread.finished.connect(self._load_thread.deleteLater)
         self._load_thread.start()
+
+    def _teardown_load(self) -> None:
+        """Return the load bookkeeping to idle; the worker thread deletes
+        itself through its own finished signal."""
+        self.progress.hide()
+        self.refresh_button.setEnabled(True)
+        self._load_thread = None
+        self._loader = None
+        self._loader_year = None
+
+    def _continue_pending_load(self) -> None:
+        """After a stale response is dropped, load the newest selection."""
+        pending = self._pending_year
+        self._pending_year = None
+        if pending is not None:
+            self._start_load(pending)
 
     @Slot(dict)
     def _loaded(self, data: dict[str, Any]) -> None:
         if self._closing:
             return
+        stale = self._loader_generation != self._load_generation
+        matching = isinstance(data, dict) and data.get("year") == self.year
+        self._teardown_load()
+        if stale or not matching:
+            # A superseded or wrong-year response must never republish the
+            # headline; the newest selection loads next if one is pending.
+            self._continue_pending_load()
+            return
         self.data = data
-        self.progress.hide()
-        self.refresh_button.setEnabled(True)
-        self._load_thread = None
-        self._loader = None
         self._render_all()
 
     @Slot(str)
     def _load_failed(self, message: str) -> None:
         if self._closing:
             return
-        self.progress.hide()
-        self.refresh_button.setEnabled(True)
-        self._load_thread = None
-        self._loader = None
+        stale = self._loader_generation != self._load_generation
+        self._teardown_load()
+        if stale:
+            # The failure belongs to a superseded selection: show nothing
+            # for it and load the newest selection if one is pending.
+            self._continue_pending_load()
+            return
         self.notice_label.setText("Data could not be loaded. The tables below are not current.")
         QMessageBox.critical(
             self,
@@ -698,7 +755,20 @@ class AnalyticsWindow(QMainWindow):
             return
         self.year = int(selected)
         self.comparer.set_source(self.backend, self.data_dir, self.year)
-        self.refresh_data()
+        # CORE-001: clear the prior year's headline the moment the
+        # selection changes, then load the new year. A superseded load's
+        # late response is dropped by the generation token in _loaded.
+        self._clear_for_year_change()
+        self._start_load(self.year)
+
+    def _clear_for_year_change(self) -> None:
+        """Drop the prior year's data so its headline cannot show under the
+        newly selected year while the matching result is still pending."""
+        self.data = None
+        self._default_notice_text = "No data loaded yet."
+        self.notice_label.setText(self._default_notice_text)
+        self.summary_table = self._replace_table(self.summary_table, [], SUMMARY_COLUMNS)
+        self.warning_table = self._replace_table(self.warning_table, [], WARNING_COLUMNS)
 
     @Slot(object)
     def _analytics_source_loaded(self, snapshot) -> None:

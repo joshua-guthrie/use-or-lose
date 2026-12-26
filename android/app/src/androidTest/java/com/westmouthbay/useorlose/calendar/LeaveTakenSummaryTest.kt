@@ -45,10 +45,29 @@ class LeaveTakenSummaryTest : CalendarUiTestBase() {
     )
 
     @Before
-    fun addASecondYear() {
+    fun addOtherYears() {
+        // P01 native coverage: 2025 is a CLOSED year at the frozen date
+        // (its scheduled window is empty), 2027 is a FUTURE year (its taken
+        // window is empty). Both must parse their JSON null window dates
+        // cleanly on Android's org.json and render the rows.
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val coordinator = StoreCoordinator(StorePaths.forContext(context))
-        val ledger = """
+        val closed2025 = """
+            {
+              "schema_version": 1,
+              "leave_year": 2025,
+              "leave_year_start": "2025-01-12",
+              "leave_year_end": "2026-01-10",
+              "starting_balances": {"annual": 40.0},
+              "carryover_from_previous_year": {},
+              "pay_periods": [],
+              "transactions": [
+                {"id": "20250601-001", "date": "2025-06-01", "category": "annual",
+                 "direction": "used", "hours": 8.0, "status": "approved", "source": "manual"}
+              ]
+            }
+        """.trimIndent()
+        val future2027 = """
             {
               "schema_version": 1,
               "leave_year": 2027,
@@ -65,8 +84,9 @@ class LeaveTakenSummaryTest : CalendarUiTestBase() {
             assertTrue(opened is OpenResult.Ready)
             val snapshot = (opened as OpenResult.Ready).snapshot
             val candidate = StoreCandidate(snapshot.files)
-                .put("leave_years/2027.json", ledger)
-            val published = coordinator.publish(candidate, snapshot.generationId, "summary-second-year")
+                .put("leave_years/2025.json", closed2025)
+                .put("leave_years/2027.json", future2027)
+            val published = coordinator.publish(candidate, snapshot.generationId, "summary-other-years")
             assertTrue(published is com.westmouthbay.useorlose.storage.PublishResult.Published)
         }
     }
@@ -143,14 +163,41 @@ class LeaveTakenSummaryTest : CalendarUiTestBase() {
             composeRule.onAllNodesWithTag("summary_taken_through_today").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // The 2027 headline is the all-zero rows of the empty second year;
-        // the 2026 headline hours are gone, never shown for 2027.
+        // The 2027 headline is the all-zero rows of the future year (its
+        // taken window is empty and carries JSON null dates); the 2026
+        // headline hours are gone, never shown for 2027.
         composeRule.onAllNodesWithText("Leave taken through today").fetchSemanticsNodes().let { nodes ->
             assertTrue(nodes.isNotEmpty())
         }
         composeRule.onAllNodesWithText("10.00 h").assertCountEquals(0)
         composeRule.onAllNodesWithText("7.00 h").assertCountEquals(0)
         composeRule.onAllNodesWithText("17.00 h").assertCountEquals(0)
+
+        // P01 closed-year half: 2025 is a closed year at the frozen date —
+        // its scheduled window is empty (null dates) while taken is 8 h.
+        pressBack()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithTag("reports_year").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reports_year").performClick()
+        composeRule.onNodeWithText("2025").performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithText("Year 2025", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reports_summary").performScrollTo().performClick()
+        composeRule.waitUntil(20_000) {
+            composeRule.onAllNodesWithTag("summary_taken_through_today").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText("8.00 h").fetchSemanticsNodes().let { nodes ->
+            assertTrue(nodes.isNotEmpty())
+        }
+        // The closed year's scheduled row has no basis dates: the caption
+        // renders the plain basis text, never a thrown parse.
+        composeRule.onNodeWithTag("summary_future_scheduled_basis")
+            .assert(
+                hasText("Day after today through leave-year end, clipped to the selected year", substring = false),
+            )
     }
 
     /** Fresh visual evidence; not a replacement for the raw golden checks. */
