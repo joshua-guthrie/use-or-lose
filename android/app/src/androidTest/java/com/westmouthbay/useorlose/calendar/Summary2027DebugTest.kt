@@ -4,8 +4,10 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.printToLog
 import androidx.test.platform.app.InstrumentationRegistry
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.StoreCandidate
@@ -85,7 +87,7 @@ class Summary2027DebugTest : CalendarUiTestBase() {
         println("SUMMARY2027DBG row-or-unavailable-found=$found")
         Thread.sleep(2_000)
         dismissAnrDialogs()
-        composeRule.onRoot().printToLog("SUMMARY2027DBG")
+        println("SUMMARY2027DBG tree:\n" + composeRule.onRoot().printToString())
         capture("summary-2027-debug")
         println("SUMMARY2027DBG done")
     }
