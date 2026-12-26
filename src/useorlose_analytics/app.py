@@ -552,16 +552,25 @@ class AnalyticsWindow(QMainWindow):
         self._loader.failed.connect(self._load_failed, Qt.ConnectionType.QueuedConnection)
         self._loader.finished.connect(self._load_thread.quit, Qt.ConnectionType.QueuedConnection)
         self._loader.failed.connect(self._load_thread.quit, Qt.ConnectionType.QueuedConnection)
+        # Keep the thread reference until its loop has actually exited so
+        # closeEvent can always wait for a still-running worker instead of
+        # destroying one; the pending selection (if any) loads only then.
+        self._load_thread.finished.connect(self._thread_finished, Qt.ConnectionType.QueuedConnection)
         self._load_thread.finished.connect(self._loader.deleteLater)
         self._load_thread.finished.connect(self._load_thread.deleteLater)
         self._load_thread.start()
 
+    @Slot()
+    def _thread_finished(self) -> None:
+        """The worker's loop has exited: it is safe to replace or close."""
+        self._load_thread = None
+        self._continue_pending_load()
+
     def _teardown_load(self) -> None:
-        """Return the load bookkeeping to idle; the worker thread deletes
-        itself through its own finished signal."""
+        """Reset the result bookkeeping; the thread reference survives until
+        `_thread_finished` so a closing window can wait for the worker."""
         self.progress.hide()
         self.refresh_button.setEnabled(True)
-        self._load_thread = None
         self._loader = None
         self._loader_year = None
 
@@ -581,8 +590,8 @@ class AnalyticsWindow(QMainWindow):
         self._teardown_load()
         if stale or not matching:
             # A superseded or wrong-year response must never republish the
-            # headline; the newest selection loads next if one is pending.
-            self._continue_pending_load()
+            # headline; the newest selection loads once the worker's loop
+            # exits (_thread_finished -> _continue_pending_load).
             return
         self.data = data
         self._render_all()
@@ -595,8 +604,7 @@ class AnalyticsWindow(QMainWindow):
         self._teardown_load()
         if stale:
             # The failure belongs to a superseded selection: show nothing
-            # for it and load the newest selection if one is pending.
-            self._continue_pending_load()
+            # for it; the newest selection loads via _thread_finished.
             return
         self.notice_label.setText("Data could not be loaded. The tables below are not current.")
         QMessageBox.critical(
@@ -755,6 +763,10 @@ class AnalyticsWindow(QMainWindow):
             return
         self.year = int(selected)
         self.comparer.set_source(self.backend, self.data_dir, self.year)
+        if self.pages.currentWidget() is self.comparer:
+            # The comparer page drives its own source and runs no analytics
+            # load (the pre-existing refresh_data behavior).
+            return
         # CORE-001: clear the prior year's headline the moment the
         # selection changes, then load the new year. A superseded load's
         # late response is dropped by the generation token in _loaded.
