@@ -135,6 +135,9 @@ class LeaveTakenSummaryTest : CalendarUiTestBase() {
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithText("Year 2027", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
+        // Let the closing dropdown finish animating before tapping the row,
+        // so the tap can never land on the menu overlay instead.
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("reports_summary").performScrollTo().performClick()
         composeRule.waitUntil(20_000) {
             composeRule.onAllNodesWithTag("summary_taken_through_today").fetchSemanticsNodes().isNotEmpty()
