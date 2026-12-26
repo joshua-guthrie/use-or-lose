@@ -13,7 +13,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -209,6 +211,20 @@ class ReportsViewModelTest {
             providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
         )
 
+    /**
+     * Wait for a state condition, bounded so a regression fails in seconds
+     * instead of hanging the suite forever. Never used while a load is
+     * intentionally suspended on a gate (that would deadlock; see the
+     * superseded-load tests).
+     */
+    private suspend fun waitFor(predicate: () -> Boolean) {
+        withTimeout(30_000) {
+            while (!predicate()) {
+                delay(10)
+            }
+        }
+    }
+
     @Test
     fun loadSummaryPublishesTheLabeledRowsInOrder() = runBlocking {
         val store = publishedStore()
@@ -238,27 +254,29 @@ class ReportsViewModelTest {
     fun loadSummaryClearsThePriorHeadlineUntilTheMatchingResultArrives() = runBlocking {
         val store = publishedStore()
         val bridge = FakeBridge()
-        val first = CompletableDeferred<ReportsResult>()
+        val gate = CompletableDeferred<Unit>()
         var calls = 0
         bridge.onReports = { _, _, _ ->
             calls += 1
-            if (calls == 1) first.await() else reportsResult()
+            if (calls == 1) reportsResult() else {
+                gate.await()
+                reportsResult()
+            }
         }
         val vm = viewModel(store, bridge)
 
         vm.loadSummary(2026, jan16)
-        vm.awaitIdle()
+        waitFor { vm.state.value.result != null }
         assertEquals(2026, vm.state.value.result?.year)
 
         // A second load starts: the old headline is gone immediately, even
-        // before the new result arrives.
+        // while the matching result is still in flight on the gate.
         vm.loadSummary(2026, jan16)
-        vm.awaitIdle()
         assertNull(vm.state.value.result)
         assertTrue(vm.state.value.loading)
 
-        first.complete(reportsResult())
-        vm.awaitIdle()
+        gate.complete(Unit)
+        waitFor { vm.state.value.result != null }
         assertEquals(2026, vm.state.value.result?.year)
         assertTrue(!vm.state.value.loading)
     }
@@ -267,23 +285,28 @@ class ReportsViewModelTest {
     fun aSupersededLoadNeverPublishesItsStaleResult() = runBlocking {
         val store = publishedStore()
         val bridge = FakeBridge()
-        val stale = CompletableDeferred<ReportsResult>()
+        val gate = CompletableDeferred<Unit>()
         var calls = 0
-        bridge.onReports = { _, year, _ ->
+        bridge.onReports = { _, _, _ ->
             calls += 1
-            if (calls == 1) stale.await() else reportsResult()
+            if (calls == 1) {
+                gate.await()
+                reportsResult(year = 2025, hours = List(9) { 1.0 })
+            } else {
+                reportsResult()
+            }
         }
         val vm = viewModel(store, bridge)
 
+        // The first load suspends on the gate; the second load completes
+        // first and becomes the current headline.
         vm.loadSummary(2026, jan16)
-        vm.awaitIdle()
-        // The second load completes first and becomes the current headline.
         vm.loadSummary(2026, jan16)
-        vm.awaitIdle()
+        waitFor { vm.state.value.result != null }
         assertEquals(2026, vm.state.value.result?.year)
 
         // The first (stale) load finishes last: it must never publish.
-        stale.complete(reportsResult(year = 2025, hours = List(9) { 1.0 }))
+        gate.complete(Unit)
         vm.awaitIdle()
         val rows = checkNotNull(vm.state.value.result).summaryRows
         assertEquals(2026, vm.state.value.result?.year)
