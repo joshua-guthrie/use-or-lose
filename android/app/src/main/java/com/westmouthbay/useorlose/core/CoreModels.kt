@@ -490,6 +490,13 @@ data class ReportsResult(
     val days: Map<String, DayUsage>,
     val totals: ReportTotals,
     val warnings: List<String>,
+    /**
+     * CORE-001: the one labeled Summary calculation shared with the desktop.
+     * Empty when an older response carries no Summary rows: the Summary
+     * screen then shows Unavailable, never a derived fallback with
+     * different semantics.
+     */
+    val summaryRows: List<SummaryRow>,
 ) {
     companion object {
         fun fromJson(json: JSONObject): ReportsResult {
@@ -519,11 +526,48 @@ data class ReportsResult(
                 months = months,
                 days = days,
                 totals = ReportTotals.fromJson(json.getJSONObject("totals")),
+                summaryRows = json.optJSONArray("summary_rows")?.let { array ->
+                    (0 until array.length()).map { index ->
+                        SummaryRow.fromJson(array.getJSONObject(index))
+                    }
+                } ?: emptyList(),
                 warnings = json.optJSONArray("warnings")?.let { array ->
                     (0 until array.length()).map { array.getString(it) }
                 } ?: emptyList(),
             )
         }
+    }
+}
+
+/**
+ * CORE-001: one labeled Summary row (see `P/read_api.py::summary_rows`).
+ * Hours stay raw from the shared core; D4 rounding happens only at
+ * display. The inclusive basis dates are null when the counting window is
+ * empty (a future selected year has no taken window; a closed year has no
+ * scheduled window).
+ */
+data class SummaryRow(
+    val key: String,
+    val label: String,
+    val hours: Double,
+    val startDate: LocalDate?,
+    val endDate: LocalDate?,
+    val basis: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): SummaryRow = SummaryRow(
+            key = json.optString("key", ""),
+            label = json.optString("label", ""),
+            hours = json.optDouble("hours", 0.0),
+            // P01: nullableDate, never optString().takeIf. On Android's
+            // org.json, optString coerces an explicit JSON null to the
+            // string "null", so LocalDate.parse would throw on the valid
+            // empty windows (a future year's taken row, a closed year's
+            // scheduled row). null stays the wire representation.
+            startDate = json.nullableDate("start_date"),
+            endDate = json.nullableDate("end_date"),
+            basis = json.optString("basis", ""),
+        )
     }
 }
 

@@ -1,0 +1,225 @@
+{
+  "categories": {
+    "annual": {
+      "earned": 156.0,
+      "used": 10.0,
+      "worked": 0.0
+    },
+    "sick": {
+      "earned": 104.0,
+      "used": 0.0,
+      "worked": 0.0
+    }
+  },
+  "days": {
+    "2026-01-13": {
+      "used": 8.0
+    },
+    "2026-01-16": {
+      "used": 2.0
+    },
+    "2026-01-24": {
+      "used": 0.0
+    },
+    "2026-02-07": {
+      "used": 0.0
+    },
+    "2026-02-21": {
+      "used": 0.0
+    },
+    "2026-03-07": {
+      "used": 0.0
+    },
+    "2026-03-21": {
+      "used": 0.0
+    },
+    "2026-04-04": {
+      "used": 0.0
+    },
+    "2026-04-18": {
+      "used": 0.0
+    },
+    "2026-05-02": {
+      "used": 0.0
+    },
+    "2026-05-16": {
+      "used": 0.0
+    },
+    "2026-05-30": {
+      "used": 0.0
+    },
+    "2026-06-13": {
+      "used": 0.0
+    },
+    "2026-06-27": {
+      "used": 0.0
+    },
+    "2026-07-11": {
+      "used": 0.0
+    },
+    "2026-07-25": {
+      "used": 0.0
+    },
+    "2026-08-08": {
+      "used": 0.0
+    },
+    "2026-08-22": {
+      "used": 0.0
+    },
+    "2026-09-05": {
+      "used": 0.0
+    },
+    "2026-09-19": {
+      "used": 0.0
+    },
+    "2026-10-03": {
+      "used": 0.0
+    },
+    "2026-10-17": {
+      "used": 0.0
+    },
+    "2026-10-31": {
+      "used": 0.0
+    },
+    "2026-11-14": {
+      "used": 0.0
+    },
+    "2026-11-28": {
+      "used": 0.0
+    },
+    "2026-12-12": {
+      "used": 0.0
+    },
+    "2026-12-26": {
+      "used": 0.0
+    },
+    "2027-01-09": {
+      "used": 0.0
+    }
+  },
+  "end": "2027-01-09",
+  "months": {
+    "2026-01": {
+      "used": 10.0
+    },
+    "2026-02": {
+      "used": 0.0
+    },
+    "2026-03": {
+      "used": 0.0
+    },
+    "2026-04": {
+      "used": 0.0
+    },
+    "2026-05": {
+      "used": 0.0
+    },
+    "2026-06": {
+      "used": 0.0
+    },
+    "2026-07": {
+      "used": 0.0
+    },
+    "2026-08": {
+      "used": 0.0
+    },
+    "2026-09": {
+      "used": 0.0
+    },
+    "2026-10": {
+      "used": 0.0
+    },
+    "2026-11": {
+      "used": 0.0
+    },
+    "2026-12": {
+      "used": 0.0
+    },
+    "2027-01": {
+      "used": 0.0
+    }
+  },
+  "start": "2026-01-11",
+  "summary_rows": [
+    {
+      "basis": "Leave-year start through today, clipped at leave-year end",
+      "end_date": "2026-01-16",
+      "hours": 10.0,
+      "key": "taken_through_today",
+      "label": "Leave taken through today",
+      "start_date": "2026-01-11"
+    },
+    {
+      "basis": "Day after today through leave-year end, clipped to the selected year",
+      "end_date": "2027-01-09",
+      "hours": 7.0,
+      "key": "future_scheduled",
+      "label": "Scheduled after today",
+      "start_date": "2026-01-17"
+    },
+    {
+      "basis": "Taken plus scheduled, summed before display rounding",
+      "end_date": "2027-01-09",
+      "hours": 17.0,
+      "key": "full_leave_year",
+      "label": "Full leave year (includes scheduled leave)",
+      "start_date": "2026-01-11"
+    },
+    {
+      "basis": "Full leave year; separate comp metric",
+      "end_date": "2027-01-09",
+      "hours": 0.0,
+      "key": "comp_used",
+      "label": "Comp used",
+      "start_date": "2026-01-11"
+    },
+    {
+      "basis": "Full leave year; separate travel comp metric",
+      "end_date": "2027-01-09",
+      "hours": 0.0,
+      "key": "travel_comp_used",
+      "label": "Travel comp used",
+      "start_date": "2026-01-11"
+    },
+    {
+      "basis": "Full leave year; separate religious comp metric",
+      "end_date": "2027-01-09",
+      "hours": 0.0,
+      "key": "religious_comp_used",
+      "label": "Religious comp used",
+      "start_date": "2026-01-11"
+    },
+    {
+      "basis": "Full leave year",
+      "end_date": "2027-01-09",
+      "hours": 0.0,
+      "key": "credit_used",
+      "label": "Credit used",
+      "start_date": "2026-01-11"
+    },
+    {
+      "basis": "Full leave year",
+      "end_date": "2027-01-09",
+      "hours": 0.0,
+      "key": "credit_earned",
+      "label": "Credit earned",
+      "start_date": "2026-01-11"
+    },
+    {
+      "basis": "Full leave year",
+      "end_date": "2027-01-09",
+      "hours": 0.0,
+      "key": "overtime_worked",
+      "label": "Overtime worked",
+      "start_date": "2026-01-11"
+    }
+  ],
+  "totals": {
+    "comp_hours": 0.0,
+    "credit_hours": 0.0,
+    "overtime_hours": 0.0,
+    "physical_absence_hours": 10.0
+  },
+  "warnings": [],
+  "year": 2026
+}

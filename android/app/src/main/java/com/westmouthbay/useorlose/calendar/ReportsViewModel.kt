@@ -51,6 +51,9 @@ class ReportsViewModel(
 
     private val trackedJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
 
+    /** Monotonic per-load token: only the newest Summary load may publish. */
+    private var summaryRequestId = 0
+
     private fun launchRead(block: suspend () -> Unit) {
         val job = scope.launch { block() }
         trackedJobs += job
@@ -90,23 +93,43 @@ class ReportsViewModel(
         _state.update { it.copy(selectedYear = year) }
     }
 
-    /** Summary screen: load the I13 summary read for the given year. */
+    /**
+     * Summary screen: load the labeled Summary read for the given year.
+     * The prior headline is cleared as soon as the load starts, and only
+     * the newest load may publish, so a selected-year change can never
+     * show another year's numbers while the matching result is still
+     * arriving (CORE-001).
+     */
     fun loadSummary(year: Int, localDate: LocalDate) {
-        _state.update { it.copy(loading = true, error = null) }
+        val requestId = ++summaryRequestId
+        _state.update { it.copy(result = null, loading = true, error = null) }
         launchRead {
             val snapshot = (store.open() as? OpenResult.Ready)?.snapshot
             if (snapshot == null) {
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
-                    )
+                if (requestId == summaryRequestId) {
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            error = CoreError.Read("STORE_UNAVAILABLE", "store", "The store cannot be read."),
+                        )
+                    }
                 }
                 return@launchRead
             }
             val result = runCatching { bridge.reports(snapshot, year, localDate) }
+            if (requestId != summaryRequestId) {
+                // A newer load superseded this one: never publish its now
+                // out-of-date headline.
+                return@launchRead
+            }
             result.fold(
                 onSuccess = { reports ->
+                    if (reports.year != year) {
+                        // A response for another year is not a matching
+                        // result: keep the cleared headline.
+                        _state.update { it.copy(loading = false, error = null) }
+                        return@launchRead
+                    }
                     _state.update { it.copy(result = reports, loading = false, error = null) }
                 },
                 onFailure = { error ->

@@ -618,8 +618,11 @@ def write_goldens(oracle: Oracle, data_dir: Path, golden_dir: Path) -> list[dict
     sys.path.insert(0, str(oracle.source))
     balances = import_module(f"{oracle.package}.commands.balances")
     app_module = import_module(f"{oracle.package}.cli_app")
+    read_api = import_module(f"{oracle.package}.read_api")
     if not Path(app_module.__file__).resolve().is_relative_to(oracle.source):
         raise RuntimeError("The parity command loaded outside the archived oracle source.")
+    if not Path(read_api.__file__).resolve().is_relative_to(oracle.source):
+        raise RuntimeError("The shared read API loaded outside the archived oracle source.")
     app = app_module.app
 
     balances._date = FrozenDate
@@ -715,6 +718,73 @@ def write_goldens(oracle: Oracle, data_dir: Path, golden_dir: Path) -> list[dict
                 "today": FROZEN_DATE,
                 "balance_as_of_today": {"annual": 90.0, "sick": 20.0},
                 "is_today": [FROZEN_DATE],
+            },
+            "stored_state": "unchanged",
+        }
+    )
+
+    # CORE-001: the Summary headline is leave taken through today. The
+    # archived shared read API answers the same fixed reports request the
+    # phone bridge sends; the raw labeled rows below are the pinned oracle.
+    summary_files = {
+        name: json.loads((data_dir / name).read_text(encoding="utf-8"))
+        for name in (
+            "config.json",
+            "leave_years/2026.json",
+            "holiday_cache/federal_holidays_2026.json",
+        )
+    }
+    summary = read_api.reports(summary_files, {"year": 2026}, local_date=FROZEN_DATE)
+    # Legacy-only capture is scoped to HISTORICAL oracles: only a revision
+    # whose read API predates CORE-001 (no summary_rows function) may omit
+    # the Summary output. A candidate that defines summary_rows but returns
+    # a response without the key fails the capture outright — a missing
+    # Summary must never pass silently.
+    if not hasattr(read_api, "summary_rows"):
+        return cases
+    if "summary_rows" not in summary:
+        raise AssertionError(
+            "CORE-001: the candidate read API defines summary_rows but the reports response omits it."
+        )
+    summary_rows = summary["summary_rows"]
+    assert_expected(
+        "summary row keys",
+        [row["key"] for row in summary_rows],
+        [
+            "taken_through_today",
+            "future_scheduled",
+            "full_leave_year",
+            "comp_used",
+            "travel_comp_used",
+            "religious_comp_used",
+            "credit_used",
+            "credit_earned",
+            "overtime_worked",
+        ],
+    )
+    # C has 8 h used Jan 13 and 2 h used Jan 16 (both approved) through the
+    # frozen date, and 4 + 3 planned on Jan 22/25: taken 10, scheduled 7,
+    # full year 17; comp, credit and overtime are zero.
+    assert_expected("summary hours", [row["hours"] for row in summary_rows], [10.0, 7.0, 17.0, 0, 0, 0, 0, 0, 0])
+    assert_expected(
+        "summary basis dates",
+        [(row["start_date"], row["end_date"]) for row in summary_rows[:3]],
+        [
+            ("2026-01-11", "2026-01-16"),
+            ("2026-01-17", "2027-01-09"),
+            ("2026-01-11", "2027-01-09"),
+        ],
+    )
+    write_json(golden_dir / "summary-2026-01-16.json", summary)
+    cases.append(
+        {
+            "case_id": "T-REP-SUM-01",
+            "operation": "reports",
+            "request": {"year": 2026, "local_date": FROZEN_DATE},
+            "expected_file": f"android/qa/golden/{FIXTURE_ID}/summary-2026-01-16.json",
+            "expected": {
+                "year": 2026,
+                "summary_rows": [{"key": row["key"], "hours": row["hours"]} for row in summary_rows],
             },
             "stored_state": "unchanged",
         }

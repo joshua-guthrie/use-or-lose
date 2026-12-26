@@ -135,6 +135,7 @@ class HistoryViewModelTest {
                 emptyMap(), emptyMap(), emptyMap(),
                 com.westmouthbay.useorlose.core.ReportTotals(0.0, 0.0, 0.0, 0.0),
                 emptyList(),
+                emptyList(),
             )
 
         override suspend fun parental(

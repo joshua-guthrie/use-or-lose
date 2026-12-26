@@ -273,6 +273,14 @@ class AnalyticsWindow(QMainWindow):
         self.data: dict[str, Any] | None = None
         self._load_thread: QThread | None = None
         self._loader: AnalyticsLoader | None = None
+        # CORE-001: the Summary headline belongs to the selected year. A
+        # monotonically bumped generation token decides which load result
+        # may publish; a response for a superseded selection never does.
+        self._load_generation = 0
+        self._loader_generation = 0
+        self._loader_year: int | None = None
+        self._pending_year: int | None = None
+        self._summary_load_deferred = False
         self._chart_windows: list[AnalyticsChartWindow] = []
         self._defaulted_splitters: set[int] = set()
         self._seasonality_result: dict | None = None
@@ -505,42 +513,113 @@ class AnalyticsWindow(QMainWindow):
             self.comparer.set_source(self.backend, self.data_dir, self.year)
             self.comparer.load_source()
             return
-        if self._load_thread and self._load_thread.isRunning():
+        self._start_load(self.year)
+
+    def _start_load(self, year: int) -> None:
+        """Begin loading the selected year, superseding any older request.
+
+        CORE-001: the headline must never show another year's numbers
+        while the selected year's result is pending, and a late response
+        for a superseded selection must never republish. A duplicate
+        Refresh for the in-flight, still-current selection is a true
+        no-op: it keeps the current result AND the in-flight request
+        valid (no generation bump). A different selection (or a same-year
+        load already invalidated by a clear) supersedes the running load
+        and queues the newest selection to load once the thread exits.
+        Nothing starts while the window is closing.
+        """
+        if self._closing:
             return
+        if self._load_thread is not None and self._load_thread.isRunning():
+            if self._loader_year == year and self._loader_generation == self._load_generation:
+                self._pending_year = None
+                return
+            self._load_generation += 1
+            self._pending_year = year
+            return
+        self._load_generation += 1
+        self._pending_year = None
+        self._launch_load(year)
+
+    def _launch_load(self, year: int) -> None:
+        self._loader_year = year
+        self._loader_generation = self._load_generation
         self.refresh_button.setEnabled(False)
         self.progress.show()
         self.notice_label.setText("Loading normalized leave-year data from useorlose…")
         self._load_thread = QThread(self)
-        self._loader = AnalyticsLoader(self.backend, self.data_dir, self.year)
+        self._loader = AnalyticsLoader(self.backend, self.data_dir, year)
         self._loader.moveToThread(self._load_thread)
-        self._load_thread.started.connect(self._loader.run)
-        self._loader.finished.connect(self._loaded)
-        self._loader.failed.connect(self._load_failed)
-        self._loader.finished.connect(self._load_thread.quit)
-        self._loader.failed.connect(self._load_thread.quit)
+        # Explicit connection types: the worker runs in the new thread and
+        # its result is delivered back on the GUI thread, so the window can
+        # never touch widgets from a foreign thread (a mis-resolved auto
+        # connection crashes under a plain-Python loader implementation).
+        self._load_thread.started.connect(self._loader.run, Qt.ConnectionType.DirectConnection)
+        self._loader.finished.connect(self._loaded, Qt.ConnectionType.QueuedConnection)
+        self._loader.failed.connect(self._load_failed, Qt.ConnectionType.QueuedConnection)
+        self._loader.finished.connect(self._load_thread.quit, Qt.ConnectionType.QueuedConnection)
+        self._loader.failed.connect(self._load_thread.quit, Qt.ConnectionType.QueuedConnection)
+        # Keep the thread reference until its loop has actually exited so
+        # closeEvent can always wait for a still-running worker instead of
+        # destroying one; the pending selection (if any) loads only then.
+        self._load_thread.finished.connect(self._thread_finished, Qt.ConnectionType.QueuedConnection)
         self._load_thread.finished.connect(self._loader.deleteLater)
         self._load_thread.finished.connect(self._load_thread.deleteLater)
         self._load_thread.start()
+
+    @Slot()
+    def _thread_finished(self) -> None:
+        """The tracked worker's loop has exited; only that worker may
+        advance the window's load state, and nothing continues once the
+        window is closing."""
+        if self._load_thread is not None and self.sender() is not self._load_thread:
+            # A newer worker already replaced this one: leave its state
+            # alone (defensive; a thread's finished signal fires once).
+            return
+        self._load_thread = None
+        if not self._closing:
+            self._continue_pending_load()
+
+    def _teardown_load(self) -> None:
+        """Reset the result bookkeeping; the thread reference survives until
+        `_thread_finished` so a closing window can wait for the worker."""
+        self.progress.hide()
+        self.refresh_button.setEnabled(True)
+        self._loader = None
+        self._loader_year = None
+
+    def _continue_pending_load(self) -> None:
+        """After a stale response is dropped, load the newest selection."""
+        pending = self._pending_year
+        self._pending_year = None
+        if pending is not None and not self._closing:
+            self._start_load(pending)
 
     @Slot(dict)
     def _loaded(self, data: dict[str, Any]) -> None:
         if self._closing:
             return
+        stale = self._loader_generation != self._load_generation
+        matching = isinstance(data, dict) and data.get("year") == self.year
+        self._teardown_load()
+        if stale or not matching:
+            # A superseded or wrong-year response must never republish the
+            # headline; the newest selection loads once the worker's loop
+            # exits (_thread_finished -> _continue_pending_load).
+            return
         self.data = data
-        self.progress.hide()
-        self.refresh_button.setEnabled(True)
-        self._load_thread = None
-        self._loader = None
         self._render_all()
 
     @Slot(str)
     def _load_failed(self, message: str) -> None:
         if self._closing:
             return
-        self.progress.hide()
-        self.refresh_button.setEnabled(True)
-        self._load_thread = None
-        self._loader = None
+        stale = self._loader_generation != self._load_generation
+        self._teardown_load()
+        if stale:
+            # The failure belongs to a superseded selection: show nothing
+            # for it; the newest selection loads via _thread_finished.
+            return
         self.notice_label.setText("Data could not be loaded. The tables below are not current.")
         QMessageBox.critical(
             self,
@@ -698,7 +777,35 @@ class AnalyticsWindow(QMainWindow):
             return
         self.year = int(selected)
         self.comparer.set_source(self.backend, self.data_dir, self.year)
-        self.refresh_data()
+        # CORE-001: clear the prior year's headline the moment the
+        # selection changes, whatever page is showing.
+        self._clear_for_year_change()
+        if self.pages.currentWidget() is self.comparer:
+            # The comparer page drives its own content: reload it now (its
+            # pre-existing behavior) and defer the analytics read for the
+            # new year until the user returns to the Analytics pages, so a
+            # blank or stale Summary can never survive the switch.
+            self._summary_load_deferred = True
+            self.comparer.load_source()
+            return
+        self._summary_load_deferred = False
+        self._start_load(self.year)
+
+    def _clear_for_year_change(self) -> None:
+        """Drop the prior year's data so its headline cannot show under the
+        newly selected year while the matching result is still pending, and
+        invalidate any in-flight load so its late response can never
+        republish the old year's numbers."""
+        self._load_generation += 1
+        # The pending queue belongs to the superseded selection: a later
+        # switch must not resume it (a cross-tab change with no new load
+        # would otherwise launch the abandoned year's request).
+        self._pending_year = None
+        self.data = None
+        self._default_notice_text = "No data loaded yet."
+        self.notice_label.setText(self._default_notice_text)
+        self.summary_table = self._replace_table(self.summary_table, [], SUMMARY_COLUMNS)
+        self.warning_table = self._replace_table(self.warning_table, [], WARNING_COLUMNS)
 
     @Slot(object)
     def _analytics_source_loaded(self, snapshot) -> None:
@@ -719,6 +826,13 @@ class AnalyticsWindow(QMainWindow):
             self.comparer.set_source(self.backend, self.data_dir, self.year)
             self.comparer.activate()
             return
+        # Returning to the Analytics pages: a year switch made on the
+        # comparer page deferred the analytics read — start it now so the
+        # Summary loads fresh for the selected year instead of staying
+        # blank or stale.
+        if self._summary_load_deferred:
+            self._summary_load_deferred = False
+            self._start_load(self.year)
         page = self.pages.currentIndex()
         self.open_chart_button.setEnabled(page != 0)
         if page == 2:
@@ -848,6 +962,10 @@ class AnalyticsWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._closing = True
+        # A pending replacement is moot once the window is closing: never
+        # start a worker after close.
+        self._pending_year = None
+        self._summary_load_deferred = False
         self.comparer.shutdown()
         if self._load_thread and self._load_thread.isRunning():
             # Hide promptly, retain the worker's owner, then close after its

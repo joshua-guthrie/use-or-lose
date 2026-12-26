@@ -48,23 +48,23 @@ class ReportColumnSanityTest : CalendarUiTestBase() {
         composeRule.assertRowCellsDoNotOverlap("cumulative_final", 2)
     }
 
-    /** A12: Summary report — three metric rows, left label + intrinsic hours. */
+    /** A12: Summary report — the nine labeled rows, left label + intrinsic hours. */
     @Test
     fun summaryMetricRowsFitWithoutOverlap() {
         openReports()
         composeRule.onNodeWithTag("reports_summary").performScrollTo().performClick()
         composeRule.waitUntil(20_000) {
-            composeRule.onAllNodesWithTag("summary_absence").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("summary_taken_through_today").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.rowTextNode("summary_absence", "Physical absence")
-            .assertTextFits("Physical absence", maxLines = 1)
-        composeRule.rowTextNode("summary_overtime", "Overtime")
-            .assertTextFits("Overtime", maxLines = 1)
-        composeRule.rowTextNode("summary_credit", "Credit activity")
-            .assertTextFits("Credit activity", maxLines = 1)
-        composeRule.assertRowCellsDoNotOverlap("summary_absence", 2)
-        composeRule.assertRowCellsDoNotOverlap("summary_overtime", 2)
-        composeRule.assertRowCellsDoNotOverlap("summary_credit", 2)
+        composeRule.rowTextNode("summary_taken_through_today", "Leave taken through today")
+            .assertTextFits("Leave taken through today", maxLines = 1)
+        composeRule.rowTextNode("summary_future_scheduled", "Scheduled after today")
+            .assertTextFits("Scheduled after today", maxLines = 1)
+        composeRule.rowTextNode("summary_full_leave_year", "Full leave year (includes scheduled leave)")
+            .assertTextFits("Full leave year (includes scheduled leave)", maxLines = 2)
+        composeRule.assertRowCellsDoNotOverlap("summary_taken_through_today", 2)
+        composeRule.assertRowCellsDoNotOverlap("summary_future_scheduled", 2)
+        composeRule.assertRowCellsDoNotOverlap("summary_full_leave_year", 2)
     }
 
     /** A19: Parental totals — four label/amount rows including the longest label and "—". */
