@@ -301,6 +301,21 @@ class SetupDefaultsFlowTest : CalendarUiTestBase() {
         // Cancel without creating anything: the store stays byte-identical.
         composeRule.onNodeWithText("Cancel").performClick()
         assertStoreUnchanged(baseline)
+        // Repeat the ACTUAL suggestion on the same seeded store: a second
+        // entry performs a second shared-core lookup, which must return the
+        // same defaults and write nothing (I219-REV-03).
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("balances_setup_action")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balances_setup_action").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("1.25").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("3.50").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertStoreUnchanged(baseline)
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertStoreUnchanged(baseline)
         assertEquals(customConfig, storeConfigText())
     }
 }
@@ -375,6 +390,20 @@ class DayHintDefaultsFlowTest : CalendarUiTestBase() {
         // active generation are unchanged.
         assertStoreUnchanged(baseline)
         // Back out without writing; the config stays byte-identical.
+        composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
+        assertStoreUnchanged(baseline)
+        // Repeat the ACTUAL day-options lookup on the same seeded store: a
+        // second editor entry performs a second shared-core lookup, which
+        // must resolve the same increment and write nothing (I219-REV-03).
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_entry")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_edit_entry").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_group")).fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Hours · 0.50 h increments").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertStoreUnchanged(baseline)
         composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
         assertStoreUnchanged(baseline)
         assertEquals(customConfig, storeConfigText())
