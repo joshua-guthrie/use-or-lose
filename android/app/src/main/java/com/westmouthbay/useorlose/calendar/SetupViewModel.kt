@@ -53,6 +53,8 @@ class SetupViewModel(
 
     private val trackedJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
     private var setupRequestId = 0
+    /** Superseded only by a new session or an explicit cancel (I219-REV-05). */
+    private var metadataRequestId = 0
 
     private fun launchRead(block: suspend () -> Unit) {
         val job = scope.launch { block() }
@@ -77,14 +79,18 @@ class SetupViewModel(
      * act — and only the newest load may publish: a superseded or cancelled
      * load is discarded and never touches state (CORE-001). The loading
      * feedback shows while the load is in flight; a failed load leaves the
-     * form unfilled for manual entry.
+     * form unfilled for manual entry. [entryToken] binds the session to the
+     * back-stack entry so the screen can refuse to render or complete any
+     * state that does not belong to the entry currently on screen.
      */
-    fun begin(load: suspend () -> SetupProposal, resumeDate: String?) {
+    fun begin(load: suspend () -> SetupProposal, resumeDate: String?, entryToken: Any? = null) {
         setupRequestId++
+        metadataRequestId++
         val requestId = setupRequestId
         // Reset before the destination renders anything a stale state could
         // act on; Back stays available through the screen's own handler.
         _state.value = SetupUiState(
+            entryToken = entryToken,
             defaultsLoading = true,
             resumeDate = resumeDate,
             todayIso = timeSource.today().toString(),
@@ -100,23 +106,25 @@ class SetupViewModel(
             // A newer begin, an edit, or a Back/cancel supersedes this load:
             // never publish its now out-of-date defaults.
             if (requestId != setupRequestId) return@launchRead
-            applyDefaults(proposal, requestId, resumeDate)
+            applyDefaults(proposal, requestId, resumeDate, entryToken)
         }
     }
 
-    private fun applyDefaults(proposal: SetupProposal?, requestId: Int, resumeDate: String?) {
+    private fun applyDefaults(proposal: SetupProposal?, requestId: Int, resumeDate: String?, entryToken: Any?) {
         _state.update {
             if (proposal == null) {
                 // An unavailable bridge leaves the form unfilled for manual
                 // entry; the review stays blocked by the field validation.
                 SetupUiState(
                     step = SetupStep.METHOD,
+                    entryToken = entryToken,
                     resumeDate = resumeDate,
                     todayIso = timeSource.today().toString(),
                 )
             } else {
                 SetupUiState(
                     step = SetupStep.METHOD,
+                    entryToken = entryToken,
                     year = proposal.year.toString(),
                     leaveYearStart = proposal.leaveYearStart,
                     payPeriods = proposal.payPeriods,
@@ -133,9 +141,14 @@ class SetupViewModel(
         // exists; deeper schedule/policy validation happens at preview. The
         // saved-config probe also decides whether the fresh-store schedule
         // profile choice (D1) is offered: an existing store's config governs.
+        // The probe is scoped to the session (metadataRequestId) and the
+        // year, NOT to ordinary draft edits: a same-year edit must not drop
+        // the pending choice (I219-REV-05). Only a new begin or a cancel
+        // supersedes it.
+        val metadataId = metadataRequestId
         launchRead {
             val opened = store.open()
-            if (requestId != setupRequestId) return@launchRead
+            if (metadataId != metadataRequestId) return@launchRead
             val snapshot = (opened as? OpenResult.Ready)?.snapshot
             val available = snapshot?.files?.containsKey("leave_years/${year - 1}.json") == true
             _state.update {
@@ -234,6 +247,7 @@ class SetupViewModel(
 
     fun onCancel() {
         setupRequestId++
+        metadataRequestId++
         val resumeDate = _state.value.resumeDate
         _state.update { SetupUiState(resumeDate = resumeDate) }
     }

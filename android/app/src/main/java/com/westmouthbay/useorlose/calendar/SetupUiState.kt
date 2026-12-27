@@ -53,6 +53,14 @@ data class SetupUiState(
     val leaveYearStart: String = "",
     /** The 26/27 choice; null until the defaults load or the user picks one. */
     val payPeriods: Int? = null,
+    /**
+     * The back-stack entry identity this session was begun for (I219-REV-01).
+     * The screen renders a live form and can complete a flow only while the
+     * state belongs to the currently composed entry, so the previous
+     * session's state (including a stale `published` flag) can never render
+     * or act, even on the first frame before the load starts.
+     */
+    val entryToken: Any? = null,
     val annualAccrual: String = "",
     val sickAccrual: String = "",
     val openings: Map<String, String> = emptyMap(),
@@ -119,3 +127,6 @@ data class SetupUiState(
         )
     }
 }
+
+/** True when the state belongs to the currently composed setup entry. */
+fun SetupUiState.isCurrentEntry(entryId: Any?): Boolean = entryId != null && entryToken == entryId

@@ -59,18 +59,24 @@ private val SETUP_FIELD_DATE_FORMAT: DateTimeFormatter =
 @Composable
 fun SetupScreen(
     viewModel: SetupViewModel,
+    entryId: Any?,
     onExit: () -> Unit,
     onCreated: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    // Only the currently composed entry's session may render a live form or
+    // complete the flow: the previous session's state (including a stale
+    // REVIEW with published=true) is gated out on the very first frame,
+    // before the entry's load even starts (I219-REV-01).
+    val currentSession = state.isCurrentEntry(entryId)
     BackHandler(onBack = onExit)
 
-    LaunchedEffect(state.published) {
+    LaunchedEffect(state.published, currentSession) {
         // Only a publish from the current session completes the flow; a
         // stale published flag from a previous session (or the defaults
         // load still being in flight) never fires (I219-REV-01).
-        if (state.published && !state.defaultsLoading) {
+        if (state.published && currentSession && !state.defaultsLoading) {
             onCreated()
         }
     }
@@ -101,6 +107,30 @@ fun SetupScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
+            if (!currentSession || state.defaultsLoading) {
+                // A stale session or the in-flight defaults load: the
+                // existing loading feedback shows instead of any live form
+                // or stale content; Back stays available above.
+                Text(
+                    text = stringResource(R.string.setup_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .height(20.dp),
+                        strokeWidth = 2.dp,
+                    )
+                }
+                return@Column
+            }
             when (state.step) {
                 SetupStep.METHOD -> MethodStep(viewModel, state, onExit)
                 SetupStep.START_FORM -> StartFormStep(viewModel, state)
@@ -161,25 +191,6 @@ private fun MethodStep(viewModel: SetupViewModel, state: SetupUiState, onExit: (
         style = MaterialTheme.typography.headlineMedium,
         modifier = Modifier.padding(vertical = 12.dp),
     )
-    if (state.defaultsLoading) {
-        // The defaults load is in flight: the existing loading feedback
-        // shows instead of a live form, so a late result can never reset
-        // the user's edits (I219-REV-01). Back stays available above.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier
-                    .padding(end = 8.dp)
-                    .height(20.dp),
-                strokeWidth = 2.dp,
-            )
-        }
-        return
-    }
     Text(
         text = stringResource(R.string.setup_new_year, state.year),
         style = MaterialTheme.typography.titleMedium,

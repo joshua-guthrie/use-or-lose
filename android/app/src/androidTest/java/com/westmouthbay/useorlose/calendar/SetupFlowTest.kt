@@ -255,7 +255,11 @@ class SetupDefaultsFlowTest : CalendarUiTestBase() {
     }
 
     private fun assertStoreUnchanged(baseline: Pair<String, Map<String, String>>) {
+        // Two fresh opens of the same seeded store (no reseeding): every
+        // read must see the identical generation and bytes, proving the
+        // app's reads never mutate the store (I219-REV-03 repeated reads).
         assertEquals("active generation changed", baseline, storeState())
+        assertEquals("repeated read changed the active generation or bytes", baseline, storeState())
     }
 
     @Test
@@ -342,7 +346,11 @@ class DayHintDefaultsFlowTest : CalendarUiTestBase() {
     }
 
     private fun assertStoreUnchanged(baseline: Pair<String, Map<String, String>>) {
+        // Two fresh opens of the same seeded store (no reseeding): every
+        // read must see the identical generation and bytes, proving the
+        // app's reads never mutate the store (I219-REV-03 repeated reads).
         assertEquals("active generation changed", baseline, storeState())
+        assertEquals("repeated read changed the active generation or bytes", baseline, storeState())
     }
 
     @Test
@@ -370,5 +378,82 @@ class DayHintDefaultsFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
         assertStoreUnchanged(baseline)
         assertEquals(customConfig, storeConfigText())
+    }
+}
+
+/**
+ * Consecutive setups in one activity: after a successful creation, the next
+ * setup destination must start clean. The previous session's published state
+ * (still in the activity-scoped model) must never complete or render for the
+ * new entry — the destination-level I219-REV-01 regression.
+ */
+class ConsecutiveSetupFlowTest : CalendarUiTestBase() {
+
+    override val importFixtureStore: Boolean = false
+
+    private fun waitForWelcome() {
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Welcome to Use or Lose").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun secondSetupAfterAPublishedYearStartsCleanAndShowsTheNewProposal() {
+        setAppContent()
+        waitForWelcome()
+        // First creation: publish 2026 through the manual flow.
+        composeRule.onNodeWithTag("welcome_setup").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Jan 11, 2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("setup_start_choice").performClick()
+        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
+        }
+        dismissAnrDialogs()
+        composeRule.onNodeWithTag("setup_create").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Second entry: the uncovered 2027 date re-opens setup while the
+        // previous session is still published in the shared view model.
+        composeRule.onNodeWithTag("calendar_balance_card").performClick()
+        composeRule.onNodeWithText("Choose date").performClick()
+        waitForPickerGrid()
+        repeat(12) {
+            composeRule.onNodeWithContentDescription("Next month").performClick()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("January 2027").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("balance_picker_day_2027-01-10"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balance_picker_day_2027-01-10").performScrollTo().performClick()
+        composeRule.onNodeWithText("Show January 10").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Balance unavailable").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balances_setup_action").performClick()
+        // The new entry must show its own proposal (successor Jan 10, 2027),
+        // never the previous session's review, and must not complete early
+        // from the stale published flag (a premature completion would pop
+        // this screen and the prefill could never appear).
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Jan 10, 2027").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("setup_start_choice").performClick()
+        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
+        // Cancel the second flow: it pops back to the balance screen (this
+        // setup entry was pushed from there), never to a completed flow.
+        composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("balances_setup_action")).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }

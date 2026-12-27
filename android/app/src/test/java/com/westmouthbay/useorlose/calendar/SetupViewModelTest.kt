@@ -21,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -957,7 +958,7 @@ class SetupViewModelTest {
         // Re-entry: the reset is synchronous, so a stale published flag can
         // never render or re-fire the completion effect before the load.
         val gate = CompletableDeferred<Unit>()
-        vm.begin({ gate.await(); proposal() }, resumeDate = null)
+        vm.begin({ gate.await(); proposal() }, resumeDate = null, entryToken = "second")
         assertFalse(vm.state.value.published)
         assertTrue(vm.state.value.defaultsLoading)
         assertEquals("", vm.state.value.leaveYearStart)
@@ -965,6 +966,78 @@ class SetupViewModelTest {
         vm.awaitIdle()
         assertEquals("2027-01-10", vm.state.value.leaveYearStart)
         assertFalse(vm.state.value.defaultsLoading)
+    }
+
+    @Test
+    fun sessionGateRejectsThePreviousEntrysState() {
+        // A previous session's REVIEW-with-published state must never be
+        // classified as current for a different back-stack entry, so the
+        // screen's first frame renders loading instead of stale content and
+        // the completion effect never fires (I219-REV-01).
+        val stale = SetupUiState(step = SetupStep.REVIEW, published = true, entryToken = "old-entry")
+        assertFalse(stale.isCurrentEntry("new-entry"))
+        assertTrue(stale.isCurrentEntry("old-entry"))
+        // An unbound state is never current for a real entry.
+        assertFalse(SetupUiState().isCurrentEntry("new-entry"))
+    }
+
+    @Test
+    fun aCancelledDefaultsLoadNeverPublishes() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        val vm = SetupViewModel(
+            creation = FakeCreation(),
+            store = coordinator,
+            timeSource = TimeSource.fixed("2026-01-16"),
+            providedScope = scope,
+        )
+        val gate = CompletableDeferred<Unit>()
+        vm.begin({ gate.await(); proposal() }, resumeDate = null, entryToken = "entry-1")
+        // Leaving the screen cancels the load; the cancellation must
+        // propagate through the load wrapper and never publish a proposal.
+        scope.cancel()
+        gate.complete(Unit)
+        withTimeout(5_000) { vm.awaitIdle() }
+
+        // The state is exactly the loading reset; nothing applied.
+        val state = vm.state.value
+        assertEquals("", state.leaveYearStart)
+        assertTrue(state.defaultsLoading)
+    }
+
+    @Test
+    fun sameYearEditKeepsThePendingMetadataReadOnAFreshStore() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val vm = viewModel(coordinator, FakeCreation())
+        vm.begin({ proposal() }, resumeDate = null)
+        // The metadata probe is in flight; a same-year draft edit bumps the
+        // proposal token only and must not drop the pending read, so the
+        // fresh-store profile choice still appears (I219-REV-05).
+        vm.onAnnualAccrualChanged("6")
+        vm.awaitIdle()
+
+        assertEquals(false, vm.state.value.storeHasConfig)
+    }
+
+    @Test
+    fun sameYearEditKeepsThePendingCarryoverReadOnAnExistingStore() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val existing = StoreCandidate()
+        existing.put("config.json", "{\"schema_version\":1,\"defaults\":{}}")
+        existing.put("leave_years/2026.json", testLedger(2026, "2026-01-11"))
+        assertTrue(runBlocking { coordinator.publish(existing, null, "base") } is PublishResult.Published)
+
+        val vm = viewModel(coordinator, FakeCreation())
+        vm.begin({ proposal() }, resumeDate = null)
+        vm.onAnnualAccrualChanged("6")
+        vm.awaitIdle()
+
+        // The carryover choice and the saved-config profile survive the edit.
+        assertEquals(2026, vm.state.value.carryoverSourceYear)
+        assertEquals(true, vm.state.value.storeHasConfig)
     }
 
     @Test
