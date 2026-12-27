@@ -88,9 +88,7 @@ NET_COLUMNS = [
     ("month", "Month"),
     ("earned_or_added", "Earned or Added"),
     ("used", "Used"),
-    ("paid_out", "Paid Out"),
-    ("forfeited", "Forfeited"),
-    ("expired", "Expired"),
+    ("other", "Other"),
     ("net_change", "Net Change"),
 ]
 WARNING_COLUMNS = [
@@ -157,6 +155,7 @@ SEASONALITY_VIEWS: dict[str, tuple[str, list[tuple[str, str]], str, list[tuple[s
         [
             ("earned_or_added", "Earned or Added"),
             ("used", "Used"),
+            ("other", "Other"),
             ("net_change", "Net Change"),
         ],
     ),
@@ -174,6 +173,42 @@ def _payload_value(data: dict[str, Any], path: str) -> Any:
     for part in path.split("."):
         value = value[part]
     return value
+
+
+def _net_view_projection(
+    rows: list[dict[str, Any]],
+    columns: list[tuple[str, str]],
+    series: list[tuple[str, str]],
+) -> tuple[list[dict[str, Any]], list[tuple[str, str]], list[tuple[str, str]]]:
+    """Issue #214: the Net view's signed Other projection.
+
+    Each row's Other is ``-(expired + forfeited + paid_out)`` computed from
+    the existing ``net_accumulation`` inputs (an adjustment already counted
+    in Earned or Added is never counted again, and no availability-only
+    movement is invented in this ledger-only view); the existing
+    ``net_change`` is preserved untouched. One shared decision across the
+    visible months removes the Other column and its chart series when every
+    displayed Other cell would round to zero, so the embedded chart, the
+    table and the Open Chart window all show the same columns.
+    """
+    rows = [
+        {
+            **row,
+            "other": -(
+                float(row.get("expired") or 0.0)
+                + float(row.get("forfeited") or 0.0)
+                + float(row.get("paid_out") or 0.0)
+            ),
+        }
+        for row in rows
+    ]
+    if any(abs(float(row["other"])) >= 0.005 for row in rows):
+        return rows, columns, series
+    return (
+        rows,
+        [item for item in columns if item[0] != "other"],
+        [item for item in series if item[0] != "other"],
+    )
 
 
 def load_analytics_data(backend: Path, data_dir: str | None, year: int) -> dict[str, Any]:
@@ -678,6 +713,11 @@ class AnalyticsWindow(QMainWindow):
         name = self.seasonality_selector.currentText()
         path, columns, label_key, series = SEASONALITY_VIEWS[name]
         rows = list(_payload_value(self.data, path))
+        if name == "Net Leave Accumulation by Month":
+            # I214: the net view's rows gain the signed Other value; the
+            # column and chart series are dropped together when every
+            # displayed Other cell rounds to zero.
+            rows, columns, series = _net_view_projection(rows, columns, series)
         title = f"{name} — {self.data['year']}"
         grouping = SEASONALITY_GROUPINGS.get(name)
         self.leave_type_selector.setEnabled(grouping is not None)
@@ -687,7 +727,10 @@ class AnalyticsWindow(QMainWindow):
             "Leave Used by Day of Week": "Actual and scheduled absence grouped Monday through Sunday; weekends remain visible.",
             "Leave Used by Pay Period": "Actual and scheduled absence assigned to the pay period containing each transaction date.",
             "Overtime Worked by Month": "Paid overtime worked; comp earned instead of paid overtime is excluded.",
-            "Net Leave Accumulation by Month": "Balance-increasing hours minus used, paid-out, forfeited, and expired hours. Starting balances are excluded.",
+            "Net Leave Accumulation by Month": (
+                "Balance-increasing hours minus used hours and other reductions. Other covers the expired, "
+                "forfeited, and paid-out hours in the report's inputs. Starting balances are excluded."
+            ),
         }
         self.seasonality_description.setText(descriptions[name])
         if grouping:

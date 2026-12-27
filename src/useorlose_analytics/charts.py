@@ -46,6 +46,7 @@ NUMERIC_KEYS = {
     "paid_out",
     "forfeited",
     "expired",
+    "other",
     "net_change",
     "leave_hours",
     "percentage",

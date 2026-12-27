@@ -113,20 +113,25 @@ def test_pay_period_pdf_lists_all_26_periods_with_dates_and_labels():
     assert b"Totals" in pdf
     # The covered leave-type labels from the golden categories.
     assert b"Leave types shown: Annual, Sick" in pdf
-    # ACCT-006 display amendment: each leave-type group has exactly the five
-    # sub-columns Earned | Used | Adj | Unavail | Bal - and none of the
-    # removed loss columns (each canvas.text call is its own literal run, so
-    # "(Heading)" pins the header exactly; the all-lowercase footer text can
-    # never produce the capitalized runs).
-    for heading in (b"(Earned)", b"(Used)", b"(Adj)", b"(Unavail)", b"(Bal)"):
+    # I214: the fixture has no adjustments or availability-only losses, so
+    # the Other column is hidden and each leave-type group has exactly the
+    # three sub-columns Earned | Used | Bal - and none of the retired
+    # Adj/Unavail or loss columns (each canvas.text call is its own literal
+    # run, so "(Heading)" pins the header exactly; the all-lowercase footer
+    # text can never produce the capitalized runs).
+    for heading in (b"(Earned)", b"(Used)", b"(Bal)"):
         assert heading in pdf
+    assert b"(Other)" not in pdf
+    assert b"(Adj)" not in pdf
+    assert b"(Unavail)" not in pdf
     assert b"(Expired)" not in pdf
     assert b"(Forfeit)" not in pdf
     assert b"(Paid out)" not in pdf
     # The verbatim footer, once, below the Totals gridline.
     assert (
         b"Used includes leave you took and any hours that expired, were forfeited, "
-        b"or were paid out. Expired, forfeited, and paid-out hours do not count toward FMLA."
+        b"or were paid out. Expired, forfeited, and paid-out hours do not count toward FMLA. "
+        b"Other shows adjustments and changes in availability."
     ) in pdf
     # One "start - end" date label per period row: 26 of them, first and last
     # pinned exactly.
@@ -173,7 +178,7 @@ def test_pdf_used_cell_aggregates_all_four_loss_terms():
     assert b"25.88" in pdf
 
 
-def test_subcolumn_values_keep_adj_signed_unavail_separate_and_unknown_balance_blank():
+def test_subcolumn_values_keep_used_aggregated_other_signed_and_unknown_balance_blank():
     from useorlose.render.layouts.pay_period import _subcolumn_values
 
     movement = {
@@ -186,12 +191,14 @@ def test_subcolumn_values_keep_adj_signed_unavail_separate_and_unknown_balance_b
         "availability_only": {"annual": 2.5},
         "balance": {"annual": 10.0},
     }
-    # Earned | Used (2+1+3+4) | Adj (signed) | Unavail (separate) | Bal.
-    assert _subcolumn_values(movement, "annual") == (6.0, 10.0, -1.5, 2.5, 10.0)
+    # Earned | Used (2+1+3+4) | Other (signed adjustment - availability) | Bal.
+    assert _subcolumn_values(movement, "annual", ("Earned", "Used", "Other", "Bal")) == (6.0, 10.0, -4.0, 10.0)
     # An unknown balance stays None and renders blank, never zero.
     movement["balance"]["annual"] = None
-    values = _subcolumn_values(movement, "annual")
-    assert values[4] is None
-    assert values[:4] == (6.0, 10.0, -1.5, 2.5)
+    values = _subcolumn_values(movement, "annual", ("Earned", "Used", "Other", "Bal"))
+    assert values[3] is None
+    assert values[:3] == (6.0, 10.0, -4.0)
     # The same shared adapter feeds the Totals row.
-    assert _subcolumn_values(movement, "annual")[1] == 10.0
+    assert _subcolumn_values(movement, "annual", ("Earned", "Used", "Other", "Bal"))[1] == 10.0
+    # Without the Other column in the layout the adapter drops it entirely.
+    assert _subcolumn_values(movement, "annual", ("Earned", "Used", "Bal")) == (6.0, 10.0, None)

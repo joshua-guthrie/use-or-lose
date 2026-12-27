@@ -13,7 +13,7 @@ from qt_column_sanity import assert_table_columns_sane, assert_table_requires_lo
 from test_analytics import seasonal_payload, seasonal_tx
 from useorlose_analytics import app as analytics_app
 from useorlose_analytics.analytics import analyze_leave_year
-from useorlose_analytics.app import SEASONALITY_VIEWS, AnalyticsWindow, TransactionDialog
+from useorlose_analytics.app import NET_COLUMNS, SEASONALITY_VIEWS, AnalyticsWindow, TransactionDialog
 from useorlose_analytics.charts import (
     render_bar_chart,
     render_heatmap,
@@ -430,6 +430,94 @@ def test_table_headers_match_data_alignment_and_have_role_based_widths():
         assert long_headers.columnWidth(column) >= metrics.horizontalAdvance(label) + 64
 
 
+def test_net_view_other_column_appears_only_when_a_loss_is_displayed(qtbot):
+    """I214: the Analytics net view replaces the three loss columns with one
+    signed Other column (-expired - forfeited - paid_out). The column, the
+    chart series and the Open Chart table share one visibility decision:
+    present while any displayed Other cell is nonzero, gone once every cell
+    rounds to zero. Net Change is never recomputed."""
+    window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)
+    qtbot.addWidget(window)
+    data = _data()
+    data["net_accumulation"] = [
+        {
+            "month": "Jan 2026",
+            "month_key": "2026-01",
+            "earned_or_added": 6.0,
+            "used": 2.0,
+            "paid_out": 0.0,
+            "forfeited": 0.0,
+            "expired": 8.0,
+            "net_change": -4.0,
+        },
+        {
+            "month": "Feb 2026",
+            "month_key": "2026-02",
+            "earned_or_added": 6.0,
+            "used": 0.0,
+            "paid_out": 0.0,
+            "forfeited": 0.0,
+            "expired": 0.0,
+            "net_change": 6.0,
+        },
+    ]
+    window.set_data(data)
+    window.pages.setCurrentIndex(1)
+    window.seasonality_selector.setCurrentText("Net Leave Accumulation by Month")
+
+    headers = [
+        window.seasonality_table.horizontalHeaderItem(c).text() for c in range(window.seasonality_table.columnCount())
+    ]
+    assert headers == ["Month", "Earned or Added", "Used", "Other", "Net Change"]
+    assert "Other covers the expired" in window.seasonality_description.text()
+    # The Other cell is the signed loss; Net Change is untouched.
+    jan_row = next(row for row in window._seasonality_rows if row["month_key"] == "2026-01")
+    assert jan_row["other"] == -8.0
+    assert jan_row["net_change"] == -4.0
+    # The embedded chart renders the projected rows with the Other series.
+    from useorlose_analytics.charts import render_horizontal_bar_chart_bytes
+
+    projected, columns, series = analytics_app._net_view_projection(
+        list(data["net_accumulation"]), NET_COLUMNS, SEASONALITY_VIEWS["Net Leave Accumulation by Month"][3]
+    )
+    expected_chart = render_horizontal_bar_chart_bytes(
+        f"Net Leave Accumulation by Month — {window.data['year']}", projected, "month", series
+    )
+    assert window._seasonality_png_bytes == expected_chart
+    assert [key for key, _label in series] == ["earned_or_added", "used", "other", "net_change"]
+    # Open Chart shows the same columns and rows.
+    window.open_chart()
+    chart = window._chart_windows[-1]
+    chart_table = chart.centralWidget().widget(1)
+    chart_headers = [chart_table.horizontalHeaderItem(c).text() for c in range(chart_table.columnCount())]
+    assert chart_headers == headers
+    assert chart_table.rowCount() == len(window._seasonality_rows)
+
+    # Reload with only the zero-loss month: Other leaves the table and the
+    # chart together (the column, not just the label).
+    data["net_accumulation"] = [data["net_accumulation"][1]]
+    window.set_data(data)
+    window.pages.setCurrentIndex(1)
+    window.seasonality_selector.setCurrentText("Net Leave Accumulation by Month")
+    headers = [
+        window.seasonality_table.horizontalHeaderItem(c).text() for c in range(window.seasonality_table.columnCount())
+    ]
+    assert headers == ["Month", "Earned or Added", "Used", "Net Change"]
+    assert all(row["other"] == 0.0 for row in window._seasonality_rows)
+    expected_chart = render_horizontal_bar_chart_bytes(
+        f"Net Leave Accumulation by Month — {window.data['year']}",
+        window._seasonality_rows,
+        "month",
+        [("earned_or_added", "Earned or Added"), ("used", "Used"), ("net_change", "Net Change")],
+    )
+    assert window._seasonality_png_bytes == expected_chart
+    window.open_chart()
+    chart = window._chart_windows[-1]
+    chart_table = chart.centralWidget().widget(1)
+    chart_headers = [chart_table.horizontalHeaderItem(c).text() for c in range(chart_table.columnCount())]
+    assert chart_headers == headers
+
+
 def test_dynamic_heatmaps_are_populated():
     _application()
     window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)
@@ -673,7 +761,15 @@ def test_seasonality_exactly_two_selectors_preserve_analysis_and_option_state(qt
     for name, key in ((names[3], "overtime_months"), (names[4], "net_accumulation")):
         window.seasonality_selector.setCurrentText(name)
         assert not window.leave_type_selector.isEnabled()
-        assert window._seasonality_rows == window.data[key]
+        if key == "net_accumulation":
+            # I214: the net view projects each row with the signed Other
+            # value before display; the underlying data rows are untouched.
+            projected, _columns, _series = module._net_view_projection(
+                list(window.data[key]), NET_COLUMNS, SEASONALITY_VIEWS[names[4]][3]
+            )
+            assert window._seasonality_rows == projected
+        else:
+            assert window._seasonality_rows == window.data[key]
         assert window._seasonality_result is None
     window.seasonality_selector.setCurrentText(names[0])
     assert window.leave_type_selector.currentData() == "comp:earned"
