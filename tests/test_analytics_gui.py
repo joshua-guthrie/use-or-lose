@@ -852,6 +852,64 @@ def test_heatmap_year_without_the_old_option_falls_back_to_all_used(qtbot):
     assert all(row["date"].startswith("2025") for row in window._heatmap_rows)
 
 
+def test_heatmap_cache_is_invalidated_when_the_snapshot_is_replaced(qtbot, monkeypatch):
+    """I217-IR-01 regression: the retained heatmap result must never
+    survive a data clear or a new load. A year switch keeps the same
+    cutoff string and a valid filter, and Python may even reuse the freed
+    snapshot's address for the replacement, so the cache is invalidated on
+    the clear/load path and the new year's numbers render (2025 -> 3,
+    never the stale 2026 -> 8)."""
+    window = _controlled_window(qtbot, monkeypatch)
+    window.set_data(_data())  # 2026: annual 8 h used on 2026-02-03
+    window.pages.setCurrentIndex(2)
+    rows = window._heatmap_rows_for("all-used")
+    assert next(row for row in rows if row["date"] == "2026-02-03")["full_day_total"] == 8
+    assert window._heatmap_cache_key is not None
+
+    # A real year switch: the clear drops the data and the retained result
+    # together, then the new year's load publishes with the SAME cutoff
+    # and filter (both payloads analyzed with today = 2026-06-01).
+    gate = threading.Event()
+    ControlledLoader.gates.append(gate)
+    ControlledLoader.payloads.append(
+        analyze_leave_year(
+            {
+                "year": 2025,
+                "leave_year_start": "2025-01-01",
+                "leave_year_end": "2025-12-31",
+                "starting_balances": {"annual": 100},
+                "carryover_from_previous_year": {},
+                "available_leave_years": [2025, 2026],
+                "pay_periods": [{"pay_period_number": 1, "start_date": "2025-01-01", "end_date": "2025-01-14"}],
+                "transactions": [
+                    {
+                        "id": "2025-use",
+                        "date": "2025-02-03",
+                        "category": "annual",
+                        "direction": "used",
+                        "hours": 3,
+                        "status": "approved",
+                        "description": "Leave",
+                        "source": "manual",
+                    }
+                ],
+            },
+            date(2026, 6, 1),
+        )
+    )
+    window.year_combo.setCurrentIndex(window.year_combo.findData(2025))
+    # The clear invalidated the retained grid before the load could
+    # publish a replacement snapshot (possibly at the old address).
+    assert window._heatmap_cache_key is None
+    gate.set()
+    qtbot.waitUntil(lambda: window.data is not None and window.data["year"] == 2025)
+
+    rows = window._heatmap_rows_for("all-used")
+    assert next(row for row in rows if row["date"] == "2025-02-03")["full_day_total"] == 3
+    assert all(row["date"].startswith("2025") for row in rows)
+    assert sum(row["full_day_total"] for row in rows) == 3  # never the stale 2026 8 h
+
+
 def test_open_chart_creates_popup_with_graphic_and_data_table():
     _application()
     window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)

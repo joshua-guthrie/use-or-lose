@@ -343,9 +343,10 @@ class AnalyticsWindow(QMainWindow):
         self._heatmap_png_bytes: bytes | None = None
         # The one retained shared heatmap result: keyed by the loaded
         # snapshot, its cutoff and the selected filter. The embedded chart,
-        # table, Open Chart, export and drilldown all reuse it; a new data
-        # load always brings a new snapshot object, so a stale grid can
-        # never survive a year change.
+        # table, Open Chart, export and drilldown all reuse it. The cache
+        # is invalidated whenever the data is replaced or cleared (_loaded
+        # and _clear_for_year_change), so a snapshot id reused by the
+        # allocator can never serve the previous year's grid (I217-IR-01).
         self._heatmap_cache_key: tuple[int, str, str] | None = None
         self._heatmap_rows: list[dict[str, Any]] = []
         self._default_notice_text = "No data loaded yet."
@@ -667,6 +668,10 @@ class AnalyticsWindow(QMainWindow):
             # exits (_thread_finished -> _continue_pending_load).
             return
         self.data = data
+        # I217-IR-01: the new payload replaces the snapshot. Drop the
+        # retained heatmap result so a snapshot id reused by the allocator
+        # can never serve the previous year's grid.
+        self._heatmap_cache_key = None
         self._render_all()
 
     @Slot(str)
@@ -795,7 +800,8 @@ class AnalyticsWindow(QMainWindow):
         Exactly one shared-engine call per (loaded snapshot, cutoff,
         selection): the grid is cached and reused by the embedded chart,
         the table, Open Chart, export and drilldown, so none of those ever
-        recompute a full grid.
+        recompute a full grid. The cache is invalidated on every data
+        clear or publish, so it never spans two loaded snapshots.
         """
         context = self.data["seasonality_context"]
         cache_key = (id(context["snapshot"]), context["cutoff"], selected_key)
@@ -894,6 +900,11 @@ class AnalyticsWindow(QMainWindow):
         # would otherwise launch the abandoned year's request).
         self._pending_year = None
         self.data = None
+        # I217-IR-01: the retained heatmap result belongs to the cleared
+        # year. Invalidate it now so no stale grid or drilldown can survive
+        # until the new year's load publishes - even if the allocator later
+        # reuses the old snapshot's id for the replacement snapshot.
+        self._heatmap_cache_key = None
         self._default_notice_text = "No data loaded yet."
         self.notice_label.setText(self._default_notice_text)
         self.summary_table = self._replace_table(self.summary_table, [], SUMMARY_COLUMNS)
