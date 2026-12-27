@@ -86,14 +86,20 @@ class CreationBridgeTest {
         assertTrue(result.files.containsKey("config.json"))
         assertTrue(result.files.containsKey("leave_years/2027.json"))
 
-        // SHA-256 of CLI init files, not of reserialized Kotlin JSON. Recipe:
-        // use-or-lose init --year 2027 --leave-year-start 2027-01-10 --pay-periods 26
-        //   --annual-accrual 1.25 --travel-comp-start 40 --data-dir <empty> --json
-        val cliHashes = mapOf(
-            "config.json" to "50e7fbf1f4d31e1cb8d5b26e449cb4953772741ef8bff92d950de3de24c0e3ff",
+        // SHA-256 of the produced files, not of reserialized Kotlin JSON.
+        // The leave-year ledger is byte-identical to the desktop CLI:
+        //   use-or-lose init --year 2027 --leave-year-start 2027-01-10
+        //     --pay-periods 26 --annual-accrual 1.25 --travel-comp-start 40
+        //     --data-dir <empty> --json
+        // The fresh-store config.json carries the phone's default standard
+        // schedule profile (ACCT-001 records standard_schedule_from_leave_year
+        // in the fresh config), which plain CLI init does not write; its
+        // digest pins the bridge's current output instead of CLI bytes.
+        val expectedHashes = mapOf(
+            "config.json" to "59b52a2294acc57e4c3639a0e5f4eafb75d694d99ff7488a22da92d469f3aa3d",
             "leave_years/2027.json" to "e1dbc5ead5a80600cf2f4cf48e2d46c176fbcf4fcd18e273435fe0ce43336d08",
         )
-        assertEquals(cliHashes, result.files.mapValues { StoreDigest.sha256(it.value.toByteArray(Charsets.UTF_8)) })
+        assertEquals(expectedHashes, result.files.mapValues { StoreDigest.sha256(it.value.toByteArray(Charsets.UTF_8)) })
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = Files.createTempDirectory(context.cacheDir.toPath(), "sc2-manual-").toFile()
@@ -104,7 +110,7 @@ class CreationBridgeTest {
             val snapshot = (store.open() as OpenResult.Ready).snapshot
             val generation = StorePaths.generationDir(root, snapshot.generationId)
             assertEquals((published as PublishResult.Published).generationId, snapshot.generationId)
-            assertEquals(cliHashes, snapshot.files.mapValues { (name, _) ->
+            assertEquals(expectedHashes, snapshot.files.mapValues { (name, _) ->
                 StoreDigest.sha256(File(generation, name).readBytes())
             })
             assertEquals(result.files, snapshot.files)
