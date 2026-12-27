@@ -219,7 +219,7 @@ def test_analytics_tie_negated_loss_displays_0_03_not_0_02():
     projected, columns, chart_series = _net_view_projection(rows, NET_COLUMNS, series)
     assert columns == NET_COLUMNS  # the -0.03 cell keeps the column visible
     assert [key for key, _label in chart_series] == ["earned_or_added", "used", "other", "net_change"]
-    assert projected[0]["other"] == -0.025
+    assert projected[0]["other"] == Decimal("-0.025")  # the exact value, not a float
     assert format_hours_compact(projected[0]["other"]) == "-0.03"
     assert projected[0]["net_change"] == 5.975  # existing net preserved
 
@@ -321,6 +321,19 @@ def test_nine_bank_sheet_stays_within_the_standard_canvas_at_4x():
     hi = render_png(_payload(result, profile="pay-period-8800"))
     hi_image = Image.open(io.BytesIO(hi)).convert("RGB")
     assert hi_image.size == (8800, 920)
+
+
+def test_chart_bar_labels_format_exact_decimals():
+    """The shared bar renderer labels Decimal values from the exact D4 text
+    (float-only geometry), so a just-below-tie value can never be pushed
+    across the tie."""
+    from useorlose.render.layouts.analytics import _bar_label
+
+    assert _bar_label({"other": Decimal("-0.025")}, "other") == "-0.03"
+    assert _bar_label({"other": Decimal("-0.0249999999999999998")}, "other") == "-0.02"
+    assert _bar_label({"other": Decimal("-0.0049999999999999998")}, "other") == "0"
+    # Float/int rows keep the existing formatting path.
+    assert _bar_label({"used": 1.125}, "used") == "1.13"
 
 
 # ---- The E08 forfeiture fixture (sidebar and export) ------------------------
@@ -457,8 +470,8 @@ def test_net_view_projection_signs_losses_and_preserves_net():
         },
     ]
     projected, columns, chart_series = _net_view_projection(rows, NET_COLUMNS, series)
-    assert projected[0]["other"] == -8.0
-    assert projected[1]["other"] == 0.0
+    assert projected[0]["other"] == Decimal("-8")
+    assert projected[1]["other"] == Decimal("0")
     assert projected[0]["net_change"] == -4.0  # existing net preserved
     assert columns == NET_COLUMNS
     assert [key for key, _label in chart_series] == ["earned_or_added", "used", "other", "net_change"]

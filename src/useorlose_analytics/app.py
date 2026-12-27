@@ -198,13 +198,15 @@ def _net_view_projection(
     formatting (an adjustment already counted in Earned or Added is never
     counted again, and no availability-only movement is invented in this
     ledger-only view); the existing ``net_change`` is preserved untouched.
-    The visibility decision is taken on the exact decimal; the projected
-    row stores the same value as the nearest float (whose shortest decimal
-    representation is the exact value), so the table text, the table sort
-    key and the chart all consume one number. One shared decision across
-    the visible months removes the Other column and its chart series when
-    every displayed Other cell would round to zero, so the embedded chart,
-    the table and the Open Chart window all show the same columns.
+    The projected row stores the exact Decimal: the table's displayed text
+    and the chart's value labels derive from that exact D4 result, while
+    the table's numeric sort role and the chart's bar geometry use the
+    nearest float (``float(Decimal)``). The visibility decision is taken on
+    the same exact Decimal, so visibility and text can never disagree. One
+    shared decision across the visible months removes the Other column and
+    its chart series when every displayed Other cell would round to zero,
+    so the embedded chart, the table and the Open Chart window all show
+    the same columns.
     """
     projected_rows: list[dict[str, Any]] = []
     other_values: list[Decimal] = []
@@ -215,7 +217,7 @@ def _net_view_projection(
             + _exact_hours(row.get("paid_out") or 0.0)
         )
         other_values.append(other)
-        projected_rows.append({**row, "other": float(other)})
+        projected_rows.append({**row, "other": other})
     if any(abs(value) >= Decimal("0.005") for value in other_values):
         return projected_rows, columns, series
     return (

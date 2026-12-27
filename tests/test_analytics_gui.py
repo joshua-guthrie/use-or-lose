@@ -1,6 +1,7 @@
 import os
 import threading
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -11,6 +12,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QTableWidg
 
 from qt_column_sanity import assert_table_columns_sane, assert_table_requires_long_probe
 from test_analytics import seasonal_payload, seasonal_tx
+from useorlose.report_format import format_hours_compact
 from useorlose_analytics import app as analytics_app
 from useorlose_analytics.analytics import analyze_leave_year
 from useorlose_analytics.app import NET_COLUMNS, SEASONALITY_VIEWS, AnalyticsWindow, TransactionDialog
@@ -18,6 +20,7 @@ from useorlose_analytics.charts import (
     render_bar_chart,
     render_heatmap,
     render_horizontal_bar_chart,
+    render_horizontal_bar_chart_bytes,
     render_monthly_heatmap,
     table_widget,
 )
@@ -472,7 +475,7 @@ def test_net_view_other_column_appears_only_when_a_loss_is_displayed(qtbot):
     assert "Other covers the expired" in window.seasonality_description.text()
     # The Other cell is the signed loss; Net Change is untouched.
     jan_row = next(row for row in window._seasonality_rows if row["month_key"] == "2026-01")
-    assert jan_row["other"] == -8.0
+    assert jan_row["other"] == Decimal("-8")
     assert jan_row["net_change"] == -4.0
     # The embedded chart renders the projected rows with the Other series.
     from useorlose_analytics.charts import render_horizontal_bar_chart_bytes
@@ -516,6 +519,122 @@ def test_net_view_other_column_appears_only_when_a_loss_is_displayed(qtbot):
     chart_table = chart.centralWidget().widget(1)
     chart_headers = [chart_table.horizontalHeaderItem(c).text() for c in range(chart_table.columnCount())]
     assert chart_headers == headers
+
+
+def test_net_view_other_cells_display_the_exact_d4_result(qtbot):
+    """I214-IR-01 round 3: the Qt table's displayed text must come from the
+    exact Decimal D4 result, never from a float round-trip, while the sort
+    role and chart geometry keep the float.
+
+    - Jan: 0.003 + 0.022 is the exact tie 0.025 -> displays -0.03.
+    - Feb: 0.024 + 0.0009999999999999998 is just below the tie -> -0.02.
+    - Mar: 0.004 + 0.0009999999999999998 rounds to zero -> displays 0 (not
+      -0.01) while Jan/Feb keep the column visible.
+    """
+    window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)
+    qtbot.addWidget(window)
+    data = _data()
+    payout = Decimal("0.0009999999999999998")
+    data["net_accumulation"] = [
+        {
+            "month": "Jan 2026",
+            "month_key": "2026-01",
+            "earned_or_added": 6.0,
+            "used": 0.0,
+            "paid_out": 0.022,
+            "forfeited": 0.0,
+            "expired": 0.003,
+            "net_change": 5.975,
+        },
+        {
+            "month": "Feb 2026",
+            "month_key": "2026-02",
+            "earned_or_added": 6.0,
+            "used": 0.0,
+            "paid_out": payout,
+            "forfeited": 0.0,
+            "expired": 0.024,
+            "net_change": 5.975,
+        },
+        {
+            "month": "Mar 2026",
+            "month_key": "2026-03",
+            "earned_or_added": 6.0,
+            "used": 0.0,
+            "paid_out": payout,
+            "forfeited": 0.0,
+            "expired": 0.004,
+            "net_change": 5.995,
+        },
+    ]
+    window.set_data(data)
+    window.pages.setCurrentIndex(1)
+    window.seasonality_selector.setCurrentText("Net Leave Accumulation by Month")
+
+    other_column = next(
+        c
+        for c in range(window.seasonality_table.columnCount())
+        if window.seasonality_table.horizontalHeaderItem(c).text() == "Other"
+    )
+
+    def cell_texts(table):
+        return {
+            table.item(row, 0).text(): table.item(row, other_column).text()
+            for row in range(table.rowCount())
+            if table.item(row, 0) is not None
+        }
+
+    texts = cell_texts(window.seasonality_table)
+    assert texts == {"Jan 2026": "-0.03", "Feb 2026": "-0.02", "Mar 2026": "0"}
+    # The exact projected values stay Decimal; the sort role stays float.
+    by_key = {row["month_key"]: row["other"] for row in window._seasonality_rows}
+    assert by_key["2026-01"] == Decimal("-0.025")
+    assert by_key["2026-02"] == Decimal("-0.0249999999999999998")
+    assert by_key["2026-03"] == Decimal("-0.0049999999999999998")
+    for row in range(window.seasonality_table.rowCount()):
+        item = window.seasonality_table.item(row, other_column)
+        assert isinstance(item.data(Qt.UserRole), float)  # numeric sort role
+        assert item.text() == format_hours_compact(by_key[window._seasonality_rows[row]["month_key"]])
+    # The chart bytes come from the same exact rows (labels included).
+    projected, columns, series = analytics_app._net_view_projection(
+        list(data["net_accumulation"]), NET_COLUMNS, SEASONALITY_VIEWS["Net Leave Accumulation by Month"][3]
+    )
+    assert window._seasonality_png_bytes == render_horizontal_bar_chart_bytes(
+        f"Net Leave Accumulation by Month — {window.data['year']}", projected, "month", series
+    )
+    # Open Chart shares the same table path and shows the same texts.
+    window.open_chart()
+    chart = window._chart_windows[-1]
+    chart_table = chart.centralWidget().widget(1)
+    assert cell_texts(chart_table) == texts
+
+
+def test_net_view_sub_cent_other_alone_hides_the_column(qtbot):
+    """A sub-cent-only Other (exact -0.0049999999999999998) rounds to zero
+    everywhere, so the column and its chart series leave together - no cell
+    can display -0.01."""
+    window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)
+    qtbot.addWidget(window)
+    data = _data()
+    data["net_accumulation"] = [
+        {
+            "month": "Mar 2026",
+            "month_key": "2026-03",
+            "earned_or_added": 6.0,
+            "used": 0.0,
+            "paid_out": Decimal("0.0009999999999999998"),
+            "forfeited": 0.0,
+            "expired": 0.004,
+            "net_change": 5.995,
+        }
+    ]
+    window.set_data(data)
+    window.pages.setCurrentIndex(1)
+    window.seasonality_selector.setCurrentText("Net Leave Accumulation by Month")
+    headers = [
+        window.seasonality_table.horizontalHeaderItem(c).text() for c in range(window.seasonality_table.columnCount())
+    ]
+    assert headers == ["Month", "Earned or Added", "Used", "Net Change"]
 
 
 def test_dynamic_heatmaps_are_populated():

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tempfile
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -112,9 +113,11 @@ class ResponsivePixmapLabel(QLabel):
 def _display(value: Any) -> str:
     if value is None:
         return "N/A"
-    if isinstance(value, (int, float)):
+    if isinstance(value, (int, float, Decimal)):
         # D4 (#183): hour text rounds to hundredths, ties away from zero,
-        # with insignificant trailing zeros trimmed (never tenths).
+        # with insignificant trailing zeros trimmed (never tenths). Decimal
+        # inputs (the net view's exact Other projection) are formatted from
+        # the exact value, never through a float round-trip.
         return format_hours_compact(value)
     return str(value)
 
@@ -201,7 +204,10 @@ def table_widget(rows: list[dict[str, Any]], columns: list[tuple[str, str]]) -> 
             )
             if key == "average_hours_per_period" and value is not None:
                 item.setToolTip(f"Unrounded required hours / usable pay periods: {value!r}.")
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
+                # The displayed text comes from _display (D4 from the exact
+                # Decimal for the net view's Other); the sort role stays the
+                # nearest float so numeric sorting never compares text.
                 item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 item.setData(Qt.UserRole, float(value))
             else:
