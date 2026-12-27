@@ -255,8 +255,10 @@ def capture_analytics_families(manifest: dict) -> None:
     QPainter renderer."""
     from PySide6.QtWidgets import QApplication
 
+    from useorlose.report_data import heatmap_rows
     from useorlose.usage_comparison import cumulative_usage
     from useorlose_analytics import charts as analytics_charts
+    from useorlose_analytics.analytics import desktop_heatmap_compatibility
     from useorlose_analytics.seasonality import seasonality_series
 
     QApplication.instance() or QApplication([])
@@ -293,8 +295,17 @@ def capture_analytics_families(manifest: dict) -> None:
         seasonality_png,
     )
 
-    # Heatmaps: year and monthly views of all leave used.
-    heat_rows = data["heatmap_series"]["all-used"]
+    # Heatmaps: year and monthly views of all leave used. The all-used grid
+    # comes from the one shared heatmap engine with the desktop's legacy
+    # compatibility inputs (the same grid analyze_leave_year's removed
+    # ``heatmap_series["all-used"]`` carried).
+    heatmap_context = data["seasonality_context"]
+    heat_rows, _heatmap_maximum = heatmap_rows(
+        heatmap_context["snapshot"],
+        date.fromisoformat(heatmap_context["cutoff"]),
+        "all-used",
+        compat=desktop_heatmap_compatibility(),
+    )
     for view, renderer in (
         ("year", analytics_charts.render_heatmap),
         ("month", analytics_charts.render_monthly_heatmap),

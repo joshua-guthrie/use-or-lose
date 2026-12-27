@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date as _date
 from datetime import timedelta as _timedelta
 from decimal import Decimal
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from .categories import CATEGORY_POLICIES
 from .ledger import calculate_balances, calculate_pay_period_activity
@@ -39,6 +39,8 @@ __all__ = [
     "MonthResult",
     "SeasonalityResult",
     "HeatmapResult",
+    "HeatmapCompatibility",
+    "heatmap_rows",
     "CumulativeResult",
     "CalendarResult",
     "PayPeriodReportResult",
@@ -127,6 +129,30 @@ class HeatmapResult:
     rows: tuple[dict, ...]
     maximum: float
     first_weekday: int = 6
+
+
+@dataclass(frozen=True)
+class HeatmapCompatibility:
+    """Named compatibility inputs for the one shared heatmap engine.
+
+    ``heatmap_rows`` has a single implementation with two callers. The
+    report wire (I13 selector) calls it with no compatibility input and
+    gets the default semantics. The desktop Analytics heatmap passes this
+    object so its legacy view keeps its own eligibility predicate, its
+    category-selection projection (the PPL-derived FMLA tracking rows for
+    ``fmla:used``) and its category cell text - never a second heatmap
+    engine.
+
+    ``effective`` replaces ``transaction_is_effective`` when filtering the
+    snapshot's transactions. ``projection`` receives ``(category,
+    direction, transactions)`` and returns the candidate rows for that
+    selection. ``category_text`` receives ``(day_rows, category)`` and
+    returns the ``categories`` cell text for a category selection.
+    """
+
+    effective: Callable[[Mapping[str, Any]], bool] = transaction_is_effective
+    projection: Callable[[str, str, list[Mapping[str, Any]]], list[Mapping[str, Any]]] | None = None
+    category_text: Callable[[list[Mapping[str, Any]], str], str] | None = None
 
 
 @dataclass(frozen=True)
@@ -476,25 +502,41 @@ def _seasonality_result(files: Mapping[str, Any], request: ReportRequest, local_
     )
 
 
-def _heatmap_rows(
-    snapshot: Mapping[str, Any], cutoff: _date, filter_key: str | None
+def heatmap_rows(
+    snapshot: Mapping[str, Any],
+    cutoff: _date,
+    filter_key: str | None = None,
+    *,
+    compat: HeatmapCompatibility | None = None,
 ) -> tuple[list[dict[str, Any]], float]:
+    """One heatmap filter grid from one normalized snapshot (the shared engine).
+
+    The single engine behind the report wire's heatmap family and the
+    desktop Analytics heatmap: the same date grid, bucketing, cutoff split
+    and maximum. The default call implements the I13 selector (all-used
+    reads physical absence; ``category:direction`` reads effective
+    transactions of that category and direction). A desktop caller
+    supplies ``compat`` for its legacy eligibility, selection projection
+    and category text; nothing else changes.
+    """
+    effective = compat.effective if compat is not None else transaction_is_effective
     start = _date.fromisoformat(str(snapshot["leave_year_start"]))
     end = _date.fromisoformat(str(snapshot["leave_year_end"]))
-    transactions = [
-        row for row in snapshot.get("transactions", []) if isinstance(row, Mapping) and transaction_is_effective(row)
-    ]
+    transactions = [row for row in snapshot.get("transactions", []) if isinstance(row, Mapping) and effective(row)]
     transactions = [row for row in transactions if start <= _row_date(row) <= end]
 
     key = filter_key or "all-used"
     if key == "all-used":
         selected = [row for row in transactions if transaction_is_physical_absence(row)]
-        category_label = None
+        category_label: str | None = None
     else:
         category, direction = key.split(":", 1)
-        selected = [
-            row for row in transactions if row.get("category") == category and row.get("direction") == direction
-        ]
+        if compat is not None and compat.projection is not None:
+            selected = compat.projection(category, direction, transactions)
+        else:
+            selected = [
+                row for row in transactions if row.get("category") == category and row.get("direction") == direction
+            ]
         category_label = category
 
     maximum = 0.0
@@ -504,6 +546,12 @@ def _heatmap_rows(
         day_rows = [row for row in selected if _row_date(row) == current]
         values = _time_values(day_rows, cutoff)
         maximum = max(maximum, values["full_leave_year"])
+        if category_label is None:
+            categories = ", ".join(sorted({str(row.get("category", "")) for row in day_rows}))
+        elif compat is not None and compat.category_text is not None:
+            categories = compat.category_text(day_rows, category_label)
+        else:
+            categories = category_label
         rows.append(
             {
                 "date": current.isoformat(),
@@ -512,9 +560,7 @@ def _heatmap_rows(
                 "future_scheduled": values["future_scheduled"],
                 "full_leave_year": values["full_leave_year"],
                 "full_day_total": values["full_leave_year"],
-                "categories": category_label
-                if category_label is not None
-                else ", ".join(sorted({str(row.get("category", "")) for row in day_rows})),
+                "categories": categories,
             }
         )
         current += _timedelta(days=1)
@@ -525,7 +571,7 @@ def _heatmap_result(files: Mapping[str, Any], request: ReportRequest, local_date
     snapshot = _snapshot_for(files, request, local_date)
     cutoff = _parse_date(request.cutoff or local_date, "cutoff")
     view = request.view or "year"
-    rows, maximum = _heatmap_rows(snapshot, cutoff, request.filter_key)
+    rows, maximum = heatmap_rows(snapshot, cutoff, request.filter_key)
     year = int(snapshot.get("leave_year") or _date.fromisoformat(str(snapshot["leave_year_start"])).year)
     selection = (request.filter_key or "all-used").split(":", 1)[0]
     label = _HEATMAP_SELECTION_LABELS.get(selection, selection)

@@ -12,9 +12,10 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QTableWidg
 
 from qt_column_sanity import assert_table_columns_sane, assert_table_requires_long_probe
 from test_analytics import seasonal_payload, seasonal_tx
+from useorlose.report_data import heatmap_rows
 from useorlose.report_format import format_hours_compact
 from useorlose_analytics import app as analytics_app
-from useorlose_analytics.analytics import analyze_leave_year
+from useorlose_analytics.analytics import analyze_leave_year, desktop_heatmap_compatibility
 from useorlose_analytics.app import NET_COLUMNS, SEASONALITY_VIEWS, AnalyticsWindow, TransactionDialog
 from useorlose_analytics.charts import (
     render_bar_chart,
@@ -362,8 +363,14 @@ def test_chart_renderers_create_full_size_graphics():
         "month",
         [("through_today", "Through Today"), ("future_scheduled", "Future Scheduled")],
     )
-    heatmap = render_heatmap("Calendar Heatmap", data["heatmap"])
-    monthly = render_monthly_heatmap("Calendar Heatmap", data["heatmap"])
+    heat_rows, _maximum = heatmap_rows(
+        data["seasonality_context"]["snapshot"],
+        date.fromisoformat(data["seasonality_context"]["cutoff"]),
+        "all-used",
+        compat=desktop_heatmap_compatibility(),
+    )
+    heatmap = render_heatmap("Calendar Heatmap", heat_rows)
+    monthly = render_monthly_heatmap("Calendar Heatmap", heat_rows)
     horizontal = render_horizontal_bar_chart(
         "Net Leave by Month",
         [{"month": "Jan 2026", "net": -4}, {"month": "Feb 2026", "net": 8}],
@@ -666,6 +673,243 @@ def test_dynamic_heatmaps_are_populated():
     assert "future scheduled" not in window.heatmap_description.text().lower()
 
 
+def test_heatmap_one_shared_result_at_a_time(qtbot, monkeypatch):
+    """I217 call counts: no full grids while preparing options, one for the
+    selected result, and none on view switches, Open Chart or a table
+    double-click - the one retained result is reused for all of them."""
+    import useorlose_analytics.app as module
+
+    calls: list[str] = []
+    real = module.heatmap_rows
+
+    def counting(snapshot, cutoff, key, *, compat=None):
+        calls.append(key)
+        return real(snapshot, cutoff, key, compat=compat)
+
+    captured = []
+
+    class Capture:
+        def __init__(self, rows, parent):
+            captured[:] = rows
+
+        def exec(self):
+            pass
+
+    monkeypatch.setattr(module, "heatmap_rows", counting)
+    monkeypatch.setattr(module, "TransactionDialog", Capture)
+    window = _seasonality_window(qtbot)
+    # set_data prepared the options and computed exactly the selected
+    # result (all-used): one shared-engine call.
+    assert calls == ["all-used"]
+    window.pages.setCurrentIndex(2)
+    # View switches reuse the cached grid.
+    window.heatmap_view_selector.setCurrentIndex(window.heatmap_view_selector.findData("month"))
+    window.heatmap_view_selector.setCurrentIndex(window.heatmap_view_selector.findData("year"))
+    assert calls == ["all-used"]
+    # One call for the new selection.
+    window.heatmap_selector.setCurrentIndex(window.heatmap_selector.findData("comp:used"))
+    assert calls == ["all-used", "comp:used"]
+    # Open Chart and the table double-click add no grid calls.
+    window.open_chart()
+    assert calls == ["all-used", "comp:used"]
+    window._heatmap_drilldown(0, 0)
+    assert calls == ["all-used", "comp:used"]
+    assert captured  # the drilldown dialog still opened with detail rows
+
+
+def test_heatmap_drilldown_dialogs_keep_original_ids(qtbot, monkeypatch):
+    """I217 literal case through the window: PPL 8, comp-used 2, explicit
+    FMLA used 1 and denied annual 9 on 2026-01-13. The all-used chart
+    totals 10, comp-used 2, FMLA tracking 9 (1 explicit + 8 derived); the
+    denied row is excluded everywhere. The all-used dialog keeps the
+    explicit FMLA detail id although the chart excludes its hour, and the
+    FMLA dialog shows only the one explicit row - the derived tracking
+    hours never get new ids."""
+    import useorlose_analytics.app as module
+
+    payload = {
+        "year": 2026,
+        "leave_year_start": "2026-01-01",
+        "leave_year_end": "2026-12-31",
+        "starting_balances": {},
+        "carryover_from_previous_year": {},
+        "pay_periods": [{"pay_period_number": 1, "start_date": "2026-01-01", "end_date": "2026-01-14"}],
+        "transactions": [
+            {
+                "id": "ppl-8",
+                "date": "2026-01-13",
+                "category": "ppl",
+                "direction": "used",
+                "hours": 8,
+                "status": "approved",
+                "source": "manual",
+            },
+            {
+                "id": "comp-2",
+                "date": "2026-01-13",
+                "category": "comp",
+                "direction": "used",
+                "hours": 2,
+                "status": "approved",
+                "source": "manual",
+            },
+            {
+                "id": "fmla-1",
+                "date": "2026-01-13",
+                "category": "fmla",
+                "direction": "used",
+                "hours": 1,
+                "status": "approved",
+                "source": "manual",
+            },
+            {
+                "id": "denied-9",
+                "date": "2026-01-13",
+                "category": "annual",
+                "direction": "used",
+                "hours": 9,
+                "status": "denied",
+                "source": "manual",
+            },
+        ],
+    }
+    data = analyze_leave_year(payload, date(2026, 1, 14))
+    window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)
+    qtbot.addWidget(window)
+    window.set_data(data)
+    window.pages.setCurrentIndex(2)
+
+    def day_total(key):
+        rows = window._heatmap_rows_for(key)
+        return next(row["full_day_total"] for row in rows if row["date"] == "2026-01-13")
+
+    assert day_total("all-used") == 10
+    assert day_total("comp:used") == 2
+    assert day_total("fmla:used") == 9
+    assert day_total("annual:used") == 0
+
+    captured = []
+
+    class Capture:
+        def __init__(self, rows, parent):
+            captured[:] = rows
+
+        def exec(self):
+            pass
+
+    monkeypatch.setattr(module, "TransactionDialog", Capture)
+    window.heatmap_selector.setCurrentIndex(window.heatmap_selector.findData("all-used"))
+    window._heatmap_drilldown(0, 0)
+    assert [row["transaction_id"] for row in captured] == ["ppl-8", "comp-2", "fmla-1"]
+    window.heatmap_selector.setCurrentIndex(window.heatmap_selector.findData("fmla:used"))
+    window._heatmap_drilldown(0, 0)
+    assert [row["transaction_id"] for row in captured] == ["fmla-1"]
+
+
+def test_heatmap_year_without_the_old_option_falls_back_to_all_used(qtbot):
+    """I217: when the loaded year lacks the previously selected option the
+    view falls back to all-used - the picker, the grid and the drilldown
+    all agree, and no stale grid from the earlier year survives."""
+    window = _seasonality_window(qtbot)
+    window.heatmap_selector.setCurrentIndex(window.heatmap_selector.findData("comp:used"))
+    assert window.heatmap_selector.currentData() == "comp:used"
+    assert (
+        next(row for row in window._heatmap_rows_for("comp:used") if row["date"] == "2026-06-01")["full_day_total"] == 4
+    )
+
+    annual_only = analyze_leave_year(
+        {
+            "year": 2025,
+            "leave_year_start": "2025-01-01",
+            "leave_year_end": "2025-12-31",
+            "starting_balances": {},
+            "carryover_from_previous_year": {},
+            "available_leave_years": [2025],
+            "pay_periods": [{"pay_period_number": 1, "start_date": "2025-01-01", "end_date": "2025-01-14"}],
+            "transactions": [
+                {
+                    "id": "2025-annual",
+                    "date": "2025-03-01",
+                    "category": "annual",
+                    "direction": "used",
+                    "hours": 5,
+                    "status": "approved",
+                    "source": "manual",
+                }
+            ],
+        },
+        date(2025, 6, 1),
+    )
+    window.year = 2025
+    window.set_data(annual_only)
+    # The old comp:used option is gone: the picker and the retained grid
+    # both read all-used for the new year.
+    assert window.heatmap_selector.currentData() == "all-used"
+    assert "comp:used" not in [window.heatmap_selector.itemData(i) for i in range(window.heatmap_selector.count())]
+    rows = window._heatmap_rows_for("all-used")
+    assert next(row for row in rows if row["date"] == "2025-03-01")["full_day_total"] == 5
+    # No stale comp:used grid from the 2026 load remains in the cache.
+    assert all(row["date"].startswith("2025") for row in window._heatmap_rows)
+
+
+def test_heatmap_cache_is_invalidated_when_the_snapshot_is_replaced(qtbot, monkeypatch):
+    """I217-IR-01 regression: the retained heatmap result must never
+    survive a data clear or a new load. A year switch keeps the same
+    cutoff string and a valid filter, and Python may even reuse the freed
+    snapshot's address for the replacement, so the cache is invalidated on
+    the clear/load path and the new year's numbers render (2025 -> 3,
+    never the stale 2026 -> 8)."""
+    window = _controlled_window(qtbot, monkeypatch)
+    window.set_data(_data())  # 2026: annual 8 h used on 2026-02-03
+    window.pages.setCurrentIndex(2)
+    rows = window._heatmap_rows_for("all-used")
+    assert next(row for row in rows if row["date"] == "2026-02-03")["full_day_total"] == 8
+    assert window._heatmap_cache_key is not None
+
+    # A real year switch: the clear drops the data and the retained result
+    # together, then the new year's load publishes with the SAME cutoff
+    # and filter (both payloads analyzed with today = 2026-06-01).
+    gate = threading.Event()
+    ControlledLoader.gates.append(gate)
+    ControlledLoader.payloads.append(
+        analyze_leave_year(
+            {
+                "year": 2025,
+                "leave_year_start": "2025-01-01",
+                "leave_year_end": "2025-12-31",
+                "starting_balances": {"annual": 100},
+                "carryover_from_previous_year": {},
+                "available_leave_years": [2025, 2026],
+                "pay_periods": [{"pay_period_number": 1, "start_date": "2025-01-01", "end_date": "2025-01-14"}],
+                "transactions": [
+                    {
+                        "id": "2025-use",
+                        "date": "2025-02-03",
+                        "category": "annual",
+                        "direction": "used",
+                        "hours": 3,
+                        "status": "approved",
+                        "description": "Leave",
+                        "source": "manual",
+                    }
+                ],
+            },
+            date(2026, 6, 1),
+        )
+    )
+    window.year_combo.setCurrentIndex(window.year_combo.findData(2025))
+    # The clear invalidated the retained grid before the load could
+    # publish a replacement snapshot (possibly at the old address).
+    assert window._heatmap_cache_key is None
+    gate.set()
+    qtbot.waitUntil(lambda: window.data is not None and window.data["year"] == 2025)
+
+    rows = window._heatmap_rows_for("all-used")
+    assert next(row for row in rows if row["date"] == "2025-02-03")["full_day_total"] == 3
+    assert all(row["date"].startswith("2025") for row in rows)
+    assert sum(row["full_day_total"] for row in rows) == 3  # never the stale 2026 8 h
+
+
 def test_open_chart_creates_popup_with_graphic_and_data_table():
     _application()
     window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)
@@ -930,9 +1174,7 @@ def test_seasonality_zero_data_earned_view_and_other_pages_remain_unchanged(qtbo
         "months",
         "weekdays",
         "pay_periods",
-        "heatmap",
         "heatmap_options",
-        "heatmap_series",
         "lifecycle",
         "overtime_months",
         "net_accumulation",

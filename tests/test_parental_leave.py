@@ -186,7 +186,8 @@ def test_fmla_limit_and_alternate_tour_are_weeks_based(tmp_path):
 
 
 def test_analytics_counts_parental_absence_once_and_fmla_zero():
-    from useorlose_analytics.analytics import analyze_leave_year
+    from useorlose.report_data import heatmap_rows
+    from useorlose_analytics.analytics import analyze_leave_year, desktop_heatmap_compatibility
 
     ledger = {
         "leave_year": 2026,
@@ -201,9 +202,15 @@ def test_analytics_counts_parental_absence_once_and_fmla_zero():
     }
     report = analyze_leave_year(ledger, today=date(2026, 8, 1))
     assert report["source"]["absence_transactions"] == 1
-    assert sum(row["full_day_total"] for row in report["heatmap"]) == 8
-    assert sum(row["full_day_total"] for row in report["heatmap_series"]["fmla:used"]) == 12
-    assert sum(row["full_day_total"] for row in report["heatmap_series"]["ppl:used"]) == 8
+    # I217: the grids come from the one shared heatmap engine with the
+    # desktop's legacy inputs (PPL-derived FMLA tracking for fmla:used).
+    compat = desktop_heatmap_compatibility()
+    all_used, _maximum = heatmap_rows(ledger, date(2026, 8, 1), "all-used", compat=compat)
+    fmla_used, _fmla_max = heatmap_rows(ledger, date(2026, 8, 1), "fmla:used", compat=compat)
+    ppl_used, _ppl_max = heatmap_rows(ledger, date(2026, 8, 1), "ppl:used", compat=compat)
+    assert sum(row["full_day_total"] for row in all_used) == 8
+    assert sum(row["full_day_total"] for row in fmla_used) == 12
+    assert sum(row["full_day_total"] for row in ppl_used) == 8
     assert all(row["category"] != "fmla" for row in report["net_accumulation_categories"])
     assert not any(row["category"] == "fmla" and row["direction"] != "used" for row in report["transactions"])
 
