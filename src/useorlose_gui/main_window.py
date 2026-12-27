@@ -384,6 +384,8 @@ class DayCell(QPushButton):
 class DayEditDialog(QDialog):
     """Collect authoritative signed leave values and comments for one day."""
 
+    _PARENTAL_HELP_CATEGORIES = frozenset({"ppl", "fmla"})
+
     def __init__(self, day: dict[str, Any], parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Edit {day['date']}")
@@ -410,16 +412,20 @@ class DayEditDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Choose Use or Earn for each leave category, then enter positive hours."))
-        parental_help = QLabel(
+        self._parental_help = QLabel(
             "PPL earned date is treated as the start of the 12-month use window. Enter the actual qualifying date. PPL use consumes FMLA automatically. Manual FMLA is additional non-PPL tracking only; it adds no absence hours. A new Earn suggestion of 480 h is an editable standard full-time example."
             '<br>Official guidance: <a href="https://www.opm.gov/policy-data-oversight/pay-leave/leave-administration/fact-sheets/paid-parental-leave/">OPM Paid Parental Leave fact sheet</a> and '
             '<a href="https://www.opm.gov/policy-data-oversight/pay-leave/leave-administration/fact-sheets/family-and-medical-leave/">OPM Family and Medical Leave Act fact sheet</a>.'
         )
-        parental_help.setTextFormat(Qt.RichText)
-        parental_help.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.LinksAccessibleByKeyboard)
-        parental_help.setOpenExternalLinks(True)
-        parental_help.setWordWrap(True)
-        layout.addWidget(parental_help)
+        self._parental_help.setObjectName("parentalHelp")
+        self._parental_help.setTextFormat(Qt.RichText)
+        self._parental_help.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.LinksAccessibleByKeyboard)
+        self._parental_help.setOpenExternalLinks(True)
+        self._parental_help.setWordWrap(True)
+        self._parental_help.setVisible(
+            any(entry.get("category") in self._PARENTAL_HELP_CATEGORIES for entry in day.get("entries", []))
+        )
+        layout.addWidget(self._parental_help)
         form = QFormLayout()
         for entry in payout_entries:
             payout_label = QLabel(_payout_movement_text(entry))
@@ -520,6 +526,8 @@ class DayEditDialog(QDialog):
         if not category or category in self.inputs:
             return
         self.form.addRow(CATEGORY_LABELS[category][1], self._input_row(category))
+        if category in self._PARENTAL_HELP_CATEGORIES:
+            self._parental_help.show()
         index = self.add_category.currentIndex()
         self.add_category.removeItem(index)
 
