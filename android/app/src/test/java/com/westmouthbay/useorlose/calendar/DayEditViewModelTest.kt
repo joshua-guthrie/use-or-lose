@@ -120,10 +120,22 @@ class DayEditViewModelTest {
         /** The number of accepted replays (requests carrying a review id). */
         var questionReplies = 0
 
+        /** The increment the fake resolves for each request; null for none. */
+        var increment: Double? = 0.25
+
+        /** The configJson texts passed to dayOptions, in order. */
+        val dayOptionConfigs = mutableListOf<String?>()
+
         private fun ledgerOf(files: Map<String, String>, year: Int): JSONObject =
             JSONObject(files.getValue("leave_years/$year.json"))
 
-        override suspend fun dayOptions(year: Int, date: LocalDate, ledgerJson: String): DayEditorOptions {
+        override suspend fun dayOptions(
+            year: Int,
+            date: LocalDate,
+            ledgerJson: String,
+            configJson: String?,
+        ): DayEditorOptions {
+            dayOptionConfigs += configJson
             val stored = JSONObject(ledgerJson).getJSONArray("transactions")
             val rows = (0 until stored.length()).map { stored.getJSONObject(it) }
                 .filter { it.getString("date") == date.toString() }
@@ -149,7 +161,7 @@ class DayEditViewModelTest {
                 "admin" to listOf("used"),
                 "overtime" to listOf("worked"),
             )
-            return DayEditorOptions(choices, rows)
+            return DayEditorOptions(choices, rows, checkNotNull(increment))
         }
 
         override suspend fun previewEditDay(request: EditDayRequest): EditResult {
@@ -427,6 +439,37 @@ class DayEditViewModelTest {
         val sick = (0 until rows.length()).map { rows.getJSONObject(it) }
             .first { it.optString("category") == "sick" }
         assertEquals(1.0, sick.getDouble("hours"), 0.0001)
+    }
+
+    @Test
+    fun dayOptionsCarryTheSavedIncrementIntoTheHourHint() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val editing = FakeEditing().apply { increment = 0.5 }
+        val vm = viewModel(coordinator, editing)
+        vm.begin(LocalDate.parse("2026-01-16"))
+        vm.awaitIdle()
+
+        assertEquals(0.5, vm.state.value.incrementHours ?: 0.0, 0.0)
+        // The saved config text rides along so the shared core resolves it.
+        assertEquals(
+            "{\"schema_version\":1,\"defaults\":{\"time_increment_hours\":0.25}}",
+            editing.dayOptionConfigs.single(),
+        )
+    }
+
+    @Test
+    fun missingYearPresentsNoInventedHourHint() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = seededStore(root)
+        val vm = viewModel(coordinator, FakeEditing())
+        // January 10, 2027 lies outside the stored 2026 year: no options
+        // load and no hint is invented.
+        vm.begin(LocalDate.parse("2027-01-10"))
+        vm.awaitIdle()
+
+        assertTrue(vm.state.value.yearMissing)
+        assertNull(vm.state.value.incrementHours)
     }
 
     @Test

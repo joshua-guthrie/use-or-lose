@@ -12,9 +12,10 @@ from __future__ import annotations
 import json
 import math
 from copy import deepcopy
+from datetime import date
 
 import useorlose.cross_year as cross_year
-from useorlose.config_models import Config
+from useorlose.config_models import Config, project_default_hours
 from useorlose.cross_year import AccountingError, creation_plan_from, read_snapshot_year
 from useorlose.ledger import (
     accrual_hours_for_date,
@@ -26,6 +27,11 @@ from useorlose.ledger import (
     upsert_accrual_rate_change,
 )
 from useorlose.opm_leave_year import fetch_leave_year_start
+from useorlose.payperiods import (
+    biweekly_period_count,
+    leave_year_period_count,
+    standard_leave_year_start,
+)
 from useorlose.storage import dump_store_json
 
 SCHEMA_VERSION = 1
@@ -322,11 +328,79 @@ _OPERATIONS = {
 }
 
 
-def opm_leave_year_start(payload: str) -> str:
-    """Look up the OPM-published leave-year beginning date; fails silently.
+def _parse_config(body: dict) -> tuple[dict | None, str | None]:
+    """The optional saved config as a decoded object, or a structured error."""
+    raw_config = body.get("config")
+    if raw_config is None:
+        return None, None
+    if not isinstance(raw_config, str):
+        return None, _error("INVALID_REQUEST", "config", "config must be a JSON string or null.")
+    try:
+        decoded = json.loads(raw_config)
+    except ValueError as exc:
+        return None, _error("INVALID_REQUEST", "config", f"config is not valid JSON: {exc}")
+    if not isinstance(decoded, dict):
+        return None, _error("INVALID_REQUEST", "config", "config must decode to a JSON object.")
+    return decoded, None
 
-    A lookup failure is a normal null result, not a bridge error, so the
-    phone keeps its locally computed standard-calendar defaults.
+
+def _parse_successor_start(body: dict) -> tuple[date | None, str | None]:
+    raw = body.get("successor_start")
+    if raw is None:
+        return None, None
+    if not isinstance(raw, str):
+        return None, _error("INVALID_REQUEST", "successor_start", "successor_start must be an ISO date string or null.")
+    try:
+        return date.fromisoformat(raw), None
+    except ValueError:
+        return None, _error("INVALID_REQUEST", "successor_start", "successor_start must be an ISO date string or null.")
+
+
+def _setup_defaults_result(year: int, body: dict) -> str:
+    """The network-free setup defaults: grid or successor plus shared accruals."""
+    successor, error = _parse_successor_start(body)
+    if error is not None:
+        return error
+    config, error = _parse_config(body)
+    if error is not None:
+        return error
+    defaults = config.get("defaults") if config is not None else None
+    projection = project_default_hours(defaults if isinstance(defaults, dict) else None)
+    if successor is not None:
+        # An existing store resumes exactly one day after its latest year;
+        # the successor date is used as-is (never snapped to the grid) and
+        # the count is the pure editable suggestion before preview validates.
+        start = successor
+        count = biweekly_period_count(start, year)
+    else:
+        start = standard_leave_year_start(year)
+        count = leave_year_period_count(start, year)
+    return json.dumps(
+        {
+            "schema_version": SCHEMA_VERSION,
+            "ok": True,
+            "result": {
+                "leave_year_start": start.isoformat(),
+                "pay_period_count": count,
+                "annual_accrual": projection.annual_leave_accrual_hours,
+                "sick_accrual": projection.sick_leave_accrual_hours,
+            },
+        },
+        sort_keys=True,
+    )
+
+
+def opm_leave_year_start(payload: str) -> str:
+    """The leave-year defaults lookup over the creation bridge.
+
+    The legacy ``{year}`` request still makes the existing optional live
+    lookup and returns exactly ``result.leave_year_start`` (null on fetch
+    failure), so the phone keeps its locally computed standard calendar.
+    Two explicit modes extend the same entry point: ``setup_defaults`` is
+    network-free and returns the standard grid or an explicit successor
+    with the shared accrual defaults; ``published_schedule`` returns the
+    live date and its Python-computed count (both null when the fetch
+    fails). Unknown or invalid new-mode inputs return structured errors.
     """
     try:
         body = json.loads(payload)
@@ -337,15 +411,35 @@ def opm_leave_year_start(payload: str) -> str:
     year = body.get("year")
     if isinstance(year, bool) or not isinstance(year, (int, float)) or int(year) < 2000:
         return _error("INVALID_REQUEST", "year", "year must be a calendar year.")
-    start = fetch_leave_year_start(int(year))
-    return json.dumps(
-        {
-            "schema_version": SCHEMA_VERSION,
-            "ok": True,
-            "result": {"leave_year_start": start.isoformat() if start else None},
-        },
-        sort_keys=True,
-    )
+    year = int(year)
+    mode = body.get("mode")
+    if mode is None:
+        start = fetch_leave_year_start(year)
+        return json.dumps(
+            {
+                "schema_version": SCHEMA_VERSION,
+                "ok": True,
+                "result": {"leave_year_start": start.isoformat() if start else None},
+            },
+            sort_keys=True,
+        )
+    if mode == "setup_defaults":
+        return _setup_defaults_result(year, body)
+    if mode == "published_schedule":
+        start = fetch_leave_year_start(year)
+        count = biweekly_period_count(start, year) if start is not None else None
+        return json.dumps(
+            {
+                "schema_version": SCHEMA_VERSION,
+                "ok": True,
+                "result": {
+                    "leave_year_start": start.isoformat() if start else None,
+                    "pay_period_count": count,
+                },
+            },
+            sort_keys=True,
+        )
+    return _error("INVALID_REQUEST", "mode", f"Unsupported mode: {mode}.")
 
 
 def create(payload: str) -> str:

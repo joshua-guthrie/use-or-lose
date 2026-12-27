@@ -115,11 +115,12 @@ class SetupViewModel(
             }
         }
         // A fresh-store schedule starts from the standard OPM calendar; try
-        // to replace it with the live OPM.gov fact sheet. Any failure is
-        // silent and leaves the local defaults in place.
+        // to replace it with the live OPM.gov fact sheet, whose period count
+        // is computed by the shared core. Any failure is silent and leaves
+        // the local defaults in place.
         if (proposal.opmDefaults) {
             launchRead {
-                val fetched = runCatching { opmLookup.leaveYearStartFor(proposal.year) }.getOrNull()
+                val fetched = runCatching { opmLookup.leaveYearScheduleFor(proposal.year) }.getOrNull()
                 if (fetched == null) return@launchRead
                 if (requestId != setupRequestId) return@launchRead
                 val current = _state.value
@@ -128,8 +129,8 @@ class SetupViewModel(
                 if (current.opmSource == SetupOpmSource.NONE) return@launchRead
                 _state.update {
                     it.copy(
-                        leaveYearStart = fetched.toString(),
-                        payPeriods = com.westmouthbay.useorlose.core.OpmSchedule.payPeriodCountFor(fetched, proposal.year),
+                        leaveYearStart = fetched.leaveYearStart.toString(),
+                        payPeriods = fetched.payPeriodCount,
                         opmSource = SetupOpmSource.FETCHED,
                     )
                 }
@@ -206,8 +207,9 @@ class SetupViewModel(
     /** Today is offered only when the proposed schedule contains it. */
     fun todayInRange(): Boolean {
         val state = _state.value
+        val count = state.payPeriods ?: return false
         val start = runCatching { LocalDate.parse(state.leaveYearStart) }.getOrNull() ?: return false
-        val end = start.plusDays((state.payPeriods * 14L) - 1)
+        val end = start.plusDays((count * 14L) - 1)
         return !timeSource.today().isBefore(start) && !timeSource.today().isAfter(end)
     }
 
@@ -350,6 +352,7 @@ class SetupViewModel(
         val start = runCatching { LocalDate.parse(state.leaveYearStart) }.getOrNull()
         val annual = state.annualAccrual.toDoubleOrNull()
         val sick = state.sickAccrual.toDoubleOrNull()
+        val payPeriods = state.payPeriods
         if (year == null) {
             stopReview(CoreError.Read("INVALID_REQUEST", "year", "Enter a valid leave year."))
             return
@@ -357,9 +360,10 @@ class SetupViewModel(
         val parsedHours = hoursWithInvalid(
             if (kind == SetupKind.TODAY) state.todayTargets else state.openings,
         )
-        if (start == null || annual == null || sick == null || parsedHours.invalid.isNotEmpty()) {
+        if (start == null || annual == null || sick == null || payPeriods == null || parsedHours.invalid.isNotEmpty()) {
             val fieldErrors = buildMap {
                 if (start == null) put("start", "Choose the first pay period start date.")
+                if (payPeriods == null) put("payPeriods", "Choose 26 or 27 pay periods.")
                 if (annual == null) put("annual", "Enter valid hours per period.")
                 if (sick == null) put("sick", "Enter valid hours per period.")
                 parsedHours.invalid.forEach { put("hours:$it", "Enter valid nonnegative hours.") }
@@ -395,7 +399,7 @@ class SetupViewModel(
                         TodayCreateRequest(
                             year = year,
                             leaveYearStart = start,
-                            payPeriods = state.payPeriods,
+                            payPeriods = payPeriods,
                             annualAccrual = annual,
                             sickAccrual = sick,
                             today = today,
@@ -410,7 +414,7 @@ class SetupViewModel(
                         ManualCreateRequest(
                             year = year,
                             leaveYearStart = start,
-                            payPeriods = state.payPeriods,
+                            payPeriods = payPeriods,
                             annualAccrual = annual,
                             sickAccrual = sick,
                             balances = hours,
@@ -553,7 +557,7 @@ class SetupViewModel(
                     creation = creation,
                     store = dependencies.store,
                     timeSource = dependencies.timeSource,
-                    opmLookup = { creation.opmLeaveYearStart(it) },
+                    opmLookup = { creation.publishedSchedule(it) },
                 )
             }
         }

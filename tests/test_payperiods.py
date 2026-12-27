@@ -3,10 +3,13 @@ from datetime import date, timedelta
 import pytest
 
 from useorlose.payperiods import (
+    STANDARD_SCHEDULE_ANCHOR,
+    biweekly_period_count,
     generate_pay_periods,
     leave_year_period_count,
     normalize_pay_period,
     pay_period_pay_date,
+    standard_leave_year_start,
 )
 
 
@@ -100,3 +103,82 @@ def test_prior_december_start_for_the_next_year_is_refused():
 def test_too_short_late_start_is_refused():
     with pytest.raises(ValueError, match="UNSUPPORTED_PAY_PERIODS"):
         leave_year_period_count(date(2026, 6, 1), 2026)
+
+
+# ---- the standard OPM grid (moved from the Kotlin mirror, issue #219) ----
+
+STANDARD_GOLDENS = {
+    2023: (date(2023, 1, 1), 27, date(2024, 1, 13)),
+    2026: (date(2026, 1, 11), 26, date(2027, 1, 9)),
+    2027: (date(2027, 1, 10), 26, date(2028, 1, 8)),
+    2028: (date(2028, 1, 9), 26, date(2029, 1, 6)),
+    2033: (date(2033, 1, 2), 26, date(2033, 12, 31)),
+}
+
+
+@pytest.mark.parametrize("year", sorted(STANDARD_GOLDENS))
+def test_standard_leave_year_start_matches_the_published_goldens(year):
+    start, count, last_end = STANDARD_GOLDENS[year]
+    assert standard_leave_year_start(year) == start
+    assert leave_year_period_count(start, year) == count
+    assert generate_pay_periods(start, count)[-1]["end_date"] == last_end.isoformat()
+
+
+@pytest.mark.parametrize("year", sorted(STANDARD_GOLDENS))
+def test_standard_grid_matches_the_shared_builders_on_the_returned_dates(year):
+    """The tuple feeds the shared builders the way the desktop CLI uses it.
+
+    The CLI is given the returned start and count explicitly; this never
+    claims the CLI auto-picks the first date on its own.
+    """
+    from useorlose.cross_year import manual_ledger
+
+    start, count, last_end = STANDARD_GOLDENS[year]
+    assert standard_leave_year_start(year) == start
+    periods = generate_pay_periods(start, count)
+    assert len(periods) == count
+    assert periods[0]["start_date"] == start.isoformat()
+    assert periods[-1]["end_date"] == last_end.isoformat()
+    ledger = manual_ledger(year, start.isoformat(), 6.0, {}, pay_periods=count)
+    assert ledger["leave_year"] == year
+    assert ledger["leave_year_start"] == start.isoformat()
+    assert ledger["leave_year_end"] == last_end.isoformat()
+    assert ledger["pay_period_count"] == count
+
+
+def test_standard_schedule_anchor_is_the_published_2026_period_one():
+    assert STANDARD_SCHEDULE_ANCHOR == date(2026, 1, 11)
+    assert standard_leave_year_start(2026) == STANDARD_SCHEDULE_ANCHOR
+
+
+def test_standard_grid_extends_contiguously_over_2000_to_2100():
+    previous_end = None
+    for year in range(2000, 2101):
+        start = standard_leave_year_start(year)
+        january1 = date(year, 1, 1)
+        # The boundary is on or after January 1 and within 13 days of it.
+        assert january1 <= start < january1 + timedelta(days=14), year
+        count = leave_year_period_count(start, year)
+        assert count in {26, 27}, (year, start, count)
+        end = date.fromisoformat(generate_pay_periods(start, count)[-1]["end_date"])
+        if previous_end is not None:
+            # Consecutive standard years have contiguous periods: the next
+            # year's first period starts the day after the previous end.
+            assert previous_end + timedelta(days=1) == start, (year - 1, year)
+        previous_end = end
+
+
+def test_biweekly_period_count_is_the_pure_arithmetic_without_validation():
+    # The successor of a stored year ending Jan 2, 2027 proposes Jan 3 / 26.
+    assert biweekly_period_count(date(2027, 1, 3), 2027) == 26
+    assert biweekly_period_count(date(2027, 1, 10), 2027) == 26
+    # The same arithmetic drives the validated counter.
+    start = date(2026, 1, 11)
+    assert biweekly_period_count(start, 2026) == leave_year_period_count(start, 2026)
+    # A custom successor keeps its editable pre-preview suggestion even when
+    # the validated counter would refuse it; the preview validates later.
+    assert leave_year_period_count(date(2027, 1, 10), 2027) == 26
+    assert biweekly_period_count(date(2027, 1, 20), 2027) == 25
+    with pytest.raises(ValueError, match="UNSUPPORTED_PAY_PERIODS"):
+        leave_year_period_count(date(2027, 1, 20), 2027)
+    assert biweekly_period_count(date(2027, 6, 1), 2027) == 16

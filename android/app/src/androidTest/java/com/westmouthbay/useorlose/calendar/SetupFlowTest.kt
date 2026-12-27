@@ -14,8 +14,14 @@ import androidx.compose.ui.test.performTextInput
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreBridge
 import com.westmouthbay.useorlose.core.TimeSource
+import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.PublishResult
+import com.westmouthbay.useorlose.storage.StoreCandidate
 import com.westmouthbay.useorlose.storage.StoreCoordinator
 import com.westmouthbay.useorlose.storage.StorePaths
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -54,10 +60,12 @@ class SetupFlowTest : CalendarUiTestBase() {
         waitForWelcome()
         composeRule.onNodeWithTag("welcome_setup").performClick()
         composeRule.onNodeWithText("Set up leave year").assertIsDisplayed()
-        // The fresh-store proposal prefills the OPM standard schedule and
-        // notes its provenance; no typing is required.
+        // The fresh-store proposal loads through the creation bridge once
+        // on the setup destination; wait for the standard schedule prefill.
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Jan 11, 2026").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("setup_start_date").assertIsDisplayed()
-        composeRule.onNodeWithText("Jan 11, 2026").assertIsDisplayed()
         // The provenance note appears while the auto-detected defaults hold;
         // its wording depends on whether the live OPM fetch succeeded.
         composeRule.onNodeWithTag("setup_opm_note").assertIsDisplayed()
@@ -115,8 +123,11 @@ class SetupFlowTest : CalendarUiTestBase() {
         setAppContent()
         waitForWelcome()
         composeRule.onNodeWithTag("welcome_setup").performClick()
-        // The OPM standard schedule is prefilled on a fresh store.
-        composeRule.onNodeWithText("Jan 11, 2026").assertIsDisplayed()
+        // The OPM standard schedule is prefilled on a fresh store; wait for
+        // the bridge-loaded proposal to land.
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Jan 11, 2026").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("setup_today_choice").performClick()
         composeRule.onNodeWithText("Balances as of Today").assertIsDisplayed()
         fillField("setup_today_annual", "80")
@@ -181,8 +192,11 @@ class SetupResumeTest : CalendarUiTestBase() {
         }
         composeRule.onNodeWithTag("balances_setup_action").performClick()
         // The adjacent successor is proposed: 2027 starting January 10.
+        // The proposal loads through the creation bridge on the setup
+        // destination; wait for the prefill before reviewing.
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Jan 10, 2027").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("setup_start_choice").performClick()
         composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
@@ -199,5 +213,134 @@ class SetupResumeTest : CalendarUiTestBase() {
                 composeRule.onAllNodesWithText("Annual").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Annual").assertIsDisplayed()
+    }
+}
+
+/**
+ * A scratch store with custom saved defaults (1.25 / 3.5 / 0.5): the year
+ * form and the time-entry hint read them from the shared core, and neither
+ * the setup flow nor the day editor writes the config back.
+ */
+class SetupDefaultsFlowTest : CalendarUiTestBase() {
+
+    private val customConfig: String =
+        "{\"schema_version\":1,\"defaults\":{\"annual_leave_accrual_hours\":1.25," +
+            "\"sick_leave_accrual_hours\":3.5,\"time_increment_hours\":0.5}}"
+
+    private fun overrideConfig() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        val snapshot = (runBlocking { coordinator.open() } as OpenResult.Ready).snapshot
+        val candidate = StoreCandidate()
+        snapshot.files.forEach { (name, text) -> candidate.put(name, text) }
+        candidate.put("config.json", customConfig)
+        val published = runBlocking {
+            coordinator.publish(candidate, expectedBase = snapshot.generationId, fingerprint = "defaults-override")
+        }
+        assertTrue("Expected publish, got $published", published is PublishResult.Published)
+    }
+
+    private fun storeConfigText(): String {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        val snapshot = (runBlocking { coordinator.open() } as OpenResult.Ready).snapshot
+        return snapshot.files.getValue("config.json")
+    }
+
+    @Test
+    fun yearFormUsesTheSavedDefaultsWithoutSavingTheConfig() {
+        overrideConfig()
+        setAppContent()
+        waitForBalanceCard()
+        // Navigate the balance picker to the uncovered January 10, 2027.
+        composeRule.onNodeWithTag("calendar_balance_card").performClick()
+        composeRule.onNodeWithText("Choose date").performClick()
+        waitForPickerGrid()
+        repeat(12) {
+            composeRule.onNodeWithContentDescription("Next month").performClick()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("January 2027").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("balance_picker_day_2027-01-10"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balance_picker_day_2027-01-10").performScrollTo().performClick()
+        composeRule.onNodeWithText("Show January 10").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Balance unavailable").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balances_setup_action").performClick()
+        // The successor proposal loads the saved defaults through the
+        // shared core: annual 1.25 h and sick 3.50 h on the year form.
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("1.25").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("3.50").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Cancel without creating anything: the config stays byte-identical.
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertEquals(customConfig, storeConfigText())
+    }
+}
+
+/**
+ * The day editor's hour hint reads the saved increment from the shared
+ * core: a scratch 0.5 h override shows on the form, and opening the editor
+ * never writes the config back.
+ */
+class DayHintDefaultsFlowTest : CalendarUiTestBase() {
+
+    override fun fixtureAssets(): List<String> = CalendarDeveloperConfig.editableFixtureAssets
+
+    override fun assetPrefix(): String = CalendarDeveloperConfig.EDITABLE_FIXTURE_PREFIX
+
+    override fun fixtureBalanceText(): String = "89.00 h"
+
+    private val customConfig: String =
+        "{\"schema_version\":1,\"defaults\":{\"annual_leave_accrual_hours\":1.25," +
+            "\"sick_leave_accrual_hours\":3.5,\"time_increment_hours\":0.5}}"
+
+    private fun overrideConfig() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        val snapshot = (runBlocking { coordinator.open() } as OpenResult.Ready).snapshot
+        val candidate = StoreCandidate()
+        snapshot.files.forEach { (name, text) -> candidate.put(name, text) }
+        candidate.put("config.json", customConfig)
+        val published = runBlocking {
+            coordinator.publish(candidate, expectedBase = snapshot.generationId, fingerprint = "hint-override")
+        }
+        assertTrue("Expected publish, got $published", published is PublishResult.Published)
+    }
+
+    private fun storeConfigText(): String {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        val snapshot = (runBlocking { coordinator.open() } as OpenResult.Ready).snapshot
+        return snapshot.files.getValue("config.json")
+    }
+
+    @Test
+    fun dayEditorHintUsesTheSavedIncrementWithoutSavingTheConfig() {
+        overrideConfig()
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("calendar_day_2026-01-16").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_entry")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_edit_entry").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_group")).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The hour hint uses the saved 0.5 h increment from the shared core.
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Hours · 0.50 h increments").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Back out without writing; the config stays byte-identical.
+        composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
+        assertEquals(customConfig, storeConfigText())
     }
 }

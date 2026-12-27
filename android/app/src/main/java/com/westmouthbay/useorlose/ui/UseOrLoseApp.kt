@@ -441,10 +441,8 @@ private fun AppContent(
                     onOpenMonthPicker = { navController.navigate(AppRoutes.MONTH_PICKER) },
                     onOpenBalances = { navController.navigate(AppRoutes.BALANCES) },
                     onSetUpForMonth = { month ->
-                        setupViewModel.begin(
-                            calendarViewModel.setupProposalFor(month.atDay(1)),
-                            resumeDate = null,
-                        )
+                        // The setup destination loads the proposal once in
+                        // its LaunchedEffect; the click callback only routes.
                         navController.navigate(AppRoutes.setup(month.atDay(1).toString()))
                     },
                     onOpenHistory = {
@@ -518,11 +516,8 @@ private fun AppContent(
                 WelcomeScreen(
                     onOpenRestore = openRestorePicker,
                     onOpenSetup = {
-                        val today = calendarViewModel.state.value.today ?: LocalDate.now()
-                        setupViewModel.begin(
-                            calendarViewModel.setupProposalFor(today),
-                            resumeDate = null,
-                        )
+                        // The setup destination loads the proposal once in
+                        // its LaunchedEffect; the click callback only routes.
                         navController.navigate(AppRoutes.setup(AppRoutes.SETUP_FOR_WELCOME))
                     },
                 )
@@ -533,6 +528,9 @@ private fun AppContent(
             ) { entry ->
                 val forDate = entry.arguments?.getString(AppRoutes.SETUP_ARG)
                 val resumeDate = forDate?.takeIf { it != AppRoutes.SETUP_FOR_WELCOME }
+                // The single suspending proposal load for this setup entry:
+                // the click callbacks only route here, and the defaults come
+                // from the creation bridge once, off the main thread.
                 LaunchedEffect(forDate) {
                     val target = runCatching { LocalDate.parse(forDate ?: "") }.getOrNull()
                         ?: calendarViewModel.state.value.today

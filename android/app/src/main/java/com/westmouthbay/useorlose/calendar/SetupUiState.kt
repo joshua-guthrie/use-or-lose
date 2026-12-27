@@ -31,11 +31,12 @@ enum class SetupOpmSource {
     FETCHED,
 }
 
-/** Values proposed by the caller (Calendar metadata or defaults). */
+/** Values proposed by the caller (Calendar metadata or shared-core defaults). */
 data class SetupProposal(
     val year: Int,
     val leaveYearStart: String,
-    val payPeriods: Int,
+    /** The shared-core count, or null when the defaults could not load. */
+    val payPeriods: Int?,
     val annualAccrual: String,
     val sickAccrual: String,
     /**
@@ -50,7 +51,8 @@ data class SetupUiState(
     val step: SetupStep = SetupStep.METHOD,
     val year: String = "",
     val leaveYearStart: String = "",
-    val payPeriods: Int = 26,
+    /** The 26/27 choice; null until the defaults load or the user picks one. */
+    val payPeriods: Int? = null,
     val annualAccrual: String = "",
     val sickAccrual: String = "",
     val openings: Map<String, String> = emptyMap(),

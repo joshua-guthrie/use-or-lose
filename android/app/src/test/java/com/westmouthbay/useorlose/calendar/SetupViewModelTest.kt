@@ -710,7 +710,12 @@ class SetupViewModelTest {
             store = coordinator,
             timeSource = TimeSource.fixed("2026-01-16"),
             providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
-            opmLookup = { LocalDate.of(2026, 1, 11) },
+            opmLookup = {
+                com.westmouthbay.useorlose.core.PublishedLeaveYearSchedule(
+                    LocalDate.of(2026, 1, 11),
+                    26,
+                )
+            },
         )
         vm.begin(
             proposal().copy(year = 2026, leaveYearStart = "2026-01-11", payPeriods = 26, opmDefaults = true),
@@ -720,6 +725,35 @@ class SetupViewModelTest {
 
         assertEquals("2026-01-11", vm.state.value.leaveYearStart)
         assertEquals(26, vm.state.value.payPeriods)
+        assertEquals(SetupOpmSource.FETCHED, vm.state.value.opmSource)
+    }
+
+    @Test
+    fun opmFetchCarriesThePythonComputedCount() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val vm = SetupViewModel(
+            creation = FakeCreation(),
+            store = coordinator,
+            timeSource = TimeSource.fixed("2026-01-16"),
+            providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
+            opmLookup = {
+                // The published count rides with the date; the phone never
+                // recomputes the grid itself.
+                com.westmouthbay.useorlose.core.PublishedLeaveYearSchedule(
+                    LocalDate.of(2026, 1, 4),
+                    27,
+                )
+            },
+        )
+        vm.begin(
+            proposal().copy(year = 2026, leaveYearStart = "2026-01-11", payPeriods = 26, opmDefaults = true),
+            resumeDate = null,
+        )
+        vm.awaitIdle()
+
+        assertEquals("2026-01-04", vm.state.value.leaveYearStart)
+        assertEquals(27, vm.state.value.payPeriods)
         assertEquals(SetupOpmSource.FETCHED, vm.state.value.opmSource)
     }
 
@@ -746,7 +780,7 @@ class SetupViewModelTest {
     fun anEditMadeWhileTheFetchIsInFlightDiscardsTheResult() = runBlocking {
         val root = tmp.newFolder("store")
         val coordinator = StoreCoordinator(root)
-        val gate = CompletableDeferred<LocalDate?>()
+        val gate = CompletableDeferred<com.westmouthbay.useorlose.core.PublishedLeaveYearSchedule?>()
         val vm = SetupViewModel(
             creation = FakeCreation(),
             store = coordinator,
@@ -757,11 +791,50 @@ class SetupViewModelTest {
         vm.begin(proposal().copy(opmDefaults = true), resumeDate = null)
         // The lookup is suspended; the user edits the schedule first.
         vm.onStartChanged("2027-01-12")
-        gate.complete(LocalDate.of(2026, 1, 11))
+        gate.complete(
+            com.westmouthbay.useorlose.core.PublishedLeaveYearSchedule(
+                LocalDate.of(2026, 1, 11),
+                26,
+            ),
+        )
         vm.awaitIdle()
 
         assertEquals("2027-01-12", vm.state.value.leaveYearStart)
         assertEquals(SetupOpmSource.NONE, vm.state.value.opmSource)
+    }
+
+    @Test
+    fun unfilledProposalDoesNotOfferAConfirmationPath() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val bridge = FakeCreation()
+        val vm = viewModel(coordinator, bridge)
+        // The shared defaults could not load: start, count and rates are
+        // unfilled and no Kotlin default is substituted.
+        vm.begin(
+            proposal().copy(leaveYearStart = "", payPeriods = null, annualAccrual = "", sickAccrual = ""),
+            resumeDate = null,
+        )
+        vm.onChooseStartOfYear()
+        vm.onPreview()
+        vm.awaitIdle()
+
+        // Every unfilled field is highlighted and nothing was requested.
+        assertEquals(setOf("start", "payPeriods", "annual", "sick"), vm.state.value.fieldErrors.keys)
+        assertTrue(bridge.requests.isEmpty())
+        assertNull(vm.state.value.preview)
+
+        // The user can fill the form manually and proceed.
+        vm.onStartChanged("2027-01-10")
+        vm.onPayPeriodsChanged(26)
+        vm.onAnnualAccrualChanged("1.25")
+        vm.onSickAccrualChanged("4")
+        vm.onPreview()
+        vm.awaitIdle()
+
+        assertEquals("manual", bridge.requests.last().first)
+        assertTrue(vm.state.value.fieldErrors.isEmpty())
+        assertEquals(1.25, vm.state.value.preview?.annualAccrual ?: 0.0, 0.0)
     }
 
     @Test

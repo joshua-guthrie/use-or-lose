@@ -237,7 +237,7 @@ private fun ScheduleRows(viewModel: SetupViewModel, state: SetupUiState) {
         tag = "setup_start_date",
         error = state.fieldErrors["start"],
     )
-    PayPeriodRow(state.payPeriods, viewModel::onPayPeriodsChanged)
+    PayPeriodRow(state.payPeriods, state.fieldErrors["payPeriods"], viewModel::onPayPeriodsChanged)
     // The provenance note appears only while the fields hold auto-detected
     // defaults; it disappears once the user edits the schedule.
     when (state.opmSource) {
@@ -346,24 +346,39 @@ private fun SetupDateRow(
 }
 
 @Composable
-private fun PayPeriodRow(selectedCount: Int, onSelect: (Int) -> Unit) {
-    Row(
+private fun PayPeriodRow(selectedCount: Int?, error: String?, onSelect: (Int) -> Unit) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = stringResource(R.string.setup_pay_periods),
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        listOf(26, 27).forEach { count ->
-            FilterChip(
-                selected = selectedCount == count,
-                onClick = { onSelect(count) },
-                label = { Text(count.toString()) },
-                modifier = Modifier.padding(start = 4.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.setup_pay_periods),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            listOf(26, 27).forEach { count ->
+                FilterChip(
+                    selected = selectedCount == count,
+                    onClick = { onSelect(count) },
+                    label = { Text(count.toString()) },
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+        }
+        // An unfilled count (the shared defaults could not load) blocks the
+        // review through the same field feedback the other rows use; no
+        // phone-side 26/27 default is substituted.
+        error?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
             )
         }
     }
@@ -889,7 +904,7 @@ private fun CarryoverReviewStep(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Spacer(Modifier.height(4.dp))
-                PayPeriodRow(state.carryoverPayPeriods ?: preview.payPeriodCount, viewModel::onCarryoverPayPeriodsChanged)
+                PayPeriodRow(state.carryoverPayPeriods ?: preview.payPeriodCount, null, viewModel::onCarryoverPayPeriodsChanged)
             }
         }
     }

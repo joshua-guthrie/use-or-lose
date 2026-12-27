@@ -56,7 +56,12 @@ data class DayEditUiState(
     val comment: String = "",
     /** The current group's rows shown by "View the N current entries". */
     val entryDetails: List<EntryDetail> = emptyList(),
-    val incrementHours: Double = 0.25,
+    /**
+     * The shared-core time increment for the hour hint, or null until the
+     * day options load. A missing-year or error state presents no invented
+     * hint.
+     */
+    val incrementHours: Double? = null,
     val defaultStatus: String = "planned",
     val preview: com.westmouthbay.useorlose.core.EditPreview? = null,
     val previewedFiles: Map<String, String>? = null,

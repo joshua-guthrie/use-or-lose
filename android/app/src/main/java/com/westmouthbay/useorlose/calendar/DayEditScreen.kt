@@ -281,11 +281,13 @@ private fun EditDayForm(
         value = state.hoursText,
         onValueChange = viewModel::onHoursChanged,
         label = {
+            // The hour hint uses the shared defaults once the day options
+            // are loaded; before that (or after an error) the plain label
+            // shows and no increment is invented.
             Text(
-                context.getString(
-                    R.string.day_edit_hours_label,
-                    BalancePresentation.formatHours(state.incrementHours),
-                ),
+                state.incrementHours?.let { increment ->
+                    context.getString(R.string.day_edit_hours_label, BalancePresentation.formatHours(increment))
+                } ?: context.getString(R.string.day_add_hours_label),
             )
         },
         singleLine = true,

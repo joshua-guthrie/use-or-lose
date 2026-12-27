@@ -24,6 +24,8 @@ class EditingBridgeTest {
         )
     }
 
+    private fun fixtureConfig(): String = fixtureFiles().getValue("config.json")
+
     private fun bridge(): EditingBridge = EditingBridge { payload ->
         Row06HostBridge.call("editing", JSONObject(payload)).toString()
     }
@@ -137,15 +139,52 @@ class EditingBridgeTest {
         // Issue #100: the day-options rows surface the transaction
         // description so the edit screen can show it per instance.
         val bridge = bridge()
+        val config = fixtureConfig()
         val ledger = fixtureFiles().getValue("leave_years/2026.json")
-        val accrual = bridge.dayOptions(2026, LocalDate.parse("2026-01-24"), ledger)
+        val accrual = bridge.dayOptions(2026, LocalDate.parse("2026-01-24"), ledger, config)
         val annual = accrual.rows.single { it.category == "annual" }
         assertEquals("Automatic annual leave accrual for pay period 1", annual.description)
         val sick = accrual.rows.single { it.category == "sick" }
         assertEquals("Automatic sick leave accrual for pay period 1", sick.description)
         // A user-entered row without a comment stays blank.
-        val manual = bridge.dayOptions(2026, LocalDate.parse("2026-01-13"), ledger)
+        val manual = bridge.dayOptions(2026, LocalDate.parse("2026-01-13"), ledger, config)
             .rows.single { it.category == "annual" && it.direction == "used" }
         assertEquals("", manual.description)
+    }
+
+    @Test
+    fun dayOptionsResolveTheIncrementFromTheSavedDefaults() = runBlocking {
+        // The fixture's saved 0.25 h increment flows through the shared
+        // defaults projection, not a Kotlin fallback.
+        val bridge = bridge()
+        val ledger = fixtureFiles().getValue("leave_years/2026.json")
+        val fixture = bridge.dayOptions(2026, LocalDate.parse("2026-01-16"), ledger, fixtureConfig())
+        assertEquals(0.25, fixture.timeIncrementHours, 0.0)
+
+        // A custom saved increment rides along for the hour hint.
+        val custom = JSONObject()
+            .put("schema_version", 1)
+            .put(
+                "defaults",
+                JSONObject().put("time_increment_hours", 0.5),
+            )
+            .toString()
+        val options = bridge.dayOptions(2026, LocalDate.parse("2026-01-16"), ledger, custom)
+        assertEquals(0.5, options.timeIncrementHours, 0.0)
+
+        // An absent config falls back to the shared 0.25 h default.
+        val absent = bridge.dayOptions(2026, LocalDate.parse("2026-01-16"), ledger, null)
+        assertEquals(0.25, absent.timeIncrementHours, 0.0)
+
+        // An unusable saved increment falls back individually.
+        val broken = JSONObject()
+            .put("schema_version", 1)
+            .put(
+                "defaults",
+                JSONObject().put("time_increment_hours", "nonsense"),
+            )
+            .toString()
+        val fallback = bridge.dayOptions(2026, LocalDate.parse("2026-01-16"), ledger, broken)
+        assertEquals(0.25, fallback.timeIncrementHours, 0.0)
     }
 }

@@ -8,6 +8,37 @@ from typing import Any
 
 DEFAULT_PAYDAY_OFFSET_DAYS = 6
 
+# The standard OPM biweekly grid anchor: the published leave-year 2026 pay
+# period 1. Every standard leave-year start is a 14-day step from here.
+STANDARD_SCHEDULE_ANCHOR = date(2026, 1, 11)
+
+
+def standard_leave_year_start(year: int) -> date:
+    """The first pay-period boundary on or after January 1 of ``year``.
+
+    The offline standard grid follows OPM's published calendar on a
+    perpetual 14-day cycle anchored to the published leave-year 2026 pay
+    period 1 (2026-01-11), so 2023 starts 2023-01-01 (27 periods) and 2026
+    starts 2026-01-11 (26). The result is always within 13 days of January 1.
+    """
+    january1 = date(year, 1, 1)
+    offset_days = (january1 - STANDARD_SCHEDULE_ANCHOR).days
+    boundary = STANDARD_SCHEDULE_ANCHOR + timedelta(days=14 * (offset_days // 14))
+    if boundary < january1:
+        boundary += timedelta(days=14)
+    return boundary
+
+
+def biweekly_period_count(start: date, year: int) -> int:
+    """Pure count of 14-day period starts before the next calendar year.
+
+    The unvalidated arithmetic behind ``leave_year_period_count``. Used for
+    editable suggestions — a custom successor's pre-preview count, the
+    published-schedule count — that must not raise before the preview
+    itself validates the schedule.
+    """
+    return ((date(year + 1, 1, 1) - start).days + 13) // 14
+
 
 def calculate_pay_date(end_date: date, payday_offset_days: int = DEFAULT_PAYDAY_OFFSET_DAYS) -> date:
     """Return the default payday for a pay period ending on ``end_date``."""
@@ -77,7 +108,7 @@ def leave_year_period_count(start: date, year: int) -> int:
     """
     if start.year != year:
         raise ValueError("UNSUPPORTED_PAY_PERIODS: specify --pay-periods for a non-January schedule")
-    count = ((date(year + 1, 1, 1) - start).days + 13) // 14
+    count = biweekly_period_count(start, year)
     if count not in {26, 27}:
         raise ValueError("UNSUPPORTED_PAY_PERIODS: schedule must contain 26 or 27 periods")
     return count
