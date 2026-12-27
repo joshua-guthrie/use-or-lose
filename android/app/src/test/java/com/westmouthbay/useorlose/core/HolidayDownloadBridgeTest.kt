@@ -25,6 +25,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * the cache payloads are exercised end to end without the public network.
  * I116 pins the current-leave-year contract: only the leave year containing
  * the request's today date is downloaded.
+ * I220 pins the canonical shared parser (useorlose.opm_ics): the bundle
+ * must decode the same rows the desktop cache writes, with no icalendar or
+ * desktop holidays package on the host path.
  */
 class HolidayDownloadBridgeTest {
 
@@ -146,13 +149,20 @@ class HolidayDownloadBridgeTest {
         val first = rows.getJSONObject(0)
         assertEquals("New Year's Day", first.getString("name"))
         assertEquals("2026-01-01", first.getString("observed_date"))
+        assertEquals("2026-01-01", first.getString("actual_date"))
+        assertEquals("2026-01-01", first.getString("display_date"))
         assertEquals("H", first.getString("code"))
         assertEquals("opm_ics", first.getString("source"))
+        assertTrue(first.isNull("short_name"))
         assertFalse(first.getBoolean("manual_override"))
-        assertTrue(first.getString("description").contains("A folded description that continues on the next line"))
-        assertTrue(first.getString("description").contains("unfolding, escapes"))
+        assertEquals(
+            "Notes:\nA folded description that continues on the next line " +
+                "to exercise unfolding, escapes and the summary.",
+            first.getString("description"),
+        )
         val second = rows.getJSONObject(1)
         assertEquals("Birthday of Martin Luther King, Jr.", second.getString("name"))
+        assertTrue(second.isNull("description"))
 
         val twentySeven = JSONObject(result.files.getValue("holiday_cache/federal_holidays_2027.json"))
         assertEquals(2027, twentySeven.getInt("year"))
@@ -165,6 +175,37 @@ class HolidayDownloadBridgeTest {
         assertEquals(listOf(2026, 2027), years)
         assertEquals(2, preview.getJSONObject("counts").getInt("2026"))
         assertEquals(1, preview.getJSONObject("counts").getInt("2027"))
+    }
+
+    @Test
+    fun utcDateTimeEventIsIncludedLikeTheDesktopParser() = runBlocking {
+        // DTSTART with a trailing Z is the one form the old Android-only
+        // parser skipped; the shared canonical parser keeps it (I220).
+        servedText = listOf(
+            "BEGIN:VCALENDAR",
+            "BEGIN:VEVENT",
+            "DTSTART:20260119T010000Z",
+            "SUMMARY:Birthday of Martin Luther King\\, Jr.",
+            "END:VEVENT",
+            "BEGIN:VEVENT",
+            "DTSTART;VALUE=DATE:20270101",
+            "SUMMARY:New Year's Day",
+            "END:VEVENT",
+            "END:VCALENDAR",
+        ).joinToString("\r\n")
+        val snapshot = com.westmouthbay.useorlose.storage.StorageSnapshot("gen", files("http://127.0.0.1:$port/x.ics"))
+        val result = bridge().downloadHolidays(snapshot, java.time.LocalDate.parse("2026-06-15"))
+
+        val twentySix = JSONObject(result.files.getValue("holiday_cache/federal_holidays_2026.json"))
+        val rows = twentySix.getJSONArray("holidays")
+        assertEquals(1, rows.length())
+        val row = rows.getJSONObject(0)
+        assertEquals("Birthday of Martin Luther King, Jr.", row.getString("name"))
+        assertEquals("2026-01-19", row.getString("observed_date"))
+        assertEquals("2026-01-19", row.getString("actual_date"))
+        assertEquals("2026-01-19", row.getString("display_date"))
+        assertEquals("H", row.getString("code"))
+        assertTrue(row.isNull("short_name"))
     }
 
     @Test

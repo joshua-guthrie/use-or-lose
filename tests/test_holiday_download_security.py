@@ -4,6 +4,7 @@ import json
 import pytest
 from typer.testing import CliRunner
 
+from android_bridge_support import ROOT, bridge_call
 from test_mcp_execution import call
 from useorlose.cli import app
 from useorlose.config import init_config
@@ -13,6 +14,45 @@ from useorlose.mcp.execution import Executor
 from useorlose.mcp.policy import Policy
 
 CALENDAR = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20260704\r\nSUMMARY:Holiday\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+
+LIMIT = 5 * 1024 * 1024  # the shared 5,242,880-byte actual-byte cap
+
+
+class _BoundedResponse:
+    """A urlopen stand-in that streams actual bytes with a read budget.
+
+    ``declared_length`` sets the response's Content-Length header claim; the
+    streamed bytes are independent of it, so a lying or missing header never
+    changes how many bytes the downloader accepts.
+    """
+
+    def __init__(self, payload: bytes, declared_length: int | None = None):
+        self._data = payload
+        self._pos = 0
+        self.headers = {} if declared_length is None else {"Content-Length": str(declared_length)}
+
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            size = len(self._data) - self._pos
+        chunk = self._data[self._pos : self._pos + size]
+        self._pos += len(chunk)
+        return chunk
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return None
+
+
+def _bridge_holiday_files(ics_url: str) -> dict[str, str]:
+    fixture = ROOT / "android/qa/fixtures/calendar-2026"
+    config = json.loads((fixture / "config.json").read_text(encoding="utf-8"))
+    config["holidays"]["ics_url"] = ics_url
+    return {
+        "config.json": json.dumps(config),
+        "leave_years/2026.json": (fixture / "leave_years/2026.json").read_text(encoding="utf-8"),
+    }
 
 
 @pytest.mark.parametrize(
@@ -127,3 +167,55 @@ def test_invalid_remote_calendar_helper_hides_parser_input(monkeypatch):
     )
     with pytest.raises(ValueError, match="^Invalid holiday calendar data$"):
         generate_opm_holidays(2026, "https://example.com/a.ics")
+
+
+def test_bounded_read_accepts_exactly_the_limit_bytes(monkeypatch):
+    # At exactly 5,242,880 actual bytes the budget is not exceeded: the
+    # parser runs and rejects the non-calendar payload.
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: _BoundedResponse(b"x" * LIMIT, declared_length=LIMIT))
+    with pytest.raises(ValueError, match="^Invalid holiday calendar data$"):
+        generate_opm_holidays(2026, "https://example.com/a.ics")
+
+
+@pytest.mark.parametrize("declared_length", [100, None], ids=["misleading-length", "missing-length"])
+def test_bounded_read_rejects_anything_over_the_limit_before_parsing(monkeypatch, declared_length):
+    # One byte over the cap fails in the downloader, never in the parser,
+    # no matter what Content-Length claims (or fails to claim).
+    def parser_spy(_ignored):
+        raise AssertionError("the parser must never see over-limit bytes")
+
+    monkeypatch.setattr("useorlose.holidays.parse_opm_holidays", parser_spy)
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda *a, **k: _BoundedResponse(b"x" * (LIMIT + 1), declared_length=declared_length),
+    )
+    with pytest.raises(ValueError, match="5242880-byte limit"):
+        generate_opm_holidays(2026, "https://example.com/a.ics")
+
+
+def test_bridge_at_exactly_the_limit_reaches_the_parser(monkeypatch):
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: _BoundedResponse(b"x" * LIMIT, declared_length=LIMIT))
+    result = bridge_call(
+        "maintenance",
+        operation="download_holidays",
+        files=_bridge_holiday_files("https://example.com/a.ics"),
+        today="2026-06-15",
+    )
+    assert not result["ok"]
+    assert result["error"]["code"] == "INVALID_HOLIDAY_CALENDAR"
+
+
+@pytest.mark.parametrize("declared_length", [100, None], ids=["misleading-length", "missing-length"])
+def test_bridge_over_the_limit_reports_download_failure_before_parsing(monkeypatch, declared_length):
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda *a, **k: _BoundedResponse(b"x" * (LIMIT + 1), declared_length=declared_length),
+    )
+    result = bridge_call(
+        "maintenance",
+        operation="download_holidays",
+        files=_bridge_holiday_files("https://example.com/a.ics"),
+        today="2026-06-15",
+    )
+    assert not result["ok"]
+    assert result["error"]["code"] == "HOLIDAY_DOWNLOAD_FAILED"

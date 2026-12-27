@@ -4,6 +4,12 @@
 # their line endings on Windows checkouts.
 android/qa/fixtures/**/*.json -text
 
+# I220: the OPM parity fixture's bytes are pinned by SHA-256
+# (tests/test_opm_ics_parity.py); Windows checkouts must never translate
+# its line endings, so keep the committed bytes verbatim and out of text
+# diffs.
+tests/fixtures/opm-holiday-sample.ics binary
+
 # Issue #214: PDF capture evidence. PDF cross-reference entries are
 # fixed-width with structural trailing spaces, which would otherwise trip
 # ``git diff --check``; keep the committed bytes verbatim and out of text
