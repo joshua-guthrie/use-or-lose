@@ -11,6 +11,7 @@ import holidays
 
 from .config_models import DEFAULT_OPM_ICS_URL as DEFAULT_OPM_ICS_URL
 from .network import read_bounded
+from .opm_ics import parse_opm_holidays
 from .validation import sanitize_url
 
 try:
@@ -83,9 +84,13 @@ def download_ics(url: str) -> bytes:
 
 
 def generate_opm_holidays(year: int, ics_url: str = DEFAULT_OPM_ICS_URL) -> dict[str, object]:
-    """Return one year's observed holidays from the OPM iCalendar feed."""
-    data = _parse_ics(download_ics(ics_url))
-    events = [h for h in data["holidays"] if h["observed_date"].startswith(f"{year}-")]
+    """Return one year's observed holidays from the OPM iCalendar feed.
+
+    The feed is parsed by the canonical stdlib-only parser shared with the
+    Android maintenance bridge (``useorlose.opm_ics.parse_opm_holidays``).
+    """
+    rows = parse_opm_holidays(download_ics(ics_url))
+    events = rows.get(year, [])
     if not events:
         raise RuntimeError(f"No holidays found for {year} in OPM ICS feed")
     return {

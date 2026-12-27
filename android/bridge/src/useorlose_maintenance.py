@@ -36,6 +36,7 @@ from useorlose.editing import (
     force_balance_entry,
 )
 from useorlose.network import read_bounded
+from useorlose.opm_ics import parse_opm_holidays
 from useorlose.parental import WriteIssue
 from useorlose.storage import dump_store_json, remove_legacy_transaction_history
 from useorlose.validation import sanitize_text, sanitize_url
@@ -314,17 +315,16 @@ def _starting_balance(body: dict) -> tuple[dict, dict]:
     return _changed_ledger(body, year, ledger), preview
 
 
-# --- Download holidays (I102, I116) --------------------------------------
+# --- Download holidays (I102, I116, I220) ---------------------------------
 #
-# The CLI's OPM download lives in ``src/useorlose/holidays.py``
-# (``generate_federal_holidays(..., source="opm_ics")`` behind the
-# ``useorlose holidays --action generate/import-ics`` commands). That module
-# is not part of the pinned bridge subset and needs the third-party
-# ``icalendar`` package, so this adapter reproduces the same download path
-# with the same shared plumbing the CLI uses (``validation.sanitize_url``
-# and ``network.read_bounded``) and writes the identical cache payload the
-# CLI writes. Parity is verified against ``holidays._parse_ics`` over the
-# live OPM feed (see android/qa/reports/I102.md).
+# Both OPM download paths now parse the feed with the same canonical
+# stdlib-only parser, ``useorlose.opm_ics.parse_opm_holidays``; the desktop
+# path is ``src/useorlose/holidays.py::generate_opm_holidays`` behind the
+# ``useorlose holidays --action generate`` command (I220). The shared
+# download plumbing stays as it was: ``validation.sanitize_url`` and
+# ``network.read_bounded`` with the 5 MiB actual-byte budget below. The
+# desktop's generic file importer still needs the third-party ``icalendar``
+# package and is not part of the pinned bridge subset.
 #
 # I116 narrows the download to the CURRENT leave year only: the stored
 # leave year whose inclusive bounds contain the request's ``today`` date
@@ -385,101 +385,11 @@ def _download_opm_ics(url: str) -> bytes:
         raise RuntimeError(f"Failed to download ICS from {url}: {exc}") from exc
 
 
-def _unfold_ics(text: str) -> list[str]:
-    """RFC 5545 line unfolding (CRLF or LF endings, one leading space)."""
-    unfolded: list[str] = []
-    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        if line.startswith((" ", "\t")) and unfolded:
-            unfolded[-1] += line[1:]
-        else:
-            unfolded.append(line)
-    return [line for line in unfolded if line]
-
-
-def _unescape_ics_text(value: str) -> str:
-    """Undo RFC 5545 TEXT escapes (\\, \\;, \\\\ and \\n newlines)."""
-    out: list[str] = []
-    index = 0
-    while index < len(value):
-        char = value[index]
-        if char == "\\" and index + 1 < len(value):
-            following = value[index + 1]
-            if following in ("n", "N"):
-                out.append("\n")
-            else:
-                out.append(following)
-            index += 2
-        else:
-            out.append(char)
-            index += 1
-    return "".join(out)
-
-
-def _parse_opm_ics(ics_bytes: bytes) -> dict[int, list[dict]]:
-    """VEVENT rows keyed by observed calendar year, in feed order.
-
-    Rows carry exactly the fields ``useorlose.holidays._parse_ics_payload``
-    produces for the same feed.
-    """
-    events: dict[int, list[dict]] = {}
-    current: dict | None = None
-    for name, value in _split_ics_lines(_unfold_ics(ics_bytes.decode("utf-8", errors="replace"))):
-        if name == "BEGIN" and value == "VEVENT":
-            current = {"dtstart": None, "summary": None, "description": None}
-        elif name == "END" and value == "VEVENT" and current is not None:
-            _append_vevent(events, current)
-            current = None
-        elif current is not None:
-            if name == "DTSTART":
-                current["dtstart"] = _unescape_ics_text(value)
-            elif name == "SUMMARY":
-                current["summary"] = _unescape_ics_text(value)
-            elif name == "DESCRIPTION":
-                current["description"] = _unescape_ics_text(value)
-    return events
-
-
-def _split_ics_lines(lines: list[str]):
-    for line in lines:
-        name, separator, value = line.partition(":")
-        if not separator:
-            continue
-        if ";" in name:
-            name = name.split(";", 1)[0]
-        yield name, value
-
-
-def _append_vevent(events: dict[int, list[dict]], event: dict) -> None:
-    """Validate one VEVENT and file it under its observed calendar year."""
-    if event["dtstart"] is None or event["summary"] is None:
-        return
-    try:
-        raw = event["dtstart"]
-        if "T" in raw:
-            observed = datetime.strptime(raw, "%Y%m%dT%H%M%S").date().isoformat()
-        else:
-            observed = f"{raw[0:4]}-{raw[4:6]}-{raw[6:8]}"
-        year = int(observed.split("-", 1)[0])
-    except (ValueError, IndexError):
-        return
-    events.setdefault(year, []).append(
-        {
-            "name": event["summary"],
-            "description": event["description"],
-            "actual_date": observed,
-            "observed_date": observed,
-            "display_date": observed,
-            "code": "H",
-            "short_name": None,
-            "source": "opm_ics",
-            "manual_override": False,
-        }
-    )
-
-
 def _download_holidays(body: dict) -> tuple[dict, dict]:
     """Download the official federal holidays from OPM and stage one cache
-    file per calendar year the CURRENT leave year covers (I116; I102)."""
+    file per calendar year the CURRENT leave year covers (I116; I102).
+    The feed is parsed by the canonical parser shared with the desktop
+    (I220)."""
     files = _parse_files(body)
     if not any(_LEAVE_YEAR_PATH.match(name) for name in files):
         raise AccountingError("NO_LEAVE_YEARS", "Set up a leave year before downloading holidays.")
@@ -497,9 +407,9 @@ def _download_holidays(body: dict) -> tuple[dict, dict]:
     except (RuntimeError, ValueError, OSError) as exc:
         raise AccountingError("HOLIDAY_DOWNLOAD_FAILED", str(exc)) from exc
     try:
-        events = _parse_opm_ics(raw)
-    except ValueError as exc:
-        raise AccountingError("INVALID_HOLIDAY_CALENDAR", f"Invalid holiday calendar data: {exc}") from exc
+        events = parse_opm_holidays(raw)
+    except ValueError:
+        raise AccountingError("INVALID_HOLIDAY_CALENDAR", "Invalid holiday calendar data") from None
     generated_at = datetime.now().isoformat()
     writes: dict[str, str] = {}
     counts: dict[str, int] = {}

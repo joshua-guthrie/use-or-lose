@@ -1,0 +1,18 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Use or Lose test//EN
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20260101
+SUMMARY:New Year's Day
+DESCRIPTION:Notes\nA folded description that continues on the
+  next line\, with a semicolon\; and a backslash\\.
+END:VEVENT
+BEGIN:VEVENT
+DTSTART:20260119T010000Z
+SUMMARY:Birthday of Martin Luther King\, Jr.
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=America/New_York:20270101T003000
+SUMMARY:New Year's Day
+END:VEVENT
+END:VCALENDAR
