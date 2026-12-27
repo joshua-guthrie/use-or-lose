@@ -1131,8 +1131,25 @@ def cumulative_usage(files: Mapping[str, Any], request: Mapping[str, Any], *, lo
     return {"year": year, "categories": categories, "points": points}
 
 
+def _month_closing_balances(
+    replay_balances: Mapping[str, float], parental: Mapping[str, Any] | None
+) -> dict[str, float]:
+    """Encode available balances at one boundary in the numeric-only Month DTO."""
+    closing = dict(replay_balances)
+    closing["fmla"] = 0.0
+    if parental is not None:
+        # Unknown parental capacity is null in the canonical parental report.
+        # Zero here is the legacy Month wire placeholder, not an eligibility ruling.
+        closing["fmla"] = float(parental["fmla"]["remaining_hours"] or 0.0)
+        closing["ppl"] = float(parental["ppl_available_hours"] or 0.0)
+    return dict(sorted(closing.items()))
+
+
 def month_report(files: Mapping[str, Any], request: Mapping[str, Any], *, local_date: str) -> dict[str, Any]:
-    """The on-screen Month report (T-REP-MONTH-01): the pay periods of one month."""
+    """Project the phone's Month table from one replay of the selected leave year."""
+    from .categories import CATEGORY_POLICIES
+    from .ledger import resolve_accounting_activity
+
     year = request.get("year")
     if not isinstance(year, int):
         year = _find_year(files, _parse_date(local_date, "local_date", local_date))
@@ -1141,39 +1158,47 @@ def month_report(files: Mapping[str, Any], request: Mapping[str, Any], *, local_
         raise ReadApiError("INVALID_REQUEST", "month", "month must be an integer 1..12.")
     if not 1 <= month <= 12:
         raise ReadApiError("INVALID_REQUEST", "month", "month must be an integer 1..12.")
-    ledger = _load_year(files, year)
-    from .ledger import calculate_balances
+    today = _parse_date(local_date, "local_date", local_date)
+    ledger = _snapshot(files, year, today=local_date)
 
-    periods = []
+    selected = []
     for period in ledger.get("pay_periods", []):
         start = _parse_date(period.get("start_date"), "start_date", local_date)
         end = _parse_date(period.get("end_date"), "end_date", local_date)
-        if start.year != year or start.month != month:
-            continue
-        closing = calculate_balances(ledger, until_date=end.isoformat())
-        earned: dict[str, float] = {}
-        used: dict[str, float] = {}
-        from .transaction_effects import transaction_is_effective
+        if start.year == year and start.month == month:
+            selected.append((period, start, end))
 
-        for row in ledger.get("transactions", []) or []:
-            if not isinstance(row, Mapping):
-                continue
-            if not transaction_is_effective(row):
-                continue
-            try:
-                day = _parse_date(row.get("date"), "date", local_date)
-            except ReadApiError:
-                continue
-            if start <= day <= end:
-                category = str(row.get("category", ""))
-                hours = float(row.get("hours", 0.0) or 0.0)
-                if row.get("direction") == "earned":
-                    earned[category] = earned.get(category, 0.0) + hours
-                elif row.get("direction") == "used":
-                    used[category] = used.get(category, 0.0) + hours
-        categories = sorted(
-            {str(key) for key in set(list(earned) + list(used) + list(closing))},
-        )
+    horizon = max(today, max((end for _, _, end in selected), default=today))
+    parental = _parental_payload(ledger, horizon.isoformat(), local_date=local_date)
+    ppl_windows, derived_fmla = _parental_stream_inputs(parental)
+    stream = resolve_accounting_activity(
+        ledger, horizon=horizon, today=today, ppl_windows=ppl_windows, ppl_derived_fmla=derived_fmla
+    )
+
+    def close_at(boundary: _date, balances: Mapping[str, float]) -> dict[str, float]:
+        # Horizon evidence supplies dated movements. Parental capacity is a
+        # separate fact and must be read at the boundary shown in each card.
+        boundary_parental = parental
+        if parental is not None and boundary != horizon:
+            boundary_parental = _parental_payload(ledger, boundary.isoformat(), local_date=local_date)
+        return _month_closing_balances(balances, boundary_parental)
+
+    periods = []
+    for period, start, end in selected:
+        activity = calculate_pay_period_activity(ledger, start.isoformat(), activity=stream)
+        closing = close_at(end, activity["closing_balances"])
+        movements = activity["movements"]
+        earned = {category: float(movements.get(category, {}).get("earned", 0.0)) for category in closing}
+        used = {
+            # Tracking categories are not bank movements. In particular the
+            # canonical FMLA rollup already includes explicit and derived use.
+            category: float(
+                activity["used"].get(category, 0.0)
+                if CATEGORY_POLICIES[category].mode == "usage_tracking"
+                else movements.get(category, {}).get("used", 0.0)
+            )
+            for category in closing
+        }
         periods.append(
             {
                 "number": period.get("pay_period_number"),
@@ -1183,18 +1208,18 @@ def month_report(files: Mapping[str, Any], request: Mapping[str, Any], *, local_
                 # raw (usually absent) field, so stores without a stored
                 # pay_date still show a real payday on the month report.
                 "payday": pay_period_pay_date(period) or "",
-                "earned": {category: earned.get(category, 0.0) for category in categories},
-                "used": {category: used.get(category, 0.0) for category in categories},
-                "close": {category: float(closing.get(category, 0.0)) for category in categories},
+                "earned": earned,
+                "used": used,
+                "close": closing,
             }
         )
-    today = _parse_date(local_date, "local_date", local_date)
-    today_balances = calculate_balances(ledger, until_date=today.isoformat())
+    day = today.isoformat()
+    today_balances = _movements_for_range(stream, day, day, include_rows=False)["closing_balances"]
     return {
         "year": year,
         "month": month,
         "periods": periods,
-        "today": {str(key): float(value) for key, value in today_balances.items()},
+        "today": close_at(today, today_balances),
     }
 
 
