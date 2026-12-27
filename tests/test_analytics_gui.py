@@ -806,6 +806,52 @@ def test_heatmap_drilldown_dialogs_keep_original_ids(qtbot, monkeypatch):
     assert [row["transaction_id"] for row in captured] == ["fmla-1"]
 
 
+def test_heatmap_year_without_the_old_option_falls_back_to_all_used(qtbot):
+    """I217: when the loaded year lacks the previously selected option the
+    view falls back to all-used - the picker, the grid and the drilldown
+    all agree, and no stale grid from the earlier year survives."""
+    window = _seasonality_window(qtbot)
+    window.heatmap_selector.setCurrentIndex(window.heatmap_selector.findData("comp:used"))
+    assert window.heatmap_selector.currentData() == "comp:used"
+    assert (
+        next(row for row in window._heatmap_rows_for("comp:used") if row["date"] == "2026-06-01")["full_day_total"] == 4
+    )
+
+    annual_only = analyze_leave_year(
+        {
+            "year": 2025,
+            "leave_year_start": "2025-01-01",
+            "leave_year_end": "2025-12-31",
+            "starting_balances": {},
+            "carryover_from_previous_year": {},
+            "available_leave_years": [2025],
+            "pay_periods": [{"pay_period_number": 1, "start_date": "2025-01-01", "end_date": "2025-01-14"}],
+            "transactions": [
+                {
+                    "id": "2025-annual",
+                    "date": "2025-03-01",
+                    "category": "annual",
+                    "direction": "used",
+                    "hours": 5,
+                    "status": "approved",
+                    "source": "manual",
+                }
+            ],
+        },
+        date(2025, 6, 1),
+    )
+    window.year = 2025
+    window.set_data(annual_only)
+    # The old comp:used option is gone: the picker and the retained grid
+    # both read all-used for the new year.
+    assert window.heatmap_selector.currentData() == "all-used"
+    assert "comp:used" not in [window.heatmap_selector.itemData(i) for i in range(window.heatmap_selector.count())]
+    rows = window._heatmap_rows_for("all-used")
+    assert next(row for row in rows if row["date"] == "2025-03-01")["full_day_total"] == 5
+    # No stale comp:used grid from the 2026 load remains in the cache.
+    assert all(row["date"].startswith("2025") for row in window._heatmap_rows)
+
+
 def test_open_chart_creates_popup_with_graphic_and_data_table():
     _application()
     window = AnalyticsWindow(Path("use-or-lose"), "/data", 2026, auto_load=False)
