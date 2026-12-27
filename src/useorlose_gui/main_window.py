@@ -10,6 +10,7 @@ import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -3153,15 +3154,28 @@ _PAY_PERIOD_USED_NOTE = (
 )
 
 
+def _exact_hours(value: Any) -> Decimal:
+    """The decimal reading of one stored hour quantity.
+
+    Decimal inputs are preserved exactly; floats are read through ``str``
+    so the shortest decimal representation decides display ties (the same
+    rule the D4 formatter applies). Never ``Decimal(float)``: that would
+    carry the binary approximation into the tie decision.
+    """
+    if isinstance(value, Decimal):
+        return value
+    return Decimal(str(value))
+
+
 def _fmt_signed(value: Any) -> str:
-    """Signed hour text for the Other column: D4 rounding with the raw
-    value's sign kept (reductions negative, increases positive); zero blank
-    and never a negative zero."""
+    """Signed hour text for the Other column: D4 rounding from the exact
+    unrounded value with the sign kept (reductions negative, increases
+    positive); zero blank and never a negative zero."""
     try:
-        number = float(value)
-    except (TypeError, ValueError):
+        number = _exact_hours(value)
+    except (TypeError, ValueError, InvalidOperation):
         return ""
-    if abs(number) < 1e-9:
+    if abs(number) < Decimal("0.000000001"):
         return ""
     return format_hours_compact(number)
 
@@ -3173,53 +3187,56 @@ def _pay_period_rows(period: dict[str, Any]) -> tuple[list[list[str]], list[str]
     Used | Other | Balance: Used counts only taken/tracked hours (including
     existing FMLA tracking rows) and Other is the signed adjustment minus
     the hours that expired, were forfeited, were paid out or became
-    unavailable - the raw buckets summed before display rounding; a
-    category missing from the breakdown has zero movement (never the
-    legacy gross-Used fallback). Without a movement breakdown the legacy
-    totals[category].used fallback applies and no Other is inferred from a
-    balance. When every displayed Other cell would round to zero the whole
-    Other column is dropped. A loss-only bank stays visible even when its
-    closing balance is zero.
+    unavailable - the raw buckets subtracted in exact decimal arithmetic
+    before display rounding, so an exact D4 tie can never drift; a category
+    missing from the breakdown has zero movement (never the legacy
+    gross-Used fallback). A breakdown is "supplied" whenever the
+    ``movements`` key exists, even when its map is empty - only a response
+    without the key keeps the legacy totals[category].used fallback, with
+    no Other inferred. When every displayed Other cell would round to zero
+    the whole Other column is dropped. A loss-only bank stays visible even
+    when its closing balance is zero.
     """
     totals = period.get("totals") or {}
     balances = period.get("ending_balances") or {}
-    movements = period.get("movements") or {}
-    has_breakdown = bool(movements)
-    categories = sorted({*totals, *balances, *movements})
+    movements = period.get("movements")
+    has_breakdown = movements is not None
+    movement_entries = movements or {}
+    categories = sorted({*totals, *balances, *movement_entries})
     rows: list[list[str]] = []
-    other_values: list[float] = []
+    other_values: list[Decimal] = []
     for category in categories:
-        entry = movements.get(category) or {}
+        entry = movement_entries.get(category) or {}
         category_totals = totals.get(category) or {}
         earned = _fmt(category_totals.get("earned"))
         if has_breakdown:
             used = _fmt(float(entry.get("used") or 0.0) if entry else 0.0)
             other_raw = (
-                float(entry.get("adjustment") or 0.0)
-                - float(entry.get("expired") or 0.0)
-                - float(entry.get("forfeited") or 0.0)
-                - float(entry.get("paid_out") or 0.0)
-                - float(entry.get("availability_only") or 0.0)
+                _exact_hours(entry.get("adjustment") or 0.0)
+                - _exact_hours(entry.get("expired") or 0.0)
+                - _exact_hours(entry.get("forfeited") or 0.0)
+                - _exact_hours(entry.get("paid_out") or 0.0)
+                - _exact_hours(entry.get("availability_only") or 0.0)
                 if entry
-                else 0.0
+                else Decimal(0)
             )
             other = _fmt_signed(other_raw)
         else:
             used = _fmt(category_totals.get("used"))
-            other_raw = 0.0
+            other_raw = Decimal(0)
             other = ""
         other_values.append(other_raw)
         balance = _fmt(balances.get(category))
         # A row stays visible when it displays earned/used/balance text, or
         # when its Other cell would display a nonzero value (a sub-cent
         # Other that rounds to zero never keeps an otherwise-empty row).
-        if not any((earned, used, balance)) and not (has_breakdown and abs(other_raw) >= 0.005):
+        if not any((earned, used, balance)) and not (has_breakdown and abs(other_raw) >= Decimal("0.005")):
             continue
         label = CATEGORY_LABELS.get(category, (category, category))[1]
         rows.append([label, earned, used, other, balance])
     # One shared decision across the table's rows: the Other column renders
     # only when some displayed Other cell would not round to zero (D4).
-    show_other = any(abs(value) >= 0.005 for value in other_values)
+    show_other = any(abs(value) >= Decimal("0.005") for value in other_values)
     if show_other:
         headers = ["Leave Category", "Earned", "Used", "Other", "Balance"]
     else:

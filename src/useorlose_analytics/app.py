@@ -11,6 +11,7 @@ import sys
 import time
 import webbrowser
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -175,6 +176,15 @@ def _payload_value(data: dict[str, Any], path: str) -> Any:
     return value
 
 
+def _exact_hours(value: Any) -> Decimal:
+    """The decimal reading of one stored hour quantity (the D4 rule:
+    Decimals preserved exactly, floats read through ``str`` so the shortest
+    decimal representation decides display ties - never ``Decimal(float)``)."""
+    if isinstance(value, Decimal):
+        return value
+    return Decimal(str(value))
+
+
 def _net_view_projection(
     rows: list[dict[str, Any]],
     columns: list[tuple[str, str]],
@@ -182,30 +192,34 @@ def _net_view_projection(
 ) -> tuple[list[dict[str, Any]], list[tuple[str, str]], list[tuple[str, str]]]:
     """Issue #214: the Net view's signed Other projection.
 
-    Each row's Other is ``-(expired + forfeited + paid_out)`` computed from
-    the existing ``net_accumulation`` inputs (an adjustment already counted
-    in Earned or Added is never counted again, and no availability-only
-    movement is invented in this ledger-only view); the existing
-    ``net_change`` is preserved untouched. One shared decision across the
-    visible months removes the Other column and its chart series when every
-    displayed Other cell would round to zero, so the embedded chart, the
-    table and the Open Chart window all show the same columns.
+    Each row's Other is ``-(expired + forfeited + paid_out)`` computed in
+    exact decimal arithmetic from the existing ``net_accumulation`` inputs,
+    so an exact D4 tie can never drift through binary float error before
+    formatting (an adjustment already counted in Earned or Added is never
+    counted again, and no availability-only movement is invented in this
+    ledger-only view); the existing ``net_change`` is preserved untouched.
+    The visibility decision is taken on the exact decimal; the projected
+    row stores the same value as the nearest float (whose shortest decimal
+    representation is the exact value), so the table text, the table sort
+    key and the chart all consume one number. One shared decision across
+    the visible months removes the Other column and its chart series when
+    every displayed Other cell would round to zero, so the embedded chart,
+    the table and the Open Chart window all show the same columns.
     """
-    rows = [
-        {
-            **row,
-            "other": -(
-                float(row.get("expired") or 0.0)
-                + float(row.get("forfeited") or 0.0)
-                + float(row.get("paid_out") or 0.0)
-            ),
-        }
-        for row in rows
-    ]
-    if any(abs(float(row["other"])) >= 0.005 for row in rows):
-        return rows, columns, series
+    projected_rows: list[dict[str, Any]] = []
+    other_values: list[Decimal] = []
+    for row in rows:
+        other = -(
+            _exact_hours(row.get("expired") or 0.0)
+            + _exact_hours(row.get("forfeited") or 0.0)
+            + _exact_hours(row.get("paid_out") or 0.0)
+        )
+        other_values.append(other)
+        projected_rows.append({**row, "other": float(other)})
+    if any(abs(value) >= Decimal("0.005") for value in other_values):
+        return projected_rows, columns, series
     return (
-        rows,
+        projected_rows,
         [item for item in columns if item[0] != "other"],
         [item for item in series if item[0] != "other"],
     )

@@ -17,6 +17,7 @@ import io
 import json
 import os
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -180,9 +181,60 @@ def test_combined_adjustment_and_availability_round_from_unrounded_inputs():
     difference (-5.875) before D4, displaying -5.88."""
     result = _result([_period(1, adjustment=2.125, availability_only=8.0, balance=0.0)])
     value = _other_value(result["periods"][0], "annual")
-    assert abs(value - -5.875) < 1e-9
+    assert value == Decimal("-5.875")
     assert format_hours_compact(value) == "-5.88"
     assert _subcolumn_labels(result) == ("Earned", "Used", "Other", "Bal")
+
+
+def test_exact_tie_adjustment_minus_availability_stays_visible_and_displays_0_01():
+    """I214-IR-01: 1.005 - 1.0 is an exact D4 tie. Float subtraction would
+    give 0.004999999999999893 and hide the column; exact decimal arithmetic
+    keeps 0.005, which displays 0.01 (ties away from zero)."""
+    result = _result([_period(1, adjustment=1.005, availability_only=1.0, balance=0.0)])
+    value = _other_value(result["periods"][0], "annual")
+    assert value == Decimal("0.005")
+    assert format_hours_compact(value) == "0.01"
+    assert _subcolumn_labels(result) == ("Earned", "Used", "Other", "Bal")
+
+
+def test_analytics_tie_negated_loss_displays_0_03_not_0_02():
+    """I214-IR-01 (analytics): expired 0.003 + paid_out 0.022 sums to the
+    exact tie 0.025. Float addition would give 0.024999999999999998 and
+    display -0.02; the exact projection displays -0.03."""
+    from useorlose_analytics.app import NET_COLUMNS, SEASONALITY_VIEWS, _net_view_projection
+
+    series = SEASONALITY_VIEWS["Net Leave Accumulation by Month"][3]
+    rows = [
+        {
+            "month": "Jan 2026",
+            "month_key": "2026-01",
+            "earned_or_added": 6.0,
+            "used": 0.0,
+            "paid_out": 0.022,
+            "forfeited": 0.0,
+            "expired": 0.003,
+            "net_change": 5.975,
+        }
+    ]
+    projected, columns, chart_series = _net_view_projection(rows, NET_COLUMNS, series)
+    assert columns == NET_COLUMNS  # the -0.03 cell keeps the column visible
+    assert [key for key, _label in chart_series] == ["earned_or_added", "used", "other", "net_change"]
+    assert projected[0]["other"] == -0.025
+    assert format_hours_compact(projected[0]["other"]) == "-0.03"
+    assert projected[0]["net_change"] == 5.975  # existing net preserved
+
+
+def test_sidebar_exact_tie_keeps_the_other_column_and_displays_0_01():
+    """I214-IR-01 (sidebar): the same 1.005 - 1.0 tie must show Other 0.01,
+    never hide the column."""
+    period = {
+        "totals": {"annual": {"earned": 0.0, "used": 0.0, "worked": 0.0, "net": 0.0}},
+        "ending_balances": {"annual": 2.005},
+        "movements": {"annual": {"earned": 0.0, "used": 0.0, "adjustment": 1.005, "availability_only": 1.0}},
+    }
+    rows, headers = _pay_period_rows(period)
+    assert headers == ["Leave Category", "Earned", "Used", "Other", "Balance"]
+    assert ["Annual Leave", "", "", "0.01", "2.01"] in rows
 
 
 def test_totals_use_the_original_buckets_not_rounded_period_text():
@@ -195,7 +247,7 @@ def test_totals_use_the_original_buckets_not_rounded_period_text():
     ]
     result = _result(periods)
     totals_other = _other_value(result["totals"], "annual")
-    assert abs(totals_other - 2.254) < 1e-9
+    assert totals_other == Decimal("2.254")
     assert format_hours_compact(totals_other) == "2.25"
     assert _subcolumn_labels(result) == ("Earned", "Used", "Other", "Bal")
 
@@ -359,6 +411,20 @@ def test_sidebar_legacy_input_keeps_used_fallback_with_no_other():
     rows, headers = _pay_period_rows(period)
     assert headers == ["Leave Category", "Earned", "Used", "Balance"]
     assert rows == [["Annual Leave", "6", "2", "14"]]
+
+
+def test_sidebar_empty_breakdown_means_zero_movement_not_legacy():
+    """I214-IR-02: a supplied but empty ``movements`` map is a real modern
+    response - every category has zero movement, so Used must be blank,
+    never the legacy gross-Used fallback from the totals."""
+    period = {
+        "totals": {"annual": {"earned": 6.0, "used": 8.0, "worked": 0.0, "net": -2.0}},
+        "ending_balances": {"annual": 14.0},
+        "movements": {},
+    }
+    rows, headers = _pay_period_rows(period)
+    assert headers == ["Leave Category", "Earned", "Used", "Balance"]
+    assert rows == [["Annual Leave", "6", "", "14"]]
 
 
 # ---- The Analytics net view projection ---------------------------------------

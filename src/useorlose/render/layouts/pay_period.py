@@ -9,6 +9,8 @@ requests the landscape orientation for this screen.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from ...report_format import format_hours_compact
 from ...report_labels import full_label
 from ..atlas import Atlas
@@ -78,18 +80,24 @@ _LABELS_WITH_OTHER = ("Earned", "Used", "Other", "Bal")
 _LABELS_WITHOUT_OTHER = ("Earned", "Used", "Bal")
 
 
-def _other_value(period: dict, category: str) -> float:
+def _other_value(period: dict, category: str) -> Decimal:
     """The display-only Other cell: the signed adjustment minus the
-    availability-only loss, summed from raw inputs before display rounding."""
-    return float(period.get("adjustment", {}).get(category, 0.0)) - float(
-        period.get("availability_only", {}).get(category, 0.0)
+    availability-only loss.
+
+    The raw bucket values are read as decimals and subtracted exactly, so
+    an exact D4 tie (``1.005 - 1.0 = 0.005``) can never drift across the
+    hundredth boundary through binary float error before formatting; the
+    D4 formatter then rounds the exact value once.
+    """
+    return Decimal(str(period.get("adjustment", {}).get(category, 0.0))) - Decimal(
+        str(period.get("availability_only", {}).get(category, 0.0))
     )
 
 
-def _other_displays(value: float) -> bool:
+def _other_displays(value: Decimal) -> bool:
     """True when the D4 display of one Other cell is not zero (rounds to
     hundredths with ties away from zero, so ``abs(value) >= 0.005``)."""
-    return abs(value) >= 0.005
+    return abs(value) >= Decimal("0.005")
 
 
 def _other_visible(result: dict) -> bool:
@@ -108,7 +116,7 @@ def _subcolumn_labels(result: dict) -> tuple[str, ...]:
     return _LABELS_WITH_OTHER if _other_visible(result) else _LABELS_WITHOUT_OTHER
 
 
-def _subcolumn_values(period: dict, category: str, labels: tuple[str, ...]) -> tuple[float | None, ...]:
+def _subcolumn_values(period: dict, category: str, labels: tuple[str, ...]) -> tuple[float | Decimal | None, ...]:
     """The displayed values of one category cell group, aligned to ``labels``.
 
     "Used" aggregates leave taken plus expired, forfeited and paid-out
