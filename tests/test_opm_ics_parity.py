@@ -27,7 +27,19 @@ FIXTURE_SHA256 = "e44301ca5f7f4a6e6ac6f4d2b75086f10d079eea27db3525c8ef89264a7bd7
 URL = "https://example.com/opm.ics"
 FROZEN_NOW = "2026-06-15T12:00:00"
 
-SAMPLE = FIXTURE_PATH.read_bytes()
+
+def _sample_bytes() -> bytes:
+    """The pinned fixture normalized to LF line endings.
+
+    The .gitattributes rule keeps the committed bytes verbatim, but a
+    checkout made before that rule existed may have translated them to
+    CRLF; normalizing here keeps the pinned SHA-256 and the CRLF/tab-fold
+    comparisons exact on every platform.
+    """
+    return FIXTURE_PATH.read_bytes().replace(b"\r\n", b"\n")
+
+
+SAMPLE = _sample_bytes()
 EXPECTED_DESCRIPTION = (
     "Notes\nA folded description that continues on the next line, with a semicolon; and a backslash\\."
 )
