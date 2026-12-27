@@ -98,6 +98,10 @@ class SetupFlowTest : CalendarUiTestBase() {
         setAppContent()
         waitForWelcome()
         composeRule.onNodeWithTag("welcome_setup").performClick()
+        // The interactive form appears once the defaults load lands.
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.onNodeWithText("Welcome to Use or Lose").assertIsDisplayed()
         // The store is still empty: reopening setup works.
@@ -240,16 +244,24 @@ class SetupDefaultsFlowTest : CalendarUiTestBase() {
         assertTrue("Expected publish, got $published", published is PublishResult.Published)
     }
 
-    private fun storeConfigText(): String {
+    private fun storeConfigText(): String = storeState().second.getValue("config.json")
+
+    /** The active generation id and the full file map (immutability oracle). */
+    private fun storeState(): Pair<String, Map<String, String>> {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val coordinator = StoreCoordinator(StorePaths.forContext(context))
         val snapshot = (runBlocking { coordinator.open() } as OpenResult.Ready).snapshot
-        return snapshot.files.getValue("config.json")
+        return snapshot.generationId to snapshot.files
+    }
+
+    private fun assertStoreUnchanged(baseline: Pair<String, Map<String, String>>) {
+        assertEquals("active generation changed", baseline, storeState())
     }
 
     @Test
     fun yearFormUsesTheSavedDefaultsWithoutSavingTheConfig() {
         overrideConfig()
+        val baseline = storeState()
         setAppContent()
         waitForBalanceCard()
         // Navigate the balance picker to the uncovered January 10, 2027.
@@ -279,8 +291,12 @@ class SetupDefaultsFlowTest : CalendarUiTestBase() {
                 composeRule.onAllNodesWithText("1.25").fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodesWithText("3.50").fetchSemanticsNodes().isNotEmpty()
         }
-        // Cancel without creating anything: the config stays byte-identical.
+        // Looking at the suggestion wrote nothing: the whole file map and
+        // the active generation are unchanged.
+        assertStoreUnchanged(baseline)
+        // Cancel without creating anything: the store stays byte-identical.
         composeRule.onNodeWithText("Cancel").performClick()
+        assertStoreUnchanged(baseline)
         assertEquals(customConfig, storeConfigText())
     }
 }
@@ -315,16 +331,24 @@ class DayHintDefaultsFlowTest : CalendarUiTestBase() {
         assertTrue("Expected publish, got $published", published is PublishResult.Published)
     }
 
-    private fun storeConfigText(): String {
+    private fun storeConfigText(): String = storeState().second.getValue("config.json")
+
+    /** The active generation id and the full file map (immutability oracle). */
+    private fun storeState(): Pair<String, Map<String, String>> {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val coordinator = StoreCoordinator(StorePaths.forContext(context))
         val snapshot = (runBlocking { coordinator.open() } as OpenResult.Ready).snapshot
-        return snapshot.files.getValue("config.json")
+        return snapshot.generationId to snapshot.files
+    }
+
+    private fun assertStoreUnchanged(baseline: Pair<String, Map<String, String>>) {
+        assertEquals("active generation changed", baseline, storeState())
     }
 
     @Test
     fun dayEditorHintUsesTheSavedIncrementWithoutSavingTheConfig() {
         overrideConfig()
+        val baseline = storeState()
         setAppContent()
         waitForBalanceCard()
         composeRule.onNodeWithTag("calendar_day_2026-01-16").performClick()
@@ -339,8 +363,12 @@ class DayHintDefaultsFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("Hours · 0.50 h increments").fetchSemanticsNodes().isNotEmpty()
         }
+        // Loading the day options wrote nothing: the whole file map and the
+        // active generation are unchanged.
+        assertStoreUnchanged(baseline)
         // Back out without writing; the config stays byte-identical.
         composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
+        assertStoreUnchanged(baseline)
         assertEquals(customConfig, storeConfigText())
     }
 }

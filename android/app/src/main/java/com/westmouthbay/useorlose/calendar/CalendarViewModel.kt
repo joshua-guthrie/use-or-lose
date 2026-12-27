@@ -243,11 +243,16 @@ class CalendarViewModel(
         // is never snapped.
         val successor = metadata?.end?.plusDays(1)
         val year = successor?.year ?: date.year
-        val defaults = runCatching {
+        val defaults = try {
             creation.setupDefaults(
                 SetupDefaultsRequest(year = year, successorStart = successor, configJson = config),
             )
-        }.getOrNull()
+        } catch (cancellation: kotlinx.coroutines.CancellationException) {
+            // A cancelled route must never call begin on its way out.
+            throw cancellation
+        } catch (_: Throwable) {
+            null
+        }
         val start = defaults?.leaveYearStart ?: successor
         return SetupProposal(
             year = year,

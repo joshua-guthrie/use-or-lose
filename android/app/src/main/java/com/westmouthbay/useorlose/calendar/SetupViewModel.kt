@@ -71,38 +71,77 @@ class SetupViewModel(
         }
     }
 
-    /** Enter the flow from the welcome screen (resumeDate null) or an uncovered date. */
-    fun begin(proposal: SetupProposal, resumeDate: String?) {
+    /**
+     * Enter the flow with the defaults load. The state resets synchronously
+     * — a previous session's published flag or fields can never render or
+     * act — and only the newest load may publish: a superseded or cancelled
+     * load is discarded and never touches state (CORE-001). The loading
+     * feedback shows while the load is in flight; a failed load leaves the
+     * form unfilled for manual entry.
+     */
+    fun begin(load: suspend () -> SetupProposal, resumeDate: String?) {
         setupRequestId++
         val requestId = setupRequestId
-        // A fresh entry resets everything, including a prior published year:
-        // consecutive missing years are created one flow at a time.
-        val sourceYear = proposal.year - 1
-        _state.update {
-            SetupUiState(
-                step = SetupStep.METHOD,
-                year = proposal.year.toString(),
-                leaveYearStart = proposal.leaveYearStart,
-                payPeriods = proposal.payPeriods,
-                annualAccrual = proposal.annualAccrual,
-                sickAccrual = proposal.sickAccrual,
-                opmSource = if (proposal.opmDefaults) SetupOpmSource.STANDARD else SetupOpmSource.NONE,
-                resumeDate = resumeDate,
-                todayIso = timeSource.today().toString(),
-            )
+        // Reset before the destination renders anything a stale state could
+        // act on; Back stays available through the screen's own handler.
+        _state.value = SetupUiState(
+            defaultsLoading = true,
+            resumeDate = resumeDate,
+            todayIso = timeSource.today().toString(),
+        )
+        launchRead {
+            val proposal = try {
+                load()
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                null
+            }
+            // A newer begin, an edit, or a Back/cancel supersedes this load:
+            // never publish its now out-of-date defaults.
+            if (requestId != setupRequestId) return@launchRead
+            applyDefaults(proposal, requestId, resumeDate)
         }
+    }
+
+    private fun applyDefaults(proposal: SetupProposal?, requestId: Int, resumeDate: String?) {
+        _state.update {
+            if (proposal == null) {
+                // An unavailable bridge leaves the form unfilled for manual
+                // entry; the review stays blocked by the field validation.
+                SetupUiState(
+                    step = SetupStep.METHOD,
+                    resumeDate = resumeDate,
+                    todayIso = timeSource.today().toString(),
+                )
+            } else {
+                SetupUiState(
+                    step = SetupStep.METHOD,
+                    year = proposal.year.toString(),
+                    leaveYearStart = proposal.leaveYearStart,
+                    payPeriods = proposal.payPeriods,
+                    annualAccrual = proposal.annualAccrual,
+                    sickAccrual = proposal.sickAccrual,
+                    opmSource = if (proposal.opmDefaults) SetupOpmSource.STANDARD else SetupOpmSource.NONE,
+                    resumeDate = resumeDate,
+                    todayIso = timeSource.today().toString(),
+                )
+            }
+        }
+        val year = proposal?.year ?: return
         // The carryover choice is offered when the adjacent source file
         // exists; deeper schedule/policy validation happens at preview. The
         // saved-config probe also decides whether the fresh-store schedule
         // profile choice (D1) is offered: an existing store's config governs.
         launchRead {
             val opened = store.open()
+            if (requestId != setupRequestId) return@launchRead
             val snapshot = (opened as? OpenResult.Ready)?.snapshot
-            val available = snapshot?.files?.containsKey("leave_years/$sourceYear.json") == true
+            val available = snapshot?.files?.containsKey("leave_years/${year - 1}.json") == true
             _state.update {
-                if (it.year == proposal.year.toString()) {
+                if (it.year == year.toString()) {
                     it.copy(
-                        carryoverSourceYear = sourceYear.takeIf { available },
+                        carryoverSourceYear = (year - 1).takeIf { available },
                         storeHasConfig = when (opened) {
                             is OpenResult.Ready -> snapshot?.files?.containsKey("config.json")
                             is OpenResult.Empty -> false
@@ -201,7 +240,15 @@ class SetupViewModel(
 
     private fun changeManualDraft(change: (SetupUiState) -> SetupUiState) {
         setupRequestId++
-        _state.update { change(it).copy(loading = false, previewedFiles = null, previewedBase = null, fieldErrors = emptyMap()) }
+        _state.update {
+            change(it).copy(
+                loading = false,
+                defaultsLoading = false,
+                previewedFiles = null,
+                previewedBase = null,
+                fieldErrors = emptyMap(),
+            )
+        }
     }
 
     /** Today is offered only when the proposed schedule contains it. */

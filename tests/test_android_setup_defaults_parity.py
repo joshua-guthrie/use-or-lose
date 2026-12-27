@@ -271,3 +271,56 @@ def test_invalid_new_mode_inputs_return_structured_errors(request_payload, code,
     assert result["ok"] is False
     assert result["error"]["code"] == code, result
     assert result["error"]["field"] == field, result
+
+
+@pytest.mark.parametrize("mode", ["setup_defaults", "published_schedule"])
+@pytest.mark.parametrize(
+    "year",
+    [9999, 10000, 10**350, float("inf"), float("-inf"), float("nan"), 2026.5, True, "2026", None],
+)
+def test_explicit_modes_reject_unusable_years_before_the_date_arithmetic(mode, year):
+    """I219-REV-02: no explicit-mode year may escape as an exception or be
+    silently truncated — unusable values are structured INVALID_REQUEST
+    errors before any date arithmetic runs."""
+    opm = _creation()
+    result = _call_opm(opm, mode=mode, year=year)
+    assert result["ok"] is False, result
+    assert result["error"]["code"] == "INVALID_REQUEST", result
+    assert result["error"]["field"] == "year", result
+
+
+def test_explicit_modes_accept_the_full_arithmetic_year_range(monkeypatch):
+    opm = _fetch_fails(_creation(), monkeypatch)
+    low = _setup_defaults(opm, 2000)
+    assert low["ok"], low
+    assert low["result"]["leave_year_start"] == "2000-01-02"
+    assert low["result"]["pay_period_count"] in {26, 27}
+    high = _setup_defaults(opm, 9998)
+    assert high["ok"], high
+    assert high["result"]["pay_period_count"] in {26, 27}
+
+
+def test_usable_number_falls_back_for_an_enormous_saved_integer(monkeypatch):
+    """I219-REV-02: a saved 10**350 accrual falls back for that field only."""
+    opm = _fetch_fails(_creation(), monkeypatch)
+    config = {
+        "schema_version": 1,
+        "defaults": {
+            "annual_leave_accrual_hours": 10**350,
+            "sick_leave_accrual_hours": 3.5,
+        },
+    }
+    result = _setup_defaults(opm, 2026, config=json.dumps(config))
+    assert result["ok"], result
+    assert result["result"]["annual_accrual"] == 6.0
+    assert result["result"]["sick_accrual"] == 3.5
+
+
+def test_day_options_increment_huge_integer_falls_back():
+    """I219-REV-02: an enormous saved increment falls back to 0.25 h."""
+    edit = _edit()
+    ledger = _ledger_with(tx("manual-row", "2026-01-16", "annual", "used", 1))
+    config = {"schema_version": 1, "defaults": {"time_increment_hours": 10**350}}
+    result = _day_options(edit, ledger, "2026-01-16", config=json.dumps(config))
+    assert result["ok"], result
+    assert result["result"]["preview"]["time_increment_hours"] == 0.25

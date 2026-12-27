@@ -207,7 +207,7 @@ class SetupViewModelTest {
         val coordinator = StoreCoordinator(root)
         val bridge = FakeCreation().apply { includeConfig = true }
         val vm = viewModel(coordinator, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseStartOfYear()
         vm.onOpeningChanged("travel_comp", "40")
         vm.onPreview()
@@ -244,7 +244,7 @@ class SetupViewModelTest {
         )
         val bridge = FakeCreation()
         val vm = viewModel(coordinator, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseStartOfYear()
         vm.onPreview()
         vm.awaitIdle()
@@ -269,13 +269,13 @@ class SetupViewModelTest {
         assertTrue(runBlocking { coordinator.publish(existing, null, "base") } is PublishResult.Published)
 
         val vm = viewModel(coordinator, FakeCreation())
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.awaitIdle()
         assertEquals(2026, vm.state.value.carryoverSourceYear)
 
         val emptyRoot = tmp.newFolder("empty")
         val emptyVm = viewModel(StoreCoordinator(emptyRoot), FakeCreation())
-        emptyVm.begin(proposal(), resumeDate = null)
+        emptyVm.begin({ proposal() }, resumeDate = null)
         emptyVm.awaitIdle()
         assertNull(emptyVm.state.value.carryoverSourceYear)
     }
@@ -291,7 +291,7 @@ class SetupViewModelTest {
         val sourceBefore = (coordinator.open() as OpenResult.Ready).snapshot.files["leave_years/2026.json"]
 
         val vm = viewModel(coordinator, FakeCreation())
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.awaitIdle()
         vm.onChooseCarryover()
         vm.awaitIdle()
@@ -321,7 +321,7 @@ class SetupViewModelTest {
         assertTrue(runBlocking { coordinator.publish(existing, null, "base") } is PublishResult.Published)
 
         val vm = viewModel(coordinator, FakeCreation())
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.awaitIdle()
         vm.onChooseCarryover()
         vm.awaitIdle()
@@ -362,7 +362,7 @@ class SetupViewModelTest {
         val first = store.publish(initial, null, "base") as PublishResult.Published
         val bridge = FakeCreation().apply { canonicalCarryoverPeriods = 27 }
         val vm = viewModel(store, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.awaitIdle()
         vm.onChooseCarryover()
         vm.awaitIdle()
@@ -400,7 +400,7 @@ class SetupViewModelTest {
         val destinationBefore = (coordinator.open() as OpenResult.Ready).snapshot.files["leave_years/2027.json"]
 
         val vm = viewModel(coordinator, FakeCreation())
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.awaitIdle()
         vm.onChooseCarryover()
         vm.awaitIdle()
@@ -426,7 +426,7 @@ class SetupViewModelTest {
 
         val bridge = FakeCreation()
         val vm = viewModel(coordinator, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseStartOfYear()
         vm.onPreview()
         vm.awaitIdle()
@@ -449,7 +449,7 @@ class SetupViewModelTest {
 
         val bridge = FakeCreation()
         val vm = viewModel(coordinator, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseStartOfYear()
         vm.onPreview()
         vm.awaitIdle()
@@ -500,7 +500,7 @@ class SetupViewModelTest {
             }
         }
         val vm = viewModel(store, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseStartOfYear()
         vm.onPreview()
         assertEquals(original.getValue("config.json"), withTimeout(5_000) { started.await() }.configJson)
@@ -535,7 +535,7 @@ class SetupViewModelTest {
             }
         }
         val vm = viewModel(store, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseStartOfYear()
         vm.onPreview()
         withTimeout(5_000) { started.await() }
@@ -560,7 +560,7 @@ class SetupViewModelTest {
             timeSource = TimeSource { LocalDate.parse(today) },
             providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
         )
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseToday()
         vm.onTargetChanged("annual", "80")
         vm.onTargetChanged("sick", "24")
@@ -589,7 +589,7 @@ class SetupViewModelTest {
             timeSource = TimeSource { LocalDate.parse(today) },
             providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
         )
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseStartOfYear()
         vm.onPreview()
         vm.awaitIdle()
@@ -610,7 +610,7 @@ class SetupViewModelTest {
         val coordinator = StoreCoordinator(root)
         val bridge = FakeCreation().apply { includeConfig = true }
         val vm = viewModel(coordinator, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseStartOfYear()
         vm.onPreview()
         vm.awaitIdle()
@@ -634,7 +634,7 @@ class SetupViewModelTest {
         val coordinator = StoreCoordinator(root)
         val bridge = FakeCreation()
         val vm = viewModel(coordinator, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseStartOfYear()
         vm.onOpeningChanged("annual", "abc")
         vm.onPreview()
@@ -651,7 +651,7 @@ class SetupViewModelTest {
         val coordinator = StoreCoordinator(root)
         val bridge = FakeCreation()
         val vm = viewModel(coordinator, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseStartOfYear()
         vm.onStartChanged("")
         vm.onAnnualAccrualChanged("six")
@@ -689,13 +689,13 @@ class SetupViewModelTest {
         val root = tmp.newFolder("store")
         val coordinator = StoreCoordinator(root)
         val vm = viewModel(coordinator, FakeCreation())
-        vm.begin(proposal().copy(opmDefaults = true), resumeDate = null)
+        vm.begin({ proposal().copy(opmDefaults = true) }, resumeDate = null)
         assertEquals(SetupOpmSource.STANDARD, vm.state.value.opmSource)
 
         vm.onStartChanged("2027-01-12")
         assertEquals(SetupOpmSource.NONE, vm.state.value.opmSource)
 
-        vm.begin(proposal().copy(opmDefaults = true), resumeDate = null)
+        vm.begin({ proposal().copy(opmDefaults = true) }, resumeDate = null)
         assertEquals(SetupOpmSource.STANDARD, vm.state.value.opmSource)
         vm.onPayPeriodsChanged(27)
         assertEquals(SetupOpmSource.NONE, vm.state.value.opmSource)
@@ -718,7 +718,7 @@ class SetupViewModelTest {
             },
         )
         vm.begin(
-            proposal().copy(year = 2026, leaveYearStart = "2026-01-11", payPeriods = 26, opmDefaults = true),
+            { proposal().copy(year = 2026, leaveYearStart = "2026-01-11", payPeriods = 26, opmDefaults = true) },
             resumeDate = null,
         )
         vm.awaitIdle()
@@ -747,7 +747,7 @@ class SetupViewModelTest {
             },
         )
         vm.begin(
-            proposal().copy(year = 2026, leaveYearStart = "2026-01-11", payPeriods = 26, opmDefaults = true),
+            { proposal().copy(year = 2026, leaveYearStart = "2026-01-11", payPeriods = 26, opmDefaults = true) },
             resumeDate = null,
         )
         vm.awaitIdle()
@@ -768,7 +768,7 @@ class SetupViewModelTest {
             providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
             opmLookup = { null },
         )
-        vm.begin(proposal().copy(opmDefaults = true), resumeDate = null)
+        vm.begin({ proposal().copy(opmDefaults = true) }, resumeDate = null)
         vm.awaitIdle()
 
         // The proposal's locally computed standard calendar stands.
@@ -788,7 +788,7 @@ class SetupViewModelTest {
             providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
             opmLookup = { gate.await() },
         )
-        vm.begin(proposal().copy(opmDefaults = true), resumeDate = null)
+        vm.begin({ proposal().copy(opmDefaults = true) }, resumeDate = null)
         // The lookup is suspended; the user edits the schedule first.
         vm.onStartChanged("2027-01-12")
         gate.complete(
@@ -812,7 +812,7 @@ class SetupViewModelTest {
         // The shared defaults could not load: start, count and rates are
         // unfilled and no Kotlin default is substituted.
         vm.begin(
-            proposal().copy(leaveYearStart = "", payPeriods = null, annualAccrual = "", sickAccrual = ""),
+            { proposal().copy(leaveYearStart = "", payPeriods = null, annualAccrual = "", sickAccrual = "") },
             resumeDate = null,
         )
         vm.onChooseStartOfYear()
@@ -849,7 +849,7 @@ class SetupViewModelTest {
             timeSource = TimeSource { LocalDate.parse(today) },
             providedScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob()),
         )
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseToday()
         vm.onTargetChanged("annual", "80")
         vm.onPreview()
@@ -871,7 +871,7 @@ class SetupViewModelTest {
         val coordinator = StoreCoordinator(root)
         val bridge = FakeCreation().apply { includeConfig = true }
         val vm = viewModel(coordinator, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseStartOfYear()
         vm.onPreview()
         vm.awaitIdle()
@@ -879,11 +879,92 @@ class SetupViewModelTest {
         vm.awaitIdle()
         assertTrue(vm.state.value.published)
 
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         val state = vm.state.value
         assertFalse(state.published)
         assertEquals(SetupStep.METHOD, state.step)
         assertNull(state.preview)
+    }
+
+    @Test
+    fun staleDefaultsResponseAfterANewerBeginChangesNothing() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val gate = CompletableDeferred<Unit>()
+        val vm = viewModel(coordinator, FakeCreation())
+        vm.begin({ gate.await(); proposal() }, resumeDate = null)
+        // The first load is suspended; a newer begin supersedes it.
+        vm.begin({ proposal().copy(leaveYearStart = "2027-01-12") }, resumeDate = null)
+        gate.complete(Unit)
+        vm.awaitIdle()
+
+        // The stale result never touched state: the newer proposal stands.
+        assertEquals("2027-01-12", vm.state.value.leaveYearStart)
+    }
+
+    @Test
+    fun userEditsMadeDuringTheLoadSurviveTheLateResult() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val gate = CompletableDeferred<Unit>()
+        val vm = viewModel(coordinator, FakeCreation())
+        vm.begin({ gate.await(); proposal() }, resumeDate = null)
+        // The load is suspended; the user's edit supersedes it.
+        vm.onStartChanged("2027-01-12")
+        gate.complete(Unit)
+        vm.awaitIdle()
+
+        // The late defaults never overwrite the edit.
+        assertEquals("2027-01-12", vm.state.value.leaveYearStart)
+        assertEquals(SetupOpmSource.NONE, vm.state.value.opmSource)
+        assertFalse(vm.state.value.defaultsLoading)
+    }
+
+    @Test
+    fun defaultsArrivingAfterBackChangeNothing() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val gate = CompletableDeferred<Unit>()
+        val vm = viewModel(coordinator, FakeCreation())
+        vm.begin({ gate.await(); proposal() }, resumeDate = null)
+        // Back/cancel while the load is in flight.
+        vm.onCancel()
+        gate.complete(Unit)
+        vm.awaitIdle()
+
+        // The cancelled session's defaults never publish.
+        val state = vm.state.value
+        assertEquals("", state.year)
+        assertEquals("", state.leaveYearStart)
+        assertNull(state.payPeriods)
+        assertFalse(state.defaultsLoading)
+    }
+
+    @Test
+    fun beginResetsThePublishedFlagSynchronously() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val bridge = FakeCreation().apply { includeConfig = true }
+        val vm = viewModel(coordinator, bridge)
+        vm.begin({ proposal() }, resumeDate = null)
+        vm.onChooseStartOfYear()
+        vm.onPreview()
+        vm.awaitIdle()
+        vm.onConfirm()
+        vm.awaitIdle()
+        assertTrue(vm.state.value.published)
+
+        // Re-entry: the reset is synchronous, so a stale published flag can
+        // never render or re-fire the completion effect before the load.
+        val gate = CompletableDeferred<Unit>()
+        vm.begin({ gate.await(); proposal() }, resumeDate = null)
+        assertFalse(vm.state.value.published)
+        assertTrue(vm.state.value.defaultsLoading)
+        assertEquals("", vm.state.value.leaveYearStart)
+        gate.complete(Unit)
+        vm.awaitIdle()
+        assertEquals("2027-01-10", vm.state.value.leaveYearStart)
+        assertFalse(vm.state.value.defaultsLoading)
     }
 
     @Test
@@ -902,7 +983,7 @@ class SetupViewModelTest {
 
         val bridge = FakeCreation()
         val vm = viewModel(coordinator, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseStartOfYear()
         vm.onPreview()
         vm.awaitIdle()
@@ -924,7 +1005,7 @@ class SetupViewModelTest {
         var captured: ManualCreateRequest? = null
         bridge.beforeManual = { captured = it }
         val vm = viewModel(coordinator, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.awaitIdle()
 
         // A fresh store offers the choice, defaulting to standard.
@@ -958,7 +1039,7 @@ class SetupViewModelTest {
 
         val bridge = FakeCreation()
         val vm = viewModel(coordinator, bridge)
-        vm.begin(proposal(), resumeDate = null)
+        vm.begin({ proposal() }, resumeDate = null)
         vm.awaitIdle()
 
         // The saved config governs an existing store: the choice is hidden.

@@ -83,7 +83,12 @@ def _usable_number(value: object, fallback: float, *, positive: bool = False) ->
     if isinstance(value, bool) or value is None:
         return fallback
     if isinstance(value, (int, float)):
-        number = float(value)
+        try:
+            number = float(value)
+        except OverflowError:
+            # An enormous saved integer must fall back for this field only,
+            # never raise out of the shared defaults projection.
+            return fallback
     elif isinstance(value, str):
         try:
             number = float(value.strip())

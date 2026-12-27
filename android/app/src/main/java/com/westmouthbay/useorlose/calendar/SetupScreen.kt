@@ -67,7 +67,10 @@ fun SetupScreen(
     BackHandler(onBack = onExit)
 
     LaunchedEffect(state.published) {
-        if (state.published) {
+        // Only a publish from the current session completes the flow; a
+        // stale published flag from a previous session (or the defaults
+        // load still being in flight) never fires (I219-REV-01).
+        if (state.published && !state.defaultsLoading) {
             onCreated()
         }
     }
@@ -158,6 +161,25 @@ private fun MethodStep(viewModel: SetupViewModel, state: SetupUiState, onExit: (
         style = MaterialTheme.typography.headlineMedium,
         modifier = Modifier.padding(vertical = 12.dp),
     )
+    if (state.defaultsLoading) {
+        // The defaults load is in flight: the existing loading feedback
+        // shows instead of a live form, so a late result can never reset
+        // the user's edits (I219-REV-01). Back stays available above.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .height(20.dp),
+                strokeWidth = 2.dp,
+            )
+        }
+        return
+    }
     Text(
         text = stringResource(R.string.setup_new_year, state.year),
         style = MaterialTheme.typography.titleMedium,

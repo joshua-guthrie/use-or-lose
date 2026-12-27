@@ -390,6 +390,31 @@ def _setup_defaults_result(year: int, body: dict) -> str:
     )
 
 
+def _parse_mode_year(body: dict) -> tuple[int | None, str | None]:
+    """The explicit modes' year as a bounded integer, or a structured error.
+
+    The explicit modes compute dates up to ``year + 1``, so the year must be
+    a real calendar-year integer inside the arithmetic's bounds. Non-integral
+    floats, non-finite values and out-of-range years are structured errors,
+    never truncated or left to raise in the date arithmetic. The legacy
+    mode-less request keeps its own unchanged check.
+    """
+    year = body.get("year")
+    if isinstance(year, bool):
+        return None, _error("INVALID_REQUEST", "year", "year must be a calendar year.")
+    if isinstance(year, int):
+        value = year
+    elif isinstance(year, float):
+        if not math.isfinite(year) or not year.is_integer():
+            return None, _error("INVALID_REQUEST", "year", "year must be a calendar year.")
+        value = int(year)
+    else:
+        return None, _error("INVALID_REQUEST", "year", "year must be a calendar year.")
+    if not 2000 <= value <= 9998:
+        return None, _error("INVALID_REQUEST", "year", "year must be a calendar year.")
+    return value, None
+
+
 def opm_leave_year_start(payload: str) -> str:
     """The leave-year defaults lookup over the creation bridge.
 
@@ -408,13 +433,14 @@ def opm_leave_year_start(payload: str) -> str:
         return _error("INVALID_REQUEST", "request", "request must be a UTF-8 JSON string.")
     if not isinstance(body, dict):
         return _error("INVALID_REQUEST", "request", "request must decode to a JSON object.")
-    year = body.get("year")
-    if isinstance(year, bool) or not isinstance(year, (int, float)) or int(year) < 2000:
-        return _error("INVALID_REQUEST", "year", "year must be a calendar year.")
-    year = int(year)
     mode = body.get("mode")
     if mode is None:
-        start = fetch_leave_year_start(year)
+        # The legacy contract is unchanged: the original year check and the
+        # exact result.leave_year_start shape (null on fetch failure).
+        year = body.get("year")
+        if isinstance(year, bool) or not isinstance(year, (int, float)) or int(year) < 2000:
+            return _error("INVALID_REQUEST", "year", "year must be a calendar year.")
+        start = fetch_leave_year_start(int(year))
         return json.dumps(
             {
                 "schema_version": SCHEMA_VERSION,
@@ -424,8 +450,14 @@ def opm_leave_year_start(payload: str) -> str:
             sort_keys=True,
         )
     if mode == "setup_defaults":
+        year, error = _parse_mode_year(body)
+        if error is not None:
+            return error
         return _setup_defaults_result(year, body)
     if mode == "published_schedule":
+        year, error = _parse_mode_year(body)
+        if error is not None:
+            return error
         start = fetch_leave_year_start(year)
         count = biweekly_period_count(start, year) if start is not None else None
         return json.dumps(

@@ -85,6 +85,13 @@ data class SetupUiState(
     /** The injected local day for the Today choice and its review. */
     val todayIso: String? = null,
     val loading: Boolean = false,
+    /**
+     * True while the setup-defaults proposal load is in flight for this
+     * destination entry. The form is gated on it (loading feedback instead
+     * of a live form) and the completion effect ignores any stale published
+     * flag until a publish happens inside the current session (I219-REV-01).
+     */
+    val defaultsLoading: Boolean = false,
     val error: CoreError? = null,
     /**
      * Field-level validation errors keyed by field id: "start", "annual" and

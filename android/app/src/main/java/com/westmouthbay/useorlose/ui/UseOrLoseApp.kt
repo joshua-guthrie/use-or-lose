@@ -530,12 +530,14 @@ private fun AppContent(
                 val resumeDate = forDate?.takeIf { it != AppRoutes.SETUP_FOR_WELCOME }
                 // The single suspending proposal load for this setup entry:
                 // the click callbacks only route here, and the defaults come
-                // from the creation bridge once, off the main thread.
+                // from the creation bridge once, off the main thread. begin
+                // resets the session synchronously and only the newest load
+                // publishes (I219-REV-01).
                 LaunchedEffect(forDate) {
                     val target = runCatching { LocalDate.parse(forDate ?: "") }.getOrNull()
                         ?: calendarViewModel.state.value.today
                         ?: LocalDate.now()
-                    setupViewModel.begin(calendarViewModel.setupProposalFor(target), resumeDate)
+                    setupViewModel.begin({ calendarViewModel.setupProposalFor(target) }, resumeDate)
                 }
                 SetupScreen(
                     viewModel = setupViewModel,

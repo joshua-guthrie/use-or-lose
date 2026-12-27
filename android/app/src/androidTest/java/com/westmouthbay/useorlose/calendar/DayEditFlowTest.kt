@@ -625,8 +625,11 @@ class DayEditFlowTest : CalendarUiTestBase() {
         }
         // Cancel once: nothing is created and the prompt remains available.
         composeRule.onNodeWithTag("month_setup_action").performClick()
+        // The form appears once the defaults load lands (the loading state
+        // shows only the title before that); wait for the interactive form.
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Cancel").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
@@ -634,6 +637,9 @@ class DayEditFlowTest : CalendarUiTestBase() {
         }
         // A separate attempt creates the containing year.
         composeRule.onNodeWithTag("month_setup_action").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodes(hasTestTag("setup_start_choice")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
         composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
         composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
