@@ -25,12 +25,19 @@ missing required year means.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from datetime import datetime
 
 
 class _InvalidCalendar(Exception):
     """Internal sentinel: the calendar is unusable or an event date is bad."""
+
+
+# ASCII-only decimal digits: unlike ``\d``, ``[0-9]`` never matches
+# Unicode digits (full-width, Arabic-Indic, …) or whitespace lookalikes.
+_DATE_RE = re.compile(r"[0-9]{8}")
+_DATE_TIME_RE = re.compile(r"[0-9]{8}T[0-9]{6}Z?")
 
 
 def _unfold_ics(text: str) -> list[str]:
@@ -95,30 +102,26 @@ def _split_ics_lines(lines: list[str]) -> Iterator[tuple[str, str]]:
 def _observed_date(raw: str) -> str:
     """Validate one DTSTART value and return its local calendar date.
 
-    Accepts exactly a bare date (``YYYYMMDD``), a floating date-time
-    (``YYYYMMDDTHHMMSS``) or a UTC date-time (the same with a trailing
-    ``Z``); ``TZID`` date-times keep the written wall-clock date. Short
-    or malformed forms (``202611``, ``20260101T1234``), a UTC suffix on a
-    date, and impossible dates such as February 30 are rejected; the
-    length checks stop ``strptime``'s lenient short-field matching.
+    The value must match exactly one ASCII-only form — a bare date
+    (``YYYYMMDD``), a floating date-time (``YYYYMMDDTHHMMSS``) or the
+    same with a trailing ``Z`` (``TZID`` date-times keep the written
+    wall-clock date). The whole-value pattern rejects embedded
+    whitespace, Unicode digits and other lookalikes before ``strptime``
+    validates the real Gregorian date/time, so short fields, February 30
+    and forms like ``202601 1`` or ``２０２６0101`` all fail.
     """
-    text = raw
-    if text.endswith("Z"):
-        if "T" not in text:
-            raise _InvalidCalendar
-        text = text[:-1]
+    if _DATE_TIME_RE.fullmatch(raw):
+        text = raw[:-1] if raw.endswith("Z") else raw
+        try:
+            return datetime.strptime(text, "%Y%m%dT%H%M%S").date().isoformat()
+        except ValueError as exc:
+            raise _InvalidCalendar from exc
+    if not _DATE_RE.fullmatch(raw):
+        raise _InvalidCalendar
     try:
-        if "T" in text:
-            if len(text) != 15:
-                raise _InvalidCalendar
-            parsed = datetime.strptime(text, "%Y%m%dT%H%M%S")
-        else:
-            if len(text) != 8:
-                raise _InvalidCalendar
-            parsed = datetime.strptime(text, "%Y%m%d")
+        return datetime.strptime(raw, "%Y%m%d").date().isoformat()
     except ValueError as exc:
         raise _InvalidCalendar from exc
-    return parsed.date().isoformat()
 
 
 def _append_vevent(events: dict[int, list[dict[str, object]]], event: dict[str, str | None]) -> None:

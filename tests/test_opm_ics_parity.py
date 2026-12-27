@@ -245,9 +245,43 @@ def test_lowercase_component_names_and_values_parse_like_the_desktop():
     assert rows[2026][0]["name"] == "Test"
 
 
-def test_bridge_reports_the_typed_error_without_staging_files_for_malformed_dtstart(monkeypatch):
+# --- Round-3 regressions (planner re-verdict, I220-IR-01 still open) -------
+#
+# strptime alone is too lenient: it skips whitespace between directives
+# and accepts Unicode decimal digits, so length-correct values with a
+# space (``202601 1``) or full-width digits (``２０２６0101``) parsed as
+# January 1, 2026. The old desktop decoder rejects every form below; the
+# shared parser now requires a whole-value ASCII form match first.
+
+
+@pytest.mark.parametrize(
+    "vevent_lines",
+    [
+        "DTSTART;VALUE=DATE:202601 1\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",  # space in the day
+        "DTSTART;VALUE=DATE:２０２６0101\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",  # full-width year digits
+        "DTSTART;VALUE=DATE:202601\t01\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",  # tab inside the date
+        "DTSTART;VALUE=DATE:20260101 \r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",  # trailing space
+        "DTSTART;VALUE=DATE: 20260101\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",  # leading space
+        "DTSTART;VALUE=DATE:٢٠٢٦٠١٠١\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",  # Arabic-Indic digits
+        r"DTSTART;VALUE=DATE:202601\n01" + "\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",  # escaped newline
+        "DTSTART:20260101T010000z\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",  # lowercase UTC suffix
+    ],
+)
+def test_non_ascii_dtstart_forms_the_desktop_rejects_raise_one_safe_error(vevent_lines):
+    with pytest.raises(ValueError, match="^Invalid holiday calendar data$"):
+        parse_opm_holidays(_calendar(vevent_lines))
+
+
+@pytest.mark.parametrize(
+    "vevent_lines",
+    [
+        "DTSTART;VALUE=DATE:202611\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",
+        "DTSTART;VALUE=DATE:２０２６0101\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",
+    ],
+)
+def test_bridge_reports_the_typed_error_without_staging_files_for_malformed_dtstart(monkeypatch, vevent_lines):
     before = _fixture_digests()
-    _urlopen_stub(monkeypatch, _calendar("DTSTART;VALUE=DATE:202611\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n"))
+    _urlopen_stub(monkeypatch, _calendar(vevent_lines))
     result = _maintenance(
         {
             "schema_version": 1,
