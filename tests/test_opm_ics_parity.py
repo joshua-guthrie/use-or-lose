@@ -194,6 +194,75 @@ def test_nested_components_do_not_overwrite_event_text():
     assert rows[2026][0]["name"] == "Outer Name"
 
 
+# --- Round-2 regressions (planner findings I220-IR-01 and I220-IR-02) ------
+#
+# Each case below is pinned to the old desktop parser's observed behavior
+# (icalendar behind ``holidays._parse_ics``), verified against the venv's
+# icalendar before these tests were written.
+
+
+@pytest.mark.parametrize(
+    "vevent_lines",
+    [
+        "DTSTART;VALUE=DATE:202611\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",  # short date
+        "DTSTART:20260101T1234\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",  # short time
+        "DTSTART;VALUE=DATE:20260101Z\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",  # UTC suffix on a date
+        r"DTSTART;VALUE=DATE:2026\0101" + "\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",  # TEXT escape in a date
+        "DTSTART;VALUE=DATE:20260230\r\nDTSTART;VALUE=DATE:20260101\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",
+        "DTSTART;VALUE=DATE:20260101\r\nDTSTART;VALUE=DATE:20260102\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n",
+    ],
+)
+def test_malformed_dtstart_forms_the_desktop_rejects_raise_one_safe_error(vevent_lines):
+    # The old desktop parser rejects each of these (broken property, or a
+    # duplicate DTSTART that hides an earlier malformed one); the shared
+    # parser must raise the same constant error with no echoed text.
+    with pytest.raises(ValueError, match="^Invalid holiday calendar data$"):
+        parse_opm_holidays(_calendar(vevent_lines))
+
+
+def test_lowercase_property_names_parse_like_the_desktop():
+    # The old desktop parser recognized property names case-insensitively.
+    rows = parse_opm_holidays(_calendar("dtstart;value=date:20260101\r\nsummary:Test\r\n"))
+    assert rows[2026][0]["observed_date"] == "2026-01-01"
+    assert rows[2026][0]["name"] == "Test"
+
+
+def test_quoted_parameter_with_a_colon_keeps_the_desktop_value():
+    # The value delimiter is the first colon outside quoted param-values,
+    # exactly as the old desktop parser split it.
+    rows = parse_opm_holidays(
+        _calendar('DTSTART;VALUE=DATE:20260101\r\nSUMMARY;ALTREP="https://example.com/name":Test\r\n')
+    )
+    assert rows[2026][0]["name"] == "Test"
+
+
+def test_lowercase_component_names_and_values_parse_like_the_desktop():
+    rows = parse_opm_holidays(
+        b"begin:vcalendar\r\nversion:2.0\r\nbegin:vevent\r\n"
+        b"dtstart;value=date:20260101\r\nsummary:Test\r\nEND:vevent\r\nend:vcalendar\r\n"
+    )
+    assert rows[2026][0]["observed_date"] == "2026-01-01"
+    assert rows[2026][0]["name"] == "Test"
+
+
+def test_bridge_reports_the_typed_error_without_staging_files_for_malformed_dtstart(monkeypatch):
+    before = _fixture_digests()
+    _urlopen_stub(monkeypatch, _calendar("DTSTART;VALUE=DATE:202611\r\nSUMMARY:SYNTHETIC_PRIVATE_MARKER\r\n"))
+    result = _maintenance(
+        {
+            "schema_version": 1,
+            "operation": "download_holidays",
+            "files": _bridge_files(URL),
+            "today": "2026-06-15",
+        }
+    )
+    assert not result["ok"]
+    assert result["error"]["code"] == "INVALID_HOLIDAY_CALENDAR"
+    assert "result" not in result
+    assert "SYNTHETIC_PRIVATE_MARKER" not in json.dumps(result)
+    assert _fixture_digests() == before
+
+
 @pytest.mark.parametrize(
     "body",
     [

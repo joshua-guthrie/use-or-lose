@@ -64,28 +64,57 @@ def _unescape_ics_text(value: str) -> str:
 
 
 def _split_ics_lines(lines: list[str]) -> Iterator[tuple[str, str]]:
-    """Yield (name, value) pairs, dropping property parameters."""
+    """Yield (name, value) pairs, dropping property parameters.
+
+    The value delimiter is the first ``:`` outside a double-quoted
+    parameter value, and the parameter list ends at the first ``;``
+    outside quotes (RFC 5545 quoted param-values may contain colons and
+    semicolons). Names keep their original case; callers compare them
+    case-insensitively, matching the desktop parser.
+    """
     for line in lines:
-        name, separator, value = line.partition(":")
-        if not separator:
+        name_end: int | None = None
+        value_start: int | None = None
+        quoted = False
+        for index, char in enumerate(line):
+            if char == '"':
+                quoted = not quoted
+            elif char == ":" and not quoted:
+                value_start = index
+                break
+            elif char == ";" and not quoted and name_end is None:
+                name_end = index
+        if value_start is None:
             continue
-        if ";" in name:
-            name = name.split(";", 1)[0]
-        yield name, value
+        name = line[: name_end if name_end is not None else value_start]
+        if not name:
+            continue
+        yield name, line[value_start + 1 :]
 
 
 def _observed_date(raw: str) -> str:
     """Validate one DTSTART value and return its local calendar date.
 
-    Accepts a bare date, a floating date-time and a UTC (``Z``) date-time;
-    ``TZID`` date-times keep the written wall-clock date. ``datetime``
-    parsing rejects impossible dates such as February 30.
+    Accepts exactly a bare date (``YYYYMMDD``), a floating date-time
+    (``YYYYMMDDTHHMMSS``) or a UTC date-time (the same with a trailing
+    ``Z``); ``TZID`` date-times keep the written wall-clock date. Short
+    or malformed forms (``202611``, ``20260101T1234``), a UTC suffix on a
+    date, and impossible dates such as February 30 are rejected; the
+    length checks stop ``strptime``'s lenient short-field matching.
     """
-    text = raw[:-1] if raw.endswith("Z") else raw
+    text = raw
+    if text.endswith("Z"):
+        if "T" not in text:
+            raise _InvalidCalendar
+        text = text[:-1]
     try:
         if "T" in text:
+            if len(text) != 15:
+                raise _InvalidCalendar
             parsed = datetime.strptime(text, "%Y%m%dT%H%M%S")
         else:
+            if len(text) != 8:
+                raise _InvalidCalendar
             parsed = datetime.strptime(text, "%Y%m%d")
     except ValueError as exc:
         raise _InvalidCalendar from exc
@@ -128,7 +157,9 @@ def _parse_opm_holidays(ics_bytes: bytes) -> dict[int, list[dict[str, object]]]:
     current: dict[str, str | None] | None = None
     lines = _split_ics_lines(_unfold_ics(ics_bytes.decode("utf-8", errors="replace")))
     for name, value in lines:
+        name = name.upper()
         if name == "BEGIN":
+            value = value.upper()
             if value == "VCALENDAR":
                 if components or saw_calendar:
                     raise _InvalidCalendar
@@ -140,6 +171,7 @@ def _parse_opm_holidays(ics_bytes: bytes) -> dict[int, list[dict[str, object]]]:
             components.append(value)
             continue
         if name == "END":
+            value = value.upper()
             if not components or components[-1] != value:
                 raise _InvalidCalendar
             components.pop()
@@ -153,7 +185,11 @@ def _parse_opm_holidays(ics_bytes: bytes) -> dict[int, list[dict[str, object]]]:
             continue
         if current is not None and components[-1:] == ["VEVENT"]:
             if name == "DTSTART":
-                current["dtstart"] = _unescape_ics_text(value)
+                # DTSTART is a date/time value, not TEXT: no escaping, and
+                # a second occurrence must not mask a malformed first one.
+                if current["dtstart"] is not None:
+                    raise _InvalidCalendar
+                current["dtstart"] = value
             elif name == "SUMMARY":
                 current["summary"] = _unescape_ics_text(value)
             elif name == "DESCRIPTION":
