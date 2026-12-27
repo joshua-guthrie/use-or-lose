@@ -37,6 +37,8 @@ import androidx.test.uiautomator.Until
 import com.westmouthbay.useorlose.core.MonthPeriod
 import com.westmouthbay.useorlose.core.MonthReportResult
 import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.PublishResult
+import com.westmouthbay.useorlose.storage.StoreCandidate
 import com.westmouthbay.useorlose.storage.StorageSnapshot
 import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
 import kotlinx.coroutines.runBlocking
@@ -45,6 +47,8 @@ import org.junit.Assert.assertTrue
 import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runners.MethodSorters
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
 
@@ -187,6 +191,41 @@ class MonthReportShareTest : CalendarUiTestBase() {
     // I145-01 / I145-03: the January figures, the exact table cells and
     // Today's two-column grid (A13/A14 carried over from I136).
     // ------------------------------------------------------------------
+
+    @Test
+    fun monthReportIncludesAccrualsNotSavedInTheStore() {
+        val name = "leave_years/2026.json"
+        val seeded = storeSnapshot()
+        val ledger = JSONObject(seeded.files.getValue(name))
+        val saved = ledger.getJSONArray("transactions")
+        val sparse = JSONArray()
+        for (index in 0 until saved.length()) {
+            val row = saved.getJSONObject(index)
+            if (row.optString("source") != "auto_accrual") sparse.put(row)
+        }
+        assertTrue(sparse.length() < saved.length())
+        val candidate = StoreCandidate(seeded.files)
+            .put(name, ledger.put("transactions", sparse).toString())
+        val published = runBlocking {
+            dependencies.store.publish(candidate, seeded.generationId, "I218 sparse fixture")
+        }
+        check(published is PublishResult.Published) { "could not seed sparse fixture: $published" }
+        val beforeRead = storeSnapshot()
+
+        setAppContent()
+        openMonthReport()
+        val annualRow = "month_report_period_1_row_annual"
+        composeRule.onNodeWithTag(annualRow).performScrollTo().assertIsDisplayed()
+        composeRule.rowTextNode(annualRow, "6.00").assertIsDisplayed()
+        composeRule.rowTextNode(annualRow, "92.00").assertIsDisplayed()
+        capture("I218-sparse-pp1")
+        val sickRow = "month_report_period_2_row_sick"
+        scrollUntilDisplayed(sickRow)
+        composeRule.rowTextNode(sickRow, "4.00").assertIsDisplayed()
+        composeRule.rowTextNode(sickRow, "28.00").assertIsDisplayed()
+        capture("I218-sparse-pp2")
+        assertEquals(beforeRead, storeSnapshot())
+    }
 
     @ColumnSanity
     @Test
