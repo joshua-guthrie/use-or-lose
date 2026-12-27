@@ -2,14 +2,67 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from useorlose_gui.main_window import DayEditDialog, MainWindow, SaveDayPreviewDialog
 
 
 def _application() -> QApplication:
     return QApplication.instance() or QApplication([])
+
+
+@pytest.mark.parametrize(("category", "direction"), [("ppl", "earned"), ("ppl", "used"), ("fmla", "used")])
+def test_parental_help_links_visible_for_existing_ppl_or_fmla(category, direction):
+    _application()
+    dialog = DayEditDialog(
+        {"date": "2026-07-08", "entries": [{"category": category, "direction": direction, "hours": 8}]}
+    )
+    dialog.show()
+
+    help_label = dialog.findChild(QLabel, "parentalHelp")
+    assert help_label.isVisible()
+    assert (
+        'href="https://www.opm.gov/policy-data-oversight/pay-leave/leave-administration/fact-sheets/paid-parental-leave/"'
+        in help_label.text()
+    )
+    assert (
+        'href="https://www.opm.gov/policy-data-oversight/pay-leave/leave-administration/fact-sheets/family-and-medical-leave/"'
+        in help_label.text()
+    )
+    assert help_label.openExternalLinks()
+    assert help_label.textInteractionFlags() & Qt.LinksAccessibleByMouse
+    assert help_label.textInteractionFlags() & Qt.LinksAccessibleByKeyboard
+    dialog.close()
+
+
+@pytest.mark.parametrize("category", ["ppl", "fmla"])
+def test_parental_help_hidden_on_plain_day_until_ppl_or_fmla_is_added(category):
+    _application()
+    dialog = DayEditDialog(
+        {
+            "date": "2026-07-08",
+            "entries": [
+                {"category": "annual", "direction": "used", "hours": 4},
+                {"category": "sick", "direction": "used", "hours": 4},
+            ],
+        }
+    )
+    dialog.show()
+    help_label = dialog.findChild(QLabel, "parentalHelp")
+    assert not help_label.isVisible()
+
+    add_button = next(button for button in dialog.findChildren(QPushButton) if button.text() == "Add Leave Category")
+    dialog.add_category.setCurrentIndex(dialog.add_category.findData("other"))
+    add_button.click()
+    assert not help_label.isVisible()
+
+    dialog.add_category.setCurrentIndex(dialog.add_category.findData(category))
+    assert not help_label.isVisible()
+    add_button.click()
+    assert help_label.isVisible()
+    dialog.close()
 
 
 def test_existing_values_use_explicit_direction_and_positive_hours():
