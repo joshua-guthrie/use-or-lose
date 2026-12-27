@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import copy
 import json
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from useorlose.report_data import ReportRequest, build_report
+from useorlose.report_data import (
+    HeatmapCompatibility,
+    ReportRequest,
+    build_report,
+    heatmap_rows,
+)
+from useorlose.transaction_effects import transaction_is_physical_absence
 
 FIXTURES = Path(__file__).resolve().parents[1] / "android" / "qa" / "fixtures"
 FROZEN_DATE = "2026-01-16"
@@ -192,6 +199,130 @@ def test_heatmap_year_has_one_row_per_day():
     assert len(result.rows) == 364
     assert result.maximum == 8.0
     assert result.rows[0]["date"] == files["leave_years/2026.json"]["leave_year_start"]
+
+
+def _heatmap_snapshot(transactions, *, start="2026-01-11", end="2027-01-09"):
+    return {"leave_year_start": start, "leave_year_end": end, "transactions": list(transactions)}
+
+
+def test_heatmap_shared_engine_default_selector_semantics():
+    """The pure shared engine: the default call keeps the I13 selector -
+    one row per day, the cutoff split, the maximum, effective transactions
+    only, physical absence for all-used, and the category label as the
+    cell text for category selections."""
+    snapshot = _heatmap_snapshot(
+        [
+            {
+                "id": "past",
+                "date": "2026-01-12",
+                "category": "annual",
+                "direction": "used",
+                "hours": 4,
+                "status": "approved",
+            },
+            {
+                "id": "future",
+                "date": "2026-06-01",
+                "category": "annual",
+                "direction": "used",
+                "hours": 6,
+                "status": "planned",
+            },
+            {
+                "id": "denied",
+                "date": "2026-01-12",
+                "category": "sick",
+                "direction": "used",
+                "hours": 9,
+                "status": "denied",
+            },
+        ]
+    )
+    cutoff = date(2026, 2, 1)
+    rows, maximum = heatmap_rows(snapshot, cutoff, "all-used")
+    assert len(rows) == 364
+    assert maximum == 6.0
+    by_date = {row["date"]: row for row in rows}
+    jan12 = by_date["2026-01-12"]
+    assert jan12["through_today"] == 4.0
+    assert jan12["future_scheduled"] == 0.0
+    assert jan12["full_day_total"] == 4.0
+    assert by_date["2026-06-01"]["future_scheduled"] == 6.0
+    assert by_date["2026-06-01"]["full_day_total"] == 6.0
+    # The denied sick row is ineffective: absent from all-used and from
+    # the sick:used grid.
+    assert jan12["categories"] == "annual"
+    sick_rows, _sick_max = heatmap_rows(snapshot, cutoff, "sick:used")
+    assert all(row["full_day_total"] == 0.0 for row in sick_rows)
+    # Default category text is the category name, even on empty days.
+    assert next(row for row in sick_rows if row["date"] == "2026-01-13")["categories"] == "sick"
+
+
+def test_heatmap_shared_engine_desktop_compatibility_inputs():
+    """The named compatibility input: the caller's eligibility predicate,
+    selection projection and category text are honored by the one shared
+    engine - no second implementation."""
+    snapshot = _heatmap_snapshot(
+        [
+            {
+                "id": "voided",
+                "date": "2026-01-12",
+                "category": "comp",
+                "direction": "used",
+                "hours": 5,
+                "status": "voided",
+            },
+            {
+                "id": "comp",
+                "date": "2026-01-12",
+                "category": "comp",
+                "direction": "used",
+                "hours": 2,
+                "status": "approved",
+            },
+            {
+                "id": "ppl",
+                "date": "2026-01-12",
+                "category": "ppl",
+                "direction": "used",
+                "hours": 8,
+                "status": "approved",
+            },
+        ]
+    )
+
+    def legacy_effective(row):
+        # The desktop's positive-hours/effective filter: no raise for the
+        # retired "voided" status, unlike transaction_is_effective.
+        return str(row.get("status", "")).lower() not in {"denied", "cancelled", "voided", "deleted"}
+
+    def legacy_projection(category, direction, transactions):
+        rows = [row for row in transactions if row.get("category") == category and row.get("direction") == direction]
+        if category == "fmla" and direction == "used":
+            rows.extend(
+                {**row, "category": "fmla", "derived": True}
+                for row in transactions
+                if row.get("category") == "ppl" and transaction_is_physical_absence(row)
+            )
+        return rows
+
+    compat = HeatmapCompatibility(
+        effective=legacy_effective,
+        projection=legacy_projection,
+        category_text=lambda day_rows, category: category if day_rows else "",
+    )
+    # The default engine raises on the retired status; the compat input
+    # replaces the predicate instead.
+    with pytest.raises(ValueError):
+        heatmap_rows(snapshot, date(2026, 2, 1), "comp:used")
+    comp_rows, _maximum = heatmap_rows(snapshot, date(2026, 2, 1), "comp:used", compat=compat)
+    assert next(row for row in comp_rows if row["date"] == "2026-01-12")["full_day_total"] == 2.0
+    # The projection adds the PPL-derived FMLA tracking hours.
+    fmla_rows, _fmla_max = heatmap_rows(snapshot, date(2026, 2, 1), "fmla:used", compat=compat)
+    assert next(row for row in fmla_rows if row["date"] == "2026-01-12")["full_day_total"] == 8.0
+    # The compat category text: the name on days with rows, empty otherwise.
+    assert next(row for row in fmla_rows if row["date"] == "2026-01-13")["categories"] == ""
+    assert next(row for row in fmla_rows if row["date"] == "2026-01-12")["categories"] == "fmla"
 
 
 def test_cumulative_annual_and_annual_plus_sick():

@@ -41,9 +41,10 @@ from useorlose.default_store import select_store
 from useorlose.executable_search import validate_backend
 from useorlose.exporting import export_file
 from useorlose.project_info import HELP_EPILOG
+from useorlose.report_data import heatmap_rows
 from useorlose.report_format import format_hours_compact
 
-from .analytics import analyze_leave_year
+from .analytics import analyze_leave_year, desktop_heatmap_compatibility
 from .charts import (
     AnalyticsChartWindow,
     ResponsivePixmapLabel,
@@ -340,6 +341,13 @@ class AnalyticsWindow(QMainWindow):
         self._seasonality_title = ""
         self._seasonality_png_bytes: bytes | None = None
         self._heatmap_png_bytes: bytes | None = None
+        # The one retained shared heatmap result: keyed by the loaded
+        # snapshot, its cutoff and the selected filter. The embedded chart,
+        # table, Open Chart, export and drilldown all reuse it; a new data
+        # load always brings a new snapshot object, so a stale grid can
+        # never survive a year change.
+        self._heatmap_cache_key: tuple[int, str, str] | None = None
+        self._heatmap_rows: list[dict[str, Any]] = []
         self._default_notice_text = "No data loaded yet."
         self._closing = False
 
@@ -781,6 +789,27 @@ class AnalyticsWindow(QMainWindow):
         self._schedule_default_chart_ratio(self.seasonality_splitter)
         self._page_changed()
 
+    def _heatmap_rows_for(self, selected_key: str) -> list[dict[str, Any]]:
+        """The one retained shared heatmap result for the current selection.
+
+        Exactly one shared-engine call per (loaded snapshot, cutoff,
+        selection): the grid is cached and reused by the embedded chart,
+        the table, Open Chart, export and drilldown, so none of those ever
+        recompute a full grid.
+        """
+        context = self.data["seasonality_context"]
+        cache_key = (id(context["snapshot"]), context["cutoff"], selected_key)
+        if self._heatmap_cache_key != cache_key:
+            rows, _maximum = heatmap_rows(
+                context["snapshot"],
+                date.fromisoformat(context["cutoff"]),
+                selected_key,
+                compat=desktop_heatmap_compatibility(),
+            )
+            self._heatmap_cache_key = cache_key
+            self._heatmap_rows = list(rows)
+        return self._heatmap_rows
+
     def _render_heatmap(self) -> None:
         if not self.data:
             return
@@ -798,7 +827,11 @@ class AnalyticsWindow(QMainWindow):
         if not self.data:
             return
         selected_key = str(self.heatmap_selector.currentData() or "all-used")
-        rows = self.data["heatmap_series"][selected_key]
+        if selected_key not in [option["key"] for option in self.data["heatmap_options"]]:
+            # The loaded year lacks the previously selected option: use
+            # all-used so no stale grid or drilldown survives the load.
+            selected_key = "all-used"
+        rows = self._heatmap_rows_for(selected_key)
         title = self.heatmap_selector.currentText()
         option = next(item for item in self.data["heatmap_options"] if item["key"] == selected_key)
         activity = "used" if option["direction"] == "used" else "earned"
@@ -913,7 +946,7 @@ class AnalyticsWindow(QMainWindow):
             rows, columns, title = self._seasonality_rows, self._seasonality_columns, self._seasonality_title
         elif page == 2:
             selected_key = str(self.heatmap_selector.currentData() or "all-used")
-            rows = self.data["heatmap_series"][selected_key]
+            rows = self._heatmap_rows_for(selected_key)
             columns = HEATMAP_COLUMNS
             monthly = str(self.heatmap_view_selector.currentData() or "year") == "month"
             layout = "Monthly Calendars" if monthly else "Heatmap"
@@ -991,11 +1024,11 @@ class AnalyticsWindow(QMainWindow):
         if not self.data:
             return
         selected_key = str(self.heatmap_selector.currentData() or "all-used")
-        heatmap_rows = self._nonzero_heatmap_rows(self.data["heatmap_series"][selected_key])
+        table_rows = self._nonzero_heatmap_rows(self._heatmap_rows_for(selected_key))
         row_index = self._source_row_index(self.heatmap_table, row_index)
-        if not 0 <= row_index < len(heatmap_rows):
+        if not 0 <= row_index < len(table_rows):
             return
-        selected_date = heatmap_rows[row_index]["date"]
+        selected_date = table_rows[row_index]["date"]
         option = next(
             (item for item in self.data["heatmap_options"] if item["key"] == selected_key),
             {"category": "all", "direction": "used"},

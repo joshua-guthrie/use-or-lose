@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from useorlose_analytics.analytics import analyze_leave_year
+from useorlose.report_data import heatmap_rows
+from useorlose_analytics.analytics import analyze_leave_year, desktop_heatmap_compatibility
 from useorlose_analytics.seasonality import SeasonalitySelection, seasonality_options, seasonality_series
 
 
@@ -387,7 +388,12 @@ def test_analytics_builds_every_required_summary_and_seasonality_table():
 
     assert len(result["weekdays"]) == 7
     assert result["pay_periods"][1]["full_leave_year"] == 0
-    assert len(result["heatmap"]) == 365
+    # I217: no eager heatmap grids; the one selected grid comes from the
+    # shared engine on demand.
+    assert "heatmap" not in result
+    assert "heatmap_series" not in result
+    rows, _maximum = heatmap_rows(data, date(2026, 6, 1), "all-used", compat=desktop_heatmap_compatibility())
+    assert len(rows) == 365
     assert next(row for row in result["overtime_months"] if row["month"] == "May 2026")["through_today"] == 3
     summary_metrics = {row["metric"] for row in result["summary"]}
     # CORE-001: the shared labeled headline replaces the old combined row;
@@ -568,14 +574,136 @@ def test_credit_hours_are_analyzed_and_heatmaps_only_include_nonzero_series():
         "credit:earned",
         "credit:used",
     ]
-    assert "annual:earned" not in result["heatmap_series"]
-    assert "sick:earned" not in result["heatmap_series"]
+    # I217: the options stay the only eager heatmap metadata; no grids.
+    assert "annual:earned" not in [option["key"] for option in result["heatmap_options"]]
+    assert "sick:earned" not in [option["key"] for option in result["heatmap_options"]]
+    assert "heatmap" not in result and "heatmap_series" not in result
     assert any(
         warning["severity"] == "Error"
         and warning["area"] == "Credit hours"
         and "'worked' direction" in warning["message"]
         for warning in result["warnings"]
     )
+
+
+def test_heatmap_options_and_shared_result_use_the_same_inputs():
+    """I217: each selector option's grid (one shared-engine call per key)
+    sums to exactly the option's total hours, and the engine's maximum
+    matches the grid. PPL-derived FMLA tracking applies to ``fmla:used``
+    only in this legacy heatmap view."""
+    data = payload(
+        [
+            {
+                "id": "ppl",
+                "date": "2026-01-13",
+                "category": "ppl",
+                "direction": "used",
+                "hours": 8,
+                "status": "approved",
+            },
+            {
+                "id": "comp",
+                "date": "2026-01-13",
+                "category": "comp",
+                "direction": "used",
+                "hours": 2,
+                "status": "approved",
+            },
+            {
+                "id": "fmla",
+                "date": "2026-01-13",
+                "category": "fmla",
+                "direction": "used",
+                "hours": 1,
+                "status": "approved",
+            },
+            {
+                "id": "denied",
+                "date": "2026-01-13",
+                "category": "annual",
+                "direction": "used",
+                "hours": 9,
+                "status": "denied",
+            },
+        ]
+    )
+    data["starting_balances"] = {}
+    result = analyze_leave_year(data, date(2026, 1, 14))
+    compat = desktop_heatmap_compatibility()
+    assert [option["key"] for option in result["heatmap_options"]] == [
+        "all-used",
+        "comp:used",
+        "fmla:used",
+        "ppl:used",
+    ]
+    for option in result["heatmap_options"]:
+        rows, maximum = heatmap_rows(data, date(2026, 1, 14), option["key"], compat=compat)
+        assert sum(row["full_day_total"] for row in rows) == option["total_hours"]
+        assert maximum == max(row["full_day_total"] for row in rows)
+    # The FMLA tracking option counts the one explicit row plus the eight
+    # PPL-derived hours; ppl:used stays the PPL rows alone.
+    assert next(option for option in result["heatmap_options"] if option["key"] == "fmla:used")["total_hours"] == 9
+    assert next(option for option in result["heatmap_options"] if option["key"] == "ppl:used")["total_hours"] == 8
+
+
+def test_heatmap_literal_case_counts_and_category_text():
+    """I217 literal case: PPL 8, comp-used 2, explicit FMLA used 1 and
+    denied annual 9 on the same day. all-used charts 10 (physical absence;
+    the explicit FMLA hour is excluded), comp-used 2, FMLA tracking 9
+    (1 explicit + 8 derived), and the denied annual row is excluded."""
+    data = payload(
+        [
+            {
+                "id": "ppl-8",
+                "date": "2026-01-13",
+                "category": "ppl",
+                "direction": "used",
+                "hours": 8,
+                "status": "approved",
+            },
+            {
+                "id": "comp-2",
+                "date": "2026-01-13",
+                "category": "comp",
+                "direction": "used",
+                "hours": 2,
+                "status": "approved",
+            },
+            {
+                "id": "fmla-1",
+                "date": "2026-01-13",
+                "category": "fmla",
+                "direction": "used",
+                "hours": 1,
+                "status": "approved",
+            },
+            {
+                "id": "denied-9",
+                "date": "2026-01-13",
+                "category": "annual",
+                "direction": "used",
+                "hours": 9,
+                "status": "denied",
+            },
+        ]
+    )
+    data["starting_balances"] = {}
+    compat = desktop_heatmap_compatibility()
+
+    def day(key):
+        rows, _maximum = heatmap_rows(data, date(2026, 1, 14), key, compat=compat)
+        return next(row for row in rows if row["date"] == "2026-01-13")
+
+    assert day("all-used")["full_day_total"] == 10
+    assert day("comp:used")["full_day_total"] == 2
+    assert day("fmla:used")["full_day_total"] == 9
+    assert day("annual:used")["full_day_total"] == 0
+    # all-used joins the physical-absence categories (FMLA is tracking,
+    # not absence); a category key shows the category name on days with
+    # rows and the legacy empty text otherwise.
+    assert day("all-used")["categories"] == "comp, ppl"
+    assert day("fmla:used")["categories"] == "fmla"
+    assert day("annual:used")["categories"] == ""
 
 
 def test_analytics_package_entrypoint_supports_direct_execution():

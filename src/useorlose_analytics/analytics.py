@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from typing import Any, Callable
 
 from useorlose.read_api import summary_rows as _shared_summary_rows
+from useorlose.report_data import HeatmapCompatibility
 from useorlose.transaction_effects import transaction_is_physical_absence
 
 EXCLUDED_STATUSES = {"denied", "cancelled", "voided", "deleted"}
@@ -232,6 +233,51 @@ def _comp_lots(
     return lots, allocations, warnings
 
 
+def _legacy_heatmap_projection(
+    category: str, direction: str, transactions: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The legacy desktop heatmap view's candidate rows for one selection.
+
+    Mirrors the ``tracking_rows`` the removed eager grid construction used:
+    the matching stored rows plus, for ``fmla:used`` only, the PPL-derived
+    FMLA tracking projection (each PPL physical absence also tracks FMLA
+    entitlement hours). Synthetic rows keep the source transaction's id;
+    the view never assigns new ids.
+    """
+    rows = [row for row in transactions if row.get("category") == category and row.get("direction") == direction]
+    if category == "fmla" and direction == "used":
+        rows.extend(
+            {**row, "category": "fmla", "derived": True, "source_transaction_id": row.get("id")}
+            for row in transactions
+            if row.get("category") == "ppl" and transaction_is_physical_absence(row)
+        )
+    return rows
+
+
+def _legacy_heatmap_category_text(day_rows: list[dict[str, Any]], category: str) -> str:
+    """The legacy desktop heatmap view's category cell text: the category
+    name on days with rows, empty otherwise."""
+    return category if day_rows else ""
+
+
+def desktop_heatmap_compatibility() -> HeatmapCompatibility:
+    """The legacy desktop heatmap view's inputs for the shared heatmap engine.
+
+    ``analyze_leave_year`` no longer builds heatmap grids. The Analytics
+    window computes the one selected grid through
+    ``useorlose.report_data.heatmap_rows`` with this compatibility object,
+    so the view keeps its positive-hours/effective eligibility filter
+    (``_included``), physical absence for ``all-used`` and the PPL-derived
+    FMLA tracking projection for ``fmla:used`` - only in this legacy
+    heatmap view. The options and the shared result use the same inputs.
+    """
+    return HeatmapCompatibility(
+        effective=_included,
+        projection=_legacy_heatmap_projection,
+        category_text=_legacy_heatmap_category_text,
+    )
+
+
 def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> dict[str, Any]:
     """Build all read-only analytics tables for one normalized leave-year payload.
 
@@ -300,23 +346,12 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
             }
         )
 
-    heatmap: list[dict[str, Any]] = []
-    current = start
-    while current <= end:
-        rows = [row for row in absence if _date(row) == current]
-        values = _time_values(rows, today)
-        heatmap.append(
-            {
-                "date": current.isoformat(),
-                "weekday": current.strftime("%A"),
-                **values,
-                "full_day_total": values["full_leave_year"],
-                "categories": ", ".join(sorted({str(row.get("category", "")) for row in rows})),
-            }
-        )
-        current += timedelta(days=1)
-
-    heatmap_series: dict[str, list[dict[str, Any]]] = {"all-used": heatmap}
+    # The heatmap selector metadata stays eager (one cheap pass for option
+    # labels and totals); the per-day grids are gone. The Analytics window
+    # computes the one selected grid through the shared engine
+    # (useorlose.report_data.heatmap_rows) with
+    # desktop_heatmap_compatibility(), so options and the shared result use
+    # the same inputs.
     heatmap_options: list[dict[str, Any]] = [
         {
             "key": "all-used",
@@ -337,22 +372,6 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
             if total <= EPSILON:
                 continue
             key = f"{category}:{direction}"
-            series_rows: list[dict[str, Any]] = []
-            current = start
-            while current <= end:
-                day_rows = [row for row in selected_rows if _date(row) == current]
-                values = _time_values(day_rows, today)
-                series_rows.append(
-                    {
-                        "date": current.isoformat(),
-                        "weekday": current.strftime("%A"),
-                        **values,
-                        "full_day_total": values["full_leave_year"],
-                        "categories": category if day_rows else "",
-                    }
-                )
-                current += timedelta(days=1)
-            heatmap_series[key] = series_rows
             heatmap_options.append(
                 {
                     "key": key,
@@ -786,9 +805,7 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
         "month_categories": month_category_rows,
         "weekdays": weekdays,
         "pay_periods": pay_period_rows,
-        "heatmap": heatmap,
         "heatmap_options": heatmap_options,
-        "heatmap_series": heatmap_series,
         "overtime_months": overtime_months,
         "net_accumulation": net_accumulation,
         "net_accumulation_categories": net_accumulation_categories,
