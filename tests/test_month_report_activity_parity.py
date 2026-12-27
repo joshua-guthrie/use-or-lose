@@ -43,7 +43,7 @@ def _parsed_hashes(files: dict) -> dict[str, str]:
 
 def _fixture_text() -> dict[str, str]:
     manifest = json.loads(CALENDAR.with_suffix(".manifest.json").read_text(encoding="utf-8"))["store"]
-    raw = {name: (CALENDAR / name).read_text(encoding="utf-8") for name in manifest["files"]}
+    raw = {name: (CALENDAR / name).read_bytes().decode("utf-8") for name in manifest["files"]}
     assert _file_hashes(raw) == manifest["files"]
     digest = sha256(
         "".join(f"{name}\0{digest}\n" for name, digest in sorted(manifest["files"].items())).encode()
@@ -75,7 +75,10 @@ def test_seeded_january_bridge_response_is_byte_identical() -> None:
     assert _bridge_call(raw) == response
     assert _file_hashes(raw) == before == _file_hashes(_fixture_text())
     cli = ROOT / "android/qa/golden/calendar-2026/month-2026-01.json"
-    assert sha256(cli.read_bytes()).hexdigest() == "54687fc80ce995cc7a9d116efc722863e0bc7ece66c93a6680a84dd489fa9842"
+    # Unlike the store fixture, the committed CLI JSON can be checked out
+    # with CRLF on Windows. Hash its Git LF form, not checkout line endings.
+    cli_lf = cli.read_text(encoding="utf-8").encode("utf-8")
+    assert sha256(cli_lf).hexdigest() == "54687fc80ce995cc7a9d116efc722863e0bc7ece66c93a6680a84dd489fa9842"
 
 
 def _sparse_january() -> dict:
