@@ -412,7 +412,12 @@ class DayEditDialog(QDialog):
         layout.addWidget(QLabel("Choose Use or Earn for each leave category, then enter positive hours."))
         parental_help = QLabel(
             "PPL earned date is treated as the start of the 12-month use window. Enter the actual qualifying date. PPL use consumes FMLA automatically. Manual FMLA is additional non-PPL tracking only; it adds no absence hours. A new Earn suggestion of 480 h is an editable standard full-time example."
+            '<br>Official guidance: <a href="https://www.opm.gov/policy-data-oversight/pay-leave/leave-administration/fact-sheets/paid-parental-leave/">OPM Paid Parental Leave fact sheet</a> and '
+            '<a href="https://www.opm.gov/policy-data-oversight/pay-leave/leave-administration/fact-sheets/family-and-medical-leave/">OPM Family and Medical Leave Act fact sheet</a>.'
         )
+        parental_help.setTextFormat(Qt.RichText)
+        parental_help.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.LinksAccessibleByKeyboard)
+        parental_help.setOpenExternalLinks(True)
         parental_help.setWordWrap(True)
         layout.addWidget(parental_help)
         form = QFormLayout()

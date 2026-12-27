@@ -107,6 +107,8 @@ Command details and examples:
         Family and Medical Leave Act (fmla): usage only; the app also records each PPL use toward FMLA tracking.
         PPL earned date starts the app's 12-calendar-month use window (confirm the window that applies to you with your agency). Standard full-time example: --earned 480.
         Same-day manual FMLA and PPL require --acknowledge-fmla-overlap to confirm additional non-PPL use.
+        OPM Paid Parental Leave fact sheet: https://www.opm.gov/policy-data-oversight/pay-leave/leave-administration/fact-sheets/paid-parental-leave/
+        OPM Family and Medical Leave Act fact sheet: https://www.opm.gov/policy-data-oversight/pay-leave/leave-administration/fact-sheets/family-and-medical-leave/
 
     Examples:
         use-or-lose add --year 2026 --date 2026-03-10 --category annual --used 4 --description "Medical appointment"
