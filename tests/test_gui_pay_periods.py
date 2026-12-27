@@ -41,7 +41,7 @@ def test_pay_period_rows_match_month_report_layout():
     ]
 
 
-def test_pay_period_rows_explain_losses_when_movements_are_present():
+def test_pay_period_rows_explain_losses_in_other_when_movements_are_present():
     period = _period(14)
     period["movements"] = {
         "annual": {
@@ -82,15 +82,58 @@ def test_pay_period_rows_explain_losses_when_movements_are_present():
         },
     }
     rows, headers = _pay_period_rows(period)
+    assert headers == ["Leave Category", "Earned", "Used", "Other", "Balance"]
+    # Ordinary use: 2 taken -> Used 2, Other blank (zero movement).
+    assert any(row == ["Annual Leave", "6", "2", "", "14"] for row in rows)
+    # Loss-only bank: 8 forfeited -> Used 0 and Other -8; the row stays
+    # visible even though its closing balance is zero (blank Balance).
+    assert ["Travel Comp", "", "", "-8", ""] in rows
+    # Mixed row: only the 2 taken hours stay in Used; the signed Other
+    # carries the adjustment and every loss bucket: -1 -1 -3 -4 -2 = -11.
+    assert ["Credit Hours", "", "2", "-11", ""] in rows
+
+
+def test_pay_period_rows_hide_other_column_when_every_cell_rounds_to_zero():
+    period = _period(14)
+    period["movements"] = {
+        "annual": {
+            "earned": 6.0,
+            "used": 2.0,
+            "expired": 0.0,
+            "forfeited": 0.0,
+            "paid_out": 0.0,
+            "adjustment": 0.0,
+            "availability_only": 0.0,
+        },
+    }
+    rows, headers = _pay_period_rows(period)
+    # No displayed Other cell is nonzero, so the whole column is dropped and
+    # the four-column layout stays.
     assert headers == ["Leave Category", "Earned", "Used", "Balance"]
-    # Ordinary use: 2 taken -> Used 2.
-    assert any(row == ["Annual Leave", "6", "2", "14"] for row in rows)
-    # Loss-only bank: 8 forfeited -> Used 8, the row stays visible even
-    # though its closing balance is zero (blank Balance).
-    assert ["Travel Comp", "", "8", ""] in rows
-    # Mixed row: 2 used + 1 expired + 3 forfeited + 4 paid out -> Used 10;
-    # the signed adjustment and the unavailable hours stay out of Used.
-    assert ["Credit Hours", "", "10", ""] in rows
+    assert rows == [
+        ["Annual Leave", "6", "2", "14"],
+        ["Sick Leave", "", "", "20"],
+    ]
+
+
+def test_pay_period_rows_keep_legacy_used_fallback_without_a_breakdown():
+    period = _period(14)
+    rows, headers = _pay_period_rows(period)
+    assert headers == ["Leave Category", "Earned", "Used", "Balance"]
+    assert rows == [
+        ["Annual Leave", "6", "2", "14"],
+        ["Sick Leave", "", "", "20"],
+    ]
+
+
+def test_pay_period_rows_missing_category_has_zero_movement_when_breakdown_present():
+    period = _period(14)
+    # Sick has a balance but no movement entry: with a breakdown present its
+    # Used must be blank, never the legacy gross-Used fallback.
+    period["movements"] = {"annual": {"earned": 6.0, "used": 2.0}}
+    rows, headers = _pay_period_rows(period)
+    assert headers == ["Leave Category", "Earned", "Used", "Balance"]
+    assert ["Sick Leave", "", "", "20"] in rows
 
 
 def test_gui_renders_separate_table_for_each_visible_pay_period(monkeypatch):

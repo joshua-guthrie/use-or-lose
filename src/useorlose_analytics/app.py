@@ -11,6 +11,7 @@ import sys
 import time
 import webbrowser
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -88,9 +89,7 @@ NET_COLUMNS = [
     ("month", "Month"),
     ("earned_or_added", "Earned or Added"),
     ("used", "Used"),
-    ("paid_out", "Paid Out"),
-    ("forfeited", "Forfeited"),
-    ("expired", "Expired"),
+    ("other", "Other"),
     ("net_change", "Net Change"),
 ]
 WARNING_COLUMNS = [
@@ -157,6 +156,7 @@ SEASONALITY_VIEWS: dict[str, tuple[str, list[tuple[str, str]], str, list[tuple[s
         [
             ("earned_or_added", "Earned or Added"),
             ("used", "Used"),
+            ("other", "Other"),
             ("net_change", "Net Change"),
         ],
     ),
@@ -174,6 +174,57 @@ def _payload_value(data: dict[str, Any], path: str) -> Any:
     for part in path.split("."):
         value = value[part]
     return value
+
+
+def _exact_hours(value: Any) -> Decimal:
+    """The decimal reading of one stored hour quantity (the D4 rule:
+    Decimals preserved exactly, floats read through ``str`` so the shortest
+    decimal representation decides display ties - never ``Decimal(float)``)."""
+    if isinstance(value, Decimal):
+        return value
+    return Decimal(str(value))
+
+
+def _net_view_projection(
+    rows: list[dict[str, Any]],
+    columns: list[tuple[str, str]],
+    series: list[tuple[str, str]],
+) -> tuple[list[dict[str, Any]], list[tuple[str, str]], list[tuple[str, str]]]:
+    """Issue #214: the Net view's signed Other projection.
+
+    Each row's Other is ``-(expired + forfeited + paid_out)`` computed in
+    exact decimal arithmetic from the existing ``net_accumulation`` inputs,
+    so an exact D4 tie can never drift through binary float error before
+    formatting (an adjustment already counted in Earned or Added is never
+    counted again, and no availability-only movement is invented in this
+    ledger-only view); the existing ``net_change`` is preserved untouched.
+    The projected row stores the exact Decimal: the table's displayed text
+    and the chart's value labels derive from that exact D4 result, while
+    the table's numeric sort role and the chart's bar geometry use the
+    nearest float (``float(Decimal)``). The visibility decision is taken on
+    the same exact Decimal, so visibility and text can never disagree. One
+    shared decision across the visible months removes the Other column and
+    its chart series when every displayed Other cell would round to zero,
+    so the embedded chart, the table and the Open Chart window all show
+    the same columns.
+    """
+    projected_rows: list[dict[str, Any]] = []
+    other_values: list[Decimal] = []
+    for row in rows:
+        other = -(
+            _exact_hours(row.get("expired") or 0.0)
+            + _exact_hours(row.get("forfeited") or 0.0)
+            + _exact_hours(row.get("paid_out") or 0.0)
+        )
+        other_values.append(other)
+        projected_rows.append({**row, "other": other})
+    if any(abs(value) >= Decimal("0.005") for value in other_values):
+        return projected_rows, columns, series
+    return (
+        projected_rows,
+        [item for item in columns if item[0] != "other"],
+        [item for item in series if item[0] != "other"],
+    )
 
 
 def load_analytics_data(backend: Path, data_dir: str | None, year: int) -> dict[str, Any]:
@@ -678,6 +729,11 @@ class AnalyticsWindow(QMainWindow):
         name = self.seasonality_selector.currentText()
         path, columns, label_key, series = SEASONALITY_VIEWS[name]
         rows = list(_payload_value(self.data, path))
+        if name == "Net Leave Accumulation by Month":
+            # I214: the net view's rows gain the signed Other value; the
+            # column and chart series are dropped together when every
+            # displayed Other cell rounds to zero.
+            rows, columns, series = _net_view_projection(rows, columns, series)
         title = f"{name} — {self.data['year']}"
         grouping = SEASONALITY_GROUPINGS.get(name)
         self.leave_type_selector.setEnabled(grouping is not None)
@@ -687,7 +743,10 @@ class AnalyticsWindow(QMainWindow):
             "Leave Used by Day of Week": "Actual and scheduled absence grouped Monday through Sunday; weekends remain visible.",
             "Leave Used by Pay Period": "Actual and scheduled absence assigned to the pay period containing each transaction date.",
             "Overtime Worked by Month": "Paid overtime worked; comp earned instead of paid overtime is excluded.",
-            "Net Leave Accumulation by Month": "Balance-increasing hours minus used, paid-out, forfeited, and expired hours. Starting balances are excluded.",
+            "Net Leave Accumulation by Month": (
+                "Balance-increasing hours minus used hours and other reductions. Other covers the expired, "
+                "forfeited, and paid-out hours in the report's inputs. Starting balances are excluded."
+            ),
         }
         self.seasonality_description.setText(descriptions[name])
         if grouping:

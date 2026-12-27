@@ -3,3 +3,9 @@
 # (including deliberately malformed inputs), so git must never translate
 # their line endings on Windows checkouts.
 android/qa/fixtures/**/*.json -text
+
+# Issue #214: PDF capture evidence. PDF cross-reference entries are
+# fixed-width with structural trailing spaces, which would otherwise trip
+# ``git diff --check``; keep the committed bytes verbatim and out of text
+# diffs (no regeneration, no post-processing).
+assets/commentImages/*.pdf binary

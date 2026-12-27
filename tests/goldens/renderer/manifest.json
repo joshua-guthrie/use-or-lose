@@ -514,7 +514,7 @@
         "local_date": "2026-01-16",
         "year": 2026
       },
-      "sha256": "478b5a98b422d94295b6b3dec058cbbd311089835bdbafdb896f7a22f16075cb",
+      "sha256": "bf62beb21c5bb006692f21dd129b6168d067589a6f20c011d7dbb40d79ead49c",
       "size": 1717008,
       "typed_result_sha256": "bc839425f75546d7f9bf7e1aa23d6b649f6a660c6acabfe9cb5a3c9f5e2959c1"
     },
@@ -532,7 +532,7 @@
         "local_date": "2026-01-16",
         "year": 2026
       },
-      "sha256": "2a1a957530c242dee65dd691b8ea73b83c9ad282fbf89c5e776d5cf3a90689ed",
+      "sha256": "805b970e5e7144e6155e1c337f62d2c3e1be23657fb49cedcaa4c7ff0da24d82",
       "size": 27461308,
       "typed_result_sha256": "bc839425f75546d7f9bf7e1aa23d6b649f6a660c6acabfe9cb5a3c9f5e2959c1"
     },
@@ -550,8 +550,8 @@
         "local_date": "2026-01-16",
         "year": 2026
       },
-      "sha256": "ba764854aa5c27d8ff6f969a0820af45329f6a233dcdbc043864f950dc403eed",
-      "size": 44032,
+      "sha256": "61e16babd9593b9a0b47fbf2131c319ca54fcd381d319c3a8acb4953bd647e3f",
+      "size": 29969,
       "typed_result_sha256": "bc839425f75546d7f9bf7e1aa23d6b649f6a660c6acabfe9cb5a3c9f5e2959c1"
     },
     {

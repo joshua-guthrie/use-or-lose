@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import date as _date
 from datetime import timedelta as _timedelta
+from decimal import Decimal
 from math import ceil
+from typing import Any
 
 from ...report_format import format_hours_compact
 from ..atlas import Atlas
@@ -39,10 +41,24 @@ def _float(row: dict, key: str) -> float:
         return 0.0
 
 
-def _display(value: float) -> str:
+def _display(value: Any) -> str:
     # D4 (#183): compact hour text - hundredths with ties away from zero,
     # trailing zeros trimmed. Never rounds to tenths.
     return format_hours_compact(value)
+
+
+def _bar_label(row: dict, key: str) -> str:
+    """The D4 text of one bar's value.
+
+    Decimal inputs (the Analytics net view's exact Other projection) format
+    from the exact value, so a value just below an exact tie can never be
+    pushed across it by the float conversion that only drives bar geometry.
+    Float/int inputs format exactly as before.
+    """
+    raw = row.get(key)
+    if isinstance(raw, Decimal):
+        return _display(raw)
+    return _display(_float(row, key))
 
 
 def _title(fb: Framebuffer, atlas: Atlas, title: str) -> None:
@@ -103,7 +119,9 @@ def draw_horizontal_bars(
             color = SERIES_COLORS[series_index % len(SERIES_COLORS)]
             fb.fill_rect(int(bar_left), y, int(bar_left) + width, y + max(1, int(bar_height - 2)), color)
             if abs(value) > 1e-9:
-                atlas.draw_text(fb, int(value_x) + 5, y - 2, _display(value), 10, "regular", TEXT, anchor="lt")
+                # The label is the exact D4 text (Decimal inputs format from
+                # the exact value); the bar position keeps the float.
+                atlas.draw_text(fb, int(value_x) + 5, y - 2, _bar_label(row, key), 10, "regular", TEXT, anchor="lt")
         hit_regions.append(
             HitRegion(
                 f"{label_key}={row.get(label_key, '')}",
