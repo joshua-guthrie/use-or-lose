@@ -104,7 +104,11 @@ restriction after upgrading. `unattended` still means the restricted profile
 with independent permission switches; it is not an alias for full access.
 
 Keep the policy outside your leave-data directory and outside model-writable
-directories. Protect it using your operating system's file permissions. Tool
+directories. Protect it using your operating system's file permissions. Keep
+the policy file and its folder under the control of the account that runs the
+connector. Other users must not be able to change either one. On Unix, use a
+file owned by that account with mode `0600` and keep it in a private folder.
+On Windows, use the account's private profile folder and permissions. Tool
 arguments cannot change the mode, executable, permissions, or environment.
 The catalog always contains all tools; permission checks occur at invocation.
 No filtering mode is currently implemented.
