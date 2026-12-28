@@ -10,7 +10,9 @@ import typer
 from ..cli_app import app, console
 from ..cli_helpers import sanitize_text
 from ..config import get_default_data_dir
-from ..holidays import generate_federal_holidays
+from ..holidays import HOLIDAY_ICS_MAX_BYTES, generate_federal_holidays
+from ..local_import import read_local_import
+from ..locking import datastore_lock, datastore_read_lock
 from ..storage import write_json
 from ..storage_guard import check_write
 
@@ -30,7 +32,7 @@ def holidays(
     """
     base = get_default_data_dir(data_dir)
     cache_dir = base / "holiday_cache"
-    if action in {"generate", "import-ics"} and not cache_dir.exists():
+    if action == "generate" and not cache_dir.exists():
         check_write(cache_dir)
         cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"federal_holidays_{year}.json"
@@ -54,31 +56,39 @@ def holidays(
         if not file:
             console.print("[red]ERROR:[/red] --file is required for import-ics")
             raise typer.Exit(code=2)
-        # Full ICS import using icalendar
-        try:
-            from ..holidays import import_ics
-
-            # sanitize file path
+        # Bound-read and parse the ICS under a shared lock that creates
+        # nothing in the store; the cache is only written after the input
+        # has parsed, under the exclusive datastore lock.
+        with datastore_read_lock(base):
             try:
-                file_text = sanitize_text(file, field_name="file")
-            except ValueError as exc:
+                from ..holidays import _parse_ics
+
+                # sanitize file path
+                try:
+                    file_text = sanitize_text(file, field_name="file")
+                except ValueError as exc:
+                    console.print(f"[red]ERROR:[/red] {exc}")
+                    raise typer.Exit(code=2)
+
+                raw = read_local_import(Path(file_text), HOLIDAY_ICS_MAX_BYTES)
+                parsed = _parse_ics(raw)
+                # set year if possible
+                for h in parsed.get("holidays", []):
+                    if parsed.get("year") is None and h.get("actual_date"):
+                        parsed["year"] = int(h.get("actual_date").split("-")[0])
+            except RuntimeError as exc:
                 console.print(f"[red]ERROR:[/red] {exc}")
                 raise typer.Exit(code=2)
-
-            parsed = import_ics(Path(file_text))
-            # set year if possible
-            for h in parsed.get("holidays", []):
-                if parsed.get("year") is None and h.get("actual_date"):
-                    parsed["year"] = int(h.get("actual_date").split("-")[0])
+            except Exception as exc:
+                console.print(f"[red]ERROR:[/red] Failed to import ICS: {exc}")
+                raise typer.Exit(code=2)
+        with datastore_lock(base):
+            if not cache_dir.exists():
+                check_write(cache_dir)
+            cache_dir.mkdir(parents=True, exist_ok=True)
             write_json(cache_file, parsed)
-            console.print(f"Imported ICS to cache: {cache_file}")
-            return
-        except RuntimeError as exc:
-            console.print(f"[red]ERROR:[/red] {exc}")
-            raise typer.Exit(code=2)
-        except Exception as exc:
-            console.print(f"[red]ERROR:[/red] Failed to import ICS: {exc}")
-            raise typer.Exit(code=2)
+        console.print(f"Imported ICS to cache: {cache_file}")
+        return
 
     console.print(f"Unknown holidays action: {action}")
     raise typer.Exit(code=2)
