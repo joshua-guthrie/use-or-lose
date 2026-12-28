@@ -31,11 +31,12 @@ enum class SetupOpmSource {
     FETCHED,
 }
 
-/** Values proposed by the caller (Calendar metadata or defaults). */
+/** Values proposed by the caller (Calendar metadata or shared-core defaults). */
 data class SetupProposal(
     val year: Int,
     val leaveYearStart: String,
-    val payPeriods: Int,
+    /** The shared-core count, or null when the defaults could not load. */
+    val payPeriods: Int?,
     val annualAccrual: String,
     val sickAccrual: String,
     /**
@@ -50,7 +51,16 @@ data class SetupUiState(
     val step: SetupStep = SetupStep.METHOD,
     val year: String = "",
     val leaveYearStart: String = "",
-    val payPeriods: Int = 26,
+    /** The 26/27 choice; null until the defaults load or the user picks one. */
+    val payPeriods: Int? = null,
+    /**
+     * The back-stack entry identity this session was begun for (I219-REV-01).
+     * The screen renders a live form and can complete a flow only while the
+     * state belongs to the currently composed entry, so the previous
+     * session's state (including a stale `published` flag) can never render
+     * or act, even on the first frame before the load starts.
+     */
+    val entryToken: Any? = null,
     val annualAccrual: String = "",
     val sickAccrual: String = "",
     val openings: Map<String, String> = emptyMap(),
@@ -83,6 +93,13 @@ data class SetupUiState(
     /** The injected local day for the Today choice and its review. */
     val todayIso: String? = null,
     val loading: Boolean = false,
+    /**
+     * True while the setup-defaults proposal load is in flight for this
+     * destination entry. The form is gated on it (loading feedback instead
+     * of a live form) and the completion effect ignores any stale published
+     * flag until a publish happens inside the current session (I219-REV-01).
+     */
+    val defaultsLoading: Boolean = false,
     val error: CoreError? = null,
     /**
      * Field-level validation errors keyed by field id: "start", "annual" and
@@ -110,3 +127,6 @@ data class SetupUiState(
         )
     }
 }
+
+/** True when the state belongs to the currently composed setup entry. */
+fun SetupUiState.isCurrentEntry(entryId: Any?): Boolean = entryId != null && entryToken == entryId

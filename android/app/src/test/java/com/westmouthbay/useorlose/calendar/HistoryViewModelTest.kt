@@ -223,7 +223,12 @@ class HistoryViewModelTest {
         /** When true, correction previews fail with the core date error. */
         var rejectDate = false
 
-        override suspend fun dayOptions(year: Int, date: LocalDate, ledgerJson: String): com.westmouthbay.useorlose.core.DayEditorOptions =
+        override suspend fun dayOptions(
+            year: Int,
+            date: LocalDate,
+            ledgerJson: String,
+            configJson: String?,
+        ): com.westmouthbay.useorlose.core.DayEditorOptions =
             error("History tests do not use day-editing options.")
 
         private fun filesFor(request: Any): Map<String, String> = emptyMap()

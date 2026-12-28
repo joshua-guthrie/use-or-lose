@@ -14,8 +14,14 @@ import androidx.compose.ui.test.performTextInput
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreBridge
 import com.westmouthbay.useorlose.core.TimeSource
+import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.PublishResult
+import com.westmouthbay.useorlose.storage.StoreCandidate
 import com.westmouthbay.useorlose.storage.StoreCoordinator
 import com.westmouthbay.useorlose.storage.StorePaths
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -54,10 +60,12 @@ class SetupFlowTest : CalendarUiTestBase() {
         waitForWelcome()
         composeRule.onNodeWithTag("welcome_setup").performClick()
         composeRule.onNodeWithText("Set up leave year").assertIsDisplayed()
-        // The fresh-store proposal prefills the OPM standard schedule and
-        // notes its provenance; no typing is required.
+        // The fresh-store proposal loads through the creation bridge once
+        // on the setup destination; wait for the standard schedule prefill.
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Jan 11, 2026").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("setup_start_date").assertIsDisplayed()
-        composeRule.onNodeWithText("Jan 11, 2026").assertIsDisplayed()
         // The provenance note appears while the auto-detected defaults hold;
         // its wording depends on whether the live OPM fetch succeeded.
         composeRule.onNodeWithTag("setup_opm_note").assertIsDisplayed()
@@ -90,6 +98,10 @@ class SetupFlowTest : CalendarUiTestBase() {
         setAppContent()
         waitForWelcome()
         composeRule.onNodeWithTag("welcome_setup").performClick()
+        // The interactive form appears once the defaults load lands.
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.onNodeWithText("Welcome to Use or Lose").assertIsDisplayed()
         // The store is still empty: reopening setup works.
@@ -115,8 +127,11 @@ class SetupFlowTest : CalendarUiTestBase() {
         setAppContent()
         waitForWelcome()
         composeRule.onNodeWithTag("welcome_setup").performClick()
-        // The OPM standard schedule is prefilled on a fresh store.
-        composeRule.onNodeWithText("Jan 11, 2026").assertIsDisplayed()
+        // The OPM standard schedule is prefilled on a fresh store; wait for
+        // the bridge-loaded proposal to land.
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Jan 11, 2026").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("setup_today_choice").performClick()
         composeRule.onNodeWithText("Balances as of Today").assertIsDisplayed()
         fillField("setup_today_annual", "80")
@@ -181,8 +196,11 @@ class SetupResumeTest : CalendarUiTestBase() {
         }
         composeRule.onNodeWithTag("balances_setup_action").performClick()
         // The adjacent successor is proposed: 2027 starting January 10.
+        // The proposal loads through the creation bridge on the setup
+        // destination; wait for the prefill before reviewing.
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Jan 10, 2027").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("setup_start_choice").performClick()
         composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
@@ -199,5 +217,272 @@ class SetupResumeTest : CalendarUiTestBase() {
                 composeRule.onAllNodesWithText("Annual").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Annual").assertIsDisplayed()
+    }
+}
+
+/**
+ * A scratch store with custom saved defaults (1.25 / 3.5 / 0.5): the year
+ * form and the time-entry hint read them from the shared core, and neither
+ * the setup flow nor the day editor writes the config back.
+ */
+class SetupDefaultsFlowTest : CalendarUiTestBase() {
+
+    private val customConfig: String =
+        "{\"schema_version\":1,\"defaults\":{\"annual_leave_accrual_hours\":1.25," +
+            "\"sick_leave_accrual_hours\":3.5,\"time_increment_hours\":0.5}}"
+
+    private fun overrideConfig() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        val snapshot = (runBlocking { coordinator.open() } as OpenResult.Ready).snapshot
+        val candidate = StoreCandidate()
+        snapshot.files.forEach { (name, text) -> candidate.put(name, text) }
+        candidate.put("config.json", customConfig)
+        val published = runBlocking {
+            coordinator.publish(candidate, expectedBase = snapshot.generationId, fingerprint = "defaults-override")
+        }
+        assertTrue("Expected publish, got $published", published is PublishResult.Published)
+    }
+
+    private fun storeConfigText(): String = storeState().second.getValue("config.json")
+
+    /** The active generation id and the full file map (immutability oracle). */
+    private fun storeState(): Pair<String, Map<String, String>> {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        val snapshot = (runBlocking { coordinator.open() } as OpenResult.Ready).snapshot
+        return snapshot.generationId to snapshot.files
+    }
+
+    private fun assertStoreUnchanged(baseline: Pair<String, Map<String, String>>) {
+        // Two fresh opens of the same seeded store (no reseeding): every
+        // read must see the identical generation and bytes, proving the
+        // app's reads never mutate the store (I219-REV-03 repeated reads).
+        assertEquals("active generation changed", baseline, storeState())
+        assertEquals("repeated read changed the active generation or bytes", baseline, storeState())
+    }
+
+    @Test
+    fun yearFormUsesTheSavedDefaultsWithoutSavingTheConfig() {
+        overrideConfig()
+        val baseline = storeState()
+        setAppContent()
+        waitForBalanceCard()
+        // Navigate the balance picker to the uncovered January 10, 2027.
+        composeRule.onNodeWithTag("calendar_balance_card").performClick()
+        composeRule.onNodeWithText("Choose date").performClick()
+        waitForPickerGrid()
+        repeat(12) {
+            composeRule.onNodeWithContentDescription("Next month").performClick()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("January 2027").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("balance_picker_day_2027-01-10"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balance_picker_day_2027-01-10").performScrollTo().performClick()
+        composeRule.onNodeWithText("Show January 10").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Balance unavailable").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balances_setup_action").performClick()
+        // The successor proposal loads the saved defaults through the
+        // shared core: annual 1.25 h and sick 3.50 h on the year form.
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("1.25").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("3.50").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Looking at the suggestion wrote nothing: the whole file map and
+        // the active generation are unchanged.
+        assertStoreUnchanged(baseline)
+        // Cancel without creating anything: the store stays byte-identical.
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertStoreUnchanged(baseline)
+        // Repeat the ACTUAL suggestion on the same seeded store: a second
+        // entry performs a second shared-core lookup, which must return the
+        // same defaults and write nothing (I219-REV-03).
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("balances_setup_action")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balances_setup_action").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("1.25").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("3.50").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertStoreUnchanged(baseline)
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertStoreUnchanged(baseline)
+        assertEquals(customConfig, storeConfigText())
+    }
+}
+
+/**
+ * The day editor's hour hint reads the saved increment from the shared
+ * core: a scratch 0.5 h override shows on the form, and opening the editor
+ * never writes the config back.
+ */
+class DayHintDefaultsFlowTest : CalendarUiTestBase() {
+
+    override fun fixtureAssets(): List<String> = CalendarDeveloperConfig.editableFixtureAssets
+
+    override fun assetPrefix(): String = CalendarDeveloperConfig.EDITABLE_FIXTURE_PREFIX
+
+    override fun fixtureBalanceText(): String = "89.00 h"
+
+    private val customConfig: String =
+        "{\"schema_version\":1,\"defaults\":{\"annual_leave_accrual_hours\":1.25," +
+            "\"sick_leave_accrual_hours\":3.5,\"time_increment_hours\":0.5}}"
+
+    private fun overrideConfig() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        val snapshot = (runBlocking { coordinator.open() } as OpenResult.Ready).snapshot
+        val candidate = StoreCandidate()
+        snapshot.files.forEach { (name, text) -> candidate.put(name, text) }
+        candidate.put("config.json", customConfig)
+        val published = runBlocking {
+            coordinator.publish(candidate, expectedBase = snapshot.generationId, fingerprint = "hint-override")
+        }
+        assertTrue("Expected publish, got $published", published is PublishResult.Published)
+    }
+
+    private fun storeConfigText(): String = storeState().second.getValue("config.json")
+
+    /** The active generation id and the full file map (immutability oracle). */
+    private fun storeState(): Pair<String, Map<String, String>> {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        val snapshot = (runBlocking { coordinator.open() } as OpenResult.Ready).snapshot
+        return snapshot.generationId to snapshot.files
+    }
+
+    private fun assertStoreUnchanged(baseline: Pair<String, Map<String, String>>) {
+        // Two fresh opens of the same seeded store (no reseeding): every
+        // read must see the identical generation and bytes, proving the
+        // app's reads never mutate the store (I219-REV-03 repeated reads).
+        assertEquals("active generation changed", baseline, storeState())
+        assertEquals("repeated read changed the active generation or bytes", baseline, storeState())
+    }
+
+    @Test
+    fun dayEditorHintUsesTheSavedIncrementWithoutSavingTheConfig() {
+        overrideConfig()
+        val baseline = storeState()
+        setAppContent()
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("calendar_day_2026-01-16").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_entry")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_edit_entry").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_group")).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The hour hint uses the saved 0.5 h increment from the shared core.
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Hours · 0.50 h increments").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Loading the day options wrote nothing: the whole file map and the
+        // active generation are unchanged.
+        assertStoreUnchanged(baseline)
+        // Back out without writing; the config stays byte-identical.
+        composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
+        assertStoreUnchanged(baseline)
+        // Repeat the ACTUAL day-options lookup on the same seeded store: a
+        // second editor entry performs a second shared-core lookup, which
+        // must resolve the same increment and write nothing (I219-REV-03).
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_entry")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("day_edit_entry").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("day_edit_group")).fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Hours · 0.50 h increments").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertStoreUnchanged(baseline)
+        composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
+        assertStoreUnchanged(baseline)
+        assertEquals(customConfig, storeConfigText())
+    }
+}
+
+/**
+ * Consecutive setups in one activity: after a successful creation, the next
+ * setup destination must start clean. The previous session's published state
+ * (still in the activity-scoped model) must never complete or render for the
+ * new entry — the destination-level I219-REV-01 regression.
+ */
+class ConsecutiveSetupFlowTest : CalendarUiTestBase() {
+
+    override val importFixtureStore: Boolean = false
+
+    private fun waitForWelcome() {
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Welcome to Use or Lose").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun secondSetupAfterAPublishedYearStartsCleanAndShowsTheNewProposal() {
+        setAppContent()
+        waitForWelcome()
+        // First creation: publish 2026 through the manual flow.
+        composeRule.onNodeWithTag("welcome_setup").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Jan 11, 2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("setup_start_choice").performClick()
+        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
+        }
+        dismissAnrDialogs()
+        composeRule.onNodeWithTag("setup_create").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Second entry: the uncovered 2027 date re-opens setup while the
+        // previous session is still published in the shared view model.
+        composeRule.onNodeWithTag("calendar_balance_card").performClick()
+        composeRule.onNodeWithText("Choose date").performClick()
+        waitForPickerGrid()
+        repeat(12) {
+            composeRule.onNodeWithContentDescription("Next month").performClick()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("January 2027").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("balance_picker_day_2027-01-10"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balance_picker_day_2027-01-10").performScrollTo().performClick()
+        composeRule.onNodeWithText("Show January 10").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Balance unavailable").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balances_setup_action").performClick()
+        // The new entry must show its own proposal (successor Jan 10, 2027),
+        // never the previous session's review, and must not complete early
+        // from the stale published flag (a premature completion would pop
+        // this screen and the prefill could never appear).
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Jan 10, 2027").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("setup_start_choice").performClick()
+        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
+        // Cancel the second flow: it pops back to the balance screen (this
+        // setup entry was pushed from there), never to a completed flow.
+        composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("balances_setup_action")).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }

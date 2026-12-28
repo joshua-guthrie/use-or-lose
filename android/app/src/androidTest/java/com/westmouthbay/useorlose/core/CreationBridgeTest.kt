@@ -86,14 +86,20 @@ class CreationBridgeTest {
         assertTrue(result.files.containsKey("config.json"))
         assertTrue(result.files.containsKey("leave_years/2027.json"))
 
-        // SHA-256 of CLI init files, not of reserialized Kotlin JSON. Recipe:
-        // use-or-lose init --year 2027 --leave-year-start 2027-01-10 --pay-periods 26
-        //   --annual-accrual 1.25 --travel-comp-start 40 --data-dir <empty> --json
-        val cliHashes = mapOf(
-            "config.json" to "50e7fbf1f4d31e1cb8d5b26e449cb4953772741ef8bff92d950de3de24c0e3ff",
+        // SHA-256 of the produced files, not of reserialized Kotlin JSON.
+        // The leave-year ledger is byte-identical to the desktop CLI:
+        //   use-or-lose init --year 2027 --leave-year-start 2027-01-10
+        //     --pay-periods 26 --annual-accrual 1.25 --travel-comp-start 40
+        //     --data-dir <empty> --json
+        // The fresh-store config.json carries the phone's default standard
+        // schedule profile (ACCT-001 records standard_schedule_from_leave_year
+        // in the fresh config), which plain CLI init does not write; its
+        // digest pins the bridge's current output instead of CLI bytes.
+        val expectedHashes = mapOf(
+            "config.json" to "59b52a2294acc57e4c3639a0e5f4eafb75d694d99ff7488a22da92d469f3aa3d",
             "leave_years/2027.json" to "e1dbc5ead5a80600cf2f4cf48e2d46c176fbcf4fcd18e273435fe0ce43336d08",
         )
-        assertEquals(cliHashes, result.files.mapValues { StoreDigest.sha256(it.value.toByteArray(Charsets.UTF_8)) })
+        assertEquals(expectedHashes, result.files.mapValues { StoreDigest.sha256(it.value.toByteArray(Charsets.UTF_8)) })
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = Files.createTempDirectory(context.cacheDir.toPath(), "sc2-manual-").toFile()
@@ -104,7 +110,7 @@ class CreationBridgeTest {
             val snapshot = (store.open() as OpenResult.Ready).snapshot
             val generation = StorePaths.generationDir(root, snapshot.generationId)
             assertEquals((published as PublishResult.Published).generationId, snapshot.generationId)
-            assertEquals(cliHashes, snapshot.files.mapValues { (name, _) ->
+            assertEquals(expectedHashes, snapshot.files.mapValues { (name, _) ->
                 StoreDigest.sha256(File(generation, name).readBytes())
             })
             assertEquals(result.files, snapshot.files)
@@ -199,5 +205,123 @@ class CreationBridgeTest {
         }
         Log.i("CreationBridge", "loaded modules: ${top.sorted()}")
         }
+    }
+
+    @Test
+    fun setupDefaultsMatchTheSharedStandardGridGoldens() = runBlocking {
+        val bridge = CreationBridge()
+        // 2023 starts Jan 1 with 27 periods; 2026 starts Jan 11 with 26.
+        val twentySeven = bridge.setupDefaults(SetupDefaultsRequest(year = 2023))
+            ?: error("setup defaults unavailable")
+        assertEquals(LocalDate.parse("2023-01-01"), twentySeven.leaveYearStart)
+        assertEquals(27, twentySeven.payPeriodCount)
+        assertEquals(6.0, twentySeven.annualAccrual, 0.0)
+        assertEquals(4.0, twentySeven.sickAccrual, 0.0)
+
+        val twentySix = bridge.setupDefaults(SetupDefaultsRequest(year = 2026))
+            ?: error("setup defaults unavailable")
+        assertEquals(LocalDate.parse("2026-01-11"), twentySix.leaveYearStart)
+        assertEquals(26, twentySix.payPeriodCount)
+
+        val goldens = mapOf(
+            2027 to LocalDate.parse("2027-01-10"),
+            2028 to LocalDate.parse("2028-01-09"),
+            2033 to LocalDate.parse("2033-01-02"),
+        )
+        for ((year, start) in goldens) {
+            val result = bridge.setupDefaults(SetupDefaultsRequest(year = year))
+                ?: error("setup defaults unavailable for $year")
+            assertEquals(start, result.leaveYearStart)
+            assertEquals(26, result.payPeriodCount)
+        }
+    }
+
+    @Test
+    fun setupDefaultsProjectTheSavedConfigAndTheSuccessor() = runBlocking {
+        val bridge = CreationBridge()
+        // A custom saved config: zero annual accrual stays zero; the custom
+        // sick rate wins; nothing is written back.
+        val custom = org.json.JSONObject()
+            .put("schema_version", 1)
+            .put(
+                "defaults",
+                org.json.JSONObject()
+                    .put("annual_leave_accrual_hours", 0)
+                    .put("sick_leave_accrual_hours", 3.5)
+                    .put("time_increment_hours", 0.5),
+            )
+            .toString()
+        val withConfig = bridge.setupDefaults(
+            SetupDefaultsRequest(year = 2026, configJson = custom),
+        ) ?: error("setup defaults unavailable")
+        assertEquals(0.0, withConfig.annualAccrual, 0.0)
+        assertEquals(3.5, withConfig.sickAccrual, 0.0)
+
+        // The successor of a stored year ending Jan 2, 2027 proposes
+        // Jan 3 / 26, not the grid's Jan 10.
+        val successor = bridge.setupDefaults(
+            SetupDefaultsRequest(year = 2027, successorStart = LocalDate.parse("2027-01-03")),
+        ) ?: error("setup defaults unavailable")
+        assertEquals(LocalDate.parse("2027-01-03"), successor.leaveYearStart)
+        assertEquals(26, successor.payPeriodCount)
+    }
+
+    @Test
+    fun publishedScheduleFailsSilentlyOffline() = runBlocking {
+        // The emulator is offline by design: the live lookup must return
+        // null (both fields), never a crash or a locally invented count.
+        val schedule = CreationBridge().publishedSchedule(2026)
+        if (schedule != null) {
+            assertEquals(2026, schedule.leaveYearStart.year)
+            assertEquals(1, schedule.leaveYearStart.monthValue)
+            assertTrue(schedule.payPeriodCount in 26..27)
+        }
+    }
+
+    @Test
+    fun twentySevenPeriodYearPreviewsAndReadsBackThroughTheSharedCore() = runBlocking {
+        val bridge = CreationBridge()
+        // The 27-period standard year (2023 starting Jan 1) previews with
+        // the shared-core bounds and the read adapter understands it.
+        val result = bridge.previewManual(
+            ManualCreateRequest(
+                year = 2023,
+                leaveYearStart = LocalDate.parse("2023-01-01"),
+                payPeriods = 27,
+                annualAccrual = 6.0,
+                sickAccrual = 4.0,
+                balances = linkedMapOf(
+                    "annual" to 100.0, "sick" to 20.0, "comp" to 0.0, "credit" to 0.0,
+                    "travel_comp" to 0.0, "time_off_award" to 0.0,
+                    "religious_comp" to 0.0, "restored_annual" to 0.0,
+                ),
+                configJson = null,
+                timezone = "America/New_York",
+                // Flat rates keep the end-of-year arithmetic exact.
+                standardSchedule = false,
+            ),
+        )
+        val preview = result.preview
+        assertEquals(2023, preview.year)
+        assertEquals(LocalDate.parse("2023-01-01"), preview.start)
+        assertEquals(LocalDate.parse("2024-01-13"), preview.end)
+        assertEquals(27, preview.payPeriodCount)
+        assertEquals(LocalDate.parse("2023-01-01"), preview.firstPayPeriod)
+
+        val snapshot = StorageSnapshot("created-2023", result.files)
+        val read = CoreBridge()
+        val opening = read.datedBalance(
+            snapshot,
+            DatedBalanceRequest(asOf = LocalDate.parse("2023-01-01")),
+            LocalDate.parse("2023-01-16"),
+        )
+        assertEquals(100.0, opening.balances["annual"]!!, 0.0)
+        val lastAccrual = read.datedBalance(
+            snapshot,
+            DatedBalanceRequest(asOf = LocalDate.parse("2024-01-13")),
+            LocalDate.parse("2024-01-13"),
+        )
+        assertEquals(100.0 + 27 * 6.0, lastAccrual.balances["annual"]!!, 0.0)
+        assertEquals(20.0 + 27 * 4.0, lastAccrual.balances["sick"]!!, 0.0)
     }
 }

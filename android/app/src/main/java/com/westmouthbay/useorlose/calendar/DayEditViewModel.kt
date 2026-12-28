@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 import java.time.LocalDate
 
 /**
@@ -163,12 +162,16 @@ class DayEditViewModel(
             val year = years.values
                 .firstOrNull { !date.isBefore(it.start) && !date.isAfter(it.end) }
                 ?.year
-            val increment = runCatching {
-                snapshot.files["config.json"]?.let { JSONObject(it) }
-                    ?.optJSONObject("defaults")?.optDouble("time_increment_hours")
-            }.getOrNull() ?: 0.25
+            val configJson = snapshot.files["config.json"]
             val result = runCatching {
-                year?.let { editing.dayOptions(it, date, snapshot.files.getValue("leave_years/$it.json")) }
+                year?.let {
+                    editing.dayOptions(
+                        it,
+                        date,
+                        snapshot.files.getValue("leave_years/$it.json"),
+                        configJson,
+                    )
+                }
             }
             if (requestId != beginRequestId) return@launchRead
             val options = result.getOrNull()
@@ -178,7 +181,10 @@ class DayEditViewModel(
                     groups = editableGroups(options?.rows.orEmpty()),
                     addDirections = options?.choices.orEmpty(),
                     dayRows = options?.rows.orEmpty(),
-                    incrementHours = if (increment > 0) increment else 0.25,
+                    // The hour hint comes from the shared defaults; without
+                    // loaded options (missing year or an error) there is no
+                    // invented hint.
+                    incrementHours = options?.timeIncrementHours,
                     error = result.exceptionOrNull()?.toCoreError(),
                 )
             }
@@ -333,7 +339,7 @@ class DayEditViewModel(
                         return@launchRead
                     }
                 val result = runCatching {
-                    val options = editing.dayOptions(year, date, ledger)
+                    val options = editing.dayOptions(year, date, ledger, snapshot.files["config.json"])
                     val preview = editing.previewEditDay(
                         EditDayRequest(
                             year = year,

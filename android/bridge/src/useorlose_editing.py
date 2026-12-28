@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime
 
 from useorlose.categories import CATEGORY_POLICIES
+from useorlose.config_models import project_default_hours
 from useorlose.cross_year import AccountingError, read_explicit_ancestors, read_snapshot_year
 from useorlose.editing import (
     append_entry,
@@ -164,6 +165,19 @@ def _review_output(inputs: ReviewInputs, ledger: dict, preview: dict) -> tuple[d
 def _day_options(body: dict) -> tuple[dict, dict]:
     _, ledger = _parse_ledger(body)
     date = _require_str(body, "date")
+    raw_config = body.get("config")
+    defaults = None
+    if raw_config is not None:
+        if not isinstance(raw_config, str):
+            raise AccountingError("INVALID_REQUEST", "config must be a JSON string or null.")
+        try:
+            decoded = json.loads(raw_config)
+        except ValueError as exc:
+            raise AccountingError("INVALID_REQUEST", f"config is not valid JSON: {exc}")
+        if not isinstance(decoded, dict):
+            raise AccountingError("INVALID_REQUEST", "config must decode to a JSON object.")
+        defaults = decoded.get("defaults")
+    increment = project_default_hours(defaults if isinstance(defaults, dict) else None).time_increment_hours
     # Issue #90: the registry policy decides which categories can be
     # earned. Carryover categories (balance or lot) take Use and Earn;
     # usage-tracking categories record usage only, so the add form hides the
@@ -196,7 +210,14 @@ def _day_options(body: dict) -> tuple[dict, dict]:
         for row in ledger.get("transactions", [])
         if row.get("date") == date
     ]
-    return {}, {"kind": "day_options", "choices": choices, "rows": rows}
+    return {}, {
+        "kind": "day_options",
+        "choices": choices,
+        "rows": rows,
+        # The shared defaults resolve the hour hint; an unusable increment
+        # falls back to the 0.25 h default without touching saved config.
+        "time_increment_hours": increment,
+    }
 
 
 def _edit_day(body: dict) -> tuple[dict, dict]:

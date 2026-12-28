@@ -1,0 +1,40 @@
+%% State: Before
+%% Evidence: base revision 2fefff40f2daf2dabcfdf1c14be7902b8d5bf122
+%% android/app/src/main/java/com/westmouthbay/useorlose/core/OpmSchedule.kt
+%% android/app/src/main/java/com/westmouthbay/useorlose/core/OpmLookup.kt
+%% android/app/src/main/java/com/westmouthbay/useorlose/calendar/CalendarViewModel.kt (setupProposalFor)
+%% android/app/src/main/java/com/westmouthbay/useorlose/calendar/SetupViewModel.kt
+%% android/app/src/main/java/com/westmouthbay/useorlose/calendar/DayEditViewModel.kt (Kotlin config parsing)
+classDiagram
+    direction TB
+
+    note for OpmSchedule "Kotlin object holding the phone's own copy of the pay-period grid"
+    note for DefaultsConfig "Fallbacks 6 h annual / 4 h sick / 0.25 h increment - used by the desktop, never read by the phone"
+
+    class SetupViewModel
+    class CalendarViewModel
+    class DayEditViewModel
+    class OpmSchedule {
+        -ANCHOR: LocalDate = 2026-01-11
+        +leaveYearStartFor(year: Int) LocalDate
+        +payPeriodCountFor(start: LocalDate, year: Int) Int
+    }
+    class OpmLeaveYearLookup {
+        <<interface>>
+        +leaveYearStartFor(year: Int) LocalDate?
+    }
+    class CreationBridge {
+        +opmLeaveYearStart(year: Int) LocalDate?
+    }
+    class useorlose_creation {
+        <<python module>>
+        +opm_leave_year_start legacy live lookup
+    }
+    class DefaultsConfig
+
+    CalendarViewModel ..> OpmSchedule : grid defaults
+    SetupViewModel ..> OpmSchedule : period count
+    SetupViewModel ..> OpmLeaveYearLookup : live date
+    OpmLeaveYearLookup <|.. CreationBridge
+    CreationBridge ..> useorlose_creation : bridge request
+    note for DayEditViewModel "Parses defaults.time_increment_hours from config.json in Kotlin"

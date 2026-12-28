@@ -53,6 +53,8 @@ class SetupViewModel(
 
     private val trackedJobs = java.util.Collections.synchronizedList(mutableListOf<Job>())
     private var setupRequestId = 0
+    /** Superseded only by a new session or an explicit cancel (I219-REV-05). */
+    private var metadataRequestId = 0
 
     private fun launchRead(block: suspend () -> Unit) {
         val job = scope.launch { block() }
@@ -71,38 +73,88 @@ class SetupViewModel(
         }
     }
 
-    /** Enter the flow from the welcome screen (resumeDate null) or an uncovered date. */
-    fun begin(proposal: SetupProposal, resumeDate: String?) {
+    /**
+     * Enter the flow with the defaults load. The state resets synchronously
+     * — a previous session's published flag or fields can never render or
+     * act — and only the newest load may publish: a superseded or cancelled
+     * load is discarded and never touches state (CORE-001). The loading
+     * feedback shows while the load is in flight; a failed load leaves the
+     * form unfilled for manual entry. [entryToken] binds the session to the
+     * back-stack entry so the screen can refuse to render or complete any
+     * state that does not belong to the entry currently on screen.
+     */
+    fun begin(load: suspend () -> SetupProposal, resumeDate: String?, entryToken: Any? = null) {
         setupRequestId++
+        metadataRequestId++
         val requestId = setupRequestId
-        // A fresh entry resets everything, including a prior published year:
-        // consecutive missing years are created one flow at a time.
-        val sourceYear = proposal.year - 1
-        _state.update {
-            SetupUiState(
-                step = SetupStep.METHOD,
-                year = proposal.year.toString(),
-                leaveYearStart = proposal.leaveYearStart,
-                payPeriods = proposal.payPeriods,
-                annualAccrual = proposal.annualAccrual,
-                sickAccrual = proposal.sickAccrual,
-                opmSource = if (proposal.opmDefaults) SetupOpmSource.STANDARD else SetupOpmSource.NONE,
-                resumeDate = resumeDate,
-                todayIso = timeSource.today().toString(),
-            )
+        // Reset before the destination renders anything a stale state could
+        // act on; Back stays available through the screen's own handler.
+        _state.value = SetupUiState(
+            entryToken = entryToken,
+            defaultsLoading = true,
+            resumeDate = resumeDate,
+            todayIso = timeSource.today().toString(),
+        )
+        launchRead {
+            val proposal = try {
+                load()
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                null
+            }
+            // A newer begin, an edit, or a Back/cancel supersedes this load:
+            // never publish its now out-of-date defaults.
+            if (requestId != setupRequestId) return@launchRead
+            applyDefaults(proposal, requestId, resumeDate, entryToken)
         }
+    }
+
+    private fun applyDefaults(proposal: SetupProposal?, requestId: Int, resumeDate: String?, entryToken: Any?) {
+        _state.update {
+            if (proposal == null) {
+                // An unavailable bridge leaves the form unfilled for manual
+                // entry; the review stays blocked by the field validation.
+                SetupUiState(
+                    step = SetupStep.METHOD,
+                    entryToken = entryToken,
+                    resumeDate = resumeDate,
+                    todayIso = timeSource.today().toString(),
+                )
+            } else {
+                SetupUiState(
+                    step = SetupStep.METHOD,
+                    entryToken = entryToken,
+                    year = proposal.year.toString(),
+                    leaveYearStart = proposal.leaveYearStart,
+                    payPeriods = proposal.payPeriods,
+                    annualAccrual = proposal.annualAccrual,
+                    sickAccrual = proposal.sickAccrual,
+                    opmSource = if (proposal.opmDefaults) SetupOpmSource.STANDARD else SetupOpmSource.NONE,
+                    resumeDate = resumeDate,
+                    todayIso = timeSource.today().toString(),
+                )
+            }
+        }
+        val year = proposal?.year ?: return
         // The carryover choice is offered when the adjacent source file
         // exists; deeper schedule/policy validation happens at preview. The
         // saved-config probe also decides whether the fresh-store schedule
         // profile choice (D1) is offered: an existing store's config governs.
+        // The probe is scoped to the session (metadataRequestId) and the
+        // year, NOT to ordinary draft edits: a same-year edit must not drop
+        // the pending choice (I219-REV-05). Only a new begin or a cancel
+        // supersedes it.
+        val metadataId = metadataRequestId
         launchRead {
             val opened = store.open()
+            if (metadataId != metadataRequestId) return@launchRead
             val snapshot = (opened as? OpenResult.Ready)?.snapshot
-            val available = snapshot?.files?.containsKey("leave_years/$sourceYear.json") == true
+            val available = snapshot?.files?.containsKey("leave_years/${year - 1}.json") == true
             _state.update {
-                if (it.year == proposal.year.toString()) {
+                if (it.year == year.toString()) {
                     it.copy(
-                        carryoverSourceYear = sourceYear.takeIf { available },
+                        carryoverSourceYear = (year - 1).takeIf { available },
                         storeHasConfig = when (opened) {
                             is OpenResult.Ready -> snapshot?.files?.containsKey("config.json")
                             is OpenResult.Empty -> false
@@ -115,11 +167,12 @@ class SetupViewModel(
             }
         }
         // A fresh-store schedule starts from the standard OPM calendar; try
-        // to replace it with the live OPM.gov fact sheet. Any failure is
-        // silent and leaves the local defaults in place.
+        // to replace it with the live OPM.gov fact sheet, whose period count
+        // is computed by the shared core. Any failure is silent and leaves
+        // the local defaults in place.
         if (proposal.opmDefaults) {
             launchRead {
-                val fetched = runCatching { opmLookup.leaveYearStartFor(proposal.year) }.getOrNull()
+                val fetched = runCatching { opmLookup.leaveYearScheduleFor(proposal.year) }.getOrNull()
                 if (fetched == null) return@launchRead
                 if (requestId != setupRequestId) return@launchRead
                 val current = _state.value
@@ -128,8 +181,8 @@ class SetupViewModel(
                 if (current.opmSource == SetupOpmSource.NONE) return@launchRead
                 _state.update {
                     it.copy(
-                        leaveYearStart = fetched.toString(),
-                        payPeriods = com.westmouthbay.useorlose.core.OpmSchedule.payPeriodCountFor(fetched, proposal.year),
+                        leaveYearStart = fetched.leaveYearStart.toString(),
+                        payPeriods = fetched.payPeriodCount,
                         opmSource = SetupOpmSource.FETCHED,
                     )
                 }
@@ -194,20 +247,30 @@ class SetupViewModel(
 
     fun onCancel() {
         setupRequestId++
+        metadataRequestId++
         val resumeDate = _state.value.resumeDate
         _state.update { SetupUiState(resumeDate = resumeDate) }
     }
 
     private fun changeManualDraft(change: (SetupUiState) -> SetupUiState) {
         setupRequestId++
-        _state.update { change(it).copy(loading = false, previewedFiles = null, previewedBase = null, fieldErrors = emptyMap()) }
+        _state.update {
+            change(it).copy(
+                loading = false,
+                defaultsLoading = false,
+                previewedFiles = null,
+                previewedBase = null,
+                fieldErrors = emptyMap(),
+            )
+        }
     }
 
     /** Today is offered only when the proposed schedule contains it. */
     fun todayInRange(): Boolean {
         val state = _state.value
+        val count = state.payPeriods ?: return false
         val start = runCatching { LocalDate.parse(state.leaveYearStart) }.getOrNull() ?: return false
-        val end = start.plusDays((state.payPeriods * 14L) - 1)
+        val end = start.plusDays((count * 14L) - 1)
         return !timeSource.today().isBefore(start) && !timeSource.today().isAfter(end)
     }
 
@@ -350,6 +413,7 @@ class SetupViewModel(
         val start = runCatching { LocalDate.parse(state.leaveYearStart) }.getOrNull()
         val annual = state.annualAccrual.toDoubleOrNull()
         val sick = state.sickAccrual.toDoubleOrNull()
+        val payPeriods = state.payPeriods
         if (year == null) {
             stopReview(CoreError.Read("INVALID_REQUEST", "year", "Enter a valid leave year."))
             return
@@ -357,9 +421,10 @@ class SetupViewModel(
         val parsedHours = hoursWithInvalid(
             if (kind == SetupKind.TODAY) state.todayTargets else state.openings,
         )
-        if (start == null || annual == null || sick == null || parsedHours.invalid.isNotEmpty()) {
+        if (start == null || annual == null || sick == null || payPeriods == null || parsedHours.invalid.isNotEmpty()) {
             val fieldErrors = buildMap {
                 if (start == null) put("start", "Choose the first pay period start date.")
+                if (payPeriods == null) put("payPeriods", "Choose 26 or 27 pay periods.")
                 if (annual == null) put("annual", "Enter valid hours per period.")
                 if (sick == null) put("sick", "Enter valid hours per period.")
                 parsedHours.invalid.forEach { put("hours:$it", "Enter valid nonnegative hours.") }
@@ -395,7 +460,7 @@ class SetupViewModel(
                         TodayCreateRequest(
                             year = year,
                             leaveYearStart = start,
-                            payPeriods = state.payPeriods,
+                            payPeriods = payPeriods,
                             annualAccrual = annual,
                             sickAccrual = sick,
                             today = today,
@@ -410,7 +475,7 @@ class SetupViewModel(
                         ManualCreateRequest(
                             year = year,
                             leaveYearStart = start,
-                            payPeriods = state.payPeriods,
+                            payPeriods = payPeriods,
                             annualAccrual = annual,
                             sickAccrual = sick,
                             balances = hours,
@@ -553,7 +618,7 @@ class SetupViewModel(
                     creation = creation,
                     store = dependencies.store,
                     timeSource = dependencies.timeSource,
-                    opmLookup = { creation.opmLeaveYearStart(it) },
+                    opmLookup = { creation.publishedSchedule(it) },
                 )
             }
         }

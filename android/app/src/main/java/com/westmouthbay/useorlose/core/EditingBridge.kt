@@ -164,11 +164,19 @@ data class DayEditorRow(
 data class DayEditorOptions(
     val choices: Map<String, List<String>>,
     val rows: List<DayEditorRow>,
+    /** The shared-core time increment for the hour hint, from the saved defaults. */
+    val timeIncrementHours: Double,
 )
 
 /** The editing surface the day editor consumes (fakes in tests). */
 interface EditingRead {
-    suspend fun dayOptions(year: Int, date: LocalDate, ledgerJson: String): DayEditorOptions
+    suspend fun dayOptions(
+        year: Int,
+        date: LocalDate,
+        ledgerJson: String,
+        /** The saved config.json text; the shared defaults resolve the hour hint. */
+        configJson: String?,
+    ): DayEditorOptions
     suspend fun previewEditDay(request: EditDayRequest): EditResult
     suspend fun previewAddEntry(request: AddEntryRequest): EditResult
     suspend fun correctOptions(year: Int, transactionId: String, ledgerJson: String): List<String>
@@ -181,32 +189,37 @@ class EditingBridge(
     private val wireCall: ((String) -> String)? = null,
 ) : EditingRead {
 
-    override suspend fun dayOptions(year: Int, date: LocalDate, ledgerJson: String): DayEditorOptions =
-        withContext(Dispatchers.IO) {
-            val envelope = invoke(
-                JSONObject()
-                    .put("operation", "day_options")
-                    .put("year", year)
-                    .put("date", date.toString())
-                    .put("ledger", ledgerJson),
-            )
-            val preview = envelope.getJSONObject("result").getJSONObject("preview")
-            val choices = preview.getJSONObject("choices")
-            DayEditorOptions(
-                choices = choices.keys().asSequence().associateWith { category -> choices.stringList(category) },
-                rows = preview.objectList("rows") { row ->
-                    DayEditorRow(
-                        category = row.getString("category"),
-                        direction = row.getString("direction"),
-                        hours = row.getDouble("hours"),
-                        status = row.getString("status"),
-                        effective = row.getBoolean("effective"),
-                        editable = row.getBoolean("editable"),
-                        description = row.optString("description", ""),
-                    )
-                },
-            )
-        }
+    override suspend fun dayOptions(
+        year: Int,
+        date: LocalDate,
+        ledgerJson: String,
+        configJson: String?,
+    ): DayEditorOptions = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("operation", "day_options")
+            .put("year", year)
+            .put("date", date.toString())
+            .put("ledger", ledgerJson)
+        configJson?.let { body.put("config", it) }
+        val envelope = invoke(body)
+        val preview = envelope.getJSONObject("result").getJSONObject("preview")
+        val choices = preview.getJSONObject("choices")
+        DayEditorOptions(
+            choices = choices.keys().asSequence().associateWith { category -> choices.stringList(category) },
+            rows = preview.objectList("rows") { row ->
+                DayEditorRow(
+                    category = row.getString("category"),
+                    direction = row.getString("direction"),
+                    hours = row.getDouble("hours"),
+                    status = row.getString("status"),
+                    effective = row.getBoolean("effective"),
+                    editable = row.getBoolean("editable"),
+                    description = row.optString("description", ""),
+                )
+            },
+            timeIncrementHours = preview.getDouble("time_increment_hours"),
+        )
+    }
 
     override suspend fun previewEditDay(request: EditDayRequest): EditResult =
         withContext(Dispatchers.IO) {

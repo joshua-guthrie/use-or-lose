@@ -8,15 +8,17 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CarryoverStatusRow
 import com.westmouthbay.useorlose.core.CoreError
+import com.westmouthbay.useorlose.core.CreationBridge
+import com.westmouthbay.useorlose.core.CreationRead
 import com.westmouthbay.useorlose.core.MaintenanceBridge
 import com.westmouthbay.useorlose.core.MaintenanceRead
+import com.westmouthbay.useorlose.core.SetupDefaultsRequest
 import com.westmouthbay.useorlose.core.StoreFiles
 import com.westmouthbay.useorlose.core.CoreRead
 import com.westmouthbay.useorlose.core.DatedBalanceRequest
 import com.westmouthbay.useorlose.core.DateRequest
 import com.westmouthbay.useorlose.core.MonthViewRequest
 import com.westmouthbay.useorlose.core.TimeSource
-import com.westmouthbay.useorlose.core.OpmSchedule
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.PublishResult
 import com.westmouthbay.useorlose.storage.StoreCandidate
@@ -45,6 +47,7 @@ import java.time.YearMonth
  */
 class CalendarViewModel(
     private val bridge: CoreRead,
+    private val creation: CreationRead,
     private val maintenance: MaintenanceRead,
     private val store: StoreCoordinator,
     private val timeSource: TimeSource,
@@ -226,35 +229,38 @@ class CalendarViewModel(
     /**
      * The setup proposal for an uncovered [date]: the adjacent successor of
      * the latest stored year, or the calendar year of the date plus the
-     * standard OPM pay-period schedule defaults on a fresh store.
+     * shared core's standard OPM pay-period schedule defaults on a fresh
+     * store. The defaults load through the creation bridge off the main
+     * thread; an unavailable bridge leaves the form fields unfilled for
+     * manual entry instead of substituting phone-side defaults.
      */
-    fun setupProposalFor(date: LocalDate): SetupProposal {
+    suspend fun setupProposalFor(date: LocalDate): SetupProposal {
         val metadata = years.values.sortedByDescending { it.end }.firstOrNull()
         val config = snapshot?.files?.get("config.json")
-        val annualDefault = 6.0
-        val sickDefault = 4.0
-        var annual = annualDefault
-        var sick = sickDefault
-        if (config != null) {
-            val json = runCatching { org.json.JSONObject(config) }.getOrNull()
-            json?.optJSONObject("defaults")?.let { defaults ->
-                annual = defaults.optDouble("annual_leave_accrual_hours", annualDefault)
-                sick = defaults.optDouble("sick_leave_accrual_hours", sickDefault)
-            }
-        }
-        val successor = metadata?.end?.plusDays(1)
         // A fresh store starts from the standard OPM leave-year grid; an
         // existing store resumes exactly one day after its latest year and
-        // is not an OPM default.
+        // is not an OPM default. The successor date wins over the grid and
+        // is never snapped.
+        val successor = metadata?.end?.plusDays(1)
         val year = successor?.year ?: date.year
-        val start = successor ?: OpmSchedule.leaveYearStartFor(year)
+        val defaults = try {
+            creation.setupDefaults(
+                SetupDefaultsRequest(year = year, successorStart = successor, configJson = config),
+            )
+        } catch (cancellation: kotlinx.coroutines.CancellationException) {
+            // A cancelled route must never call begin on its way out.
+            throw cancellation
+        } catch (_: Throwable) {
+            null
+        }
+        val start = defaults?.leaveYearStart ?: successor
         return SetupProposal(
             year = year,
-            leaveYearStart = start.toString(),
-            payPeriods = OpmSchedule.payPeriodCountFor(start, year),
-            annualAccrual = BalancePresentation.formatHours(annual),
-            sickAccrual = BalancePresentation.formatHours(sick),
-            opmDefaults = successor == null,
+            leaveYearStart = start?.toString() ?: "",
+            payPeriods = defaults?.payPeriodCount,
+            annualAccrual = defaults?.annualAccrual?.let(BalancePresentation::formatHours) ?: "",
+            sickAccrual = defaults?.sickAccrual?.let(BalancePresentation::formatHours) ?: "",
+            opmDefaults = successor == null && defaults != null,
         )
     }
 
@@ -836,6 +842,7 @@ class CalendarViewModel(
             initializer {
                 CalendarViewModel(
                     bridge = dependencies.bridge,
+                    creation = CreationBridge(),
                     maintenance = MaintenanceBridge(),
                     store = dependencies.store,
                     timeSource = dependencies.timeSource,

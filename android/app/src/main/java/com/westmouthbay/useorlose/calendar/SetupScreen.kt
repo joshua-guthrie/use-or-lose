@@ -59,15 +59,24 @@ private val SETUP_FIELD_DATE_FORMAT: DateTimeFormatter =
 @Composable
 fun SetupScreen(
     viewModel: SetupViewModel,
+    entryId: Any?,
     onExit: () -> Unit,
     onCreated: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    // Only the currently composed entry's session may render a live form or
+    // complete the flow: the previous session's state (including a stale
+    // REVIEW with published=true) is gated out on the very first frame,
+    // before the entry's load even starts (I219-REV-01).
+    val currentSession = state.isCurrentEntry(entryId)
     BackHandler(onBack = onExit)
 
-    LaunchedEffect(state.published) {
-        if (state.published) {
+    LaunchedEffect(state.published, currentSession) {
+        // Only a publish from the current session completes the flow; a
+        // stale published flag from a previous session (or the defaults
+        // load still being in flight) never fires (I219-REV-01).
+        if (state.published && currentSession && !state.defaultsLoading) {
             onCreated()
         }
     }
@@ -98,6 +107,30 @@ fun SetupScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
+            if (!currentSession || state.defaultsLoading) {
+                // A stale session or the in-flight defaults load: the
+                // existing loading feedback shows instead of any live form
+                // or stale content; Back stays available above.
+                Text(
+                    text = stringResource(R.string.setup_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .height(20.dp),
+                        strokeWidth = 2.dp,
+                    )
+                }
+                return@Column
+            }
             when (state.step) {
                 SetupStep.METHOD -> MethodStep(viewModel, state, onExit)
                 SetupStep.START_FORM -> StartFormStep(viewModel, state)
@@ -237,7 +270,7 @@ private fun ScheduleRows(viewModel: SetupViewModel, state: SetupUiState) {
         tag = "setup_start_date",
         error = state.fieldErrors["start"],
     )
-    PayPeriodRow(state.payPeriods, viewModel::onPayPeriodsChanged)
+    PayPeriodRow(state.payPeriods, state.fieldErrors["payPeriods"], viewModel::onPayPeriodsChanged)
     // The provenance note appears only while the fields hold auto-detected
     // defaults; it disappears once the user edits the schedule.
     when (state.opmSource) {
@@ -346,24 +379,39 @@ private fun SetupDateRow(
 }
 
 @Composable
-private fun PayPeriodRow(selectedCount: Int, onSelect: (Int) -> Unit) {
-    Row(
+private fun PayPeriodRow(selectedCount: Int?, error: String?, onSelect: (Int) -> Unit) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = stringResource(R.string.setup_pay_periods),
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        listOf(26, 27).forEach { count ->
-            FilterChip(
-                selected = selectedCount == count,
-                onClick = { onSelect(count) },
-                label = { Text(count.toString()) },
-                modifier = Modifier.padding(start = 4.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.setup_pay_periods),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            listOf(26, 27).forEach { count ->
+                FilterChip(
+                    selected = selectedCount == count,
+                    onClick = { onSelect(count) },
+                    label = { Text(count.toString()) },
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+        }
+        // An unfilled count (the shared defaults could not load) blocks the
+        // review through the same field feedback the other rows use; no
+        // phone-side 26/27 default is substituted.
+        error?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
             )
         }
     }
@@ -889,7 +937,7 @@ private fun CarryoverReviewStep(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Spacer(Modifier.height(4.dp))
-                PayPeriodRow(state.carryoverPayPeriods ?: preview.payPeriodCount, viewModel::onCarryoverPayPeriodsChanged)
+                PayPeriodRow(state.carryoverPayPeriods ?: preview.payPeriodCount, null, viewModel::onCarryoverPayPeriodsChanged)
             }
         }
     }

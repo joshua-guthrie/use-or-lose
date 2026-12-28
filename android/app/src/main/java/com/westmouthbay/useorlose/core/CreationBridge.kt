@@ -114,6 +114,28 @@ data class CarryoverCreationResult(
     val preview: CarryoverPreview,
 )
 
+/**
+ * The network-free setup-defaults request over the creation bridge
+ * (`mode=setup_defaults`): the calendar year or the adjacent successor of
+ * the latest stored year, plus the saved config's raw JSON when present.
+ * The shared core resolves the standard grid and the accrual defaults.
+ */
+data class SetupDefaultsRequest(
+    val year: Int,
+    /** The successor start (latest stored year end + 1 day), or null on a fresh store. */
+    val successorStart: LocalDate? = null,
+    /** The saved config.json text, or null on a fresh store. */
+    val configJson: String? = null,
+)
+
+/** The resolved setup defaults: schedule fields and the saved accrual rates. */
+data class SetupDefaultsResult(
+    val leaveYearStart: LocalDate,
+    val payPeriodCount: Int,
+    val annualAccrual: Double,
+    val sickAccrual: Double,
+)
+
 /** The creation surface the setup flow consumes (fakes in tests). */
 interface CreationRead {
     suspend fun previewManual(request: ManualCreateRequest): CreationResult
@@ -122,6 +144,20 @@ interface CreationRead {
 
     /** The OPM-published leave-year beginning date, or null (fails silently). */
     suspend fun opmLeaveYearStart(year: Int): LocalDate? = null
+
+    /**
+     * The network-free setup defaults (standard grid or explicit successor
+     * plus the shared accrual projection), or null when the bridge cannot
+     * answer. A null result leaves the setup form unfilled instead of
+     * substituting phone-side defaults.
+     */
+    suspend fun setupDefaults(request: SetupDefaultsRequest): SetupDefaultsResult? = null
+
+    /**
+     * The live OPM-published schedule and its Python-computed period count,
+     * or null on any lookup failure (the local standard defaults stand).
+     */
+    suspend fun publishedSchedule(year: Int): PublishedLeaveYearSchedule? = null
 }
 
 class CreationBridge() : CreationRead {
@@ -237,21 +273,85 @@ class CreationBridge() : CreationRead {
      * is silent and returns null so the setup flow keeps its local defaults.
      */
     override suspend fun opmLeaveYearStart(year: Int): LocalDate? = withContext(Dispatchers.IO) {
-        val payload = JSONObject()
-            .put("schema_version", 1)
-            .put("year", year)
-            .toString()
+        val result = lookupResult(
+            JSONObject()
+                .put("schema_version", 1)
+                .put("year", year),
+        ) ?: return@withContext null
+        result.optString("leave_year_start", "")
+            .takeIf { it.isNotEmpty() && it != "null" }
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    }
+
+    /**
+     * The network-free setup defaults: the standard grid (or the explicit
+     * successor) and the saved-config accrual projection, computed by the
+     * shared core. A bridge or envelope failure is silent and returns null,
+     * leaving the setup form unfilled for manual entry.
+     */
+    override suspend fun setupDefaults(request: SetupDefaultsRequest): SetupDefaultsResult? =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject()
+                .put("mode", "setup_defaults")
+                .put("year", request.year)
+                .apply {
+                    request.successorStart?.let { put("successor_start", it.toString()) }
+                    request.configJson?.let { put("config", it) }
+                }
+            val result = lookupResult(body) ?: return@withContext null
+            val start = result.optString("leave_year_start", "")
+                .takeIf { it.isNotEmpty() && it != "null" }
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                ?: return@withContext null
+            val count = result.optInt("pay_period_count", -1)
+            if (count <= 0) return@withContext null
+            val annual = result.optDouble("annual_accrual", Double.NaN).takeIf { it.isFinite() }
+                ?: return@withContext null
+            val sick = result.optDouble("sick_accrual", Double.NaN).takeIf { it.isFinite() }
+                ?: return@withContext null
+            SetupDefaultsResult(
+                leaveYearStart = start,
+                payPeriodCount = count,
+                annualAccrual = annual,
+                sickAccrual = sick,
+            )
+        }
+
+    /**
+     * The live published schedule and its Python-computed count. Any
+     * failure is silent and returns null; the local standard defaults stand.
+     */
+    override suspend fun publishedSchedule(year: Int): PublishedLeaveYearSchedule? =
+        withContext(Dispatchers.IO) {
+            val result = lookupResult(
+                JSONObject()
+                    .put("mode", "published_schedule")
+                    .put("year", year),
+            ) ?: return@withContext null
+            val start = result.optString("leave_year_start", "")
+                .takeIf { it.isNotEmpty() && it != "null" }
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                ?: return@withContext null
+            val count = result.optInt("pay_period_count", -1)
+            if (count <= 0) return@withContext null
+            PublishedLeaveYearSchedule(leaveYearStart = start, payPeriodCount = count)
+        }
+
+    /**
+     * Run one lookup-mode call on the creation module and return the
+     * ok-verified result object, or null on any failure. Lookup failures
+     * are normal null results, never errors.
+     */
+    private fun lookupResult(request: JSONObject): JSONObject? {
         val raw = try {
             Python.getInstance().getModule("useorlose_creation")
-                .callAttr("opm_leave_year_start", payload).toString()
+                .callAttr("opm_leave_year_start", request.toString()).toString()
         } catch (_: Throwable) {
-            return@withContext null
+            return null
         }
-        val envelope = runCatching { JSONObject(raw) }.getOrNull() ?: return@withContext null
-        if (!envelope.optBoolean("ok")) return@withContext null
-        envelope.optJSONObject("result")?.optString("leave_year_start", "")
-            ?.takeIf { it.isNotEmpty() && it != "null" }
-            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val envelope = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        if (!envelope.optBoolean("ok")) return null
+        return envelope.optJSONObject("result")
     }
 
     /** Send one envelope to the bridge module and return the ok-verified response. */

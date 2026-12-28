@@ -1,12 +1,17 @@
 package com.westmouthbay.useorlose.calendar
 
+import com.westmouthbay.useorlose.core.CarryoverCreateRequest
+import com.westmouthbay.useorlose.core.CarryoverCreationResult
 import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.CoreRead
+import com.westmouthbay.useorlose.core.CreationRead
+import com.westmouthbay.useorlose.core.CreationResult
 import com.westmouthbay.useorlose.core.DatedBalanceRequest
 import com.westmouthbay.useorlose.core.DatedBalanceResult
 import com.westmouthbay.useorlose.core.DateRequest
 import com.westmouthbay.useorlose.core.DayActivityResult
 import com.westmouthbay.useorlose.core.MaintenanceResult
+import com.westmouthbay.useorlose.core.ManualCreateRequest
 import com.westmouthbay.useorlose.core.MonthViewRequest
 import com.westmouthbay.useorlose.core.MonthViewResult
 import com.westmouthbay.useorlose.core.PayPeriodDetailResult
@@ -14,8 +19,11 @@ import com.westmouthbay.useorlose.core.PeriodInfo
 import com.westmouthbay.useorlose.core.ReconcilePreview
 import com.westmouthbay.useorlose.core.ReconcileYear
 import com.westmouthbay.useorlose.core.RestoreSummary
+import com.westmouthbay.useorlose.core.SetupDefaultsRequest
+import com.westmouthbay.useorlose.core.SetupDefaultsResult
 import com.westmouthbay.useorlose.core.StoreFiles
 import com.westmouthbay.useorlose.core.TimeSource
+import com.westmouthbay.useorlose.core.TodayCreateRequest
 import com.westmouthbay.useorlose.core.TodayTicker
 import com.westmouthbay.useorlose.storage.PublishResult
 import com.westmouthbay.useorlose.storage.DiskStoreIo
@@ -35,6 +43,7 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -95,10 +104,15 @@ class CalendarViewModelTest {
             .toList()
             .associate { it.toString() to it.toFile().readText(Charsets.UTF_8) }
 
-    private fun viewModel(coordinator: StoreCoordinator, bridge: FakeBridge): CalendarViewModel =
+    private fun viewModel(
+        coordinator: StoreCoordinator,
+        bridge: FakeBridge,
+        creation: FakeCreationBridge = FakeCreationBridge(),
+    ): CalendarViewModel =
         CalendarViewModel(
             maintenance = FakeMaintenance(),
             bridge = bridge,
+            creation = creation,
             store = coordinator,
             timeSource = TimeSource.fixed("2026-01-16"),
             displaySettings = CalendarDisplaySettings(),
@@ -106,9 +120,17 @@ class CalendarViewModelTest {
         )
 
     @Test
-    fun freshStoreProposalPrefillsTheOpmStandardSchedule() = runBlocking {
+    fun freshStoreProposalPrefillsTheSharedStandardSchedule() = runBlocking {
         val root = tmp.newFolder("fresh")
-        val vm = viewModel(StoreCoordinator(root), standardBridge())
+        val creation = FakeCreationBridge().apply {
+            setupDefaultsResult = SetupDefaultsResult(
+                leaveYearStart = LocalDate.parse("2026-01-11"),
+                payPeriodCount = 26,
+                annualAccrual = 6.0,
+                sickAccrual = 4.0,
+            )
+        }
+        val vm = viewModel(StoreCoordinator(root), standardBridge(), creation)
         vm.onLaunch()
         vm.awaitIdle()
 
@@ -116,13 +138,27 @@ class CalendarViewModelTest {
         assertEquals(2026, proposal.year)
         assertEquals("2026-01-11", proposal.leaveYearStart)
         assertEquals(26, proposal.payPeriods)
+        assertEquals("6.00", proposal.annualAccrual)
+        assertEquals("4.00", proposal.sickAccrual)
         assertTrue(proposal.opmDefaults)
+        // The request carries the fresh-store metadata selection only.
+        assertEquals(2026, creation.lastRequest?.year)
+        assertNull(creation.lastRequest?.successorStart)
+        assertNull(creation.lastRequest?.configJson)
     }
 
     @Test
     fun successorProposalResumesTheStoredScheduleWithoutOpmDefaults() = runBlocking {
         val (_, store) = publishedStore()
-        val vm = viewModel(store, standardBridge())
+        val creation = FakeCreationBridge().apply {
+            setupDefaultsResult = SetupDefaultsResult(
+                leaveYearStart = LocalDate.parse("2027-01-10"),
+                payPeriodCount = 26,
+                annualAccrual = 6.0,
+                sickAccrual = 4.0,
+            )
+        }
+        val vm = viewModel(store, standardBridge(), creation)
         vm.onLaunch()
         vm.awaitIdle()
 
@@ -130,6 +166,66 @@ class CalendarViewModelTest {
         assertEquals(2027, proposal.year)
         assertEquals("2027-01-10", proposal.leaveYearStart)
         assertEquals(26, proposal.payPeriods)
+        assertEquals("6.00", proposal.annualAccrual)
+        assertEquals("4.00", proposal.sickAccrual)
+        assertFalse(proposal.opmDefaults)
+        // The successor date and the saved config ride along for the shared
+        // defaults projection.
+        assertEquals(LocalDate.parse("2027-01-10"), creation.lastRequest?.successorStart)
+        assertNotNull(creation.lastRequest?.configJson)
+    }
+
+    @Test
+    fun proposalFormatsTheSharedAccrualDefaults() = runBlocking {
+        val root = tmp.newFolder("fresh")
+        val creation = FakeCreationBridge().apply {
+            setupDefaultsResult = SetupDefaultsResult(
+                leaveYearStart = LocalDate.parse("2026-01-11"),
+                payPeriodCount = 26,
+                annualAccrual = 1.25,
+                sickAccrual = 3.5,
+            )
+        }
+        val vm = viewModel(StoreCoordinator(root), standardBridge(), creation)
+        vm.onLaunch()
+        vm.awaitIdle()
+
+        val proposal = vm.setupProposalFor(jan16)
+        assertEquals("1.25", proposal.annualAccrual)
+        assertEquals("3.50", proposal.sickAccrual)
+    }
+
+    @Test
+    fun unavailableDefaultsLeaveTheFormUnfilledInsteadOfInventingThem() = runBlocking {
+        val root = tmp.newFolder("fresh")
+        // The creation bridge returns null: nothing is substituted.
+        val vm = viewModel(StoreCoordinator(root), standardBridge(), FakeCreationBridge())
+        vm.onLaunch()
+        vm.awaitIdle()
+
+        val proposal = vm.setupProposalFor(jan16)
+        assertEquals(2026, proposal.year)
+        assertEquals("", proposal.leaveYearStart)
+        assertNull(proposal.payPeriods)
+        assertEquals("", proposal.annualAccrual)
+        assertEquals("", proposal.sickAccrual)
+        assertFalse(proposal.opmDefaults)
+    }
+
+    @Test
+    fun successorProposalKeepsTheMetadataDateWhenTheBridgeIsUnavailable() = runBlocking {
+        val (_, store) = publishedStore()
+        val vm = viewModel(store, standardBridge(), FakeCreationBridge())
+        vm.onLaunch()
+        vm.awaitIdle()
+
+        // The successor date is stored metadata, not an invented default;
+        // the count and rates stay unfilled for manual entry.
+        val proposal = vm.setupProposalFor(jan4_2027)
+        assertEquals("2027-01-10", proposal.leaveYearStart)
+        assertNull(proposal.payPeriods)
+        assertEquals("", proposal.annualAccrual)
+        assertEquals("", proposal.sickAccrual)
         assertFalse(proposal.opmDefaults)
     }
 
@@ -636,6 +732,21 @@ class CalendarViewModelTest {
             com.westmouthbay.useorlose.core.MaintenanceResult(emptyMap(), org.json.JSONObject())
     }
 
+    /** A canned creation bridge for the setup-proposal defaults seam. */
+    private class FakeCreationBridge : CreationRead {
+        var setupDefaultsResult: SetupDefaultsResult? = null
+        var lastRequest: SetupDefaultsRequest? = null
+
+        override suspend fun previewManual(request: ManualCreateRequest): CreationResult = error("unused")
+        override suspend fun previewToday(request: TodayCreateRequest): CreationResult = error("unused")
+        override suspend fun previewCarryover(request: CarryoverCreateRequest): CarryoverCreationResult = error("unused")
+
+        override suspend fun setupDefaults(request: SetupDefaultsRequest): SetupDefaultsResult? {
+            lastRequest = request
+            return setupDefaultsResult
+        }
+    }
+
     private class FakeBridge : CoreRead {
 
 
@@ -973,6 +1084,7 @@ class CalendarViewModelTest {
         val vm = CalendarViewModel(
             maintenance = FakeMaintenance(),
             bridge = bridge,
+            creation = FakeCreationBridge(),
             store = coordinator,
             timeSource = clock,
             displaySettings = CalendarDisplaySettings(),
@@ -1021,6 +1133,7 @@ class CalendarViewModelTest {
         val vm = CalendarViewModel(
             maintenance = FakeMaintenance(),
             bridge = bridge,
+            creation = FakeCreationBridge(),
             store = coordinator,
             timeSource = clock,
             displaySettings = CalendarDisplaySettings(),
