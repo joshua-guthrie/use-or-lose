@@ -202,7 +202,12 @@ def _require_safe_leaf_or_missing(dir_fd: int, leaf_name: str) -> None:
 
 
 def _write_and_replace_leaf(dir_fd: int, document: bytes) -> None:
-    """Write a private sibling temp file and publish it over the settings leaf."""
+    """Write a private sibling temp file and publish it over the settings leaf.
+
+    One cleanup path runs after the file handle closes, so descriptor setup,
+    write, flush, close, and replacement failures all remove the temp file
+    and leave the old leaf byte-for-byte unchanged.
+    """
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW
     name = ""
     fd = -1
@@ -218,27 +223,24 @@ def _write_and_replace_leaf(dir_fd: int, document: bytes) -> None:
         raise OSError("Could not reserve a temporary GUI settings file.")
     try:
         os.fchmod(fd, 0o600)
-    except BaseException:
-        os.close(fd)
-        _remove_temp(dir_fd, name)
-        raise
-    try:
         handle = os.fdopen(fd, "wb")
-    except BaseException:
-        os.close(fd)
-        _remove_temp(dir_fd, name)
-        raise
-    with handle:
         try:
             _write_temp_document(handle, document)
-        except BaseException:
-            _remove_temp(dir_fd, name)
-            raise
-    try:
+        finally:
+            handle.close()
         os.replace(name, _SETTINGS_FILE, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
     except BaseException:
+        _close_best_effort(fd)
         _remove_temp(dir_fd, name)
         raise
+
+
+def _close_best_effort(fd: int) -> None:
+    """Close a descriptor the handle may not have taken over; ignore failures."""
+    try:
+        os.close(fd)
+    except OSError:
+        pass
 
 
 def _remove_temp(dir_fd: int, name: str) -> None:
@@ -298,16 +300,20 @@ def _write_settings_bytes_windows(path: Path, document: bytes) -> None:
     if info is not None:
         _require_windows_leaf(info)
     fd, temp_name = tempfile.mkstemp(dir=directory, prefix=".settings-", suffix=".tmp")
-    with os.fdopen(fd, "wb") as handle:
+    temp_path = Path(temp_name)
+    try:
+        handle = os.fdopen(fd, "wb")
         try:
             _write_temp_document(handle, document)
-        except BaseException:
-            _remove_temp_path(Path(temp_name))
-            raise
-    try:
+        finally:
+            handle.close()
         os.replace(temp_name, path)
     except BaseException:
-        _remove_temp_path(Path(temp_name))
+        # The single cleanup path runs after the handle closes, so Windows
+        # can delete the temp file even when the write, flush, or close
+        # failed while the handle was still open.
+        _close_best_effort(fd)
+        _remove_temp_path(temp_path)
         raise
 
 

@@ -491,6 +491,62 @@ def test_injected_flush_failure_cleans_temp_and_preserves_old_settings(monkeypat
     assert load_settings().useorlose_path == "./synthetic-backend"
 
 
+class _CloseFailingHandle:
+    """Wrap a real file handle; closing it succeeds, then raises."""
+
+    def __init__(self, handle):
+        self._handle = handle
+
+    def write(self, data):
+        return self._handle.write(data)
+
+    def flush(self):
+        return self._handle.flush()
+
+    def close(self):
+        self._handle.close()
+        raise OSError("injected close failure")
+
+
+def _patch_fdopen_with_failing_close(monkeypatch):
+    real_fdopen = os.fdopen
+    monkeypatch.setattr(settings_module.os, "fdopen", lambda fd, mode="r": _CloseFailingHandle(real_fdopen(fd, mode)))
+
+
+@posix_only
+def test_injected_close_failure_cleans_temp_and_preserves_old_settings(monkeypatch, tmp_path, posix_config):
+    _make_app_dir(tmp_path)
+    leaf = _leaf(tmp_path)
+    leaf.write_bytes(KNOWN_BYTES)
+    leaf.chmod(0o600)
+    with monkeypatch.context() as patch:
+        _patch_fdopen_with_failing_close(patch)
+        with pytest.raises(OSError, match="injected close failure"):
+            save_settings(GuiSettings(useorlose_path="./replaced"))
+    assert leaf.read_bytes() == KNOWN_BYTES
+    assert sorted(entry.name for entry in _app_dir(tmp_path).iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./synthetic-backend"
+
+
+@posix_only
+def test_injected_fdopen_failure_cleans_temp_and_preserves_old_settings(monkeypatch, tmp_path, posix_config):
+    _make_app_dir(tmp_path)
+    leaf = _leaf(tmp_path)
+    leaf.write_bytes(KNOWN_BYTES)
+    leaf.chmod(0o600)
+
+    def failing_fdopen(fd, mode="r"):
+        raise OSError("injected fdopen failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(settings_module.os, "fdopen", failing_fdopen)
+        with pytest.raises(OSError, match="injected fdopen failure"):
+            save_settings(GuiSettings(useorlose_path="./replaced"))
+    assert leaf.read_bytes() == KNOWN_BYTES
+    assert sorted(entry.name for entry in _app_dir(tmp_path).iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./synthetic-backend"
+
+
 # ---------------------------------------------------------------------------
 # Windows path, replacement, recovery, and refusal
 
@@ -540,6 +596,86 @@ def test_windows_failed_replacement_preserves_old_settings(tmp_path, monkeypatch
     monkeypatch.setattr(os, "replace", failing_replace)
     with pytest.raises(OSError, match="injected replace failure"):
         save_settings(GuiSettings(useorlose_path="./win-back-2"))
+    assert leaf.read_bytes() == old_bytes
+    assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./win-back"
+
+
+def test_windows_write_failure_cleans_temp_and_preserves_old_settings(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    save_settings(GuiSettings(useorlose_path="./win-back"))
+    directory = local / "useorlose-gui"
+    leaf = directory / "settings.json"
+    old_bytes = leaf.read_bytes()
+
+    def failing_write(handle, document):
+        raise OSError("injected write failure")
+
+    monkeypatch.setattr(settings_module, "_write_temp_document", failing_write)
+    with pytest.raises(OSError, match="injected write failure"):
+        save_settings(GuiSettings(useorlose_path="./win-back-2"))
+    assert leaf.read_bytes() == old_bytes
+    assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./win-back"
+
+
+def test_windows_flush_failure_cleans_temp_and_preserves_old_settings(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    save_settings(GuiSettings(useorlose_path="./win-back"))
+    directory = local / "useorlose-gui"
+    leaf = directory / "settings.json"
+    old_bytes = leaf.read_bytes()
+
+    def failing_flush(handle, document):
+        handle.write(document)
+        raise OSError("injected flush failure")
+
+    monkeypatch.setattr(settings_module, "_write_temp_document", failing_flush)
+    with pytest.raises(OSError, match="injected flush failure"):
+        save_settings(GuiSettings(useorlose_path="./win-back-2"))
+    assert leaf.read_bytes() == old_bytes
+    assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./win-back"
+
+
+def test_windows_close_failure_cleans_temp_and_preserves_old_settings(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    save_settings(GuiSettings(useorlose_path="./win-back"))
+    directory = local / "useorlose-gui"
+    leaf = directory / "settings.json"
+    old_bytes = leaf.read_bytes()
+
+    with monkeypatch.context() as patch:
+        _patch_fdopen_with_failing_close(patch)
+        with pytest.raises(OSError, match="injected close failure"):
+            save_settings(GuiSettings(useorlose_path="./win-back-2"))
+    assert leaf.read_bytes() == old_bytes
+    assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./win-back"
+
+
+def test_windows_fdopen_failure_cleans_temp_and_preserves_old_settings(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    save_settings(GuiSettings(useorlose_path="./win-back"))
+    directory = local / "useorlose-gui"
+    leaf = directory / "settings.json"
+    old_bytes = leaf.read_bytes()
+
+    def failing_fdopen(fd, mode="r"):
+        raise OSError("injected fdopen failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(settings_module.os, "fdopen", failing_fdopen)
+        with pytest.raises(OSError, match="injected fdopen failure"):
+            save_settings(GuiSettings(useorlose_path="./win-back-2"))
     assert leaf.read_bytes() == old_bytes
     assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
     assert load_settings().useorlose_path == "./win-back"
@@ -632,7 +768,7 @@ def test_windows_refuses_reparse_directory_via_injected_metadata(tmp_path, monke
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Native Windows filesystem evidence runs in Windows CI")
-def test_native_windows_settings_replacement_and_recovery(tmp_path, monkeypatch):
+def test_native_windows_settings_save_replacement_and_recovery(tmp_path, monkeypatch):
     local = tmp_path / "local"
     monkeypatch.setenv("LOCALAPPDATA", str(local))
     save_settings(GuiSettings(useorlose_path="./native-back", data_dir="./native-store"))
@@ -649,7 +785,14 @@ def test_native_windows_settings_replacement_and_recovery(tmp_path, monkeypatch)
     save_settings(GuiSettings(useorlose_path="./native-back-3"))
     assert load_settings().useorlose_path == "./native-back-3"
 
+
+@pytest.mark.skipif(os.name != "nt", reason="Native Windows filesystem evidence runs in Windows CI")
+def test_native_windows_replace_failure_preserves_old_settings(tmp_path, monkeypatch):
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    save_settings(GuiSettings(useorlose_path="./native-back"))
     directory = local / "useorlose-gui"
+    leaf = directory / "settings.json"
     old_bytes = leaf.read_bytes()
 
     def failing_replace(src, dst, **kwargs):
@@ -657,15 +800,81 @@ def test_native_windows_settings_replacement_and_recovery(tmp_path, monkeypatch)
 
     monkeypatch.setattr(os, "replace", failing_replace)
     with pytest.raises(OSError, match="injected replace failure"):
-        save_settings(GuiSettings(useorlose_path="./native-back-4"))
+        save_settings(GuiSettings(useorlose_path="./native-back-2"))
     assert leaf.read_bytes() == old_bytes
     assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./native-back"
 
+
+@pytest.mark.skipif(os.name != "nt", reason="Native Windows filesystem evidence runs in Windows CI")
+def test_native_windows_write_failure_preserves_old_settings(tmp_path, monkeypatch):
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    save_settings(GuiSettings(useorlose_path="./native-back"))
+    directory = local / "useorlose-gui"
+    leaf = directory / "settings.json"
+    old_bytes = leaf.read_bytes()
+
+    def failing_write(handle, document):
+        raise OSError("injected write failure")
+
+    monkeypatch.setattr(settings_module, "_write_temp_document", failing_write)
+    with pytest.raises(OSError, match="injected write failure"):
+        save_settings(GuiSettings(useorlose_path="./native-back-2"))
+    assert leaf.read_bytes() == old_bytes
+    assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./native-back"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Native Windows filesystem evidence runs in Windows CI")
+def test_native_windows_flush_failure_preserves_old_settings(tmp_path, monkeypatch):
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    save_settings(GuiSettings(useorlose_path="./native-back"))
+    directory = local / "useorlose-gui"
+    leaf = directory / "settings.json"
+    old_bytes = leaf.read_bytes()
+
+    def failing_flush(handle, document):
+        handle.write(document)
+        raise OSError("injected flush failure")
+
+    monkeypatch.setattr(settings_module, "_write_temp_document", failing_flush)
+    with pytest.raises(OSError, match="injected flush failure"):
+        save_settings(GuiSettings(useorlose_path="./native-back-2"))
+    assert leaf.read_bytes() == old_bytes
+    assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./native-back"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Native Windows filesystem evidence runs in Windows CI")
+def test_native_windows_close_failure_preserves_old_settings(tmp_path, monkeypatch):
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    save_settings(GuiSettings(useorlose_path="./native-back"))
+    directory = local / "useorlose-gui"
+    leaf = directory / "settings.json"
+    old_bytes = leaf.read_bytes()
+
+    _patch_fdopen_with_failing_close(monkeypatch)
+    with pytest.raises(OSError, match="injected close failure"):
+        save_settings(GuiSettings(useorlose_path="./native-back-2"))
+    assert leaf.read_bytes() == old_bytes
+    assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./native-back"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Native Windows filesystem evidence runs in Windows CI")
+def test_native_windows_refuses_symlink_leaf(tmp_path, monkeypatch):
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
     target = tmp_path / "native-target.json"
     target.write_bytes(KNOWN_BYTES)
-    leaf.unlink()
+    directory = local / "useorlose-gui"
+    directory.mkdir(parents=True)
+    leaf = directory / "settings.json"
     try:
-        os.symlink(target, leaf)
+        leaf.symlink_to(target)
     except OSError:
         pytest.skip("Creating links requires privileges on this system")
     assert load_settings().useorlose_path == ""
@@ -673,17 +882,22 @@ def test_native_windows_settings_replacement_and_recovery(tmp_path, monkeypatch)
         save_settings(GuiSettings(useorlose_path="./x"))
     assert target.read_bytes() == KNOWN_BYTES
 
-    # Directory link/reparse refusal, when link creation is permitted.
-    leaf.unlink()
-    directory.rmdir()
+
+@pytest.mark.skipif(os.name != "nt", reason="Native Windows filesystem evidence runs in Windows CI")
+def test_native_windows_refuses_symlinked_app_directory(tmp_path, monkeypatch):
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
     real_dir = tmp_path / "native-real" / "useorlose-gui"
     real_dir.mkdir(parents=True)
-    (real_dir / "settings.json").write_bytes(KNOWN_BYTES)
+    real_leaf = real_dir / "settings.json"
+    real_leaf.write_bytes(KNOWN_BYTES)
+    directory = local / "useorlose-gui"
+    directory.parent.mkdir(parents=True)
     try:
-        os.symlink(real_dir, directory, target_is_directory=True)
+        directory.symlink_to(real_dir, target_is_directory=True)
     except OSError:
         pytest.skip("Creating links requires privileges on this system")
     assert load_settings().useorlose_path == ""
     with pytest.raises(OSError):
         save_settings(GuiSettings(useorlose_path="./x"))
-    assert (real_dir / "settings.json").read_bytes() == KNOWN_BYTES
+    assert real_leaf.read_bytes() == KNOWN_BYTES
