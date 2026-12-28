@@ -24,6 +24,7 @@ from useorlose_analytics.analytics import (
     _build_summary,
     _build_weekdays,
     _month_starts,
+    _monthly_transactions,
     analyze_leave_year,
 )
 
@@ -151,6 +152,20 @@ def test_heatmap_options_include_derived_fmla_only_when_present():
     assert next(row for row in tracked if row["key"] == "ppl:used")["total_hours"] == 8
 
 
+def test_monthly_transactions_preserve_row_identity_and_order_per_month():
+    rows = [
+        tx("jan-a", "annual", "used", 8, day="2026-01-03"),
+        tx("jan-b", "annual", "used", 4, day="2026-01-20"),
+        tx("mar", "annual", "used", 2, day="2026-03-02"),
+    ]
+    monthly = _monthly_transactions(ALL_MONTHS, rows, YEAR_START)
+    assert sorted(monthly) == [f"2026-{month:02d}" for month in range(1, 13)]
+    assert [row["id"] for row in monthly["2026-01"]] == ["jan-a", "jan-b"]
+    assert monthly["2026-01"][0] is rows[0] and monthly["2026-01"][1] is rows[1]
+    assert [row["id"] for row in monthly["2026-03"]] == ["mar"]
+    assert monthly["2026-02"] == [] and monthly["2026-12"] == []
+
+
 def test_net_accumulation_counts_losses_and_excludes_fmla():
     rows = [
         tx("earn", "annual", "earned", 6, day="2026-02-02", status="reconciled"),
@@ -161,7 +176,7 @@ def test_net_accumulation_counts_losses_and_excludes_fmla():
         tx("fmla-use", "fmla", "used", 8, day="2026-02-07"),
     ]
     net, categories = _build_net_accumulation(
-        ALL_MONTHS, rows, ["annual", "comp", "fmla"], YEAR_START, date(2026, 6, 1)
+        ALL_MONTHS, _monthly_transactions(ALL_MONTHS, rows, YEAR_START), ["annual", "comp", "fmla"], date(2026, 6, 1)
     )
     february = next(row for row in net if row["month"] == "Feb 2026")
     assert (february["earned_or_added"], february["used"], february["paid_out"]) == (6, 4, 1)
@@ -180,7 +195,9 @@ def test_monthly_work_tables_keep_month_order_and_direction_sums():
         tx("credit-worked", "credit", "worked", 2, day="2026-05-06", status="reconciled"),
         tx("credit-used", "credit", "used", 1, day="2026-05-07"),
     ]
-    overtime_vs_comp, comp_monthly, credit_monthly = _build_monthly_work_tables(ALL_MONTHS, rows, YEAR_START)
+    overtime_vs_comp, comp_monthly, credit_monthly = _build_monthly_work_tables(
+        ALL_MONTHS, _monthly_transactions(ALL_MONTHS, rows, YEAR_START)
+    )
     assert overtime_vs_comp[4] == {
         "month": "May 2026",
         "overtime_worked": 3,
@@ -211,7 +228,9 @@ def test_overtime_months_split_overtime_hours_at_the_cutoff():
         tx("overtime", "overtime", "worked", 3, day="2026-05-01", status="reconciled"),
         tx("overtime-future", "overtime", "worked", 2, day="2026-07-02", status="reconciled"),
     ]
-    overtime_months = _build_overtime_months(ALL_MONTHS, rows, YEAR_START, date(2026, 6, 1))
+    overtime_months = _build_overtime_months(
+        ALL_MONTHS, _monthly_transactions(ALL_MONTHS, rows, YEAR_START), date(2026, 6, 1)
+    )
     assert overtime_months[4]["full_leave_year"] == 3
     assert overtime_months[6]["future_scheduled"] == 2
 
@@ -228,7 +247,7 @@ def test_lifecycle_facts_wire_into_the_summary_rows():
     today = date(2026, 7, 15)
     summary_rows, summary_facts = _build_lifecycle_summary(rows, payload, today)
     lots, allocations, matured_summary, warnings, detail_facts = _build_lifecycle_details(
-        rows, today, YEAR_START, payload
+        rows, today, YEAR_START, summary_facts["starting_comp"]
     )
     summary = _build_summary(
         payload,
@@ -254,10 +273,8 @@ def test_lifecycle_facts_wire_into_the_summary_rows():
 
 def test_lifecycle_details_warning_order_is_preserved():
     rows = [tx("credit-worked", "credit", "worked", 2, day="2026-02-03", status="reconciled")]
-    payload = build_payload(rows)
-    payload["starting_balances"] = {"comp": 2}
     lots, allocations, matured_summary, warnings, detail_facts = _build_lifecycle_details(
-        rows, date(2026, 6, 1), YEAR_START, payload
+        rows, date(2026, 6, 1), YEAR_START, 2.0
     )
     assert lots == [] and allocations == []
     assert matured_summary == [

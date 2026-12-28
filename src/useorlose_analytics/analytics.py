@@ -377,14 +377,29 @@ def _build_heatmap_options(
     return heatmap_options
 
 
+def _monthly_transactions(
+    month_starts: list[date], transactions: list[dict[str, Any]], start: date
+) -> dict[str, list[dict[str, Any]]]:
+    """One ordered monthly input, shared by the overtime, net, and work builders.
+
+    Each month's bucket is scanned once and keeps the original row identities
+    and order, so no builder repeats the date parsing or month-key formatting.
+    """
+    monthly: dict[str, list[dict[str, Any]]] = {}
+    for month in month_starts:
+        month_key = month.isoformat()[:7]
+        monthly[month_key] = [row for row in transactions if (_date(row) or start).isoformat()[:7] == month_key]
+    return monthly
+
+
 def _build_overtime_months(
-    month_starts: list[date], transactions: list[dict[str, Any]], start: date, today: date
+    month_starts: list[date], monthly: dict[str, list[dict[str, Any]]], today: date
 ) -> list[dict[str, Any]]:
     """The monthly overtime-worked seasonality rows."""
     overtime_months: list[dict[str, Any]] = []
     for month in month_starts:
         month_key = month.isoformat()[:7]
-        month_rows = [row for row in transactions if (_date(row) or start).isoformat()[:7] == month_key]
+        month_rows = monthly[month_key]
         overtime_rows = [
             row for row in month_rows if row.get("category") == "overtime" and row.get("direction") == "worked"
         ]
@@ -396,9 +411,8 @@ def _build_overtime_months(
 
 def _build_net_accumulation(
     month_starts: list[date],
-    transactions: list[dict[str, Any]],
+    monthly: dict[str, list[dict[str, Any]]],
     visible_categories: list[str],
-    start: date,
     today: date,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The monthly net accumulation rows and their per-category split."""
@@ -406,7 +420,7 @@ def _build_net_accumulation(
     net_accumulation_categories: list[dict[str, Any]] = []
     for month in month_starts:
         month_key = month.isoformat()[:7]
-        month_rows = [row for row in transactions if (_date(row) or start).isoformat()[:7] == month_key]
+        month_rows = monthly[month_key]
         earned_or_added = sum(
             _hours(row) for row in month_rows if row.get("direction") in BALANCE_INCREASING_DIRECTIONS
         )
@@ -451,7 +465,7 @@ def _build_net_accumulation(
 
 
 def _build_monthly_work_tables(
-    month_starts: list[date], transactions: list[dict[str, Any]], start: date
+    month_starts: list[date], monthly: dict[str, list[dict[str, Any]]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """The monthly overtime-vs-comp, comp, and credit work tables."""
     overtime_vs_comp: list[dict[str, Any]] = []
@@ -459,7 +473,7 @@ def _build_monthly_work_tables(
     credit_monthly: list[dict[str, Any]] = []
     for month in month_starts:
         month_key = month.isoformat()[:7]
-        month_rows = [row for row in transactions if (_date(row) or start).isoformat()[:7] == month_key]
+        month_rows = monthly[month_key]
         overtime_rows = [
             row for row in month_rows if row.get("category") == "overtime" and row.get("direction") == "worked"
         ]
@@ -618,7 +632,7 @@ def _build_lifecycle_summary(
 
 
 def _build_lifecycle_details(
-    transactions: list[dict[str, Any]], today: date, start: date, payload: dict[str, Any]
+    transactions: list[dict[str, Any]], today: date, start: date, starting_comp: float
 ) -> tuple[
     list[dict[str, Any]],
     list[dict[str, Any]],
@@ -697,7 +711,6 @@ def _build_lifecycle_details(
         }
     ]
 
-    starting_comp = float(payload.get("starting_balances", {}).get("comp", 0.0) or 0.0)
     if starting_comp > EPSILON and not lots:
         warnings.append(
             {
@@ -904,15 +917,16 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
     pay_period_rows = _build_pay_periods(payload, absence, today)
     heatmap_options = _build_heatmap_options(visible_categories, tracking_rows, absence)
 
-    overtime_months = _build_overtime_months(month_starts, transactions, start, today)
+    monthly_transactions = _monthly_transactions(month_starts, transactions, start)
+    overtime_months = _build_overtime_months(month_starts, monthly_transactions, today)
     net_accumulation, net_accumulation_categories = _build_net_accumulation(
-        month_starts, transactions, visible_categories, start, today
+        month_starts, monthly_transactions, visible_categories, today
     )
-    overtime_vs_comp, comp_monthly, credit_monthly = _build_monthly_work_tables(month_starts, transactions, start)
+    overtime_vs_comp, comp_monthly, credit_monthly = _build_monthly_work_tables(month_starts, monthly_transactions)
 
     lifecycle_rows, lifecycle_summary_facts = _build_lifecycle_summary(transactions, payload, today)
     lots, allocations, matured_summary, warnings, lifecycle_detail_facts = _build_lifecycle_details(
-        transactions, today, start, payload
+        transactions, today, start, lifecycle_summary_facts["starting_comp"]
     )
     summary = _build_summary(payload, today, months, pay_period_rows, lifecycle_summary_facts, lifecycle_detail_facts)
 
