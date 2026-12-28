@@ -1139,8 +1139,12 @@ class LockedCommand(TyperCommand):
                 try:
                     if "data_dir" in ctx.params:
                         ctx.params["data_dir"] = base
-                    if ctx.info_name == "import-data":
-                        # Import takes its own leaf locks inside the namespace gate.
+                    if (
+                        ctx.info_name == "import-data"
+                        or ctx.info_name == "import-wms-http"
+                        or (ctx.info_name == "holidays" and ctx.params.get("action") == "import-ics")
+                    ):
+                        # Imports take their own leaf locks inside the namespace gate.
                         return super().invoke(ctx)
                     if ctx.info_name in {"init", "rollover"}:
                         with datastore_read_lock(base):

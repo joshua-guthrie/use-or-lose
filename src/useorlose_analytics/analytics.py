@@ -278,34 +278,10 @@ def desktop_heatmap_compatibility() -> HeatmapCompatibility:
     )
 
 
-def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> dict[str, Any]:
-    """Build all read-only analytics tables for one normalized leave-year payload.
-
-    The returned dictionary is a view model: chart and table code can present it
-    without repeating transaction filtering or federal leave calculations.
-    """
-    today = today or date.today()
-    start = date.fromisoformat(str(payload["leave_year_start"]))
-    end = date.fromisoformat(str(payload["leave_year_end"]))
-    all_payload_transactions = [row for row in payload.get("transactions", []) if isinstance(row, dict)]
-    transactions = [row for row in all_payload_transactions if _included(row)]
-    transactions = [
-        row for row in transactions if (transaction_date := _date(row)) and start <= transaction_date <= end
-    ]
-    absence = [row for row in transactions if transaction_is_physical_absence(row)]
-    visible_categories = _visible_categories(payload, transactions)
-    derived_fmla = [
-        {**row, "category": "fmla", "derived": True, "source_transaction_id": row.get("id")}
-        for row in absence
-        if row.get("category") == "ppl"
-    ]
-    tracking_rows = [*transactions, *derived_fmla]
-    if derived_fmla and "fmla" not in visible_categories:
-        visible_categories.append("fmla")
-        visible_categories.sort()
-    detail_transactions = [_transaction_detail(row, today) for row in transactions]
-
-    month_starts = _month_starts(start, end)
+def _build_month_tables(
+    month_starts: list[date], absence: list[dict[str, Any]], start: date, today: date
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The month seasonality table and its per-category split, in month order."""
     absence_by_month = _group_rows(absence, lambda row: (_date(row) or start).isoformat()[:7])
     months: list[dict[str, Any]] = []
     month_category_rows: list[dict[str, Any]] = []
@@ -324,12 +300,20 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
                     **_time_values(grouped[category], today),
                 }
             )
+    return months, month_category_rows
 
+
+def _build_weekdays(absence: list[dict[str, Any]], start: date, today: date) -> list[dict[str, Any]]:
+    """The seven weekday seasonality rows, Monday through Sunday."""
     weekdays: list[dict[str, Any]] = []
     for weekday_index, weekday in enumerate(calendar.day_name):
         rows = [row for row in absence if (_date(row) or start).weekday() == weekday_index]
         weekdays.append({"weekday": weekday, **_time_values(rows, today)})
+    return weekdays
 
+
+def _build_pay_periods(payload: dict[str, Any], absence: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
+    """The pay-period seasonality rows, one per supplied period."""
     pay_period_rows: list[dict[str, Any]] = []
     for index, period in enumerate(payload.get("pay_periods", []), 1):
         if not isinstance(period, dict):
@@ -345,7 +329,15 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
                 **_time_values(rows, today),
             }
         )
+    return pay_period_rows
 
+
+def _build_heatmap_options(
+    visible_categories: list[str],
+    tracking_rows: list[dict[str, Any]],
+    absence: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """The heatmap selector metadata: one option per nonzero tracking series."""
     # The heatmap selector metadata stays eager (one cheap pass for option
     # labels and totals); the per-day grids are gone. The Analytics window
     # computes the one selected grid through the shared engine
@@ -382,23 +374,53 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
                     "total_hours": total,
                 }
             )
+    return heatmap_options
 
-    overtime_months: list[dict[str, Any]] = []
-    net_accumulation: list[dict[str, Any]] = []
-    net_accumulation_categories: list[dict[str, Any]] = []
-    overtime_vs_comp: list[dict[str, Any]] = []
-    comp_monthly: list[dict[str, Any]] = []
-    credit_monthly: list[dict[str, Any]] = []
+
+def _monthly_transactions(
+    month_starts: list[date], transactions: list[dict[str, Any]], start: date
+) -> dict[str, list[dict[str, Any]]]:
+    """One ordered monthly input, shared by the overtime, net, and work builders.
+
+    Each month's bucket is scanned once and keeps the original row identities
+    and order, so no builder repeats the date parsing or month-key formatting.
+    """
+    monthly: dict[str, list[dict[str, Any]]] = {}
     for month in month_starts:
         month_key = month.isoformat()[:7]
-        month_rows = [row for row in transactions if (_date(row) or start).isoformat()[:7] == month_key]
+        monthly[month_key] = [row for row in transactions if (_date(row) or start).isoformat()[:7] == month_key]
+    return monthly
+
+
+def _build_overtime_months(
+    month_starts: list[date], monthly: dict[str, list[dict[str, Any]]], today: date
+) -> list[dict[str, Any]]:
+    """The monthly overtime-worked seasonality rows."""
+    overtime_months: list[dict[str, Any]] = []
+    for month in month_starts:
+        month_key = month.isoformat()[:7]
+        month_rows = monthly[month_key]
         overtime_rows = [
             row for row in month_rows if row.get("category") == "overtime" and row.get("direction") == "worked"
         ]
         overtime_months.append(
             {"month": _month_label(month), "month_key": month_key, **_time_values(overtime_rows, today)}
         )
+    return overtime_months
 
+
+def _build_net_accumulation(
+    month_starts: list[date],
+    monthly: dict[str, list[dict[str, Any]]],
+    visible_categories: list[str],
+    today: date,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The monthly net accumulation rows and their per-category split."""
+    net_accumulation: list[dict[str, Any]] = []
+    net_accumulation_categories: list[dict[str, Any]] = []
+    for month in month_starts:
+        month_key = month.isoformat()[:7]
+        month_rows = monthly[month_key]
         earned_or_added = sum(
             _hours(row) for row in month_rows if row.get("direction") in BALANCE_INCREASING_DIRECTIONS
         )
@@ -439,7 +461,22 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
                     "net_change": increase - decrease,
                 }
             )
+    return net_accumulation, net_accumulation_categories
 
+
+def _build_monthly_work_tables(
+    month_starts: list[date], monthly: dict[str, list[dict[str, Any]]]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """The monthly overtime-vs-comp, comp, and credit work tables."""
+    overtime_vs_comp: list[dict[str, Any]] = []
+    comp_monthly: list[dict[str, Any]] = []
+    credit_monthly: list[dict[str, Any]] = []
+    for month in month_starts:
+        month_key = month.isoformat()[:7]
+        month_rows = monthly[month_key]
+        overtime_rows = [
+            row for row in month_rows if row.get("category") == "overtime" and row.get("direction") == "worked"
+        ]
         comp_earned = sum(
             _hours(row) for row in month_rows if row.get("category") == "comp" and row.get("direction") == "earned"
         )
@@ -484,7 +521,13 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
                 },
             }
         )
+    return overtime_vs_comp, comp_monthly, credit_monthly
 
+
+def _build_lifecycle_summary(
+    transactions: list[dict[str, Any]], payload: dict[str, Any], today: date
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The lifecycle summary rows plus the named facts the Summary table reads."""
     lifecycle_rows: list[dict[str, Any]] = []
     lifecycle_lookup: dict[tuple[str, str], dict[str, float]] = {}
     for category, direction, label in (
@@ -577,6 +620,27 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
         ]
     )
 
+    return lifecycle_rows, {
+        "lifecycle_lookup": lifecycle_lookup,
+        "comp_earned": comp_earned,
+        "starting_comp": starting_comp,
+        "net_today": net_today,
+        "credit_values": credit_values,
+        "credit_starting": credit_starting,
+        "credit_net_today": credit_net_today,
+    }
+
+
+def _build_lifecycle_details(
+    transactions: list[dict[str, Any]], today: date, start: date, starting_comp: float
+) -> tuple[
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    dict[str, Any],
+]:
+    """The comp lot/allocation/maturity tables, warning list, and age/consumption facts."""
     lots, allocations, warnings = _comp_lots(transactions, today)
     credit_worked_rows = [
         row for row in transactions if row.get("category") == "credit" and row.get("direction") == "worked"
@@ -646,6 +710,49 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
             "percentage_consumed": consumed_percentage,
         }
     ]
+
+    if starting_comp > EPSILON and not lots:
+        warnings.append(
+            {
+                "severity": "Information",
+                "area": "Comp opening balance",
+                "date_or_lot": start.isoformat(),
+                "message": "Opening comp balance has no earned-date metadata and is excluded from age statistics.",
+            }
+        )
+
+    return (
+        lots,
+        allocations,
+        matured_summary,
+        warnings,
+        {
+            "average_days": average_days,
+            "oldest_lot": oldest_lot,
+            "consumed_percentage": consumed_percentage,
+        },
+    )
+
+
+def _build_summary(
+    payload: dict[str, Any],
+    today: date,
+    months: list[dict[str, Any]],
+    pay_period_rows: list[dict[str, Any]],
+    summary_facts: dict[str, Any],
+    detail_facts: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """The Summary table rows, from the shared headline, maxima, and lifecycle facts."""
+    lifecycle_lookup = summary_facts["lifecycle_lookup"]
+    comp_earned = summary_facts["comp_earned"]
+    starting_comp = summary_facts["starting_comp"]
+    net_today = summary_facts["net_today"]
+    credit_values = summary_facts["credit_values"]
+    credit_starting = summary_facts["credit_starting"]
+    credit_net_today = summary_facts["credit_net_today"]
+    average_days = detail_facts["average_days"]
+    oldest_lot = detail_facts["oldest_lot"]
+    consumed_percentage = detail_facts["consumed_percentage"]
 
     highest_month = max(months, key=lambda row: row["full_leave_year"], default=None)
     if highest_month and highest_month["full_leave_year"] <= EPSILON:
@@ -774,16 +881,54 @@ def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> di
             },
         ]
     )
+    return summary
 
-    if starting_comp > EPSILON and not lots:
-        warnings.append(
-            {
-                "severity": "Information",
-                "area": "Comp opening balance",
-                "date_or_lot": start.isoformat(),
-                "message": "Opening comp balance has no earned-date metadata and is excluded from age statistics.",
-            }
-        )
+
+def analyze_leave_year(payload: dict[str, Any], today: date | None = None) -> dict[str, Any]:
+    """Build all read-only analytics tables for one normalized leave-year payload.
+
+    The returned dictionary is a view model: chart and table code can present it
+    without repeating transaction filtering or federal leave calculations.
+    """
+    today = today or date.today()
+    start = date.fromisoformat(str(payload["leave_year_start"]))
+    end = date.fromisoformat(str(payload["leave_year_end"]))
+    all_payload_transactions = [row for row in payload.get("transactions", []) if isinstance(row, dict)]
+    transactions = [row for row in all_payload_transactions if _included(row)]
+    transactions = [
+        row for row in transactions if (transaction_date := _date(row)) and start <= transaction_date <= end
+    ]
+    absence = [row for row in transactions if transaction_is_physical_absence(row)]
+    visible_categories = _visible_categories(payload, transactions)
+    derived_fmla = [
+        {**row, "category": "fmla", "derived": True, "source_transaction_id": row.get("id")}
+        for row in absence
+        if row.get("category") == "ppl"
+    ]
+    tracking_rows = [*transactions, *derived_fmla]
+    if derived_fmla and "fmla" not in visible_categories:
+        visible_categories.append("fmla")
+        visible_categories.sort()
+    detail_transactions = [_transaction_detail(row, today) for row in transactions]
+
+    month_starts = _month_starts(start, end)
+    months, month_category_rows = _build_month_tables(month_starts, absence, start, today)
+    weekdays = _build_weekdays(absence, start, today)
+    pay_period_rows = _build_pay_periods(payload, absence, today)
+    heatmap_options = _build_heatmap_options(visible_categories, tracking_rows, absence)
+
+    monthly_transactions = _monthly_transactions(month_starts, transactions, start)
+    overtime_months = _build_overtime_months(month_starts, monthly_transactions, today)
+    net_accumulation, net_accumulation_categories = _build_net_accumulation(
+        month_starts, monthly_transactions, visible_categories, today
+    )
+    overtime_vs_comp, comp_monthly, credit_monthly = _build_monthly_work_tables(month_starts, monthly_transactions)
+
+    lifecycle_rows, lifecycle_summary_facts = _build_lifecycle_summary(transactions, payload, today)
+    lots, allocations, matured_summary, warnings, lifecycle_detail_facts = _build_lifecycle_details(
+        transactions, today, start, lifecycle_summary_facts["starting_comp"]
+    )
+    summary = _build_summary(payload, today, months, pay_period_rows, lifecycle_summary_facts, lifecycle_detail_facts)
 
     from useorlose.parental import parental_report
 

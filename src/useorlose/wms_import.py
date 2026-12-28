@@ -15,6 +15,7 @@ from . import __version__
 from .config import LeaveYear
 from .ledger import create_transaction
 from .payperiods import generate_pay_periods
+from .validation import sanitize_text
 
 WMS_SUPPORT_URL = "https://github.com/joshua-guthrie/use-or-lose/issues/new"
 
@@ -262,7 +263,12 @@ def _row_to_spec(row: list[str], row_number: int | None = None) -> WmsTransactio
 
     start_time = _format_clock_time(_cell(row, 23))
     status = _cell(row, 31)
-    description = _format_description(raw_code, start_time, hours, status or None)
+    try:
+        description = sanitize_text(
+            _format_description(raw_code, start_time, hours, status or None), field_name="WMS description"
+        )
+    except ValueError as exc:
+        raise WmsImportError(str(exc), details={"Report row": row_number}) from None
     return WmsTransactionSpec(
         date=parsed_date.isoformat(),
         category=rule.category,
