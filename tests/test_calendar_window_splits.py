@@ -199,13 +199,20 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
     """The File/Tools print, save and export actions through the old seams."""
     _application()
     store = _store_from_env_or(tmp_path)
+    # The supplied store is measured before ANY setup could write to it, and
+    # the test never writes to it: the guarded-destination scenario runs
+    # against a separate test-owned copy (I223-01).
+    before_manifest = _store_manifest(store)
+    pre_existing_marker = (store / "evil.pdf").read_bytes() if (store / "evil.pdf").exists() else None
     capture = _capture_dir(tmp_path)
     capture.mkdir(parents=True, exist_ok=True)
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    guarded = store / "evil.pdf"
-    guarded.write_bytes(b"keep")
-    before_manifest = _store_manifest(store)
+    guarded_store = tmp_path / "guarded"
+    shutil.copytree(CALENDAR_FIXTURE, guarded_store)
+    marker = guarded_store / "existing.pdf"
+    marker.write_bytes(b"marker")
+    guarded_before = _store_manifest(guarded_store)
 
     events: list[dict] = []
     warnings: list[tuple[str, str]] = []
@@ -216,7 +223,7 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
         str(capture / "january.pdf"),
         str(capture / "january-2027.pdf"),
         "",  # cancelled save: no render, no write
-        str(guarded),  # guarded destination inside the selected store
+        str(marker),  # guarded destination inside a test-owned store copy
         str(capture / "backup.json"),
         "",  # cancelled export
     ]
@@ -351,11 +358,16 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
         assert "synthetic renderer failure" in warnings[-1][1]
         window._calendar_pdf_bytes = counted_pdf_bytes
 
-        # 7. Guarded Save destination: refused, destination intact.
+        # 7. Guarded Save destination: refused, destination intact. The
+        # scenario runs against a test-owned copy of the fixture; the
+        # supplied store is never the guard target (I223-01).
+        window.backend.store = guarded_store
         _trigger(window, "File", "Save Month as PDF...")
         assert warnings[-1][0] == "Save Month"
         assert "outside" in warnings[-1][1]
-        assert guarded.read_bytes() == b"keep"
+        assert marker.read_bytes() == b"marker"
+        assert _store_manifest(guarded_store) == guarded_before
+        window.backend.store = store
 
         # 8. Preview refusal: staged PDF removed, no dialog.
         load_fail["on"] = True
@@ -396,10 +408,18 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
         assert list(scratch.glob("*.pdf")) == []
         assert list(capture.glob(".useorlose-export-*")) == []
         assert _store_manifest(store) == before_manifest
+        # A marker that already existed in the supplied store survives the
+        # whole test (I223-01): the harness never plants or replaces it.
+        assert pre_existing_marker is None or (store / "evil.pdf").read_bytes() == pre_existing_marker
 
         if os.environ.get("I223_CAPTURE"):
             trace = {"menus": menus, "events": events}
-            prefixes = [(str(scratch), "<TEMP>"), (str(capture), "<CAPTURE>"), (str(store), "<STORE>")]
+            prefixes = [
+                (str(scratch), "<TEMP>"),
+                (str(capture), "<CAPTURE>"),
+                (str(store), "<STORE>"),
+                (str(tmp_path), "<TMP>"),
+            ]
             (capture / "trace.json").write_text(
                 json.dumps(_normalize_trace(trace, prefixes), indent=2, sort_keys=True) + "\n", encoding="utf-8"
             )
@@ -479,3 +499,118 @@ def test_i223_report_panels_capture(monkeypatch, tmp_path):
             (capture / "panels.json").write_text(json.dumps(panels, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     finally:
         window.close()
+
+
+def test_i223_save_pdf_lookup_order(monkeypatch, tmp_path):
+    """Save PDF resolves the protected folder only after dialog and render.
+
+    The required order is: choose a file, render, then look up the
+    protected data folder.  A fake renderer that swaps the backend's
+    protected folder just before returning makes an early lookup visibly
+    wrong: an early lookup would guard against the OLD folder and let the
+    write land inside the new one, while the required order refuses the
+    destination.  Cancel and render failure must skip the lookup entirely.
+    The check runs through the old ``MainWindow.save_pdf`` entry point, so
+    it applies to both source trees (I223-02).
+    """
+    _application()
+    store_a = tmp_path / "store-a"
+    store_b = tmp_path / "store-b"
+    store_a.mkdir()
+    store_b.mkdir()
+
+    events: list[str] = []
+    warnings: list[tuple[str, str]] = []
+
+    class LookupBackend:
+        def __init__(self):
+            self.folder = store_a
+            self.lookup_calls = 0
+
+        def data_directory(self):
+            self.lookup_calls += 1
+            events.append("lookup")
+            return self.folder
+
+    monkeypatch.setattr(MainWindow, "refresh", lambda self: None)
+    monkeypatch.setattr(
+        "useorlose_gui.main_window.load_settings",
+        lambda: GuiSettings(data_dir=str(store_a), pdf_export_folder=str(tmp_path)),
+    )
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda parent, title, message: warnings.append((title, message))
+    )
+
+    def build_window() -> tuple[MainWindow, LookupBackend]:
+        window = MainWindow()
+        backend = LookupBackend()
+        window.backend = backend
+        return window, backend
+
+    # 1. Required order: dialog, then render (which swaps the protected
+    # folder), then the lookup — so the swapped folder is guarded and the
+    # destination inside it is refused, never written.
+    window, backend = build_window()
+    events.clear()
+    warnings.clear()
+    chosen = store_b / "chosen.pdf"
+
+    def fake_dialog(parent, title, default, filter_):
+        events.append("dialog")
+        return str(chosen), "PDF files (*.pdf)"
+
+    def swapping_renderer():
+        events.append("render")
+        backend.folder = store_b
+        return b"%PDF-1.4 synthetic"
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", fake_dialog)
+    window._calendar_pdf_bytes = swapping_renderer
+    window.save_pdf()
+    assert events == ["dialog", "render", "lookup"]
+    assert backend.lookup_calls == 1
+    assert warnings[-1][0] == "Save Month"
+    assert "outside" in warnings[-1][1]
+    assert not chosen.exists()
+    window.close()
+
+    # 2. Cancel skips the render and the lookup entirely.
+    window, backend = build_window()
+    events.clear()
+    renders: list[int] = []
+
+    def cancel_dialog(parent, title, default, filter_):
+        events.append("dialog")
+        return "", "PDF files (*.pdf)"
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", cancel_dialog)
+    window._calendar_pdf_bytes = lambda: renders.append(1) or b"%PDF-1.4 synthetic"
+    window.save_pdf()
+    assert events == ["dialog"]
+    assert renders == []
+    assert backend.lookup_calls == 0
+    window.close()
+
+    # 3. A render failure shows the warning and skips the lookup.
+    window, backend = build_window()
+    events.clear()
+    warnings.clear()
+    never = store_b / "never.pdf"
+
+    def failing_dialog(parent, title, default, filter_):
+        events.append("dialog")
+        return str(never), "PDF files (*.pdf)"
+
+    def failing_renderer():
+        events.append("render")
+        raise OSError("synthetic renderer failure")
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", failing_dialog)
+    window._calendar_pdf_bytes = failing_renderer
+    window.save_pdf()
+    assert events == ["dialog", "render"]
+    assert backend.lookup_calls == 0
+    assert warnings[-1][0] == "Save Month"
+    assert "synthetic renderer failure" in warnings[-1][1]
+    assert not never.exists()
+    window.close()
