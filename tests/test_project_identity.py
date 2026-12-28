@@ -25,6 +25,14 @@ def test_cli_help_identifies_official_website_and_author() -> None:
     assert PROJECT_AUTHOR in HELP_TEXT
 
 
+def test_official_project_url_is_the_canonical_site() -> None:
+    # The project site moved to useorloseapp.com (issue #233). The canonical
+    # URL is shared by the CLI help, the package metadata, and the About page.
+    assert OFFICIAL_PROJECT_URL == "https://useorloseapp.com/"
+    assert "https://www.westmouthbay.com/UseOrLose-application/" not in HELP_TEXT
+    assert OFFICIAL_PROJECT_URL in HELP_TEXT
+
+
 def test_package_metadata_identifies_official_website_and_author_without_email() -> None:
     metadata = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
 

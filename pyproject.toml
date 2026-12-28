@@ -45,9 +45,9 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://www.westmouthbay.com/UseOrLose-application/"
-Documentation = "https://www.westmouthbay.com/UseOrLose-application/"
-Support = "https://www.westmouthbay.com/UseOrLose-application/"
+Homepage = "https://useorloseapp.com/"
+Documentation = "https://useorloseapp.com/"
+Support = "https://useorloseapp.com/"
 Repository = "https://github.com/joshua-guthrie/use-or-lose"
 
 [project.scripts]

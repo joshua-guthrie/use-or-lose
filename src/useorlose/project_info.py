@@ -1,6 +1,6 @@
 """Public project identity shared by command-line and graphical applications."""
 
-OFFICIAL_PROJECT_URL = "https://www.westmouthbay.com/UseOrLose-application/"
+OFFICIAL_PROJECT_URL = "https://useorloseapp.com/"
 PROJECT_AUTHOR = "Joshua Guthrie"
 
 # The user manuals live in the GitHub wiki so they can be edited without an
