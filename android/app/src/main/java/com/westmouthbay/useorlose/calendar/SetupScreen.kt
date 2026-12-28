@@ -25,14 +25,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 import com.westmouthbay.useorlose.core.CoreError
@@ -286,6 +297,97 @@ private fun ScheduleRows(viewModel: SetupViewModel, state: SetupUiState) {
                 .padding(vertical = 4.dp)
                 .testTag("setup_opm_note"),
         )
+    }
+    // Issue #216: the display-only OPM guidance link below the schedule and
+    // its provenance note. It is separate from the note and always visible,
+    // even after manual edits hide the note; tapping it opens the pinned
+    // schedule page in the browser and never touches the schedule.
+    OpmGuidanceLink(
+        label = stringResource(R.string.setup_opm_guidance_link),
+        url = OPM_LEAVE_YEAR_URL,
+        tag = "setup_opm_guidance_link",
+    )
+}
+
+/** The pinned OPM leave-year schedule fact sheet (issue #216). */
+internal const val OPM_LEAVE_YEAR_URL =
+    "https://www.opm.gov/policy-data-oversight/pay-leave/leave-administration/fact-sheets/leave-year-beginning-and-ending-dates"
+
+/**
+ * Issue #216: a display-only outbound OPM guidance link. The whole label is
+ * a single [LinkAnnotation.Url] on an underlined, theme-colored standalone
+ * text, so the platform exposes exactly one focusable link (a screen reader
+ * announces the label with its link role, as one focus stop) and a tap hands
+ * the pinned HTTPS destination to the platform URI handler. When no browser
+ * handler exists the screen stays put and shows the shared unavailable
+ * note, announced politely for screen readers. Nothing is read or written
+ * on activation; only a user tap leaves the screen for the browser.
+ */
+@Composable
+internal fun OpmGuidanceLink(
+    label: String,
+    url: String,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
+    val uriHandler = LocalUriHandler.current
+    val currentHandler by rememberUpdatedState(uriHandler)
+    var unavailable by remember { mutableStateOf(false) }
+    val linkColor = MaterialTheme.colorScheme.primary
+    // A stable AnnotatedString (the documented LinkAnnotation pattern):
+    // rebuilding it every recomposition resets the link scope's layout
+    // result and can leave the link range unmeasured (no click target).
+    val annotated = remember(label, url, linkColor) {
+        buildAnnotatedString {
+            append(label)
+            addLink(
+                LinkAnnotation.Url(
+                    url = url,
+                    styles = TextLinkStyles(
+                        style = SpanStyle(
+                            color = linkColor,
+                            textDecoration = TextDecoration.Underline,
+                        ),
+                    ),
+                    linkInteractionListener = LinkInteractionListener { link ->
+                        val target = (link as? LinkAnnotation.Url)?.url
+                            ?: return@LinkInteractionListener
+                        try {
+                            currentHandler.openUri(target)
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            // No activity can handle the VIEW intent.
+                            unavailable = true
+                        } catch (_: IllegalArgumentException) {
+                            // The platform AndroidUriHandler wraps the no-handler
+                            // ActivityNotFoundException as "Can't open $uri."
+                            unavailable = true
+                        }
+                    },
+                ),
+                start = 0,
+                end = label.length,
+            )
+        }
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = annotated,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp)
+                .testTag(tag),
+        )
+        if (unavailable) {
+            Text(
+                text = stringResource(R.string.opm_link_unavailable),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .padding(bottom = 4.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
     }
 }
 
