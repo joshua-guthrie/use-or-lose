@@ -114,9 +114,10 @@ def find_useorlose_app(command_name: str) -> Path:
         return Path(useorlose_in_path)
 
     details = "\n".join(f"  - {candidate}" for candidate in searched)
+    padding = " " * 8
     raise SystemExit(
         f"""
-        
+{padding}
 Error: use-or-lose application not found.
 
 The {command_name} application requires use-or-lose to be installed.
@@ -128,7 +129,7 @@ Searched:
 
 If you downloaded both applications together, the backend should be inside the
 useorlose bundle directory next to this application.
-        
+{padding}
 """
     )
 

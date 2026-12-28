@@ -58,7 +58,7 @@ chart.main()
 _FAKE_BACKEND = (
     "#!/bin/sh\n"
     'if [ -n "$I236_BACKEND_LOG" ]; then\n'
-    '  printf \'%s\\n\' "$*" >> "$I236_BACKEND_LOG"\n'
+    '  { printf \'argc=%s\\n\' "$#"; for arg in "$@"; do printf \'%s\\n\' "$arg"; done; } >> "$I236_BACKEND_LOG"\n'
     "fi\n"
     'case "${I236_BACKEND_MODE:-snapshot}" in\n'
     '  snapshot) cat "$I236_BACKEND_PAYLOAD" ;;\n'
@@ -206,15 +206,34 @@ def test_companion_bindings_pass_their_own_command_name():
 def test_missing_backend_diagnostics_name_each_published_command(monkeypatch):
     from useorlose import standalone_balance_chart
 
+    candidates = [Path("/fixed/app-dir/use-or-lose"), Path("/fixed/bundle/use-or-lose/use-or-lose")]
+    monkeypatch.setattr(standalone_balance_chart, "iter_executable_candidates", lambda name: iter(candidates))
     monkeypatch.setattr(standalone_balance_chart, "is_executable", lambda candidate: False)
     monkeypatch.setattr(standalone_balance_chart.shutil, "which", lambda name: None)
 
     for command_name in ("AnnualLeaveChartForTheYear", "SickLeaveChartForTheYear"):
         with pytest.raises(SystemExit) as excinfo:
             standalone_balance_chart.find_useorlose_app(command_name)
-        message = str(excinfo.value)
-        assert "Error: use-or-lose application not found." in message
-        assert f"The {command_name} application requires use-or-lose to be installed." in message
+        # The full message, byte for byte (the eight-space padding is spelled
+        # out so this source file has no literal trailing whitespace either).
+        padding = " " * 8
+        expected = (
+            f"\n{padding}\n"
+            "Error: use-or-lose application not found.\n"
+            "\n"
+            f"The {command_name} application requires use-or-lose to be installed.\n"
+            "\n"
+            "Install the current Use or Lose suite and keep its companion applications together.\n"
+            "\n"
+            "Searched:\n"
+            "  - /fixed/app-dir/use-or-lose\n"
+            "  - /fixed/bundle/use-or-lose/use-or-lose\n"
+            "\n"
+            "If you downloaded both applications together, the backend should be inside the\n"
+            "useorlose bundle directory next to this application.\n"
+            f"{padding}\n"
+        )
+        assert str(excinfo.value) == expected
 
 
 def test_snapshot_adapter_uses_the_callers_runner_and_default_resolver():
@@ -339,6 +358,10 @@ def parity_data(tmp_path_factory):
         (scratch / "xdg-env" / name).mkdir(parents=True)
 
     # Capture the real base snapshot once; both revisions then consume these bytes.
+    # The snapshot subprocess asserts its own source: it imports useorlose
+    # (so the import resolves under the requested tree), records the module
+    # file in a dedicated log, and then runs the real snapshot entry point
+    # in the same process via runpy - the captured stdout stays pure JSON.
     capture_env = os.environ.copy()
     capture_env.update(
         {
@@ -352,27 +375,20 @@ def parity_data(tmp_path_factory):
             "QT_QPA_PLATFORM": "offscreen",
             "LC_ALL": "C",
             "TZ": "America/New_York",
+            "I236_USEORLOSE_FILE_LOG": str(scratch / "logs" / "capture-useorlose-file.log"),
         }
     )
-    probe = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import useorlose; import annual_leave_chart.chart; import sick_leave_chart.chart; "
-            "print(useorlose.__file__)",
-        ],
-        capture_output=True,
-        env=capture_env,
-        cwd=str(scratch),
-        check=False,
-    )
-    assert probe.returncode == 0, probe.stderr.decode(errors="replace")
-    assert probe.stdout.decode().strip().startswith(str(scratch / "base" / "src") + "/")
     captured = subprocess.run(
         [
             sys.executable,
-            "-m",
-            "useorlose",
+            "-c",
+            "import os, runpy, sys, useorlose\n"
+            "log = os.environ.get('I236_USEORLOSE_FILE_LOG')\n"
+            "if log:\n"
+            "    with open(log, 'w', encoding='utf-8') as handle:\n"
+            "        handle.write(useorlose.__file__ + '\\n')\n"
+            "sys.argv = ['use-or-lose', *sys.argv[1:]]\n"
+            "runpy.run_module('useorlose', run_name='__main__', alter_sys=True)\n",
             "snapshot",
             "--year",
             "2026",
@@ -386,6 +402,8 @@ def parity_data(tmp_path_factory):
         check=False,
     )
     assert captured.returncode == 0, captured.stderr.decode(errors="replace")
+    capture_file = (scratch / "logs" / "capture-useorlose-file.log").read_text(encoding="utf-8").strip()
+    assert capture_file.startswith(str(scratch / "base" / "src") + "/"), capture_file
     payload = json.loads(captured.stdout)
     assert payload["leave_year"] == 2026
     assert payload.get("pay_period_count") == 26
@@ -538,9 +556,18 @@ def test_a1_balance_chart_png_parity(parity_data):
                 assert result.returncode == 0, result.stderr.decode(errors="replace")
                 assert result.stderr == b""
 
-                # One backend request per success, with the exact argv.
+                # One backend request per success, with the exact argv. The log
+                # keeps argument boundaries (argc line + one argument per line)
+                # so regrouped arguments like "--year 2026 --json" as a single
+                # token can never masquerade as the real three-token shape.
                 assert backend_log.read_text(encoding="utf-8").splitlines() == [
-                    f"snapshot --year 2026 --json --data-dir {expected_data_dir}"
+                    "argc=6",
+                    "snapshot",
+                    "--year",
+                    "2026",
+                    "--json",
+                    "--data-dir",
+                    expected_data_dir,
                 ]
 
                 # The requested filename only; no default, rename or sidecar.
@@ -677,7 +704,13 @@ def test_a2_failure_mode_parity(parity_data):
                 assert sorted(entry.name for entry in outdir.iterdir()) == [], "no output image on failure"
                 if backend_invoked:
                     assert backend_log.read_text(encoding="utf-8").splitlines() == [
-                        f"snapshot --year 2026 --json --data-dir {calendar}"
+                        "argc=6",
+                        "snapshot",
+                        "--year",
+                        "2026",
+                        "--json",
+                        "--data-dir",
+                        calendar,
                     ]
                 else:
                     assert not backend_log.exists(), "argument errors must not invoke the backend"
