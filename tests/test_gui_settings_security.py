@@ -455,6 +455,43 @@ def test_injected_replace_failure_preserves_old_settings(monkeypatch, tmp_path, 
 
 
 @posix_only
+def test_failed_replace_does_not_close_an_unrelated_reused_descriptor(monkeypatch, tmp_path, posix_config):
+    _make_app_dir(tmp_path)
+    leaf = _leaf(tmp_path)
+    leaf.write_bytes(KNOWN_BYTES)
+    leaf.chmod(0o600)
+    scratch = tmp_path / "unrelated.txt"
+    scratch.write_bytes(b"scratch")
+    temp_numbers = []
+    real_fdopen = os.fdopen
+
+    def recording_fdopen(fd, mode="r"):
+        temp_numbers.append(fd)
+        return real_fdopen(fd, mode)
+
+    def failing_replace(src, dst, **kwargs):
+        # Force the temp stream's released descriptor number onto an
+        # unrelated file, exactly like an unrelated open racing the cleanup.
+        temp_fd = temp_numbers[0]
+        scratch_fd = os.open(scratch, os.O_RDONLY)
+        if scratch_fd != temp_fd:
+            os.dup2(scratch_fd, temp_fd)
+            os.close(scratch_fd)
+        raise OSError("injected replace failure")
+
+    monkeypatch.setattr(settings_module.os, "fdopen", recording_fdopen)
+    monkeypatch.setattr(os, "replace", failing_replace)
+    with pytest.raises(OSError, match="injected replace failure"):
+        save_settings(GuiSettings(useorlose_path="./replaced"))
+    # The unrelated descriptor must still be open and readable.
+    assert os.read(temp_numbers[0], 16) == b"scratch"
+    os.close(temp_numbers[0])
+    assert leaf.read_bytes() == KNOWN_BYTES
+    assert sorted(entry.name for entry in _app_dir(tmp_path).iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./synthetic-backend"
+
+
+@posix_only
 def test_injected_write_failure_cleans_temp_and_preserves_old_settings(monkeypatch, tmp_path, posix_config):
     _make_app_dir(tmp_path)
     leaf = _leaf(tmp_path)
@@ -596,6 +633,45 @@ def test_windows_failed_replacement_preserves_old_settings(tmp_path, monkeypatch
     monkeypatch.setattr(os, "replace", failing_replace)
     with pytest.raises(OSError, match="injected replace failure"):
         save_settings(GuiSettings(useorlose_path="./win-back-2"))
+    assert leaf.read_bytes() == old_bytes
+    assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./win-back"
+
+
+def test_windows_failed_replace_does_not_close_an_unrelated_reused_descriptor(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    save_settings(GuiSettings(useorlose_path="./win-back"))
+    directory = local / "useorlose-gui"
+    leaf = directory / "settings.json"
+    old_bytes = leaf.read_bytes()
+    scratch = tmp_path / "unrelated.txt"
+    scratch.write_bytes(b"scratch")
+    temp_numbers = []
+    real_fdopen = os.fdopen
+
+    def recording_fdopen(fd, mode="r"):
+        temp_numbers.append(fd)
+        return real_fdopen(fd, mode)
+
+    def failing_replace(src, dst, **kwargs):
+        # Force the temp stream's released descriptor number onto an
+        # unrelated file, exactly like an unrelated open racing the cleanup.
+        temp_fd = temp_numbers[0]
+        scratch_fd = os.open(scratch, os.O_RDONLY)
+        if scratch_fd != temp_fd:
+            os.dup2(scratch_fd, temp_fd)
+            os.close(scratch_fd)
+        raise OSError("injected replace failure")
+
+    monkeypatch.setattr(settings_module.os, "fdopen", recording_fdopen)
+    monkeypatch.setattr(os, "replace", failing_replace)
+    with pytest.raises(OSError, match="injected replace failure"):
+        save_settings(GuiSettings(useorlose_path="./win-back-2"))
+    # The unrelated descriptor must still be open and readable.
+    assert os.read(temp_numbers[0], 16) == b"scratch"
+    os.close(temp_numbers[0])
     assert leaf.read_bytes() == old_bytes
     assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
     assert load_settings().useorlose_path == "./win-back"

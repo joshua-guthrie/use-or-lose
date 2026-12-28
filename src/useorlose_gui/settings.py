@@ -206,7 +206,10 @@ def _write_and_replace_leaf(dir_fd: int, document: bytes) -> None:
 
     One cleanup path runs after the file handle closes, so descriptor setup,
     write, flush, close, and replacement failures all remove the temp file
-    and leave the old leaf byte-for-byte unchanged.
+    and leave the old leaf byte-for-byte unchanged. The raw descriptor is
+    closed only while this function still owns it; once ``os.fdopen``
+    succeeds, the stream owns the close and the cleanup never touches the
+    numbered descriptor again (it may have been reused by an unrelated file).
     """
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW
     name = ""
@@ -221,6 +224,7 @@ def _write_and_replace_leaf(dir_fd: int, document: bytes) -> None:
         break
     if fd < 0:
         raise OSError("Could not reserve a temporary GUI settings file.")
+    handle = None
     try:
         os.fchmod(fd, 0o600)
         handle = os.fdopen(fd, "wb")
@@ -230,13 +234,15 @@ def _write_and_replace_leaf(dir_fd: int, document: bytes) -> None:
             handle.close()
         os.replace(name, _SETTINGS_FILE, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
     except BaseException:
-        _close_best_effort(fd)
+        if handle is None:
+            # fdopen never succeeded, so the raw descriptor is still ours.
+            _close_best_effort(fd)
         _remove_temp(dir_fd, name)
         raise
 
 
 def _close_best_effort(fd: int) -> None:
-    """Close a descriptor the handle may not have taken over; ignore failures."""
+    """Close a raw descriptor this module still owns; ignore failures."""
     try:
         os.close(fd)
     except OSError:
@@ -301,6 +307,7 @@ def _write_settings_bytes_windows(path: Path, document: bytes) -> None:
         _require_windows_leaf(info)
     fd, temp_name = tempfile.mkstemp(dir=directory, prefix=".settings-", suffix=".tmp")
     temp_path = Path(temp_name)
+    handle = None
     try:
         handle = os.fdopen(fd, "wb")
         try:
@@ -311,8 +318,11 @@ def _write_settings_bytes_windows(path: Path, document: bytes) -> None:
     except BaseException:
         # The single cleanup path runs after the handle closes, so Windows
         # can delete the temp file even when the write, flush, or close
-        # failed while the handle was still open.
-        _close_best_effort(fd)
+        # failed while the handle was still open. The raw descriptor is
+        # closed only when fdopen never succeeded; once the stream owns it,
+        # the number may have been reused by an unrelated file.
+        if handle is None:
+            _close_best_effort(fd)
         _remove_temp_path(temp_path)
         raise
 
