@@ -490,20 +490,13 @@ def import_wms_http(
     # The lock also checks the pending journals first: a store that needs
     # recovery is refused before any input inspection.
     with datastore_read_lock(base):
-        try:
-            missing = not input.exists()
-        except OSError as exc:
-            # An access refusal (or any stat failure) is an unreadable input.
-            error = WmsImportError(f"Could not read the WMS report file: {exc}")
-            console.print(f"[red]ERROR:[/red]\n{error.support_report(input)}")
-            raise typer.Exit(code=2) from None
-        if missing:
-            console.print(f"[red]ERROR:[/red] Import report not found: {input}")
-            raise typer.Exit(code=1)
+        # Absence and access refusals are classified at the bounded open, not
+        # by a separate existence check: Python 3.14's Path.exists() returns
+        # False for inaccessible paths, which would misreport an access
+        # denial as a missing file.
         try:
             raw = read_local_import(input, WMS_HTML_MAX_BYTES)
         except FileNotFoundError:
-            # The report disappeared between the existence check and the open.
             console.print(f"[red]ERROR:[/red] Import report not found: {input}")
             raise typer.Exit(code=1) from None
         except ValueError:
