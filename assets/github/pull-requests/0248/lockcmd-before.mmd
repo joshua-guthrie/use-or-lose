@@ -1,0 +1,17 @@
+%% State: Before
+%% Evidence: base revision e84e8dc31b5a51e67520ee0498a13f44942c2e22
+%% src/useorlose/locking.py class LockedCommand(TyperCommand)
+classDiagram
+    direction TB
+
+    note for LockedCommand "invoke() lets only the import-data command manage its own leaf locks"
+    note for TyperCommand "Third-party base class from typer.core"
+
+    class TyperCommand {
+        <<external typer>>
+    }
+    class LockedCommand {
+        +invoke(ctx)
+    }
+
+    TyperCommand <|-- LockedCommand
