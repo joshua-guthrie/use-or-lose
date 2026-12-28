@@ -484,16 +484,28 @@ def import_wms_http(
     if isinstance(data_dir, OptionInfo):
         data_dir = None
 
-    if not input.exists():
-        console.print(f"[red]ERROR:[/red] Import report not found: {input}")
-        raise typer.Exit(code=1)
-
     base = get_default_data_dir(data_dir)
     # Bound and parse the input under a shared lock that creates nothing in
     # the store, so a refused report leaves the selected folder untouched.
+    # The lock also checks the pending journals first: a store that needs
+    # recovery is refused before any input inspection.
     with datastore_read_lock(base):
         try:
+            missing = not input.exists()
+        except OSError as exc:
+            # An access refusal (or any stat failure) is an unreadable input.
+            error = WmsImportError(f"Could not read the WMS report file: {exc}")
+            console.print(f"[red]ERROR:[/red]\n{error.support_report(input)}")
+            raise typer.Exit(code=2) from None
+        if missing:
+            console.print(f"[red]ERROR:[/red] Import report not found: {input}")
+            raise typer.Exit(code=1)
+        try:
             raw = read_local_import(input, WMS_HTML_MAX_BYTES)
+        except FileNotFoundError:
+            # The report disappeared between the existence check and the open.
+            console.print(f"[red]ERROR:[/red] Import report not found: {input}")
+            raise typer.Exit(code=1) from None
         except ValueError:
             error = WmsImportError(f"The WMS report file exceeds the {WMS_HTML_MAX_BYTES}-byte size limit.")
             console.print(f"[red]ERROR:[/red]\n{error.support_report(input)}")

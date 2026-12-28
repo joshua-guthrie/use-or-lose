@@ -53,13 +53,15 @@ def holidays(
         return
 
     if action == "import-ics":
-        if not file:
-            console.print("[red]ERROR:[/red] --file is required for import-ics")
-            raise typer.Exit(code=2)
         # Bound-read and parse the ICS under a shared lock that creates
         # nothing in the store; the cache is only written after the input
-        # has parsed, under the exclusive datastore lock.
+        # has parsed, under the exclusive datastore lock. The lock also
+        # checks the pending journals first, so a store that needs recovery
+        # is refused before any input inspection.
         with datastore_read_lock(base):
+            if not file:
+                console.print("[red]ERROR:[/red] --file is required for import-ics")
+                raise typer.Exit(code=2)
             try:
                 from ..holidays import _parse_ics
 
@@ -90,8 +92,15 @@ def holidays(
         with datastore_lock(base):
             if not cache_dir.exists():
                 check_write(cache_dir)
-            cache_dir.mkdir(parents=True, exist_ok=True)
-            write_json(cache_file, parsed)
+                cache_dir.mkdir(parents=True, exist_ok=True)
+            # Publication failures keep the base's local import contract:
+            # a refused or failed cache write is this command's error, not a
+            # dispatcher-level guard failure.
+            try:
+                write_json(cache_file, parsed)
+            except Exception as exc:
+                console.print(f"[red]ERROR:[/red] Failed to import ICS: {exc}")
+                raise typer.Exit(code=2) from None
         console.print(f"Imported ICS to cache: {cache_file}")
         return
 
