@@ -7,11 +7,11 @@ root. Issue: #234 (SEC-003, roadmap item 28a).
 ## What happened
 
 A historical secret scan of the release 1.4.1 ancestry reported 82
-findings. Every finding was reviewed by hand, twice: first in the private
-SEC-003 audit, then again when the baseline was adjudicated. All 82 are
-synthetic test data, not credentials. This note records that review so the
-scan can run as a gate without a person re-reviewing the same 82 findings
-every time.
+findings. Every finding was reviewed by hand: 80 of them in the original
+SEC-003 audit, and the other two when this baseline was first
+adjudicated. All 82 are synthetic test data, not credentials. This note
+records that review so the scan can run as a gate without a person
+re-reviewing the same 82 findings every time.
 
 ## The scan
 
@@ -25,6 +25,11 @@ every time.
 - Result with no baseline: exit code 1 (Gitleaks' "findings" signal) and
   82 findings, all rule `generic-api-key`.
 - Result with the baseline below: exit code 0 and no findings.
+
+The "no baseline" numbers are real only when the checkout's root
+`.gitleaksignore` is moved out of the way first: Gitleaks 8.30.1 loads
+that file on its own when it is present. The re-check commands below
+spell that step out.
 
 ## The findings, and why they are safe
 
@@ -83,46 +88,70 @@ introduced in the initial commit
 `a9a5db31d806da9605b455e700ff9d5be84aa2db` (Git blob
 `a960b2f3c5f3d11fc9ae43638da9877d635e8d91`). The historical context around
 it included `bin/`, `lib/`, `lib64/`, `pyvenv.cfg`, and public certifi CA
-roots; the generated virtualenv tree was removed from the repository in
-`5481462cbff22e5d713f6d6bc3a41130867c1f23`.
+roots; the generated virtualenv tree was removed from the current tree in
+`5481462cbff22e5d713f6d6bc3a41130867c1f23`, though it remains in Git
+history.
 
-The matched string is not reproduced anywhere in this repository, and no
-Gitleaks suppression was added for it. It is a TruffleHog-only match, and
-this baseline records Gitleaks findings only.
+The matched string is not quoted in this note. No Gitleaks suppression
+was added for it, and none is proposed: it is a TruffleHog-only match,
+and this baseline records Gitleaks findings only.
 
 ## How to re-check
+
+Run these commands in a disposable checkout of the repository, never in a
+working tree you care about. Before starting:
+
+- Run `umask 077`.
+- Confirm `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML` are unset and the
+  checkout has no `.gitleaks.toml`, so the default ruleset applies.
+- Make a private scratch directory outside the repository and create an
+  empty ignore file in it: `: > "$PRIVATE/empty.gitleaksignore"`.
+
+Gitleaks 8.30.1 loads the checkout's root `.gitleaksignore` on its own
+when the file is present, even when `-i` names a different file. For a
+**no-baseline** run, physically move that file out of the checkout first
+(`mv .gitleaksignore "$PRIVATE/"`), run the command, then move it back.
+Left in place, the file silently applies the baseline and a no-baseline
+run can report a false clean result.
 
 Historical scan (pinned ancestry), no baseline. Expect exit 1 and exactly
 the 82 reviewed fingerprints:
 
 ```bash
+# .gitleaksignore moved out of the checkout before this run
 gitleaks git --redact=100 --ignore-gitleaks-allow \
-  -i /path/to/empty.gitleaksignore \
+  -i "$PRIVATE/empty.gitleaksignore" \
   --log-opts=930ebf973afa0cf5378c55ee73ed22863a920fb5 \
-  --report-format=json --report-path=history.json .
+  --report-format=json --report-path="$PRIVATE/history.json" \
+  . >"$PRIVATE/history.log" 2>&1
 ```
 
-Historical scan with the baseline. Expect exit 0 and no findings:
+Historical scan with the baseline (file restored). Expect exit 0 and no
+findings:
 
 ```bash
 gitleaks git --redact=100 --ignore-gitleaks-allow \
   -i .gitleaksignore \
   --log-opts=930ebf973afa0cf5378c55ee73ed22863a920fb5 \
-  --report-format=json --report-path=history-baselined.json .
+  --report-format=json --report-path="$PRIVATE/history-baselined.json" \
+  . >"$PRIVATE/history-baselined.log" 2>&1
 ```
 
 New-change scan (base..candidate), no baseline. Expect exit 0 and no
 findings; any finding fails the gate:
 
 ```bash
+# .gitleaksignore moved out of the checkout before this run
 gitleaks git --redact=100 --ignore-gitleaks-allow \
-  -i /path/to/empty.gitleaksignore \
+  -i "$PRIVATE/empty.gitleaksignore" \
   --log-opts="-m --first-parent <base>..<candidate>" \
-  --report-format=json --report-path=newchange.json .
+  --report-format=json --report-path="$PRIVATE/newchange.json" \
+  . >"$PRIVATE/newchange.log" 2>&1
 ```
 
-Keep report output outside the repository (mode 0700 directory, 0600
-files). Never commit scanner binaries, report JSON, or raw findings.
+Every report and log goes to the private scratch directory (0700
+directory, 0600 files). Never commit scanner binaries, report JSON, or
+raw findings.
 
 ## Compatibility
 
