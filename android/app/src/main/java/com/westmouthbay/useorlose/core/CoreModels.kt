@@ -1270,12 +1270,19 @@ data class ReportResultEnvelope(
  * artifact's standard attachment name from the shared library (issue #16:
  * the Calendar PDF's dated `[YYYY-MM-DD] Use or Lose Monthly Leave
  * Calendar.pdf`); absent for formats without a named standard.
+ *
+ * [regions] is the issue #221 combined seam: the image-space hit regions of
+ * the exact draw that produced [bytes] (`png_with_hit_regions`). Null means
+ * the response carried no regions key (an older payload), never an implicit
+ * empty list; a present empty array parses as an empty list, and a present
+ * but malformed array fails decoding instead of silently becoming empty.
  */
 data class RenderedArtifact(
     val bytes: ByteArray,
     val sha256: String,
     val size: Long,
     val name: String? = null,
+    val regions: List<HitRegion>? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject): RenderedArtifact = RenderedArtifact(
@@ -1283,11 +1290,18 @@ data class RenderedArtifact(
             sha256 = json.getString("sha256"),
             size = json.getLong("size"),
             name = json.optString("name").takeIf { json.has("name") && !json.isNull("name") },
+            regions = when {
+                !json.has("regions") || json.isNull("regions") -> null
+                else -> json.getJSONArray("regions").let { array ->
+                    (0 until array.length()).map { index -> HitRegion.fromJson(array.getJSONObject(index)) }
+                }
+            },
         )
     }
 
     override fun equals(other: Any?): Boolean =
-        other is RenderedArtifact && sha256 == other.sha256 && size == other.size && bytes.contentEquals(other.bytes)
+        other is RenderedArtifact && sha256 == other.sha256 && size == other.size &&
+            bytes.contentEquals(other.bytes) && regions == other.regions
 
     override fun hashCode(): Int = sha256.hashCode()
 }

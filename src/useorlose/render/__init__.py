@@ -39,6 +39,7 @@ __all__ = [
     "HitRegion",
     "render_png",
     "render_png_hit_regions",
+    "render_png_with_hit_regions",
     "render_calendar",
     "render_calendar_png",
     "render_calendar_pdf",
@@ -94,9 +95,10 @@ def _dimensions(family: str, profile_name: str, result: dict) -> tuple[int, int]
 def _draw(payload: dict) -> tuple[Framebuffer, tuple[HitRegion, ...]]:
     """Draw one typed result and return the framebuffer + its hit regions.
 
-    Shared by ``render_png`` and ``render_png_hit_regions`` so the hit regions
-    are always the exact geometry of the rendered bytes (same draw, same
-    coordinate space), never a separate computation.
+    Shared by ``render_png``, ``render_png_hit_regions`` and
+    ``render_png_with_hit_regions`` so the hit regions are always the exact
+    geometry of the rendered bytes (same draw, same coordinate space), never
+    a separate computation.
 
     Issue #114: when the profile's scale is > 1 the draw is a true
     re-render at a k-times-larger canvas - every primitive span, stroke
@@ -148,6 +150,29 @@ def _scale_regions(regions: tuple[HitRegion, ...], scale: int) -> tuple[HitRegio
     )
 
 
+def _png_bytes(fb: Framebuffer) -> bytes:
+    """Encode one framebuffer to the canonical PNG (shared by the PNG entry
+    points so every one of them emits the same bytes for the same draw)."""
+    return write_png(fb.canvas_width, fb.canvas_height, fb.palette, fb.index_rows)
+
+
+def _project_regions(regions: tuple[HitRegion, ...]) -> list[dict]:
+    """Project hit regions into the ordered ``{"key", "x0", "y0", "x1", "y1"}``
+    dicts (shared by the region entry points). The rectangles stay the scaled
+    inclusive pixel rectangles the drawers returned; a non-interactive family
+    projects to the legitimate empty list."""
+    return [
+        {
+            "key": region.key,
+            "x0": region.rect[0],
+            "y0": region.rect[1],
+            "x1": region.rect[2],
+            "y1": region.rect[3],
+        }
+        for region in regions
+    ]
+
+
 def render_png(payload: dict) -> bytes:
     """Render one typed result to a byte-reproducible PNG.
 
@@ -156,7 +181,7 @@ def render_png(payload: dict) -> bytes:
     "assets_version", "result"}``.
     """
     fb, _regions = _draw(payload)
-    return write_png(fb.canvas_width, fb.canvas_height, fb.palette, fb.index_rows)
+    return _png_bytes(fb)
 
 
 def render_pay_period_pdf(payload: dict) -> bytes:
@@ -186,13 +211,21 @@ def render_png_hit_regions(payload: dict) -> list[dict]:
     and ``render_png`` previously discarded.
     """
     _fb, regions = _draw(payload)
-    return [
-        {
-            "key": region.key,
-            "x0": region.rect[0],
-            "y0": region.rect[1],
-            "x1": region.rect[2],
-            "y1": region.rect[3],
-        }
-        for region in regions
-    ]
+    return _project_regions(regions)
+
+
+def render_png_with_hit_regions(payload: dict) -> tuple[bytes, list[dict]]:
+    """Render one typed result once and return its PNG bytes and hit regions.
+
+    The combined seam of ``render_png`` and ``render_png_hit_regions``: one
+    ``_draw`` call, so the PNG bytes and the regions always describe the
+    same render (same framebuffer, same coordinate space) and a consumer can
+    never mix regions from one draw with bytes from another. The PNG is
+    encoded with exactly the ``write_png`` arguments ``render_png`` uses, and
+    the regions are the same ordered ``{"key", "x0", "y0", "x1", "y1"}``
+    dicts ``render_png_hit_regions`` returns — scaled inclusive pixel
+    rectangles for scale>1 profiles and the legitimate empty list for
+    non-interactive families included.
+    """
+    fb, regions = _draw(payload)
+    return _png_bytes(fb), _project_regions(regions)

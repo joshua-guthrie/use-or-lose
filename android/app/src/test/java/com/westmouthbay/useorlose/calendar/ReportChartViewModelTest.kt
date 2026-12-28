@@ -1,6 +1,7 @@
 package com.westmouthbay.useorlose.calendar
 
 import com.westmouthbay.useorlose.core.CoreRead
+import com.westmouthbay.useorlose.core.CoreError
 import com.westmouthbay.useorlose.core.DatedBalanceRequest
 import com.westmouthbay.useorlose.core.HitRegion
 import com.westmouthbay.useorlose.core.HistoryRow
@@ -80,9 +81,18 @@ class ReportChartViewModelTest {
         val gateFor: (String) -> CompletableDeferred<Unit>? = { null },
     ) : CoreRead {
         val requests = mutableListOf<JSONObject>()
-        val regionPayloads = mutableListOf<JSONObject>()
         val renderRequests = mutableListOf<JSONObject>()
         var cannedRegions: List<HitRegion> = emptyList()
+        var sickRegions: List<HitRegion> = listOf(
+            HitRegion(key = "period_end=2026-02-07", x0 = 200, y0 = 300, x1 = 220, y1 = 320),
+        )
+        /** Issue #221: a combined success that omits the regions key. */
+        var omitRegionsOnCombined: Boolean = false
+        /** A typed render failure thrown from renderArtifact (null = none). */
+        var renderError: CoreError? = null
+        /** Gates only the first renderArtifact call (stale-response tests). */
+        var gateFirstRender: CompletableDeferred<Unit>? = null
+        private var renderCalls = 0
         var resultJson: (JSONObject) -> JSONObject = {
             JSONObject().put("request_category", it.optString("category"))
         }
@@ -108,13 +118,31 @@ class ReportChartViewModelTest {
 
         override suspend fun renderArtifact(request: JSONObject): RenderedArtifact {
             renderRequests += request
-            return RenderedArtifact(byteArrayOf(1, 2, 3), "sha", 3)
+            renderCalls += 1
+            if (renderCalls == 1) {
+                gateFirstRender?.await()
+            }
+            renderError?.let { throw it }
+            // Issue #221: the canned bytes/regions are keyed to the selection
+            // so a released stale response provably differs from the newer one.
+            val category = request.optJSONObject("payload")
+                ?.optJSONObject("result")?.optString("request_category")
+            val (bytes, sha, regions) = if (category == "sick") {
+                Triple(byteArrayOf(9, 9, 9), "sha-sick", sickRegions)
+            } else {
+                Triple(byteArrayOf(1, 2, 3), "sha", cannedRegions)
+            }
+            val isCombined = request.optString("format") == "png_with_hit_regions"
+            return RenderedArtifact(
+                bytes = bytes,
+                sha256 = sha,
+                size = bytes.size.toLong(),
+                regions = if (isCombined && !omitRegionsOnCombined) regions else null,
+            )
         }
 
-        override suspend fun renderHitRegions(request: JSONObject): RenderedHitRegions {
-            regionPayloads += request
-            return RenderedHitRegions(cannedRegions)
-        }
+        override suspend fun renderHitRegions(request: JSONObject): RenderedHitRegions =
+            error("Issue #221: begin() must never make a region-only render call.")
 
         override suspend fun categoryLabels(): List<com.westmouthbay.useorlose.core.CategoryLabel>? = null
 
@@ -310,9 +338,12 @@ class ReportChartViewModelTest {
         assertFalse(state.zoomLoading)
         assertFalse(state.zoomError)
         assertNotNull(state.zoomBytes)
-        // begin() rendered once (the standard chart); beginZoom rendered the
-        // hi-res payload.
+        // begin() rendered once (the standard chart, in the combined
+        // bytes+regions format); beginZoom rendered the hi-res payload as a
+        // separate PNG-only request.
         assertEquals(2, bridge.renderRequests.size)
+        assertEquals("png_with_hit_regions", bridge.renderRequests[0].getString("format"))
+        assertEquals("png", bridge.renderRequests[1].getString("format"))
         val hiPayload = bridge.renderRequests[1].getJSONObject("payload")
         assertEquals("balance-6440", hiPayload.getString("profile"))
         assertEquals("balance", hiPayload.getString("family"))
@@ -452,7 +483,10 @@ class ReportChartViewModelTest {
     }
 
     @Test
-    fun beginAlsoRequestsHitRegionsAndStoresThem() = runBlocking {
+    fun beginMakesOneCombinedRenderAndStoresBytesShaAndRegions() = runBlocking {
+        // Issue #221: one render_artifact call in the combined format
+        // publishes the PNG bytes, SHA and hit regions from the same draw.
+        // No region-only render call may be made (the fake bridge fails it).
         val bridge = RecordingBridge()
         bridge.cannedRegions = listOf(
             HitRegion(key = "period_end=2026-01-24", x0 = 121, y0 = 695, x1 = 139, y1 = 713),
@@ -464,10 +498,167 @@ class ReportChartViewModelTest {
             jan16,
         )
         vm.awaitIdle()
-        assertEquals(1, bridge.regionPayloads.size)
-        assertEquals("balance", bridge.regionPayloads[0].getJSONObject("payload").getString("family"))
+        val state = vm.state.value
+        assertFalse(state.loading)
+        assertNull(state.error)
+        assertEquals(1, bridge.renderRequests.size)
+        val render = bridge.renderRequests.single()
+        assertEquals("png_with_hit_regions", render.getString("format"))
+        val payload = render.getJSONObject("payload")
+        assertEquals("balance", payload.getString("family"))
+        assertEquals("balance-1610", payload.getString("profile"))
+        assertEquals(state.envelope?.rendererVersion, payload.getString("renderer_version"))
+        assertEquals(state.envelope?.assetsVersion, payload.getString("assets_version"))
+        assertEquals(state.envelope?.result.toString(), payload.getJSONObject("result").toString())
+        assertEquals("sha", state.pngSha256)
+        assertNotNull(state.pngBytes)
+        assertEquals(1, state.regions.size)
+        assertEquals("period_end=2026-01-24", state.regions[0].key)
+    }
+
+    @Test
+    fun anEmptyRegionsListIsASuccessfulChart() = runBlocking {
+        // A present empty regions array (e.g. the month graphic) is a valid
+        // combined success, not a failure and not an apparent empty chart.
+        val bridge = RecordingBridge()
+        bridge.cannedRegions = emptyList()
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+        vm.begin(
+            "balance", 2026,
+            JSONObject().put("family", "balance").put("year", 2026).put("category", "annual").put("profile", "balance-1610"),
+            jan16,
+        )
+        vm.awaitIdle()
+        val state = vm.state.value
+        assertFalse(state.loading)
+        assertNull(state.error)
+        assertNotNull(state.envelope)
+        assertNotNull(state.pngBytes)
+        assertEquals("sha", state.pngSha256)
+        assertTrue(state.regions.isEmpty())
+    }
+
+    @Test
+    fun missingRegionsInACombinedSuccessIsAFailureNotAnEmptyChart() = runBlocking {
+        // Issue #221: a combined success that carries no regions key is a
+        // failure (the bytes and the regions must come from the same draw;
+        // absence means the contract broke), never an apparently successful
+        // empty chart. Retrying with a proper response clears the error.
+        val bridge = RecordingBridge()
+        bridge.omitRegionsOnCombined = true
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+        val request =
+            JSONObject().put("family", "balance").put("year", 2026).put("category", "annual").put("profile", "balance-1610")
+        vm.begin("balance", 2026, request, jan16)
+        vm.awaitIdle()
+        val failed = vm.state.value
+        assertFalse(failed.loading)
+        assertNotNull(failed.error)
+        assertEquals("UNEXPECTED", failed.error?.code)
+        assertNull(failed.envelope)
+        assertNull(failed.pngBytes)
+        assertNull(failed.pngSha256)
+        assertTrue(failed.regions.isEmpty())
+
+        bridge.omitRegionsOnCombined = false
+        vm.begin("balance", 2026, request, jan16)
+        vm.awaitIdle()
+        val recovered = vm.state.value
+        assertFalse(recovered.loading)
+        assertNull(recovered.error)
+        assertNotNull(recovered.envelope)
+        assertNotNull(recovered.pngBytes)
+        assertEquals("sha", recovered.pngSha256)
+    }
+
+    @Test
+    fun aTypedRenderFailureClearsStateAndARetryRecovers() = runBlocking {
+        // Issue #221 risk: a failing selection must not leave the previous
+        // selection's envelope, PNG, SHA or regions on screen. The typed
+        // error survives, and a retry clears it.
+        val bridge = RecordingBridge()
+        bridge.cannedRegions = listOf(
+            HitRegion(key = "period_end=2026-01-24", x0 = 121, y0 = 695, x1 = 139, y1 = 713),
+        )
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+        vm.begin(
+            "balance", 2026,
+            JSONObject().put("family", "balance").put("year", 2026).put("category", "annual").put("profile", "balance-1610"),
+            jan16,
+        )
+        vm.awaitIdle()
+        assertNotNull(vm.state.value.envelope)
         assertEquals(1, vm.state.value.regions.size)
-        assertEquals("period_end=2026-01-24", vm.state.value.regions[0].key)
+
+        bridge.renderError = CoreError.Read("INVALID_REQUEST", "payload", "render failed")
+        val sickRequest =
+            JSONObject().put("family", "balance").put("year", 2026).put("category", "sick").put("profile", "balance-1610")
+        vm.begin("balance", 2026, sickRequest, jan16)
+        vm.awaitIdle()
+        val failed = vm.state.value
+        assertFalse(failed.loading)
+        assertEquals("INVALID_REQUEST", failed.error?.code)
+        assertEquals("payload", failed.error?.field)
+        assertEquals("render failed", failed.error?.message)
+        assertNull(failed.envelope)
+        assertNull(failed.pngBytes)
+        assertNull(failed.pngSha256)
+        assertTrue(failed.regions.isEmpty())
+
+        bridge.renderError = null
+        vm.begin("balance", 2026, sickRequest, jan16)
+        vm.awaitIdle()
+        val recovered = vm.state.value
+        assertFalse(recovered.loading)
+        assertNull(recovered.error)
+        assertNotNull(recovered.envelope)
+        assertNotNull(recovered.pngBytes)
+        assertEquals("sha-sick", recovered.pngSha256)
+        assertEquals("period_end=2026-02-07", recovered.regions.single().key)
+    }
+
+    @Test
+    fun aStaleCombinedResponseNeverOverwritesTheNewerSelection() = runBlocking {
+        // Issue #221 risk: the stale selection's response carries different
+        // bytes AND different regions than the newer selection; releasing it
+        // late must not overwrite any of the newer state.
+        val staleRenderGate = CompletableDeferred<Unit>()
+        val bridge = RecordingBridge()
+        bridge.gateFirstRender = staleRenderGate
+        val vm = ReportChartViewModel(bridge, publishedStore(), null, this)
+
+        vm.begin(
+            "balance", 2026,
+            JSONObject().put("family", "balance").put("year", 2026).put("category", "annual").put("profile", "balance-1610"),
+            jan16,
+        )
+        // Let the annual render reach the bridge and park on its gate.
+        withTimeout(5_000) {
+            while (bridge.renderRequests.isEmpty()) {
+                kotlinx.coroutines.yield()
+            }
+        }
+        vm.begin(
+            "balance", 2026,
+            JSONObject().put("family", "balance").put("year", 2026).put("category", "sick").put("profile", "balance-1610"),
+            jan16,
+        )
+        withTimeout(5_000) {
+            while (vm.state.value.pngSha256 != "sha-sick") {
+                kotlinx.coroutines.yield()
+            }
+        }
+        val newer = vm.state.value
+        assertEquals("sick", newer.envelope?.result?.optString("request_category"))
+        assertEquals("sha-sick", newer.pngSha256)
+        assertEquals("period_end=2026-02-07", newer.regions.single().key)
+
+        // Release the stale annual response; it must be discarded, not applied.
+        staleRenderGate.complete(Unit)
+        vm.awaitIdle()
+        assertEquals("sick", vm.state.value.envelope?.result?.optString("request_category"))
+        assertEquals("sha-sick", vm.state.value.pngSha256)
+        assertEquals("period_end=2026-02-07", vm.state.value.regions.single().key)
     }
 
     @Test

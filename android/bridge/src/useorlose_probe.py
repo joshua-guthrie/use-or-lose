@@ -131,7 +131,8 @@ def _report_result(body: dict) -> str:
 
 
 def _render_artifact(body: dict) -> str:
-    """Render one PNG or calendar PDF to bytes (Row 8, 8C bridge seam)."""
+    """Render one PNG, calendar PDF or combined PNG+regions artifact to bytes
+    (Row 8, 8C bridge seam)."""
     import base64
     import hashlib
 
@@ -141,6 +142,7 @@ def _render_artifact(body: dict) -> str:
         render_pay_period_pdf,
         render_png,
         render_png_hit_regions,
+        render_png_with_hit_regions,
     )
 
     request = body.get("request")
@@ -170,6 +172,29 @@ def _render_artifact(body: dict) -> str:
                 "schema_version": SCHEMA_VERSION,
                 "ok": True,
                 "result": {"regions": regions},
+            },
+            sort_keys=True,
+        )
+    elif fmt == "png_with_hit_regions":
+        payload = request.get("payload")
+        if not isinstance(payload, dict):
+            return _error("INVALID_REQUEST", "payload", "payload must be the result_payload object.")
+        try:
+            data, regions = render_png_with_hit_regions(payload)
+        except (KeyError, TypeError, ValueError) as exc:
+            return _error("INVALID_REQUEST", "payload", f"render failed: {exc!r}")
+        return json.dumps(
+            {
+                "schema_version": SCHEMA_VERSION,
+                "ok": True,
+                "result": {
+                    "bytes": base64.b64encode(data).decode("ascii"),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "size": len(data),
+                    # The ordered regions of the exact draw that produced the
+                    # bytes above; a legitimate empty result keeps the key.
+                    "regions": regions,
+                },
             },
             sort_keys=True,
         )

@@ -1,0 +1,17 @@
+%% State: Implemented
+classDiagram
+    class HitRegion {
+        +String key
+        +int x0
+        +int y0
+        +int x1
+        +int y1
+    }
+    class RenderedArtifact {
+        +ByteArray bytes
+        +String sha256
+        +Long size
+        +String name
+        +List~HitRegion~ regions
+    }
+    RenderedArtifact ..> HitRegion
