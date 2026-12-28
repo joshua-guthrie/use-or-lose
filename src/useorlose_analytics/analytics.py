@@ -708,11 +708,17 @@ def _build_lifecycle_details(
             }
         )
 
-    return lots, allocations, matured_summary, warnings, {
-        "average_days": average_days,
-        "oldest_lot": oldest_lot,
-        "consumed_percentage": consumed_percentage,
-    }
+    return (
+        lots,
+        allocations,
+        matured_summary,
+        warnings,
+        {
+            "average_days": average_days,
+            "oldest_lot": oldest_lot,
+            "consumed_percentage": consumed_percentage,
+        },
+    )
 
 
 def _build_summary(

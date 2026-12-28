@@ -230,7 +230,14 @@ def test_lifecycle_facts_wire_into_the_summary_rows():
     lots, allocations, matured_summary, warnings, detail_facts = _build_lifecycle_details(
         rows, today, YEAR_START, payload
     )
-    summary = _build_summary(payload, today, _build_month_tables(ALL_MONTHS, [rows[1]], YEAR_START, today)[0], [], summary_facts, detail_facts)
+    summary = _build_summary(
+        payload,
+        today,
+        _build_month_tables(ALL_MONTHS, [rows[1]], YEAR_START, today)[0],
+        [],
+        summary_facts,
+        detail_facts,
+    )
     metrics = {row["metric"]: row for row in summary}
     assert metrics["Overtime Worked"]["value"] == 3
     assert metrics["Comp Earned Instead of Paid Overtime"]["value"] == 10
@@ -291,8 +298,24 @@ def test_complete_result_snapshot_matches_pinned_hash():
                 expiration_date="2026-06-30",
             ),
             tx("comp-used", "comp", "used", 4, day="2026-03-02", earned_transaction_id="comp-earned"),
-            tx("comp-paid", "comp", "paid_out", 4, day="2026-06-30", status="planned", earned_transaction_id="comp-earned"),
-            tx("comp-used-after", "comp", "used", 2, day="2026-07-01", status="planned", earned_transaction_id="comp-earned"),
+            tx(
+                "comp-paid",
+                "comp",
+                "paid_out",
+                4,
+                day="2026-06-30",
+                status="planned",
+                earned_transaction_id="comp-earned",
+            ),
+            tx(
+                "comp-used-after",
+                "comp",
+                "used",
+                2,
+                day="2026-07-01",
+                status="planned",
+                earned_transaction_id="comp-earned",
+            ),
             tx("comp-forfeited", "comp", "forfeited", 1, day="2026-05-10"),
             tx("comp-expired", "comp", "expired", 1, day="2026-05-11"),
             tx("credit-earned", "credit", "earned", 4, day="2026-02-02", status="reconciled"),
