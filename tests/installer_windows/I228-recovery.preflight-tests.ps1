@@ -16,10 +16,19 @@ Proves, per the independent review findings:
   and any UseOrLose-stage* entry (regular file included) is refused. After
   every refusal: no scratch creation, no side effects, and the harness's
   teardown gate stays closed (structural proof).
+- IR-01: a failed unarmed attempt records its exit code, its refusal-log
+  lines, the full log state (resolved path, existence, size, mtime, digest,
+  complete content, touched scratch files), and the capture diagnostics even
+  when the optional capture callback throws.
 - IR-04: Run-Setup records leftover stages in a failure-safe path even when
-  the attempt times out or an assertion fails (simulated), and
+  the attempt times out or an assertion fails (simulated), a failed stage
+  inventory is recorded as a visible cleanup failure (defect A), and
   Invoke-Teardown continues past a process-termination failure and reports
-  deletion failures visibly instead of suppressing them.
+  deletion failures visibly instead of suppressing them; a scratch child
+  that does not stop promptly is reported as a stop failure.
+- IR-06: scratch process selection matches exact run-owned path roots with a
+  directory boundary, never a character prefix, so a sibling folder that
+  shares the scratch name prefix is never selected (defect B).
 
 The intentional timeout/assertion-failure retests use only exact paths
 created under the temporary test root, which is removed in a finally block.
@@ -56,6 +65,18 @@ foreach ($definition in $functions) {
     . ([scriptblock]::Create($definition.Extent.Text))
 }
 
+function Get-HarnessFunctionScript {
+    # Return one harness function definition as a scriptblock for
+    # re-dot-sourcing at the call site. A mock defined in this scope
+    # REPLACES the loaded definition, so restoring means re-dot-sourcing the
+    # original text at script scope (dot-sourcing inside a helper would
+    # define the function in the helper's scope instead).
+    param([string]$Name)
+    $definition = $functions | Where-Object { $_.Name -eq $Name } | Select-Object -First 1
+    if ($null -eq $definition) { return $null }
+    return [scriptblock]::Create($definition.Extent.Text)
+}
+
 # ---- Fake environment -------------------------------------------------
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("i228-preflight-tests-" + [guid]::NewGuid().ToString("N"))
 $testRunnerTemp = Join-Path $testRoot "runner-temp"
@@ -71,6 +92,7 @@ $script:ScratchDir = $testScratch
 $script:ProductRegSubKey = "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Use or Lose"
 $script:FakeRegistration = $null
 $script:MakeNsisFull = $null
+$script:TestChildProcess = $null
 
 New-Item -ItemType Directory -Path $testRunnerTemp, $testProgramFiles, $testLocalAppData, $testCommonPrograms, $testDesktop -Force | Out-Null
 Set-Content -LiteralPath $testMakeNsis -Value "not a real compiler" -NoNewline
@@ -108,7 +130,7 @@ Test-True ($scratchCreateLine -ge 0) "scratch creation not found in the harness 
 Test-True ($preflightLine -lt $scratchCreateLine) "scratch creation is not ordered after the preflight check"
 Test-True ($preflightLine -lt $preflightPassedLine) "PreflightPassed is not set after the preflight check"
 Test-True $teardownGate.Success "teardown is not gated on PreflightPassed"
-Test-True (([regex]::Matches($harnessText, "CreatedStages\.AddRange")).Count -ge 5) `
+Test-True (([regex]::Matches($harnessText, "Register-StageLeftovers ")).Count -ge 5) `
     "stage recording is not present in every launch path (Run-Setup plus the four fault cases)"
 
 function Assert-NoSideEffects {
@@ -321,7 +343,7 @@ try {
         throw "simulated owned-process termination failure"
     }
     function Close-EventPair { param($Pair) }
-    function Stop-ScratchProcesses { return @() }
+    function Stop-ScratchProcesses { return @{ Stopped = @(); Failed = @() } }
     function Remove-ProductRegistration { }
     function Get-ProductRegistration { return $null }
     function Get-UserDataDir { return (Join-Path $testRoot "no-user-data") }
@@ -357,14 +379,22 @@ try {
 
     # ---- IR-01: the failed-attempt capture channel ------------------------
     # Prove that a nonzero unarmed attempt records its exit code, its
-    # refusal-log lines, and the failure-capture diagnostics in the thrown
-    # assertion, before any teardown could remove the evidence.
-    function Run-Setup { param([string]$What = "setup"); return 2 }
-    $script:RefusalLogCalls = 0
-    function Get-RefusalLogText {
-        $script:RefusalLogCalls++
-        if ($script:RefusalLogCalls -eq 1) { return "" }
-        return ("Setup cannot verify the files already in the installation folder." + [char]13 + [char]10)
+    # refusal-log lines, the full log state, and the failure-capture
+    # diagnostics in the thrown assertion, before any teardown could remove
+    # the evidence; and that a THROWING capture callback never replaces the
+    # exit and log record.
+    $fakeTemp = Join-Path $testRoot "attempt-temp"
+    New-Item -ItemType Directory -Path $fakeTemp -Force | Out-Null
+    $env:TEMP = $fakeTemp
+    $fakeLogPath = Join-Path $fakeTemp "UseOrLose-setup-refusal.txt"
+    if (Test-Path -LiteralPath $fakeLogPath) { Remove-Item -LiteralPath $fakeLogPath -Force }
+    $script:ScratchDir = Join-Path $testRoot "attempt-scratch"
+    New-Item -ItemType Directory -Path $script:ScratchDir -Force | Out-Null
+    function Run-Setup {
+        param([string]$What = "setup")
+        Add-Content -LiteralPath (Join-Path $env:TEMP "UseOrLose-setup-refusal.txt") `
+            -Value "Setup cannot verify the files already in the installation folder."
+        return 2
     }
     function Get-StageDirs { return @() }
     $script:FakeLeftoverStage = Join-Path $testRoot "UseOrLose-stageDIAG"
@@ -398,13 +428,107 @@ try {
         "IR-01: the failed attempt's refusal-log lines were not recorded"
     Test-True ($diagMessage -match "retainedUninstallerDigest=") "IR-01: the retained digest was not recorded"
     Test-True ($diagMessage -match "stagedUninstallerDigest=") "IR-01: the staged digest was not recorded"
-    Write-Host "  IR-01: failed-attempt capture recorded exit, refusal log, retained and staged digests"
+    Test-True ($diagMessage -match "logPath=.*UseOrLose-setup-refusal.txt") "IR-01: the resolved log path was not recorded"
+    Test-True ($diagMessage -match "logExists=\w+->\w+") "IR-01: the log existence state was not recorded"
+    Test-True ($diagMessage -match "logSize=\d+->\d+") "IR-01: the log size state was not recorded"
+    Test-True ($diagMessage -match "logMtime=") "IR-01: the log mtime state was not recorded"
+    Test-True ($diagMessage -match "logDigestAfter=[0-9a-f]{64}") "IR-01: the log digest was not recorded"
+    Test-True ($diagMessage -match "logFullContentAfter=") "IR-01: the full log content was not recorded"
+    Test-True ($diagMessage -match "scratchFilesTouched=") "IR-01: the touched-scratch-files scan was not recorded"
+    Write-Host "  IR-01: failed-attempt capture recorded exit, refusal log, full log state and digests"
+
+    # A throwing capture callback must not replace the exit/log record.
+    $throwingCaptureMessage = $null
+    try {
+        Invoke-UnarmedSetupAttempt "before-ownership retry (throwing capture)" -FailureCapture {
+            param($Attempt)
+            throw "simulated digest read failure"
+        }
+    } catch {
+        $throwingCaptureMessage = $_.Exception.Message
+    }
+    Test-True ($throwingCaptureMessage -match "exit=2") `
+        "IR-01: a throwing capture callback replaced the exit record"
+    Test-True ($throwingCaptureMessage -match "Setup cannot verify the files already in the installation folder") `
+        "IR-01: a throwing capture callback replaced the refusal-log record"
+    Test-True ($throwingCaptureMessage -match "failureCaptureFailed: simulated digest read failure") `
+        "IR-01: the capture failure itself was not recorded"
+    Write-Host "  IR-01: a throwing capture callback never replaces the exit and log record"
+
+    # ---- IR-04 defect A: a failed stage inventory is a visible failure ----
+    # Restore the real Run-Setup (the IR-01 section shadowed it).
+    . (Get-HarnessFunctionScript "Run-Setup")
+    function Wait-ProcessExit { param($Process, $TimeoutMs, $What); return 0 }
+    function Start-Setup { return $null }
+    function Get-StageDirs { return @() }
+    function Get-NewStageDirs { param([string[]]$Before); throw "simulated unreadable Program Files inventory" }
+    $script:CleanupUncertain = $false
+    $script:CreatedStages = New-Object System.Collections.Generic.List[string]
+    $errorBeforeA = $Error.Count
+    $runExitA = Run-Setup "defect A simulated launch"
+    $newErrorsA = @($Error | Select-Object -First ($Error.Count - $errorBeforeA) | ForEach-Object { $_.ToString() })
+    Test-True ($runExitA -eq 0) "defect A: Run-Setup should still return the setup exit"
+    Test-True $script:CleanupUncertain "defect A: the inventory failure was ignored instead of recorded"
+    $inventoryVisibleA = $false
+    foreach ($message in $newErrorsA) {
+        if ($message -match "leftover-stage inventory failed") { $inventoryVisibleA = $true }
+    }
+    Test-True $inventoryVisibleA "defect A: the inventory failure was not reported visibly"
+    Write-Host "  IR-04 defect A: a failed stage inventory is recorded as a visible cleanup failure"
+
+    # ---- IR-06 defect B: exact run-owned path roots, never a prefix -------
+    $script:ScratchDir = Join-Path $testRoot "i228-scratch"
+    Test-True (Test-ScratchOwnedPath (Join-Path $script:ScratchDir "out\setup.exe")) `
+        "defect B: an image inside scratch was not recognized"
+    Test-True (-not (Test-ScratchOwnedPath (Join-Path ($script:ScratchDir + "-10") "out\setup.exe"))) `
+        "defect B: a sibling-prefix path was selected"
+    Test-True (-not (Test-ScratchOwnedPath $script:ScratchDir)) "defect B: the scratch root itself was treated as an owned image"
+    Test-True (-not (Test-ScratchOwnedPath "")) "defect B: an empty image path was treated as owned"
+
+    # Full inventory selection with a mocked process table.
+    function Get-Process {
+        [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'Intentional isolated-test mock of the process table; no real process is touched.')]
+        param()
+        return @(
+            [pscustomobject]@{ Id = 101; MainModule = [pscustomobject]@{ FileName = (Join-Path $script:ScratchDir "out\setup.exe") } },
+            [pscustomobject]@{ Id = 102; MainModule = [pscustomobject]@{ FileName = (Join-Path ($script:ScratchDir + "-10") "out\setup.exe") } }
+        )
+    }
+    $selected = @(Get-ScratchProcesses)
+    Test-True (($selected.Count -eq 1) -and ($selected[0].Id -eq 101)) "defect B: process selection did not use exact directory containment"
+    Write-Host "  IR-06 defect B: sibling-prefix executables are never selected"
+
+    # ---- IR-04: a scratch child that does not stop promptly --------------
+    # Restore the real Stop-ScratchProcesses (the teardown section shadowed
+    # it with an empty-result mock).
+    . (Get-HarnessFunctionScript "Stop-ScratchProcesses")
+    $script:PwshPath = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    $child = Start-Process -FilePath $script:PwshPath -ArgumentList "-NoProfile -Command Start-Sleep -Seconds 30" -PassThru
+    $script:TestChildProcess = $child
+    function Get-ScratchProcesses { return @($script:TestChildProcess) }
+    function Stop-Process {
+        [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'Intentional isolated-test mock of the stop request; the test child is stopped with the real cmdlet afterwards.')]
+        param([int]$Id, [switch]$Force, [string]$ErrorAction)
+        # simulated: the stop request is accepted, the child keeps running
+    }
+    $stopResult = Stop-ScratchProcesses
+    Test-True (($stopResult.Stopped.Count -eq 0) -and ($stopResult.Failed.Count -eq 1) -and `
+            ($stopResult.Failed[0] -match "did not exit after Stop-Process")) `
+        "non-stopping child: the stop result did not record the failure"
+    Remove-Item function:Stop-Process
+    Remove-Item function:Get-ScratchProcesses
+    Stop-Process -Id $child.Id -Force
+    $null = $child.WaitForExit(5000)
+    Write-Host "  IR-04: a scratch child that does not stop promptly is reported as a failure"
 
     Write-Host "I228 preflight and failure-path tests PASSED"
 } finally {
     # Exact test-owned paths only.
     if (Test-Path -LiteralPath $testProgramFiles) { chmod 755 $testProgramFiles 2>$null }
     if (Test-Path -LiteralPath $unremovableStage) { chmod 755 $unremovableStage 2>$null }
+    if ($script:TestChildProcess -and -not $script:TestChildProcess.HasExited) {
+        Stop-Process -Id $script:TestChildProcess.Id -Force -ErrorAction SilentlyContinue
+    }
     if (Test-Path -LiteralPath $testRoot) {
         Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
     }

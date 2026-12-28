@@ -77,6 +77,7 @@ $script:CurrentPair = $null
 $script:CreatedStages = New-Object System.Collections.Generic.List[string]
 $script:PreflightPassed = $false
 $script:TeardownClean = $true
+$script:CleanupUncertain = $false
 
 function Assert-True {
     param([bool]$Condition, [string]$Message)
@@ -271,11 +272,27 @@ function Start-Setup {
     return $proc
 }
 
+function Register-StageLeftovers {
+    # Failure-safe stage recording. An inventory failure here is itself a
+    # cleanup failure: record the uncertainty visibly (it fails the run at
+    # exit) instead of ignoring it.
+    param([string[]]$Before, [string]$Context)
+    try {
+        $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $Before))
+    } catch {
+        $script:CleanupUncertain = $true
+        Write-Error ("TEARDOWN CLEANUP FAILURE: leftover-stage inventory failed after {0}: {1}" -f $Context, $_.Exception.Message) `
+            -ErrorAction Continue
+        Write-Host ("  (leftover-stage inventory failed after {0}; the run will fail visibly at exit): {1}" -f $Context, $_.Exception.Message)
+    }
+}
+
 function Run-Setup {
     # Every unarmed setup launch gets its own stage snapshot, and leftover
     # stages are recorded in a failure-safe path: even when the wait throws
     # (timeout or a failed assertion later), the exact stages this launch
-    # created are registered for teardown.
+    # created are registered for teardown, and an unreadable stage
+    # inventory is itself a visible cleanup failure.
     param([string]$What = "setup")
     $stagesBefore = Get-StageDirs
     $proc = Start-Setup
@@ -283,37 +300,116 @@ function Run-Setup {
         return (Wait-ProcessExit -Process $proc -TimeoutMs 60000 -What $What)
     } finally {
         $script:OwnedProcess = $null
-        try {
-            $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $stagesBefore))
-        } catch {
-            Write-Host ("  (leftover-stage inventory failed after {0}; teardown will report it): {1}" -f $What, $_.Exception.Message)
-        }
+        Register-StageLeftovers $stagesBefore $What
     }
 }
 
+function Get-RefusalLogState {
+    # Full state of the shared refusal log: resolved path, existence, size,
+    # mtime, digest, and the complete current content. Never throws: an
+    # unreadable log is reported through the Error field so the diagnostic
+    # still records the exit code.
+    $logPath = Join-Path $env:TEMP "UseOrLose-setup-refusal.txt"
+    try {
+        if (-not (Test-Path -LiteralPath $logPath)) {
+            return @{ Path = $logPath; Error = ""; Exists = $false; Size = 0; Mtime = ""; Content = ""; Digest = "" }
+        }
+        $item = Get-Item -LiteralPath $logPath -Force
+        $content = [System.IO.File]::ReadAllText($logPath)
+        return @{
+            Path    = $logPath
+            Error   = ""
+            Exists  = $true
+            Size    = $item.Length
+            Mtime   = $item.LastWriteTimeUtc.ToString("o")
+            Content = $content
+            Digest  = (Get-FileHash -LiteralPath $logPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    } catch {
+        return @{ Path = $logPath; Error = $_.Exception.Message; Exists = $false; Size = 0; Mtime = ""; Content = ""; Digest = "" }
+    }
+}
+
+function Get-ScratchFileState {
+    # FullName -> LastWriteTimeUtc for every file under the scratch root.
+    # Used to detect ANY file the setup writes during an attempt (a second
+    # log, a stray diagnostic) regardless of its path. Never throws: an
+    # unreadable scratch tree is reported through the marker key.
+    $result = @{}
+    try {
+        if (Test-Path -LiteralPath $script:ScratchDir) {
+            Get-ChildItem -LiteralPath $script:ScratchDir -Force -Recurse -File -ErrorAction Stop | ForEach-Object {
+                $result[$_.FullName] = $_.LastWriteTimeUtc
+            }
+        }
+    } catch {
+        $result["__SCAN_ERROR__"] = $_.Exception.Message
+    }
+    return $result
+}
+
+function Get-RefusalStateSummary {
+    # One flattened line describing the full refusal-log state around an
+    # attempt and every scratch file the attempt created or touched.
+    param($Before, $After, $ScratchBefore, $ScratchAfter)
+    $touched = @()
+    foreach ($path in $ScratchAfter.Keys) {
+        if (-not $ScratchBefore.ContainsKey($path)) {
+            $touched += ("new:" + $path)
+        } elseif ($ScratchBefore[$path] -ne $ScratchAfter[$path]) {
+            $touched += ("modified:" + $path)
+        }
+    }
+    $fullAfter = ($After.Content -replace "`r?`n", " | ")
+    return ("logPath={0}; logErrorBefore='{1}'; logErrorAfter='{2}'; logExists={3}->{4}; logSize={5}->{6}; logMtime={7}->{8}; logDigestAfter={9}; logFullContentAfter='{10}'; tempEnv='{11}'; tmpEnv='{12}'; scratchFilesTouched='{13}'" -f `
+            $After.Path, $Before.Error, $After.Error, $Before.Exists, $After.Exists, $Before.Size, $After.Size, `
+            $Before.Mtime, $After.Mtime, $After.Digest, $fullAfter, $env:TEMP, $env:TMP, ($touched -join ", "))
+}
+
 function Invoke-UnarmedSetupAttempt {
-    # Run one unarmed setup attempt and capture its exit code and this
-    # attempt's appended refusal-log lines, recorded before any teardown.
-    # The optional FailureCapture block receives one hashtable argument
-    # (ExitCode, FlatLog, LeftoverStages) and returns extra diagnostic text
-    # when the attempt exits nonzero.
+    # Run one unarmed setup attempt and capture its exit code, this attempt's
+    # appended refusal-log lines, and the full log state (path, existence,
+    # size, mtime, digest, complete content, and every scratch file the
+    # attempt touched) before any teardown. The optional FailureCapture
+    # block receives one hashtable argument (ExitCode, FlatLog,
+    # LeftoverStages) and returns extra diagnostic text when the attempt
+    # exits nonzero; a throwing capture never replaces the exit and log
+    # record.
     param([string]$Context, [scriptblock]$FailureCapture = $null)
-    $logBefore = Get-RefusalLogText
+    $logStateBefore = Get-RefusalLogState
+    $logBefore = $logStateBefore.Content
+    $scratchBefore = Get-ScratchFileState
     $stagesBefore = Get-StageDirs
     $exit = Run-Setup $Context
-    $logNow = Get-RefusalLogText
-    $delta = $logNow.Substring($logBefore.Length)
+    $logStateAfter = Get-RefusalLogState
+    $scratchAfter = Get-ScratchFileState
+    $logNow = $logStateAfter.Content
+    if ($logNow.Length -ge $logBefore.Length) {
+        $delta = $logNow.Substring($logBefore.Length)
+    } else {
+        $delta = ""
+    }
     $flat = $delta -replace "`r?`n", " | "
+    $stateSummary = Get-RefusalStateSummary -Before $logStateBefore -After $logStateAfter -ScratchBefore $scratchBefore -ScratchAfter $scratchAfter
     $extra = ""
     if ($exit -ne 0 -and $null -ne $FailureCapture) {
-        $leftovers = @(Get-NewStageDirs $stagesBefore)
-        $extra = (& $FailureCapture @{ ExitCode = $exit; FlatLog = $flat; LeftoverStages = $leftovers })
+        try {
+            $leftovers = @(Get-NewStageDirs $stagesBefore)
+        } catch {
+            $leftovers = @()
+            $extra = "leftoverStageInventoryFailed: $($_.Exception.Message); "
+        }
+        try {
+            $extra += (& $FailureCapture @{ ExitCode = $exit; FlatLog = $flat; LeftoverStages = $leftovers })
+        } catch {
+            $extra += "failureCaptureFailed: $($_.Exception.Message)"
+        }
     }
     if ($exit -ne 0) {
-        Write-Host ("  {0} DIAGNOSTIC (captured before teardown): exit={1}; refusalLog='{2}'; {3}" -f $Context, $exit, $flat, $extra)
+        Write-Host ("  {0} DIAGNOSTIC (captured before teardown): exit={1}; refusalLog='{2}'; {3}; {4}" -f $Context, $exit, $flat, $stateSummary, $extra)
     }
-    Assert-True ($exit -eq 0) ("{0}: setup attempt failed; exit={1}; refusalLog='{2}'; {3}" -f $Context, $exit, $flat, $extra)
-    return @{ ExitCode = $exit; LogLines = $delta; Flat = $flat; Extra = $extra }
+    Assert-True ($exit -eq 0) ("{0}: setup attempt failed; exit={1}; refusalLog='{2}'; {3}; {4}" -f $Context, $exit, $flat, $stateSummary, $extra)
+    return @{ ExitCode = $exit; LogLines = $delta; Flat = $flat; Extra = $extra; StateSummary = $stateSummary }
 }
 
 function Get-RefusalLogText {
@@ -499,18 +595,30 @@ function Reset-ProductState {
     Assert-True (-not (Test-Path -LiteralPath $script:InstallDir)) "$($Context): destination reset failed"
 }
 
-function Get-ScratchProcessIds {
-    # Process IDs whose executable image lives under the scratch root
+function Test-ScratchOwnedPath {
+    # An image is owned only when it lives under the scratch root with a
+    # real directory boundary: a canonical-path prefix match, never a
+    # character prefix (a sibling like i228-scratch-other must not match).
+    param([string]$ImagePath)
+    if ([string]::IsNullOrEmpty($ImagePath)) { return $false }
+    $canonicalImage = [System.IO.Path]::GetFullPath($ImagePath)
+    $canonicalScratch = [System.IO.Path]::GetFullPath($script:ScratchDir).TrimEnd('\', '/')
+    if ($canonicalImage.Length -le $canonicalScratch.Length) { return $false }
+    $boundary = $canonicalScratch + [System.IO.Path]::DirectorySeparatorChar
+    return $canonicalImage.StartsWith($boundary, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Get-ScratchProcesses {
+    # Process objects whose executable image lives under the scratch root
     # (the setup runs from scratch\out, the uninstaller's private copy runs
     # from the scratch TEMP). Inaccessible processes are not ours to touch
     # and are skipped; a locked scratch removal reports them visibly.
-    $ids = @()
+    $owned = @()
     foreach ($proc in (Get-Process -ErrorAction Stop)) {
         try {
             $image = $proc.MainModule.FileName
-            if ([string]::IsNullOrEmpty($image)) { continue }
-            if ($image.StartsWith($script:ScratchDir, [System.StringComparison]::OrdinalIgnoreCase)) {
-                $ids += $proc.Id
+            if (Test-ScratchOwnedPath $image) {
+                $owned += $proc
             }
         } catch {
             # MainModule access denied (protected/elevated foreign process);
@@ -518,21 +626,28 @@ function Get-ScratchProcessIds {
             Write-Verbose ("scratch process image check skipped for PID {0}: {1}" -f $proc.Id, $_.Exception.Message)
         }
     }
-    return $ids
+    return $owned
 }
 
 function Stop-ScratchProcesses {
-    # Terminate every scratch-image process; returns the list of failures
-    # (empty when all stopped).
-    $issues = @()
-    foreach ($processId in (Get-ScratchProcessIds)) {
+    # Stop every scratch-image process and WAIT for each to exit before
+    # cleanup proceeds. Returns a hashtable with the stopped process IDs and
+    # the list of failures (empty when all stopped and confirmed exited).
+    $stopped = @()
+    $failed = @()
+    foreach ($proc in (Get-ScratchProcesses)) {
         try {
-            Stop-Process -Id $processId -Force -ErrorAction Stop
+            Stop-Process -Id $proc.Id -Force -ErrorAction Stop
+            if ($proc.WaitForExit(5000)) {
+                $stopped += $proc.Id
+            } else {
+                $failed += "scratch process $($proc.Id) did not exit after Stop-Process"
+            }
         } catch {
-            $issues += "scratch process $processId termination failed: $($_.Exception.Message)"
+            $failed += "scratch process $($proc.Id) termination failed: $($_.Exception.Message)"
         }
     }
-    return $issues
+    return @{ Stopped = $stopped; Failed = $failed }
 }
 
 function Invoke-Teardown {
@@ -562,10 +677,12 @@ function Invoke-Teardown {
     }
 
     # 2. Any installer-owned process whose image lives under scratch
-    #    (e.g. the uninstaller's private copy) before file removal begins.
+    #    (e.g. the uninstaller's private copy) is stopped and confirmed
+    #    exited before file removal begins.
     try {
-        foreach ($issue in (Stop-ScratchProcesses)) {
-            $cleanupIssues.Add($issue)
+        $scratchStop = Stop-ScratchProcesses
+        foreach ($message in $scratchStop.Failed) {
+            $cleanupIssues.Add($message)
         }
     } catch {
         $cleanupIssues.Add("scratch process inventory failed: $($_.Exception.Message)")
@@ -720,12 +837,9 @@ try {
         }
     } finally {
         # Failure-safe stage recording: leftover stages are captured even
-        # when an assertion above threw, so teardown can still remove them.
-        try {
-            $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $before))
-        } catch {
-            Write-Host ("  (leftover-stage inventory failed after this case; teardown will report it): {0}" -f $_.Exception.Message)
-        }
+        # when an assertion above threw, so teardown can still remove them;
+        # an unreadable inventory is itself a visible cleanup failure.
+        Register-StageLeftovers $before "this fault case"
         Close-EventPair $pair
         $script:CurrentPair = $null
     }
@@ -764,12 +878,9 @@ try {
         }
     } finally {
         # Failure-safe stage recording: leftover stages are captured even
-        # when an assertion above threw, so teardown can still remove them.
-        try {
-            $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $before))
-        } catch {
-            Write-Host ("  (leftover-stage inventory failed after this case; teardown will report it): {0}" -f $_.Exception.Message)
-        }
+        # when an assertion above threw, so teardown can still remove them;
+        # an unreadable inventory is itself a visible cleanup failure.
+        Register-StageLeftovers $before "this fault case"
         Close-EventPair $pair
         $script:CurrentPair = $null
     }
@@ -820,12 +931,9 @@ try {
         }
     } finally {
         # Failure-safe stage recording: leftover stages are captured even
-        # when an assertion above threw, so teardown can still remove them.
-        try {
-            $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $before))
-        } catch {
-            Write-Host ("  (leftover-stage inventory failed after this case; teardown will report it): {0}" -f $_.Exception.Message)
-        }
+        # when an assertion above threw, so teardown can still remove them;
+        # an unreadable inventory is itself a visible cleanup failure.
+        Register-StageLeftovers $before "this fault case"
         Close-EventPair $pair
         $script:CurrentPair = $null
     }
@@ -898,12 +1006,9 @@ try {
         }
     } finally {
         # Failure-safe stage recording: leftover stages are captured even
-        # when an assertion above threw, so teardown can still remove them.
-        try {
-            $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $before))
-        } catch {
-            Write-Host ("  (leftover-stage inventory failed after this case; teardown will report it): {0}" -f $_.Exception.Message)
-        }
+        # when an assertion above threw, so teardown can still remove them;
+        # an unreadable inventory is itself a visible cleanup failure.
+        Register-StageLeftovers $before "this fault case"
         Close-EventPair $pair
         $script:CurrentPair = $null
     }
@@ -992,10 +1097,11 @@ try {
     }
     if (-not $done) {
         # The uninstaller-owned child is still working: account for it
-        # (terminate every scratch-image process) before failing, so
-        # teardown never races a live installer child.
-        $stopped = Stop-ScratchProcesses
-        Write-Host ("  uninstall poll timed out after 30 s; scratch processes terminated: '{0}'" -f ($stopped -join ', '))
+        # (stop every scratch-image process and confirm each exited)
+        # before failing, so teardown never races a live installer child.
+        $scratchStop = Stop-ScratchProcesses
+        Write-Host ("  uninstall poll timed out after 30 s; scratch processes stopped: '{0}'; stop failures: '{1}'" -f `
+                ($scratchStop.Stopped -join ', '), ($scratchStop.Failed -join ', '))
     }
     Assert-True $done "uninstall: registration or uninstaller still present after 30 s"
     $inventory = Get-Inventory $script:InstallDir
@@ -1019,10 +1125,11 @@ try {
         Invoke-Teardown
     }
 }
-if ($script:PreflightPassed -and $script:ExitCode -eq 0 -and -not $script:TeardownClean) {
-    # A successful case run must not end silently dirty: ambiguous cleanup
-    # fails the harness even when every case assertion passed.
-    Write-Host "I228 Windows installer recovery: teardown left owned paths behind; failing"
+if ($script:PreflightPassed -and $script:ExitCode -eq 0 -and (-not $script:TeardownClean -or $script:CleanupUncertain)) {
+    # A successful case run must not end silently dirty or with an unknown
+    # stage inventory: ambiguous cleanup fails the harness even when every
+    # case assertion passed.
+    Write-Host "I228 Windows installer recovery: teardown left owned paths behind or a stage inventory was unreadable; failing"
     $script:ExitCode = 1
 }
 exit $script:ExitCode
