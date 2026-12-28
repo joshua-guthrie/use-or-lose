@@ -609,6 +609,14 @@ def test_wms_import_rejects_unreadable_reports(tmp_path: Path, monkeypatch: pyte
     valid = tmp_path / "clocking.html"
     valid.write_bytes(_clocking_seed())
 
+    # A genuinely missing input keeps the exit 1 missing-input diagnostic.
+    missing = tmp_path / "missing.html"
+    store = tmp_path / "store-missing"
+    result = runner.invoke(app, ["import-wms-http", "--input", str(missing), "--data-dir", str(store)])
+    assert result.exit_code == 1
+    assert "Import report not found:" in result.output
+    assert not store.exists()
+
     def read_failure(path: Path, limit: int):
         raise OSError("injected read failure")
 
@@ -620,15 +628,8 @@ def test_wms_import_rejects_unreadable_reports(tmp_path: Path, monkeypatch: pyte
     assert "Problem: Could not read the WMS report file: injected read failure" in result.output
     assert not store.exists()
 
-    missing = tmp_path / "missing.html"
-    store = tmp_path / "store-missing"
-    result = runner.invoke(app, ["import-wms-http", "--input", str(missing), "--data-dir", str(store)])
-    assert result.exit_code == 1
-    assert "Import report not found:" in result.output
-    assert not store.exists()
-
-    # A report that vanishes between the existence check and the open keeps
-    # the missing-input diagnostic (I238-02 classification).
+    # A report missing at the bounded open keeps the missing-input
+    # diagnostic (I238-02 open-boundary classification).
 
     def vanished(path: Path, limit: int):
         raise FileNotFoundError(2, "No such file or directory")
@@ -642,18 +643,23 @@ def test_wms_import_rejects_unreadable_reports(tmp_path: Path, monkeypatch: pyte
 
 
 def test_wms_import_access_denied_uses_the_support_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """I238-02: an access refusal while checking the input path exits 2, not 8."""
+    """I238-02: an access refusal at the bounded open exits 2, not 1 or 8.
+
+    The failure is injected at the open boundary (not on Path.exists), so
+    the classification also holds under Python 3.14, where Path.exists()
+    returns False instead of raising for inaccessible paths.
+    """
     denied = tmp_path / "denied-clock.html"
     denied.write_bytes(_clocking_seed())
 
-    original_exists = Path.exists
+    original_read = data_cli.read_local_import
 
-    def guarded_exists(self):
-        if self.name == "denied-clock.html":
+    def guarded_read(path: Path, limit: int) -> bytes:
+        if path.name == "denied-clock.html":
             raise PermissionError(13, "Permission denied")
-        return original_exists(self)
+        return original_read(path, limit)
 
-    monkeypatch.setattr(Path, "exists", guarded_exists)
+    monkeypatch.setattr(data_cli, "read_local_import", guarded_read)
 
     store = tmp_path / "store"
     result = CliRunner().invoke(app, ["import-wms-http", "--input", str(denied), "--data-dir", str(store)])
@@ -661,6 +667,7 @@ def test_wms_import_access_denied_uses_the_support_report(tmp_path: Path, monkey
     assert "WMS IMPORT COULD NOT CONTINUE" in result.output
     assert "Problem: Could not read the WMS report file:" in result.output
     assert "Permission denied" in result.output
+    assert "Import report not found:" not in result.output
     assert not store.exists()
 
 
