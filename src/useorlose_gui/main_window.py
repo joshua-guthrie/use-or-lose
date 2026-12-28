@@ -5,19 +5,15 @@ from __future__ import annotations
 import calendar
 import html
 import subprocess
-import tempfile
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QDate, QEvent, Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QFont, QFontMetrics, QPainter, QPixmap, QResizeEvent, QTextDocument
-from PySide6.QtPdf import QPdfDocument
-from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
+from PySide6.QtGui import QAction, QFont, QFontMetrics, QPixmap, QResizeEvent, QTextDocument
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -52,18 +48,27 @@ from PySide6.QtWidgets import (
 
 from useorlose.config import get_default_data_dir
 from useorlose.default_store import RESELECT_FOLDER, Selection, select_store
-from useorlose.exporting import export_file, print_file_to_os
+from useorlose.exporting import print_file_to_os
 from useorlose.importing import MERGE_CONFLICT_CODES
 from useorlose.payperiods import calculate_pay_date
 from useorlose.project_info import OFFICIAL_PROJECT_URL, OFFICIAL_USER_MANUAL_URL
 from useorlose.read_api import ReadApiError
-from useorlose.render import calendar_pdf_file_name, render_calendar_pdf, render_png
+from useorlose.render import calendar_pdf_file_name, render_png
 from useorlose.report_data import ReportRequest, build_report, result_payload
 from useorlose.report_format import format_hours, format_hours_compact
 from useorlose.snapshot_reader import read_desktop_snapshot
 from useorlose.transaction_effects import DECREASE_DIRECTIONS
 
+from . import calendar_report_panels
 from .backend import BackendError, BackendMissingError, BackendOptions, UseOrLoseBackend, find_analytics
+from .calendar_print_export import (
+    calendar_pdf_bytes,
+    export_backup,
+)
+from .calendar_print_export import print_month as print_month_impl
+from .calendar_print_export import print_preview as print_preview_impl
+from .calendar_print_export import save_pdf as save_pdf_impl
+from .calendar_report_panels import balance_panel_content, pay_period_panel_content
 from .chart_windows import LeaveChartDialog
 from .resources import asset_file, help_base_url, help_file, window_icon
 from .settings import GuiSettings, load_settings, save_settings, settings_path
@@ -2153,19 +2158,19 @@ class MainWindow(QMainWindow):
             if widget:
                 widget.deleteLater()
         self.pay_period_tables = []
-        if not periods:
-            self.pay_period_layout.addWidget(QLabel("No pay periods touch this month."))
+        panels, footer = pay_period_panel_content(periods, fmt=_fmt, category_labels=CATEGORY_LABELS)
+        if not panels:
+            self.pay_period_layout.addWidget(QLabel(footer))
             self.pay_period_layout.addStretch(1)
             return
-        for period in periods:
-            title = f"PP {period.get('number') or ''}: {period.get('start') or ''} to {period.get('end') or ''}"
-            group = QGroupBox(title)
+        for panel in panels:
+            group = QGroupBox(panel["title"])
             group_layout = QVBoxLayout(group)
-            pay_date = QLabel(f"Pay date: {period.get('pay_date') or 'Not available'}")
+            pay_date = QLabel(panel["pay_date"])
             pay_date.setStyleSheet("color: #475569;")
             group_layout.addWidget(pay_date)
 
-            rows, headers = _pay_period_rows(period)
+            rows, headers = panel["rows"], panel["headers"]
             table = _PayPeriodTable(len(rows), len(headers), self._refit_pay_period_table)
             table.setHorizontalHeaderLabels(headers)
             table.verticalHeader().setVisible(False)
@@ -2189,7 +2194,7 @@ class MainWindow(QMainWindow):
             self.pay_period_layout.addWidget(group)
             self.pay_period_tables.append(table)
             QTimer.singleShot(0, lambda table=table: self._refit_pay_period_table(table))
-        note = QLabel(_PAY_PERIOD_USED_NOTE)
+        note = QLabel(footer)
         note.setWordWrap(True)
         note.setStyleSheet("color: #475569;")
         self.pay_period_layout.addWidget(note)
@@ -2231,47 +2236,26 @@ class MainWindow(QMainWindow):
             self._refit_pay_period_table(table)
 
     def _render_balances(self) -> None:
-        snapshot = self.balance_snapshot or {}
-        warnings = snapshot.get("warnings", [])
-        message = "; ".join(f"{row['code']}: {row.get('message', '')}" for row in warnings)
-        if not snapshot:
-            message = f"Balances unavailable for {_balance_date_label(self.balance_as_of)}."
-        parental = snapshot.get("parental")
-        if parental:
-            fmla = parental["fmla"]
-            period = fmla.get("period")
-            message += (
-                ("; " if message else "")
-                + f"PPL available {_fmt(parental['ppl_available_hours'])} h; usable with FMLA {_fmt(parental['ppl_usable_hours']) or 'N/A'} h. FMLA used {_fmt(fmla['used_hours'])} h, remaining {_fmt(fmla['remaining_hours']) or 'N/A'} h"
-            )
-            if period:
-                message += f" ({period['start_date']} through {period['last_eligible_usage_date']})"
-                if period.get("provisional"):
-                    message += " [Provisional: scheduled or unresolved usage]"
-            for row in parental.get("warnings", []):
-                message += "; " + row["message"]
-            for window in parental.get("ppl_windows", []):
-                message += f"; PPL {window['earned_date']}: last use {window['last_eligible_usage_date']}, unavailable {window['expiration_effective_date']}; scheduled {_fmt(window['scheduled_used_hours'])} h, expired unused {_fmt(window['expired_unused_hours'])} h"
+        message, rows = balance_panel_content(
+            snapshot=self.balance_snapshot,
+            balance_as_of=self.balance_as_of,
+            use_or_lose_json=self.use_or_lose_json,
+            month_json=self.month_json,
+            fmt=_fmt,
+            nonzero=_nonzero,
+            category_labels=CATEGORY_LABELS,
+            balance_date_label=_balance_date_label,
+        )
         self.statusBar().showMessage(message)
         self.balance_button.setToolTip(message)
-        balance = snapshot.get("balances") or {}
-        forecast = snapshot.get("balance_year_forecast", self.use_or_lose_json) or {}
-        use_or_lose = forecast.get("use_or_lose")
-        if not isinstance(use_or_lose, dict):
-            use_or_lose = {}
-        if not use_or_lose and "balance_year_forecast" not in snapshot:
-            use_or_lose = ((self.month_json or {}).get("projected_balance") or {}).get("use_or_lose") or {}
         self.balance_table.setRowCount(0)
-        for category, value in sorted(balance.items()):
-            if not _nonzero(value):
-                continue
+        for cells in rows:
             row = self.balance_table.rowCount()
             self.balance_table.insertRow(row)
-            lose = use_or_lose.get("use_or_lose") if category == "annual" else None
             self._set_row(
                 self.balance_table,
                 row,
-                [CATEGORY_LABELS.get(category, ("", category))[1], _fmt(value), _fmt(lose)],
+                cells,
                 [TABLE_TEXT_ALIGNMENT, TABLE_NUMBER_ALIGNMENT, TABLE_NUMBER_ALIGNMENT],
             )
         QTimer.singleShot(0, lambda: self._refit_balance_table(self.balance_table))
@@ -2531,20 +2515,7 @@ class MainWindow(QMainWindow):
         )
 
     def export_data(self) -> None:
-        from useorlose.exporting import external_export_destination
-
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Save Backup Outside the Data Folder", "useorlose_backup.json", "JSON files (*.json)"
-        )
-        if not path:
-            return
-        try:
-            external_export_destination(path, self.backend.data_directory())
-            self.backend.run_text(["export-data", "--output", path], readonly=True)
-        except (BackendError, ValueError, OSError) as exc:
-            QMessageBox.warning(self, "Export Failed", str(exc))
-            return
-        QMessageBox.information(self, "Export Use or Lose Data", "Export complete.")
+        export_backup(self, self.backend.data_directory, self.backend.run_text)
 
     def _select_import_mode(self) -> str | None:
         prompt = QMessageBox(self)
@@ -2946,11 +2917,10 @@ class MainWindow(QMainWindow):
 
     def _calendar_pdf_bytes(self) -> bytes:
         """Render the displayed month to the shared US Letter calendar PDF."""
-        files = self._snapshot_files()
         first_weekday = 0 if self.settings.first_day_of_week == "Monday" else 6
         year = self.display_ledger_year if self.display_ledger_year is not None else self.year
-        return render_calendar_pdf(
-            files,
+        return calendar_pdf_bytes(
+            self._snapshot_files,
             year,
             self.month,
             local_date=self.today.isoformat(),
@@ -2959,75 +2929,23 @@ class MainWindow(QMainWindow):
         )
 
     def print_preview(self) -> None:
-        try:
-            data = self._calendar_pdf_bytes()
-        except (ReadApiError, OSError, ValueError, BackendError) as exc:
-            QMessageBox.warning(self, "Print Preview", str(exc))
-            return
-        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as handle:
-            handle.write(data)
-            path = Path(handle.name)
-        document = QPdfDocument(self)
-        try:
-            if document.load(str(path)) != QPdfDocument.Error.None_:
-                QMessageBox.warning(self, "Print Preview", "The month report could not be previewed.")
-                return
-        finally:
-            path.unlink(missing_ok=True)
-
-        preview = QPrintPreviewDialog(self)
-
-        def _paint(printer: QPrinter) -> None:
-            image = document.render(0, document.pagePointSize(0).toSize() * 2)
-            painter = QPainter(printer)
-            try:
-                target = printer.pageLayout().paintRectPixels(printer.resolution())
-                scaled = image.scaled(target.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                painter.drawImage(
-                    target.x() + max(0, (target.width() - scaled.width()) // 2),
-                    target.y() + max(0, (target.height() - scaled.height()) // 2),
-                    scaled,
-                )
-            finally:
-                painter.end()
-
-        preview.paintRequested.connect(_paint)
-        preview.exec()
+        print_preview_impl(self, self._calendar_pdf_bytes)
 
     def print_month(self) -> None:
-        try:
-            data = self._calendar_pdf_bytes()
-        except (ReadApiError, OSError, ValueError, BackendError) as exc:
-            QMessageBox.warning(self, "Print Month", str(exc))
-            return
-        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as handle:
-            handle.write(data)
-            path = Path(handle.name)
-        try:
-            _print_file_to_os(path)
-        except OSError as exc:
-            QMessageBox.warning(self, "Print Month", f"Could not send the month report to the printer: {exc}")
-        finally:
-            path.unlink(missing_ok=True)
+        print_month_impl(self, self._calendar_pdf_bytes, _print_file_to_os)
 
     def save_pdf(self) -> None:
         folder = self.settings.pdf_export_folder or str(Path.home())
         default = str(Path(folder) / calendar_pdf_file_name(self.today.isoformat()))
-        path, _ = QFileDialog.getSaveFileName(self, "Save Month as PDF", default, "PDF files (*.pdf)")
-        if not path:
-            return
-        try:
-            data = self._calendar_pdf_bytes()
+
+        def data_dir_resolver() -> Path | None:
             selected = getattr(self, "_selected_store", None)
             if selected is not None:
-                data_dir = selected.path
-            else:
-                backend = getattr(self, "backend", None)
-                data_dir = backend.data_directory() if backend else None
-            with export_file(path, data_dir) as destination:
-                destination.write_bytes(data)
-        except (ReadApiError, OSError, ValueError, BackendError) as exc:
-            QMessageBox.warning(self, "Save Month", str(exc))
+                return selected.path
+            backend = getattr(self, "backend", None)
+            return backend.data_directory() if backend else None
+
+        save_pdf_impl(self, default, self._calendar_pdf_bytes, data_dir_resolver)
 
     def open_user_manual(self) -> None:
         """Open the online user manual in the default browser (issue #3).
@@ -3159,103 +3077,19 @@ def _monday_first(days: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 # The exact note the desktop month-view tables render once in the section
-# footer (issue #214; owner-directed, 2026-12-26).
-_PAY_PERIOD_USED_NOTE = (
-    "Used shows leave you took or tracked. Other shows adjustments and hours "
-    "that expired, were forfeited, were paid out, or became unavailable. "
-    "Those losses do not count toward FMLA."
-)
-
-
-def _exact_hours(value: Any) -> Decimal:
-    """The decimal reading of one stored hour quantity.
-
-    Decimal inputs are preserved exactly; floats are read through ``str``
-    so the shortest decimal representation decides display ties (the same
-    rule the D4 formatter applies). Never ``Decimal(float)``: that would
-    carry the binary approximation into the tie decision.
-    """
-    if isinstance(value, Decimal):
-        return value
-    return Decimal(str(value))
-
-
-def _fmt_signed(value: Any) -> str:
-    """Signed hour text for the Other column: D4 rounding from the exact
-    unrounded value with the sign kept (reductions negative, increases
-    positive); zero blank and never a negative zero."""
-    try:
-        number = _exact_hours(value)
-    except (TypeError, ValueError, InvalidOperation):
-        return ""
-    if abs(number) < Decimal("0.000000001"):
-        return ""
-    return format_hours_compact(number)
+# footer (issue #214; owner-directed, 2026-12-26).  Moved to the report
+# panel module (issue #223); this alias keeps the historical import seam.
+_PAY_PERIOD_USED_NOTE = calendar_report_panels._PAY_PERIOD_USED_NOTE
 
 
 def _pay_period_rows(period: dict[str, Any]) -> tuple[list[list[str]], list[str]]:
-    """The month popup table rows for one period.
+    """Backward-compatible entry to the moved pay-period row builder.
 
-    With a movement breakdown the columns are Leave Category | Earned |
-    Used | Other | Balance: Used counts only taken/tracked hours (including
-    existing FMLA tracking rows) and Other is the signed adjustment minus
-    the hours that expired, were forfeited, were paid out or became
-    unavailable - the raw buckets subtracted in exact decimal arithmetic
-    before display rounding, so an exact D4 tie can never drift; a category
-    missing from the breakdown has zero movement (never the legacy
-    gross-Used fallback). A breakdown is "supplied" whenever the
-    ``movements`` key exists, even when its map is empty - only a response
-    without the key keeps the legacy totals[category].used fallback, with
-    no Other inferred. When every displayed Other cell would round to zero
-    the whole Other column is dropped. A loss-only bank stays visible even
-    when its closing balance is zero.
+    Existing tests import this name from ``main_window``; it forwards to
+    the report panel module with the window's formatting rules and
+    category labels (issue #223).
     """
-    totals = period.get("totals") or {}
-    balances = period.get("ending_balances") or {}
-    movements = period.get("movements")
-    has_breakdown = movements is not None
-    movement_entries = movements or {}
-    categories = sorted({*totals, *balances, *movement_entries})
-    rows: list[list[str]] = []
-    other_values: list[Decimal] = []
-    for category in categories:
-        entry = movement_entries.get(category) or {}
-        category_totals = totals.get(category) or {}
-        earned = _fmt(category_totals.get("earned"))
-        if has_breakdown:
-            used = _fmt(float(entry.get("used") or 0.0) if entry else 0.0)
-            other_raw = (
-                _exact_hours(entry.get("adjustment") or 0.0)
-                - _exact_hours(entry.get("expired") or 0.0)
-                - _exact_hours(entry.get("forfeited") or 0.0)
-                - _exact_hours(entry.get("paid_out") or 0.0)
-                - _exact_hours(entry.get("availability_only") or 0.0)
-                if entry
-                else Decimal(0)
-            )
-            other = _fmt_signed(other_raw)
-        else:
-            used = _fmt(category_totals.get("used"))
-            other_raw = Decimal(0)
-            other = ""
-        other_values.append(other_raw)
-        balance = _fmt(balances.get(category))
-        # A row stays visible when it displays earned/used/balance text, or
-        # when its Other cell would display a nonzero value (a sub-cent
-        # Other that rounds to zero never keeps an otherwise-empty row).
-        if not any((earned, used, balance)) and not (has_breakdown and abs(other_raw) >= Decimal("0.005")):
-            continue
-        label = CATEGORY_LABELS.get(category, (category, category))[1]
-        rows.append([label, earned, used, other, balance])
-    # One shared decision across the table's rows: the Other column renders
-    # only when some displayed Other cell would not round to zero (D4).
-    show_other = any(abs(value) >= Decimal("0.005") for value in other_values)
-    if show_other:
-        headers = ["Leave Category", "Earned", "Used", "Other", "Balance"]
-    else:
-        headers = ["Leave Category", "Earned", "Used", "Balance"]
-        rows = [[label, earned, used, balance] for label, earned, used, _other, balance in rows]
-    return rows, headers
+    return calendar_report_panels._pay_period_rows(period, _fmt, CATEGORY_LABELS)
 
 
 def _apply_payday_offset(month_json: dict[str, Any], payday_offset_days: int) -> dict[str, Any]:

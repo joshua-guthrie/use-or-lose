@@ -1,0 +1,25 @@
+%% State: Before
+%% Evidence: joshua-guthrie/use-or-lose, issue #223, release/1.4.1 at 802bbc326c41c2d82d29c66ad09d21570e1987c7
+%% Scope: selected desktop Calendar operations in src/useorlose_gui/main_window.py.
+classDiagram
+    direction TB
+
+    class QMainWindow {
+        <<external PySide6>>
+    }
+    class MainWindow {
+        +print_preview() None
+        +print_month() None
+        +save_pdf() None
+        +export_data() None
+        ~_calendar_pdf_bytes() bytes
+        ~_render_pay_periods() None
+        ~_render_balances() None
+        ~_snapshot_files()
+    }
+    class UseOrLoseBackend
+
+    note for MainWindow "Before: main_window.py implements print/export actions and both report panels."
+
+    QMainWindow <|-- MainWindow
+    MainWindow --> UseOrLoseBackend : backend field
