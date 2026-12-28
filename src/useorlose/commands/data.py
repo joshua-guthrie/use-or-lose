@@ -15,8 +15,9 @@ from ..cli_helpers import load_leave_year, parse_iso_date
 from ..config import get_default_data_dir, load_config
 from ..cross_year import AccountingError
 from ..import_storage import JOURNAL, import_path, publish_import, read_store, recover_import
-from ..importing import ImportPlan, plan_import
+from ..importing import RESTORE_MAX_BYTES, ImportPlan, plan_import
 from ..ledger import apply_fixes_to_leave_year, validate_leave_year
+from ..local_import import read_local_import
 from ..locking import datastore_lock, datastore_read_lock
 from ..storage import atomic_write_json, ensure_data_dir, load_json, write_json
 from ..transaction_effects import transaction_is_effective
@@ -27,6 +28,10 @@ from ..wms_import import (
     parse_wms_http_leave_report,
     report_transaction_keys,
 )
+
+# Desktop input budget for a WMS clocking report, matching the 20 MiB archive
+# and Android restore caps. This bounds the read, not the parser.
+WMS_HTML_MAX_BYTES = 20 * 1024 * 1024
 
 
 def _nonzero_number(value: object) -> bool:
@@ -345,7 +350,10 @@ def export_data(
 
 
 def _build_import_plan(base: Path, source: Path, mode: str) -> ImportPlan:
-    raw = source.read_bytes()
+    try:
+        raw = read_local_import(source, RESTORE_MAX_BYTES)
+    except ValueError:
+        raise AccountingError("BACKUP_TOO_LARGE", "The backup exceeds the 20 MiB limit.") from None
     archive = json.loads(raw.decode("utf-8"))
     current, identity = read_store(base)
     plan = plan_import(
@@ -452,7 +460,7 @@ def import_data(
                 raise AccountingError("STALE_IMPORT_PREVIEW", "The backup or current datastore changed. Review again.")
             if not plan.conflicts:
                 publish_import(base, plan)
-    except (json.JSONDecodeError, UnicodeError):
+    except (json.JSONDecodeError, UnicodeError, RecursionError):
         plan.block("INVALID_JSON", "A backup or datastore file is not readable UTF-8 JSON.")
         if json_output:
             _print_json(plan.summary())
@@ -476,68 +484,91 @@ def import_wms_http(
     if isinstance(data_dir, OptionInfo):
         data_dir = None
 
-    if not input.exists():
-        console.print(f"[red]ERROR:[/red] Import report not found: {input}")
-        raise typer.Exit(code=1)
-
-    try:
-        report = parse_wms_http_leave_report(input.read_text(encoding="utf-8"))
-    except UnicodeDecodeError as exc:
-        error = WmsImportError(f"Could not read report as UTF-8 HTML: {exc}")
-        console.print(f"[red]ERROR:[/red]\n{error.support_report(input)}")
-        raise typer.Exit(code=2)
-    except WmsImportError as exc:
-        console.print(f"[red]ERROR:[/red]\n{exc.support_report(input)}")
-        raise typer.Exit(code=2)
-
     base = get_default_data_dir(data_dir)
-    ensure_data_dir(base)
-    year_path = base / "leave_years" / f"{report.leave_year}.json"
-
-    if year_path.exists():
-        leave_year = load_leave_year(report.leave_year, data_dir)
-    else:
+    # Bound and parse the input under a shared lock that creates nothing in
+    # the store, so a refused report leaves the selected folder untouched.
+    # The lock also checks the pending journals first: a store that needs
+    # recovery is refused before any input inspection.
+    with datastore_read_lock(base):
+        # Absence and access refusals are classified at the bounded open, not
+        # by a separate existence check: Python 3.14's Path.exists() returns
+        # False for inaccessible paths, which would misreport an access
+        # denial as a missing file.
         try:
-            config = load_config(base)
-            annual_accrual = float(config.get("defaults", {}).get("annual_leave_accrual_hours", 6.0))
+            raw = read_local_import(input, WMS_HTML_MAX_BYTES)
         except FileNotFoundError:
-            annual_accrual = 6.0
-        leave_year = build_leave_year_skeleton(report, annual_accrual)
+            console.print(f"[red]ERROR:[/red] Import report not found: {input}")
+            raise typer.Exit(code=1) from None
+        except ValueError:
+            error = WmsImportError(f"The WMS report file exceeds the {WMS_HTML_MAX_BYTES}-byte size limit.")
+            console.print(f"[red]ERROR:[/red]\n{error.support_report(input)}")
+            raise typer.Exit(code=2) from None
+        except OSError as exc:
+            error = WmsImportError(f"Could not read the WMS report file: {exc}")
+            console.print(f"[red]ERROR:[/red]\n{error.support_report(input)}")
+            raise typer.Exit(code=2) from None
+        try:
+            # Strict UTF-8 with the universal-newline behavior read_text used
+            # to apply (CRLF and bare CR both become LF).
+            report_text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        except UnicodeDecodeError:
+            error = WmsImportError("The WMS report file is not valid UTF-8.")
+            console.print(f"[red]ERROR:[/red]\n{error.support_report(input)}")
+            raise typer.Exit(code=2) from None
+        try:
+            report = parse_wms_http_leave_report(report_text)
+        except WmsImportError as exc:
+            console.print(f"[red]ERROR:[/red]\n{exc.support_report(input)}")
+            raise typer.Exit(code=2)
 
-    transactions = leave_year.setdefault("transactions", [])
-    removed_keys = report_transaction_keys(report)
-    if removed_keys:
-        transactions[:] = [
-            transaction
-            for transaction in transactions
-            if (
-                str(transaction.get("date", "")),
-                str(transaction.get("category", "")),
-                str(transaction.get("direction", "")),
-            )
-            not in removed_keys
-        ]
+    with datastore_lock(base):
+        ensure_data_dir(base)
+        year_path = base / "leave_years" / f"{report.leave_year}.json"
 
-    existing_ids = [str(transaction.get("id", "")) for transaction in transactions]
-    try:
-        imported_transactions, _ = build_transactions_from_report(report, existing_ids)
-    except ValueError as exc:
-        console.print(f"[red]ERROR:[/red] {exc}")
-        raise typer.Exit(code=2)
+        if year_path.exists():
+            leave_year = load_leave_year(report.leave_year, data_dir)
+        else:
+            try:
+                config = load_config(base)
+                annual_accrual = float(config.get("defaults", {}).get("annual_leave_accrual_hours", 6.0))
+            except FileNotFoundError:
+                annual_accrual = 6.0
+            leave_year = build_leave_year_skeleton(report, annual_accrual)
 
-    transactions.extend(imported_transactions)
-    year_path.parent.mkdir(parents=True, exist_ok=True)
-    if year_path.exists():
-        write_json(year_path, leave_year)
-    else:
-        atomic_write_json(year_path, leave_year)
+        transactions = leave_year.setdefault("transactions", [])
+        removed_keys = report_transaction_keys(report)
+        if removed_keys:
+            transactions[:] = [
+                transaction
+                for transaction in transactions
+                if (
+                    str(transaction.get("date", "")),
+                    str(transaction.get("category", "")),
+                    str(transaction.get("direction", "")),
+                )
+                not in removed_keys
+            ]
 
-    console.print(
-        f"Imported {len(imported_transactions)} WMS leave transaction(s) from {input.name} "
-        f"into leave year {report.leave_year}."
-    )
-    if report.ignored_rows:
-        console.print(f"Ignored {report.ignored_rows} non-leave or regular-time row(s).")
+        existing_ids = [str(transaction.get("id", "")) for transaction in transactions]
+        try:
+            imported_transactions, _ = build_transactions_from_report(report, existing_ids)
+        except ValueError as exc:
+            console.print(f"[red]ERROR:[/red] {exc}")
+            raise typer.Exit(code=2)
+
+        transactions.extend(imported_transactions)
+        year_path.parent.mkdir(parents=True, exist_ok=True)
+        if year_path.exists():
+            write_json(year_path, leave_year)
+        else:
+            atomic_write_json(year_path, leave_year)
+
+        console.print(
+            f"Imported {len(imported_transactions)} WMS leave transaction(s) from {input.name} "
+            f"into leave year {report.leave_year}."
+        )
+        if report.ignored_rows:
+            console.print(f"Ignored {report.ignored_rows} non-leave or regular-time row(s).")
 
 
 @app.command(name="validate")

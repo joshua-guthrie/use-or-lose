@@ -1,0 +1,17 @@
+%% State: Implemented
+%% Evidence: revision 8f14c13f (issue/238-bounded-local-imports tip)
+%% src/useorlose/locking.py class LockedCommand(TyperCommand)
+classDiagram
+    direction TB
+
+    note for LockedCommand "invoke() now also lets import-wms-http and holidays import-ics manage their own leaf locks (import-data unchanged)"
+    note for TyperCommand "Third-party base class from typer.core"
+
+    class TyperCommand {
+        <<external typer>>
+    }
+    class LockedCommand {
+        +invoke(ctx)
+    }
+
+    TyperCommand <|-- LockedCommand
