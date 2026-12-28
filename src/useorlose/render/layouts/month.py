@@ -7,12 +7,10 @@ frozen 1920x1080 profile with the committed atlas and integer coordinates.
 from __future__ import annotations
 
 from datetime import date as _date
-from decimal import Decimal
 
-from ...report_data import format_hours_signed
 from ...report_format import format_hours
-from ...report_labels import full_label, short_label
-from ...transaction_effects import signed_balance_effect
+from ...report_labels import full_label
+from .._month_text import _entry_parts, _format_generated, _month_name, _wrap
 from ..atlas import Atlas
 from ..primitives import Framebuffer, HitRegion
 from ..profiles import (
@@ -54,48 +52,6 @@ def _fmt(value: object, *, signed: bool = False) -> str:
     elif number < 0:
         sign = "-"
     return f"{sign}{text}"
-
-
-def _wrap(text: str, max_chars: int) -> list[str]:
-    words = text.split()
-    lines: list[str] = []
-    current = ""
-    for word in words:
-        candidate = word if not current else f"{current} {word}"
-        if len(candidate) <= max_chars:
-            current = candidate
-        else:
-            if current:
-                lines.append(current)
-            current = word
-    if current:
-        lines.append(current)
-    return lines[:2]
-
-
-def _entry_parts(entry: dict) -> tuple[str, str]:
-    category = str(entry.get("category", ""))
-    label = short_label(category)
-    signed = signed_balance_effect(entry)
-    return label, format_hours_signed(Decimal(str(signed)))
-
-
-def _month_name(month: int) -> str:
-    import calendar
-
-    return calendar.month_name[month]
-
-
-def _format_generated(generated_at: str) -> str:
-    # generated_at is "YYYY-MM-DD HH:MM"; render "Month D, YYYY HH:MM".
-    parts = generated_at.split(" ")
-    date_part = parts[0]
-    time_part = parts[1] if len(parts) > 1 else "00:00"
-    try:
-        d = _date.fromisoformat(date_part)
-    except ValueError:
-        return generated_at
-    return f"{_month_name(d.month)} {d.day}, {d.year} {time_part}"
 
 
 def draw_month(fb: Framebuffer, result: dict, profile, atlas: Atlas) -> tuple[HitRegion, ...]:
