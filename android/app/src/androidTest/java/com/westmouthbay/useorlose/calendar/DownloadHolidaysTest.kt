@@ -80,6 +80,12 @@ class DownloadHolidaysTest : CalendarUiTestBase() {
     @Test
     fun opmLinkOpensThePinnedHolidaysPageWithoutStartingADownload() {
         val opened = RecordingHolidaysUriHandler()
+        // A test-local counter on the shared maintenance bridge entry
+        // point: the app content runs in this process with the same
+        // Chaquopy runtime, so wrapping useorlose_maintenance.maintain
+        // records any download_holidays invocation at the real boundary
+        // (and resets the count for this test).
+        installMaintenanceCallCounter()
         setAppContentWithUriHandler(opened)
         waitForBalanceCard()
         openSettingsFromMenu()
@@ -99,9 +105,12 @@ class DownloadHolidaysTest : CalendarUiTestBase() {
                 (it.item as? LinkAnnotation.Url)?.url == OPM_FEDERAL_HOLIDAYS_EXPECTED_URL
             }
         assertEquals(listOf(OPM_FEDERAL_HOLIDAYS_EXPECTED_URL), opened.uris)
-        // No download was requested by the link: the button is still
-        // displayed and enabled, no progress or completed note appeared,
-        // and the store is byte-identical (same generation and files).
+        composeRule.waitForIdle()
+        // No download was requested by the link: the bridge call count is
+        // ZERO, the button is still displayed and enabled, no progress or
+        // completed note appeared, and the store is byte-identical (same
+        // generation and files).
+        assertEquals("the link must not request a holiday download", 0, maintenanceCallCount())
         composeRule.onNodeWithTag("download_holidays_action")
             .assertIsDisplayed()
             .assertIsEnabled()
@@ -126,4 +135,50 @@ class DownloadHolidaysTest : CalendarUiTestBase() {
         val snapshot = (runBlocking { coordinator.open() } as OpenResult.Ready).snapshot
         return snapshot.generationId to snapshot.files
     }
+
+    /**
+     * Installs (once) a counting wrapper around
+     * `useorlose_maintenance.maintain` — the exact entry point
+     * `MaintenanceBridge` calls — that tallies only `download_holidays`
+     * operations and resets the tally for the current test. The wrapper
+     * delegates to the original, so any real download still works; the
+     * strengthened case asserts the tally stays zero.
+     */
+    private fun installMaintenanceCallCounter() {
+        val python = com.chaquo.python.Python.getInstance()
+        val builtins = python.getModule("builtins")
+        // A real Python dict for the exec globals (a Java Map would be
+        // rejected by exec), so the wrapper's closures resolve _m216.
+        val globals = builtins.callAttr("dict")
+        builtins.callAttr(
+            "exec",
+            """
+            import useorlose_maintenance as _m216
+            if not hasattr(_m216, "_i216_orig"):
+                _m216._i216_orig = _m216.maintain
+                _m216._i216_count = [0]
+
+                def _i216_wrapped(payload):
+                    import json as _j216
+                    if _j216.loads(payload).get("operation") == "download_holidays":
+                        _m216._i216_count[0] += 1
+                    return _m216._i216_orig(payload)
+
+                def _i216_read():
+                    return _m216._i216_count[0]
+
+                _m216.maintain = _i216_wrapped
+                _m216._i216_read = _i216_read
+
+            _m216._i216_count[0] = 0
+            """.trimIndent(),
+            globals,
+        )
+    }
+
+    /** The number of download_holidays bridge calls since the reset. */
+    private fun maintenanceCallCount(): Int =
+        com.chaquo.python.Python.getInstance().getModule("useorlose_maintenance")
+            .callAttr("_i216_read")
+            .toInt()
 }
