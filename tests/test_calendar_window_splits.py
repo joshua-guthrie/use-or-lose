@@ -1,4 +1,5 @@
-"""Characterization captures for the I223 calendar window splits.
+"""Characterization captures for the I223 calendar window splits, plus the
+I252 print-preview native-path regression test.
 
 Two tests exercise the *old* ``MainWindow`` entry points (the action
 methods and the report renderers) so this same file runs unchanged
@@ -6,6 +7,12 @@ against the pre-split tree and the candidate.  Normally they assert
 meaningful behavior; with ``I223_CAPTURE`` set they additionally write
 complete, deterministic captures (menus, dialog traces, PDF/backup
 artifacts, panel text) for a cross-tree ``diff``.
+
+Since I252, the preview scenarios also assert that Print Preview stages
+no temporary PDF: the pre-fix base tree fails those checks (on native
+Windows it fails before the preview opens, with the open-file unlink
+error that issue is about).  ``test_i252_print_preview_native_path``
+drives the real preview modal on the real in-memory document path.
 
 The store is read-only: with ``I223_STORE`` set the same absolute path
 serves both passes (the backup archive embeds ``source_data_dir``);
@@ -25,9 +32,10 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QTimer
+from PySide6.QtGui import QImage
 from PySide6.QtPdf import QPdfDocument
-from PySide6.QtPrintSupport import QPrintPreviewDialog
+from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
 from PySide6.QtWidgets import QApplication, QFileDialog, QGroupBox, QLabel, QMessageBox
 from typer.testing import CliRunner
 
@@ -43,6 +51,8 @@ FROZEN_DAY = "2026-01-16"
 EMPTY_PERIODS_TEXT = "No pay periods touch this month."
 GOLDEN_CALENDAR_PDF_SHA = "6046b9053e2a5b802023f79c0d55cf3c2bd1411a46a96fb4d282b2e50065ce77"
 GOLDEN_CALENDAR_PDF_SIZE = 16_742
+PREVIEW_POLL_MS = 50
+PREVIEW_MAX_ATTEMPTS = 60  # about 3 s of bounded waiting before the observer gives up and escapes
 
 
 def _application() -> QApplication:
@@ -106,9 +116,22 @@ def _flush_events() -> None:
 
 
 def _trigger(window: MainWindow, menu_title: str, action_text: str) -> None:
-    menu = next(action.menu() for action in window.menuBar().actions() if action.text() == menu_title)
-    action = next(action for action in menu.actions() if action.text() == action_text)
-    action.trigger()
+    # Plain loops, not generator expressions: PySide6 6.11.1 (the shared
+    # host venv) deletes the C++ QMenu behind a wrapper that a generator
+    # expression hands back from ``QAction.menu()``; 6.11.3 (CI) does not.
+    menu = None
+    for action in window.menuBar().actions():
+        if action.text() == menu_title:
+            menu = action.menu()
+            break
+    assert menu is not None, f"menu {menu_title!r} not found"
+    found = None
+    for action in menu.actions():
+        if action.text() == action_text:
+            found = action
+            break
+    assert found is not None, f"action {action_text!r} not found in menu {menu_title!r}"
+    found.trigger()
 
 
 def _capture_pay_period_panels(window: MainWindow) -> dict:
@@ -219,7 +242,6 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
     warnings: list[tuple[str, str]] = []
     infos: list[tuple[str, str]] = []
     printed: list[bytes] = []
-    staged_paths: list[Path] = []
     save_returns = [
         str(capture / "january.pdf"),
         str(capture / "january-2027.pdf"),
@@ -264,42 +286,34 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
     monkeypatch.setattr(tempfile, "tempdir", str(scratch))
 
     previews: list[QPrintPreviewDialog] = []
-    loaded_buffers: list[QBuffer] = []
-    original_load = QPdfDocument.load
-    load_fail = {"on": False}
+    staged_calls: list[tuple[str, ...]] = []
+    real_named_temp = tempfile.NamedTemporaryFile
 
-    def recording_load(self, path):
-        staged_paths.append(Path(path))
-        events.append({"event": "preview-document", "staged_in_scratch": Path(path).parent == scratch})
-        if load_fail["on"]:
-            return QPdfDocument.Error.FileNotFound
-        # Windows note: QPdfDocument.load(fileName) opens a QFile and keeps it
-        # open for pdfium's on-demand block reads until the document is
-        # destroyed, so the app's cleanup unlink of the staged file fails with
-        # WinError 32 while the document is alive (base and candidate behave
-        # identically at that seam). The harness loads the same real bytes
-        # through an in-memory buffer instead, so the real document parses the
-        # real PDF without holding the scratch file; the page count and size
-        # recorded below come from that same parse.
-        payload = Path(path).read_bytes()
-        buffer = QBuffer()
-        buffer.setData(QByteArray(payload))
-        buffer.open(QIODevice.ReadOnly)
-        loaded_buffers.append(buffer)  # keep the device alive for the document
-        original_load(self, buffer)
-        events.append(
-            {
-                "event": "preview-loaded",
-                "page_count": self.pageCount(),
-                "page_size": [round(self.pagePointSize(0).width(), 2), round(self.pagePointSize(0).height(), 2)],
-            }
-        )
-        return QPdfDocument.Error.None_ if self.status() == QPdfDocument.Status.Ready else self.error()
+    def spying_named_temp(*args, **kwargs):
+        staged_calls.append((kwargs.get("suffix"), kwargs.get("delete")))
+        return real_named_temp(*args, **kwargs)
 
-    monkeypatch.setattr(QPdfDocument, "load", recording_load)
+    monkeypatch.setattr(tempfile, "NamedTemporaryFile", spying_named_temp)
 
     def fake_exec(self):
         previews.append(self)
+        # The real document (no load redirection): print_preview keeps it
+        # open until its own finally runs after exec returns, so the actual
+        # Qt parse of the real rendered PDF is observable here.
+        documents = window.findChildren(QPdfDocument)
+        assert documents, "no real QPdfDocument observed while the preview was open"
+        document = documents[-1]
+        events.append(
+            {
+                "event": "preview-loaded",
+                "status": document.status().name,
+                "page_count": document.pageCount(),
+                "page_size": [
+                    round(document.pagePointSize(0).width(), 2),
+                    round(document.pagePointSize(0).height(), 2),
+                ],
+            }
+        )
         events.append({"event": "preview-dialog", "parent_is_window": self.parent() is window})
         return 0
 
@@ -332,17 +346,24 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
             menu = menu_action.menu()
             menus[menu_action.text()] = [item.text() for item in menu.actions() if not item.isSeparator()]
 
-        # 1. Print Preview success: real load, no modal, staged PDF removed.
+        # 1. Print Preview success: the real document parses the real PDF
+        # in memory, and the preview stages no temporary file at all.
+        staged_before = len(staged_calls)
         _trigger(window, "File", "Print Preview...")
         assert len(previews) == 1
         assert previews[0].parent() is window
         assert events[-2]["event"] == "preview-loaded"
+        assert events[-2]["status"] == "Ready"
         assert events[-2]["page_count"] == 1
         assert events[-2]["page_size"] == [792.0, 612.0]
+        assert len(staged_calls) == staged_before  # preview staged nothing
 
-        # 2. Print Month hands the exact generated PDF to the OS printer.
+        # 2. Print Month hands the exact generated PDF to the OS printer
+        # (printing still stages its own temporary PDF, removed afterwards).
         _trigger(window, "File", "Print Month...")
         assert len(printed) == 1
+        assert len(staged_calls) == staged_before + 1
+        assert staged_calls[-1][0] == ".pdf"
 
         # 3. Save Month as PDF (standard January 2026).
         _trigger(window, "File", "Save Month as PDF...")
@@ -384,13 +405,36 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
         assert _store_manifest(guarded_store) == guarded_before
         window.backend.store = store
 
-        # 8. Preview refusal: staged PDF removed, no dialog.
-        load_fail["on"] = True
+        # 8. Preview refusal: the real loader rejects malformed PDF bytes, no
+        # dialog opens, one existing warning is reported, and no temporary
+        # PDF is staged or left behind. The same bytes are refused by a
+        # direct document load below, so the refusal comes from the actual
+        # Qt document, not a fake.
+        malformed = b"not a pdf at all"
+        refusal_buffer = QBuffer()
+        refusal_buffer.setData(QByteArray(malformed))
+        refusal_buffer.open(QIODevice.ReadOnly)
+        refusal_document = QPdfDocument()
+        refusal_document.load(refusal_buffer)
+        assert refusal_document.status() != QPdfDocument.Status.Ready
+        assert refusal_document.pageCount() == 0
+        refusal_document.close()
+        refusal_buffer.close()
+
+        def malformed_pdf_bytes():
+            return malformed
+
+        window._calendar_pdf_bytes = malformed_pdf_bytes
         previews_before = len(previews)
+        warnings_before = len(warnings)
+        staged_before = len(staged_calls)
         _trigger(window, "File", "Print Preview...")
         assert len(previews) == previews_before
+        assert len(warnings) == warnings_before + 1
         assert warnings[-1][0] == "Print Preview"
         assert warnings[-1][1] == "The month report could not be previewed."
+        assert len(staged_calls) == staged_before
+        window._calendar_pdf_bytes = counted_pdf_bytes
 
         # 9. Export Use or Lose Data through the real local CLI.
         _trigger(window, "Tools", "Export Use or Lose Data...")
@@ -417,9 +461,8 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
         assert archive["exported_at"] == "2026-01-16T12:00:00"
         assert archive["source_data_dir"] == str(get_default_data_dir(store))
 
-        # Cleanup: every staged preview/print PDF is gone, no export staging
+        # Cleanup: no staged preview/print PDF survives, no export staging
         # leaked, and the store files (paths, hashes, mtimes) are untouched.
-        assert all(not path.exists() for path in staged_paths)
         assert list(scratch.glob("*.pdf")) == []
         assert list(capture.glob(".useorlose-export-*")) == []
         assert _store_manifest(store) == before_manifest
@@ -438,6 +481,228 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
             (capture / "trace.json").write_text(
                 json.dumps(_normalize_trace(trace, prefixes), indent=2, sort_keys=True) + "\n", encoding="utf-8"
             )
+    finally:
+        window.close()
+
+
+def _image_has_non_white_ink(image: QImage) -> bool:
+    """True when the rendered page contains painted (non-white) content."""
+    for y in range(0, image.height(), 4):
+        for x in range(0, image.width(), 4):
+            color = image.pixelColor(x, y)
+            if color.alpha() > 128 and (color.red() < 200 or color.green() < 200 or color.blue() < 200):
+                return True
+    return False
+
+
+def test_i252_print_preview_native_path(monkeypatch, tmp_path):
+    """The real File → Print Preview action on the native in-memory path (I252).
+
+    The preview dialog itself runs for real: a bounded timer observes the
+    modal while it is open (document status, page count and point size, a
+    real page render, and a paint through a file-backed printer) and always
+    dismisses it, even when an observation fails.  Two rounds prove the
+    preview can close and reopen.  A spy on ``tempfile.NamedTemporaryFile``
+    proves the preview stages no temporary PDF during or after the dialog;
+    the pre-fix base tree fails the success check on every platform through
+    that staging (and fails on native Windows before the modal exists, with
+    the open-file unlink error this issue is about).  No ``QPdfDocument.load``,
+    ``render``, platform or production buffer-lifetime seam is patched.  All
+    rendered content comes from the synthetic calendar-2026 fixture.
+    """
+    _application()
+    store = _store_from_env_or(tmp_path)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    paint_outputs = tmp_path / "paint-outputs"
+    paint_outputs.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+
+    warnings: list[tuple[str, str]] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, message: warnings.append((title, message)))
+
+    import useorlose_gui.main_window as gui_module
+
+    printed: list[Path] = []
+    monkeypatch.setattr(gui_module, "_print_file_to_os", lambda path: printed.append(Path(path)))
+
+    staging_calls: list[tuple] = []
+    real_named_temp = tempfile.NamedTemporaryFile
+
+    def spying_named_temp(*args, **kwargs):
+        staging_calls.append((args, kwargs))
+        return real_named_temp(*args, **kwargs)
+
+    monkeypatch.setattr(tempfile, "NamedTemporaryFile", spying_named_temp)
+
+    monkeypatch.setattr(MainWindow, "refresh", lambda self: None)
+    monkeypatch.setattr(
+        "useorlose_gui.main_window.load_settings",
+        lambda: GuiSettings(data_dir=str(store), pdf_export_folder=str(scratch)),
+    )
+    window = MainWindow()
+    window.backend = _RecordingBackend(store)
+    window.year = 2026
+    window.month = 1
+    window.today = date.fromisoformat(FROZEN_DAY)
+    original_pdf_bytes = window._calendar_pdf_bytes
+
+    rounds: list[dict] = []
+
+    class _PreviewObserver(QObject):
+        """Observe the real modal while it is open, then always dismiss it."""
+
+        def __init__(self, round_number: int):
+            super().__init__()
+            self.round_number = round_number
+            self.record: dict = {}
+            self.attempts = 0
+            self.timer = QTimer(self)
+            self.timer.setSingleShot(True)
+            self.timer.timeout.connect(self._tick)
+
+        def begin(self) -> None:
+            self.attempts = 0
+            self.record = {}
+            self.timer.start(PREVIEW_POLL_MS)
+
+        def stop(self) -> None:
+            self.timer.stop()
+
+        def _tick(self) -> None:
+            self.attempts += 1
+            modal = QApplication.activeModalWidget()
+            if modal is None:
+                if self.attempts < PREVIEW_MAX_ATTEMPTS:
+                    self.timer.start()
+                    return
+                self.record = {"event": "modal-missing", "attempts": self.attempts}
+                QApplication.closeAllWindows()  # last-resort escape so the test cannot hang
+                return
+            try:
+                assert isinstance(modal, QPrintPreviewDialog), modal
+                documents = [d for d in window.findChildren(QPdfDocument) if d.status() == QPdfDocument.Status.Ready]
+                assert documents, "no Ready QPdfDocument while the modal was open"
+                document = documents[-1]
+                assert modal.parent() is window
+                assert modal.isVisible()
+                assert document.pageCount() == 1
+                page_size = document.pagePointSize(0)
+                image = document.render(0, document.pagePointSize(0).toSize() * 2)
+                assert not image.isNull()
+                assert _image_has_non_white_ink(image)
+                paint_file = paint_outputs / f"paint-{self.round_number}.pdf"
+                printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+                printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+                printer.setOutputFileName(str(paint_file))
+                modal.paintRequested.emit(printer)  # runs the production paint slot
+                self.record = {
+                    "event": "preview-observed",
+                    "attempts": self.attempts,
+                    "dialog": type(modal).__name__,
+                    "parent_is_window": modal.parent() is window,
+                    "visible": modal.isVisible(),
+                    "status": document.status().name,
+                    "page_count": document.pageCount(),
+                    "page_size": [round(page_size.width(), 2), round(page_size.height(), 2)],
+                    "render_size": [image.width(), image.height()],
+                    "paint_output": paint_file.name,
+                    "scratch_files_during": sorted(path.name for path in scratch.iterdir()),
+                }
+            except Exception as exc:  # an observation failure must still dismiss the modal
+                self.record = {"event": "observation-error", "attempts": self.attempts, "error": repr(exc)}
+            finally:
+                modal.close()
+
+    def run_preview_round(round_number: int) -> dict:
+        observer = _PreviewObserver(round_number)
+        staging_before = len(staging_calls)
+        warnings_before = len(warnings)
+        observer.begin()
+        try:
+            _trigger(window, "File", "Print Preview...")
+        except Exception as exc:  # the pre-fix tree raises (staged unlink fails on Windows)
+            record = {"event": "trigger-raised", "error": repr(exc)}
+        else:
+            record = dict(observer.record)
+        finally:
+            observer.stop()
+        record["new_staging_calls"] = len(staging_calls) - staging_before
+        record["new_warnings"] = len(warnings) - warnings_before
+        rounds.append(record)
+        return record
+
+    try:
+        # Round 1: the real preview opens, paints and closes.
+        first = run_preview_round(1)
+        assert first["event"] == "preview-observed", first
+        assert first["dialog"] == "QPrintPreviewDialog"
+        assert first["parent_is_window"] is True
+        assert first["visible"] is True
+        assert first["status"] == "Ready"
+        assert first["page_count"] == 1
+        assert first["page_size"] == [792.0, 612.0]
+        assert first["render_size"] == [1584, 1224]
+        assert first["scratch_files_during"] == []
+        assert first["new_staging_calls"] == 0
+        assert first["new_warnings"] == 0
+        assert QApplication.activeModalWidget() is None  # the round dismissed the modal
+        paint_one = paint_outputs / first["paint_output"]
+        assert paint_one.stat().st_size > 0
+        assert paint_one.read_bytes().startswith(b"%PDF")  # the production paint slot drew into a real device
+        paint_one.unlink()
+
+        # Round 2: the preview closes and reopens cleanly.
+        second = run_preview_round(2)
+        assert second["event"] == "preview-observed", second
+        assert second["status"] == "Ready"
+        assert second["page_count"] == 1
+        assert second["page_size"] == [792.0, 612.0]
+        assert second["render_size"] == [1584, 1224]
+        assert second["scratch_files_during"] == []
+        assert second["new_staging_calls"] == 0
+        assert second["new_warnings"] == 0
+        assert QApplication.activeModalWidget() is None
+        paint_two = paint_outputs / second["paint_output"]
+        assert paint_two.stat().st_size > 0
+        assert paint_two.read_bytes().startswith(b"%PDF")
+        paint_two.unlink()
+
+        # A renderer exception still warns: no dialog, no staging.
+        def broken_pdf_bytes():
+            raise OSError("synthetic renderer failure")
+
+        window._calendar_pdf_bytes = broken_pdf_bytes
+        warnings_before = len(warnings)
+        staging_before = len(staging_calls)
+        _trigger(window, "File", "Print Preview...")
+        assert len(warnings) == warnings_before + 1
+        assert warnings[-1] == ("Print Preview", "synthetic renderer failure")
+        assert len(staging_calls) == staging_before
+        assert QApplication.activeModalWidget() is None
+
+        # Invalid PDF bytes: the real loader refuses, no modal opens, one
+        # existing warning is reported, and no temporary PDF remains.
+        malformed = b"not a pdf at all"
+
+        def malformed_pdf_bytes():
+            return malformed
+
+        window._calendar_pdf_bytes = malformed_pdf_bytes
+        warnings_before = len(warnings)
+        staging_before = len(staging_calls)
+        _trigger(window, "File", "Print Preview...")
+        assert len(warnings) == warnings_before + 1
+        assert warnings[-1] == ("Print Preview", "The month report could not be previewed.")
+        assert len(staging_calls) == staging_before
+        assert QApplication.activeModalWidget() is None
+        window._calendar_pdf_bytes = original_pdf_bytes
+
+        # Nothing ever reached the OS print adapter, and no scratch PDF
+        # survives the previews.
+        assert printed == []
+        assert list(scratch.iterdir()) == []
+        assert list(paint_outputs.iterdir()) == []
     finally:
         window.close()
 
