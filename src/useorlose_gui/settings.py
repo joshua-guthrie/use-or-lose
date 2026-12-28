@@ -204,12 +204,17 @@ def _require_safe_leaf_or_missing(dir_fd: int, leaf_name: str) -> None:
 def _write_and_replace_leaf(dir_fd: int, document: bytes) -> None:
     """Write a private sibling temp file and publish it over the settings leaf.
 
-    One cleanup path runs after the file handle closes, so descriptor setup,
-    write, flush, close, and replacement failures all remove the temp file
-    and leave the old leaf byte-for-byte unchanged. The raw descriptor is
-    closed only while this function still owns it; once ``os.fdopen``
-    succeeds, the stream owns the close and the cleanup never touches the
-    numbered descriptor again (it may have been reused by an unrelated file).
+    Descriptor ownership model: this function is the sole owner of the raw
+    descriptor from ``os.open`` until its own ``os.close``. The stream wraps
+    the descriptor with ``closefd=False``, so closing the stream (successfully
+    or on failure, including an allocation failure inside ``os.fdopen``)
+    never releases the number; it can therefore never be reused by an
+    unrelated file before the cleanup runs. The raw descriptor is closed
+    exactly once, after the stream closes and before the replacement. The
+    single cleanup path closes it only while this function still owns it, and
+    removes the temp file after the stream closes, so descriptor setup,
+    write, flush, close, and replacement failures all leave the old leaf
+    byte-for-byte unchanged and no sibling temp behind.
     """
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW
     name = ""
@@ -224,18 +229,22 @@ def _write_and_replace_leaf(dir_fd: int, document: bytes) -> None:
         break
     if fd < 0:
         raise OSError("Could not reserve a temporary GUI settings file.")
-    handle = None
+    fd_open = True
     try:
         os.fchmod(fd, 0o600)
-        handle = os.fdopen(fd, "wb")
+        handle = os.fdopen(fd, "wb", closefd=False)
         try:
             _write_temp_document(handle, document)
         finally:
             handle.close()
+        os.close(fd)
+        fd_open = False
         os.replace(name, _SETTINGS_FILE, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
     except BaseException:
-        if handle is None:
-            # fdopen never succeeded, so the raw descriptor is still ours.
+        if fd_open:
+            # The number still provably refers to our temp file: the stream
+            # never releases it (closefd=False), so no unrelated file can
+            # hold it. If os.close above raised, closing again is harmless.
             _close_best_effort(fd)
         _remove_temp(dir_fd, name)
         raise
@@ -307,21 +316,25 @@ def _write_settings_bytes_windows(path: Path, document: bytes) -> None:
         _require_windows_leaf(info)
     fd, temp_name = tempfile.mkstemp(dir=directory, prefix=".settings-", suffix=".tmp")
     temp_path = Path(temp_name)
-    handle = None
+    fd_open = True
     try:
-        handle = os.fdopen(fd, "wb")
+        handle = os.fdopen(fd, "wb", closefd=False)
         try:
             _write_temp_document(handle, document)
         finally:
             handle.close()
+        os.close(fd)
+        fd_open = False
         os.replace(temp_name, path)
     except BaseException:
         # The single cleanup path runs after the handle closes, so Windows
         # can delete the temp file even when the write, flush, or close
-        # failed while the handle was still open. The raw descriptor is
-        # closed only when fdopen never succeeded; once the stream owns it,
-        # the number may have been reused by an unrelated file.
-        if handle is None:
+        # failed while the handle was still open. Descriptor ownership model:
+        # the stream wraps the raw descriptor with closefd=False, so no
+        # fdopen outcome ever releases the number; it still provably refers
+        # to our temp file while fd_open is true. After our own os.close the
+        # number may have been reused, so the cleanup never touches it again.
+        if fd_open:
             _close_best_effort(fd)
         _remove_temp_path(temp_path)
         raise

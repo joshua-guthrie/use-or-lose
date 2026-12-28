@@ -465,9 +465,9 @@ def test_failed_replace_does_not_close_an_unrelated_reused_descriptor(monkeypatc
     temp_numbers = []
     real_fdopen = os.fdopen
 
-    def recording_fdopen(fd, mode="r"):
+    def recording_fdopen(fd, mode="r", closefd=True, **kwargs):
         temp_numbers.append(fd)
-        return real_fdopen(fd, mode)
+        return real_fdopen(fd, mode, closefd=closefd)
 
     def failing_replace(src, dst, **kwargs):
         # Force the temp stream's released descriptor number onto an
@@ -547,7 +547,11 @@ class _CloseFailingHandle:
 
 def _patch_fdopen_with_failing_close(monkeypatch):
     real_fdopen = os.fdopen
-    monkeypatch.setattr(settings_module.os, "fdopen", lambda fd, mode="r": _CloseFailingHandle(real_fdopen(fd, mode)))
+
+    def failing_fdopen(fd, mode="r", closefd=True, **kwargs):
+        return _CloseFailingHandle(real_fdopen(fd, mode, closefd=closefd))
+
+    monkeypatch.setattr(settings_module.os, "fdopen", failing_fdopen)
 
 
 @posix_only
@@ -572,13 +576,45 @@ def test_injected_fdopen_failure_cleans_temp_and_preserves_old_settings(monkeypa
     leaf.write_bytes(KNOWN_BYTES)
     leaf.chmod(0o600)
 
-    def failing_fdopen(fd, mode="r"):
+    def failing_fdopen(fd, mode="r", closefd=True, **kwargs):
         raise OSError("injected fdopen failure")
 
     with monkeypatch.context() as patch:
         patch.setattr(settings_module.os, "fdopen", failing_fdopen)
         with pytest.raises(OSError, match="injected fdopen failure"):
             save_settings(GuiSettings(useorlose_path="./replaced"))
+    assert leaf.read_bytes() == KNOWN_BYTES
+    assert sorted(entry.name for entry in _app_dir(tmp_path).iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./synthetic-backend"
+
+
+@posix_only
+def test_fdopen_that_consumes_then_fails_keeps_the_descriptor_ours(monkeypatch, tmp_path, posix_config):
+    _make_app_dir(tmp_path)
+    leaf = _leaf(tmp_path)
+    leaf.write_bytes(KNOWN_BYTES)
+    leaf.chmod(0o600)
+    scratch = tmp_path / "unrelated.txt"
+    scratch.write_bytes(b"scratch")
+    scratch_numbers = []
+    real_fdopen = os.fdopen
+
+    def consuming_then_failing_fdopen(fd, mode="r", closefd=True, **kwargs):
+        # Real CPython wrapper: the descriptor is consumed. Whether this
+        # failed setup releases the descriptor number is decided by closefd,
+        # exactly like a buffered-allocation failure inside io.open
+        # (reproduced for real in the QA report with a memory-limited child).
+        handle = real_fdopen(fd, mode, closefd=closefd)
+        handle.close()
+        scratch_numbers.append(os.open(scratch, os.O_RDONLY))
+        raise MemoryError("simulated buffered allocation failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(settings_module.os, "fdopen", consuming_then_failing_fdopen)
+        with pytest.raises(MemoryError, match="buffered allocation failure"):
+            save_settings(GuiSettings(useorlose_path="./replaced"))
+    assert os.read(scratch_numbers[0], 16) == b"scratch"
+    os.close(scratch_numbers[0])
     assert leaf.read_bytes() == KNOWN_BYTES
     assert sorted(entry.name for entry in _app_dir(tmp_path).iterdir()) == ["settings.json"]
     assert load_settings().useorlose_path == "./synthetic-backend"
@@ -651,9 +687,9 @@ def test_windows_failed_replace_does_not_close_an_unrelated_reused_descriptor(tm
     temp_numbers = []
     real_fdopen = os.fdopen
 
-    def recording_fdopen(fd, mode="r"):
+    def recording_fdopen(fd, mode="r", closefd=True, **kwargs):
         temp_numbers.append(fd)
-        return real_fdopen(fd, mode)
+        return real_fdopen(fd, mode, closefd=closefd)
 
     def failing_replace(src, dst, **kwargs):
         # Force the temp stream's released descriptor number onto an
@@ -745,13 +781,46 @@ def test_windows_fdopen_failure_cleans_temp_and_preserves_old_settings(tmp_path,
     leaf = directory / "settings.json"
     old_bytes = leaf.read_bytes()
 
-    def failing_fdopen(fd, mode="r"):
+    def failing_fdopen(fd, mode="r", closefd=True, **kwargs):
         raise OSError("injected fdopen failure")
 
     with monkeypatch.context() as patch:
         patch.setattr(settings_module.os, "fdopen", failing_fdopen)
         with pytest.raises(OSError, match="injected fdopen failure"):
             save_settings(GuiSettings(useorlose_path="./win-back-2"))
+    assert leaf.read_bytes() == old_bytes
+    assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./win-back"
+
+
+def test_windows_fdopen_that_consumes_then_fails_keeps_the_descriptor_ours(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    save_settings(GuiSettings(useorlose_path="./win-back"))
+    directory = local / "useorlose-gui"
+    leaf = directory / "settings.json"
+    old_bytes = leaf.read_bytes()
+    scratch = tmp_path / "unrelated.txt"
+    scratch.write_bytes(b"scratch")
+    scratch_numbers = []
+    real_fdopen = os.fdopen
+
+    def consuming_then_failing_fdopen(fd, mode="r", closefd=True, **kwargs):
+        # Real CPython wrapper: the descriptor is consumed. Whether this
+        # failed setup releases the descriptor number is decided by closefd,
+        # exactly like a buffered-allocation failure inside io.open.
+        handle = real_fdopen(fd, mode, closefd=closefd)
+        handle.close()
+        scratch_numbers.append(os.open(scratch, os.O_RDONLY))
+        raise MemoryError("simulated buffered allocation failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(settings_module.os, "fdopen", consuming_then_failing_fdopen)
+        with pytest.raises(MemoryError, match="buffered allocation failure"):
+            save_settings(GuiSettings(useorlose_path="./win-back-2"))
+    assert os.read(scratch_numbers[0], 16) == b"scratch"
+    os.close(scratch_numbers[0])
     assert leaf.read_bytes() == old_bytes
     assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
     assert load_settings().useorlose_path == "./win-back"
