@@ -537,9 +537,7 @@ def test_i223_save_pdf_lookup_order(monkeypatch, tmp_path):
         "useorlose_gui.main_window.load_settings",
         lambda: GuiSettings(data_dir=str(store_a), pdf_export_folder=str(tmp_path)),
     )
-    monkeypatch.setattr(
-        QMessageBox, "warning", lambda parent, title, message: warnings.append((title, message))
-    )
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, message: warnings.append((title, message)))
 
     def build_window() -> tuple[MainWindow, LookupBackend]:
         window = MainWindow()
