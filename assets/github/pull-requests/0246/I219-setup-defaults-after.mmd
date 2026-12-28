@@ -1,0 +1,79 @@
+%% State: Implemented
+%% Evidence: revision 7f8cce504db3a04beafb15be3e37de19b2762413
+%% src/useorlose/payperiods.py (standard_leave_year_start, biweekly_period_count)
+%% src/useorlose/config_models.py (project_default_hours, DefaultHoursProjection)
+%% android/bridge/src/useorlose_creation.py (opm_leave_year_start modes)
+%% android/bridge/src/useorlose_editing.py (_day_options)
+%% android/app/src/main/java/com/westmouthbay/useorlose/core/CreationBridge.kt
+%% android/app/src/main/java/com/westmouthbay/useorlose/core/EditingBridge.kt
+%% android/app/src/main/java/com/westmouthbay/useorlose/core/OpmLookup.kt
+classDiagram
+    direction TB
+
+    note for OpmLeaveYearLookup "Contract changed: now returns the date and the period count together"
+    note for payperiods "OpmSchedule is deleted; the grid math now lives here"
+
+    class SetupViewModel
+    class CalendarViewModel
+    class DayEditViewModel
+    class CreationRead {
+        +setupDefaults(request) SetupDefaultsResult?
+        +publishedSchedule(year) PublishedLeaveYearSchedule?
+        +opmLeaveYearStart(year) LocalDate?
+    }
+    class CreationBridge
+    class SetupDefaultsResult
+    class PublishedLeaveYearSchedule {
+        +leaveYearStart: LocalDate
+        +payPeriodCount: Int
+    }
+    class OpmLeaveYearLookup {
+        <<interface>>
+        +leaveYearScheduleFor(year: Int) PublishedLeaveYearSchedule?
+    }
+    class EditingRead {
+        +dayOptions(year, date, ledger, configJson) DayEditorOptions
+    }
+    class EditingBridge
+    class DayEditorOptions {
+        +timeIncrementHours: Double
+    }
+    class payperiods {
+        <<python module>>
+        +standard_leave_year_start(year) date
+        +biweekly_period_count(start, year) int
+    }
+    class config_models {
+        <<python module>>
+        +project_default_hours(defaults) DefaultHoursProjection
+    }
+    class DefaultHoursProjection {
+        <<python dataclass>>
+        +annual_leave_accrual_hours: float
+        +sick_leave_accrual_hours: float
+        +time_increment_hours: float
+    }
+    class useorlose_creation {
+        <<python module>>
+        +setup_defaults mode (network-free)
+        +published_schedule mode (live date and count)
+    }
+    class useorlose_editing {
+        <<python module>>
+        +day_options adds preview.time_increment_hours
+    }
+
+    CalendarViewModel ..> CreationRead : setupDefaults
+    SetupViewModel ..> CreationRead : publishedSchedule
+    CreationRead <|.. CreationBridge
+    CreationBridge ..> useorlose_creation : bridge request
+    DayEditViewModel ..> EditingRead : dayOptions(config.json)
+    EditingRead <|.. EditingBridge
+    EditingBridge ..> useorlose_editing : bridge request
+    useorlose_creation ..> payperiods : uses
+    useorlose_creation ..> config_models : uses
+    useorlose_editing ..> config_models : uses
+    config_models --> DefaultHoursProjection : returns
+    CreationRead --> SetupDefaultsResult : returns
+    CreationRead --> PublishedLeaveYearSchedule : returns
+    EditingRead --> DayEditorOptions : returns
