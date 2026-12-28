@@ -210,11 +210,13 @@ def _write_and_replace_leaf(dir_fd: int, document: bytes) -> None:
     or on failure, including an allocation failure inside ``os.fdopen``)
     never releases the number; it can therefore never be reused by an
     unrelated file before the cleanup runs. The raw descriptor is closed
-    exactly once, after the stream closes and before the replacement. The
-    single cleanup path closes it only while this function still owns it, and
-    removes the temp file after the stream closes, so descriptor setup,
-    write, flush, close, and replacement failures all leave the old leaf
-    byte-for-byte unchanged and no sibling temp behind.
+    with a single attempt, after the stream closes and before the
+    replacement; once that attempt has been made the number is considered
+    released even if the close reported an error. The single cleanup path
+    closes it only while this function still owns it, and removes the temp
+    file after the stream closes, so descriptor setup, write, flush, close,
+    and replacement failures all leave the old leaf byte-for-byte unchanged
+    and no sibling temp behind.
     """
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW
     name = ""
@@ -237,14 +239,19 @@ def _write_and_replace_leaf(dir_fd: int, document: bytes) -> None:
             _write_temp_document(handle, document)
         finally:
             handle.close()
-        os.close(fd)
-        fd_open = False
+        try:
+            os.close(fd)
+        finally:
+            # A single close attempt: Linux close(2) can release the number
+            # and then report an error, so the number is considered released
+            # regardless of the outcome and is never closed again.
+            fd_open = False
         os.replace(name, _SETTINGS_FILE, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
     except BaseException:
         if fd_open:
             # The number still provably refers to our temp file: the stream
-            # never releases it (closefd=False), so no unrelated file can
-            # hold it. If os.close above raised, closing again is harmless.
+            # never releases it (closefd=False) and it has not been closed
+            # yet, so no unrelated file can hold it.
             _close_best_effort(fd)
         _remove_temp(dir_fd, name)
         raise
@@ -323,8 +330,12 @@ def _write_settings_bytes_windows(path: Path, document: bytes) -> None:
             _write_temp_document(handle, document)
         finally:
             handle.close()
-        os.close(fd)
-        fd_open = False
+        try:
+            os.close(fd)
+        finally:
+            # A single close attempt: the number is considered released
+            # regardless of the outcome and is never closed again.
+            fd_open = False
         os.replace(temp_name, path)
     except BaseException:
         # The single cleanup path runs after the handle closes, so Windows
@@ -332,8 +343,9 @@ def _write_settings_bytes_windows(path: Path, document: bytes) -> None:
         # failed while the handle was still open. Descriptor ownership model:
         # the stream wraps the raw descriptor with closefd=False, so no
         # fdopen outcome ever releases the number; it still provably refers
-        # to our temp file while fd_open is true. After our own os.close the
-        # number may have been reused, so the cleanup never touches it again.
+        # to our temp file while fd_open is true and the close has not been
+        # attempted. After the single close attempt the number may have been
+        # reused, so the cleanup never touches it again.
         if fd_open:
             _close_best_effort(fd)
         _remove_temp_path(temp_path)

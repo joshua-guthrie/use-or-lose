@@ -492,6 +492,47 @@ def test_failed_replace_does_not_close_an_unrelated_reused_descriptor(monkeypatc
 
 
 @posix_only
+def test_raw_close_that_releases_then_fails_is_a_single_attempt(monkeypatch, tmp_path, posix_config):
+    _make_app_dir(tmp_path)
+    leaf = _leaf(tmp_path)
+    leaf.write_bytes(KNOWN_BYTES)
+    leaf.chmod(0o600)
+    scratch = tmp_path / "unrelated.txt"
+    scratch.write_bytes(b"scratch")
+    temp_numbers = []
+    scratch_handles = []
+    real_fdopen = os.fdopen
+    real_close = os.close
+
+    def recording_fdopen(fd, mode="r", closefd=True, **kwargs):
+        temp_numbers.append(fd)
+        return real_fdopen(fd, mode, closefd=closefd)
+
+    def releasing_then_failing_close(number):
+        if temp_numbers and number == temp_numbers[0]:
+            # Linux close(2) releases the number before it can report an
+            # error; the released number then goes to an unrelated file.
+            real_close(number)
+            scratch_handles.append(open(scratch, "rb"))
+            raise OSError("injected close error")
+        real_close(number)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(settings_module.os, "fdopen", recording_fdopen)
+        patch.setattr(settings_module.os, "close", releasing_then_failing_close)
+        with pytest.raises(OSError, match="injected close error"):
+            save_settings(GuiSettings(useorlose_path="./replaced"))
+    # The cleanup must not have retried the released number: the unrelated
+    # handle stays open and readable.
+    for handle in scratch_handles:
+        assert handle.read() == b"scratch"
+        handle.close()
+    assert leaf.read_bytes() == KNOWN_BYTES
+    assert sorted(entry.name for entry in _app_dir(tmp_path).iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./synthetic-backend"
+
+
+@posix_only
 def test_injected_write_failure_cleans_temp_and_preserves_old_settings(monkeypatch, tmp_path, posix_config):
     _make_app_dir(tmp_path)
     leaf = _leaf(tmp_path)
@@ -708,6 +749,49 @@ def test_windows_failed_replace_does_not_close_an_unrelated_reused_descriptor(tm
     # The unrelated descriptor must still be open and readable.
     assert os.read(temp_numbers[0], 16) == b"scratch"
     os.close(temp_numbers[0])
+    assert leaf.read_bytes() == old_bytes
+    assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
+    assert load_settings().useorlose_path == "./win-back"
+
+
+def test_windows_raw_close_that_releases_then_fails_is_a_single_attempt(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    local = tmp_path / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    save_settings(GuiSettings(useorlose_path="./win-back"))
+    directory = local / "useorlose-gui"
+    leaf = directory / "settings.json"
+    old_bytes = leaf.read_bytes()
+    scratch = tmp_path / "unrelated.txt"
+    scratch.write_bytes(b"scratch")
+    temp_numbers = []
+    scratch_handles = []
+    real_fdopen = os.fdopen
+    real_close = os.close
+
+    def recording_fdopen(fd, mode="r", closefd=True, **kwargs):
+        temp_numbers.append(fd)
+        return real_fdopen(fd, mode, closefd=closefd)
+
+    def releasing_then_failing_close(number):
+        if temp_numbers and number == temp_numbers[0]:
+            # The OS releases the number before it can report an error; the
+            # released number then goes to an unrelated file.
+            real_close(number)
+            scratch_handles.append(open(scratch, "rb"))
+            raise OSError("injected close error")
+        real_close(number)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(settings_module.os, "fdopen", recording_fdopen)
+        patch.setattr(settings_module.os, "close", releasing_then_failing_close)
+        with pytest.raises(OSError, match="injected close error"):
+            save_settings(GuiSettings(useorlose_path="./win-back-2"))
+    # The cleanup must not have retried the released number: the unrelated
+    # handle stays open and readable.
+    for handle in scratch_handles:
+        assert handle.read() == b"scratch"
+        handle.close()
     assert leaf.read_bytes() == old_bytes
     assert sorted(entry.name for entry in directory.iterdir()) == ["settings.json"]
     assert load_settings().useorlose_path == "./win-back"
