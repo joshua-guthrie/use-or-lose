@@ -5,7 +5,6 @@ from __future__ import annotations
 import calendar
 import html
 import subprocess
-import tempfile
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -15,9 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QDate, QEvent, Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QFont, QFontMetrics, QPainter, QPixmap, QResizeEvent, QTextDocument
-from PySide6.QtPdf import QPdfDocument
-from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
+from PySide6.QtGui import QAction, QFont, QFontMetrics, QPixmap, QResizeEvent, QTextDocument
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -52,18 +49,25 @@ from PySide6.QtWidgets import (
 
 from useorlose.config import get_default_data_dir
 from useorlose.default_store import RESELECT_FOLDER, Selection, select_store
-from useorlose.exporting import export_file, print_file_to_os
+from useorlose.exporting import print_file_to_os
 from useorlose.importing import MERGE_CONFLICT_CODES
 from useorlose.payperiods import calculate_pay_date
 from useorlose.project_info import OFFICIAL_PROJECT_URL, OFFICIAL_USER_MANUAL_URL
 from useorlose.read_api import ReadApiError
-from useorlose.render import calendar_pdf_file_name, render_calendar_pdf, render_png
+from useorlose.render import calendar_pdf_file_name, render_png
 from useorlose.report_data import ReportRequest, build_report, result_payload
 from useorlose.report_format import format_hours, format_hours_compact
 from useorlose.snapshot_reader import read_desktop_snapshot
 from useorlose.transaction_effects import DECREASE_DIRECTIONS
 
 from .backend import BackendError, BackendMissingError, BackendOptions, UseOrLoseBackend, find_analytics
+from .calendar_print_export import (
+    calendar_pdf_bytes,
+    export_backup,
+)
+from .calendar_print_export import print_month as print_month_impl
+from .calendar_print_export import print_preview as print_preview_impl
+from .calendar_print_export import save_pdf as save_pdf_impl
 from .chart_windows import LeaveChartDialog
 from .resources import asset_file, help_base_url, help_file, window_icon
 from .settings import GuiSettings, load_settings, save_settings, settings_path
@@ -2531,20 +2535,7 @@ class MainWindow(QMainWindow):
         )
 
     def export_data(self) -> None:
-        from useorlose.exporting import external_export_destination
-
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Save Backup Outside the Data Folder", "useorlose_backup.json", "JSON files (*.json)"
-        )
-        if not path:
-            return
-        try:
-            external_export_destination(path, self.backend.data_directory())
-            self.backend.run_text(["export-data", "--output", path], readonly=True)
-        except (BackendError, ValueError, OSError) as exc:
-            QMessageBox.warning(self, "Export Failed", str(exc))
-            return
-        QMessageBox.information(self, "Export Use or Lose Data", "Export complete.")
+        export_backup(self, self.backend.data_directory, self.backend.run_text)
 
     def _select_import_mode(self) -> str | None:
         prompt = QMessageBox(self)
@@ -2946,11 +2937,10 @@ class MainWindow(QMainWindow):
 
     def _calendar_pdf_bytes(self) -> bytes:
         """Render the displayed month to the shared US Letter calendar PDF."""
-        files = self._snapshot_files()
         first_weekday = 0 if self.settings.first_day_of_week == "Monday" else 6
         year = self.display_ledger_year if self.display_ledger_year is not None else self.year
-        return render_calendar_pdf(
-            files,
+        return calendar_pdf_bytes(
+            self._snapshot_files,
             year,
             self.month,
             local_date=self.today.isoformat(),
@@ -2959,75 +2949,23 @@ class MainWindow(QMainWindow):
         )
 
     def print_preview(self) -> None:
-        try:
-            data = self._calendar_pdf_bytes()
-        except (ReadApiError, OSError, ValueError, BackendError) as exc:
-            QMessageBox.warning(self, "Print Preview", str(exc))
-            return
-        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as handle:
-            handle.write(data)
-            path = Path(handle.name)
-        document = QPdfDocument(self)
-        try:
-            if document.load(str(path)) != QPdfDocument.Error.None_:
-                QMessageBox.warning(self, "Print Preview", "The month report could not be previewed.")
-                return
-        finally:
-            path.unlink(missing_ok=True)
-
-        preview = QPrintPreviewDialog(self)
-
-        def _paint(printer: QPrinter) -> None:
-            image = document.render(0, document.pagePointSize(0).toSize() * 2)
-            painter = QPainter(printer)
-            try:
-                target = printer.pageLayout().paintRectPixels(printer.resolution())
-                scaled = image.scaled(target.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                painter.drawImage(
-                    target.x() + max(0, (target.width() - scaled.width()) // 2),
-                    target.y() + max(0, (target.height() - scaled.height()) // 2),
-                    scaled,
-                )
-            finally:
-                painter.end()
-
-        preview.paintRequested.connect(_paint)
-        preview.exec()
+        print_preview_impl(self, self._calendar_pdf_bytes)
 
     def print_month(self) -> None:
-        try:
-            data = self._calendar_pdf_bytes()
-        except (ReadApiError, OSError, ValueError, BackendError) as exc:
-            QMessageBox.warning(self, "Print Month", str(exc))
-            return
-        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as handle:
-            handle.write(data)
-            path = Path(handle.name)
-        try:
-            _print_file_to_os(path)
-        except OSError as exc:
-            QMessageBox.warning(self, "Print Month", f"Could not send the month report to the printer: {exc}")
-        finally:
-            path.unlink(missing_ok=True)
+        print_month_impl(self, self._calendar_pdf_bytes, _print_file_to_os)
 
     def save_pdf(self) -> None:
         folder = self.settings.pdf_export_folder or str(Path.home())
         default = str(Path(folder) / calendar_pdf_file_name(self.today.isoformat()))
-        path, _ = QFileDialog.getSaveFileName(self, "Save Month as PDF", default, "PDF files (*.pdf)")
-        if not path:
-            return
-        try:
-            data = self._calendar_pdf_bytes()
+
+        def data_dir_resolver() -> Path | None:
             selected = getattr(self, "_selected_store", None)
             if selected is not None:
-                data_dir = selected.path
-            else:
-                backend = getattr(self, "backend", None)
-                data_dir = backend.data_directory() if backend else None
-            with export_file(path, data_dir) as destination:
-                destination.write_bytes(data)
-        except (ReadApiError, OSError, ValueError, BackendError) as exc:
-            QMessageBox.warning(self, "Save Month", str(exc))
+                return selected.path
+            backend = getattr(self, "backend", None)
+            return backend.data_directory() if backend else None
+
+        save_pdf_impl(self, default, self._calendar_pdf_bytes, data_dir_resolver)
 
     def open_user_manual(self) -> None:
         """Open the online user manual in the default browser (issue #3).
