@@ -3,6 +3,8 @@ package com.westmouthbay.useorlose.calendar
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -85,6 +87,12 @@ class SetupFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Jan 11, 2026").fetchSemanticsNodes().isNotEmpty()
         }
+        // The method step and its prefilled schedule are captured BEFORE
+        // the link is used, so the post-check proves the link changed
+        // nothing.
+        composeRule.onNodeWithTag("setup_start_choice").assertIsDisplayed()
+        composeRule.onNodeWithText("Jan 11, 2026").assertIsDisplayed()
+        val payPeriodsBefore = selectedPayPeriodCount()
         // The whole label is one annotated link span; activating it through
         // the real link semantics hands exactly the pinned OPM schedule URL
         // to the platform URI handler.
@@ -93,12 +101,25 @@ class SetupFlowTest : CalendarUiTestBase() {
                 (it.item as? LinkAnnotation.Url)?.url == OPM_LEAVE_YEAR_EXPECTED_URL
             }
         assertEquals(listOf(OPM_LEAVE_YEAR_EXPECTED_URL), opened.uris)
-        // Nothing changed: the prefilled schedule values and the method step
-        // are intact, and Cancel still returns to the Welcome screen.
+        // Nothing changed: the method step, the prefilled start date and
+        // the selected pay-period count are all intact after the link
+        // opened, and Cancel still returns to the Welcome screen.
+        composeRule.onNodeWithTag("setup_start_choice").assertIsDisplayed()
         composeRule.onNodeWithTag("setup_start_date").assertIsDisplayed()
         composeRule.onNodeWithText("Jan 11, 2026").assertIsDisplayed()
+        assertEquals(payPeriodsBefore, selectedPayPeriodCount())
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.onNodeWithText("Welcome to Use or Lose").assertIsDisplayed()
+    }
+
+    /** The pay-period chip currently selected on the setup method step. */
+    private fun selectedPayPeriodCount(): Int {
+        val selected = listOf(26, 27).filter { count ->
+            composeRule.onNodeWithText(count.toString()).fetchSemanticsNode()
+                .config.getOrNull(SemanticsProperties.Selected) == true
+        }
+        assertTrue("expected exactly one selected pay-period chip, got $selected", selected.size == 1)
+        return selected.single()
     }
 
     @Test

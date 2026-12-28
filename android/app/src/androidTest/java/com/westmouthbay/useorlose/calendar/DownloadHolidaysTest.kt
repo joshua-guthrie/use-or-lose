@@ -5,6 +5,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,9 +13,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.text.LinkAnnotation
+import com.westmouthbay.useorlose.storage.OpenResult
+import com.westmouthbay.useorlose.storage.StoreCoordinator
+import com.westmouthbay.useorlose.storage.StorePaths
 import com.westmouthbay.useorlose.ui.UseOrLoseApp
 import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -77,6 +84,13 @@ class DownloadHolidaysTest : CalendarUiTestBase() {
         waitForBalanceCard()
         openSettingsFromMenu()
         composeRule.onNodeWithTag("settings_download_holidays").performScrollTo().performClick()
+        // The store state and the enabled action BEFORE the link is used:
+        // a download would disable the button, show progress or
+        // completion, and publish a new store generation.
+        val storeBefore = storeState()
+        composeRule.onNodeWithTag("download_holidays_action")
+            .assertIsDisplayed()
+            .assertIsEnabled()
         // The whole label is one annotated link span; activating it through
         // the real link semantics hands exactly the pinned OPM holidays URL
         // to the platform URI handler.
@@ -85,12 +99,31 @@ class DownloadHolidaysTest : CalendarUiTestBase() {
                 (it.item as? LinkAnnotation.Url)?.url == OPM_FEDERAL_HOLIDAYS_EXPECTED_URL
             }
         assertEquals(listOf(OPM_FEDERAL_HOLIDAYS_EXPECTED_URL), opened.uris)
-        // No download was started by the link: the action button is still
-        // there, no completed note appeared, and Back still returns to
-        // Leave-year maintenance.
-        composeRule.onNodeWithTag("download_holidays_action").assertIsDisplayed()
+        // No download was requested by the link: the button is still
+        // displayed and enabled, no progress or completed note appeared,
+        // and the store is byte-identical (same generation and files).
+        composeRule.onNodeWithTag("download_holidays_action")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+        composeRule.onAllNodes(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
+        ).assertCountEquals(0)
         composeRule.onAllNodesWithTag("download_holidays_done").assertCountEquals(0)
+        assertEquals(storeBefore, storeState())
+        // Back still returns to Leave-year maintenance.
         composeRule.onNodeWithTag("download_holidays_back").performClick()
         composeRule.onNodeWithText("Leave-year maintenance").performScrollTo().assertIsDisplayed()
+    }
+
+    /**
+     * The active store generation id and the full file map — the
+     * immutability oracle for "no download was requested" (I219-REV-03
+     * established that repeated reads never mutate the store).
+     */
+    private fun storeState(): Pair<String, Map<String, String>> {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        val snapshot = (runBlocking { coordinator.open() } as OpenResult.Ready).snapshot
+        return snapshot.generationId to snapshot.files
     }
 }
