@@ -75,11 +75,13 @@ Command details and examples:
         Default: Manual Starting Balances, no predecessor import and no generic warning.
         --preview --json            Read-only manual preview
         --pay-periods 26|27         Explicit agency schedule
+        --annual-accrual FLOAT     Annual leave accrual hours per pay period (app default: 6 hours).
+                                   Enter the rate your agency confirms.
+                                   OPM annual leave fact sheet: https://www.opm.gov/policy-data-oversight/pay-leave/leave-administration/fact-sheets/annual-leave/
     use-or-lose init --from-year SOURCE --year TARGET [--preview] [--json] [--expected-fingerprint HASH]
         Carry Over From Previous Leave Year; reject manual flags, including zero-valued flags.
         Derives start from source end + one day and refuses an existing destination.
         Original lot origins/deadlines are retained; source history remains unchanged.
-        --annual-accrual FLOAT       Annual leave accrual hours per pay period (default 6)
         --annual-start FLOAT         Starting annual leave hours
         --sick-start FLOAT           Starting sick leave hours
         --comp-start FLOAT           Starting comp time hours
@@ -128,7 +130,7 @@ Command details and examples:
         Change automatic annual or sick leave accrual hours per pay period from the effective date forward.
         Updates future automatic accrual transactions and records the change in accrual_rate_changes.
     Example:
-        use-or-lose accrual-change --year 2026 --as-of 2026-07-12 --category annual --hours 6 --reason "15-year service accrual"
+        use-or-lose accrual-change --year 2026 --as-of 2026-07-12 --category annual --hours 6 --reason "Updated rate from agency"
 
     use-or-lose accrual-profile [--from-year YYYY | --cancel-pending] [--preview | --expected-fingerprint HASH] [--json] [--data-dir PATH] [--as-of YYYY-MM-DD|today]
         Review and activate the standard-schedule annual accrual profile: 10 annual hours are
