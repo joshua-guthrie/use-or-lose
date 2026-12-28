@@ -627,6 +627,42 @@ def test_wms_import_rejects_unreadable_reports(tmp_path: Path, monkeypatch: pyte
     assert "Import report not found:" in result.output
     assert not store.exists()
 
+    # A report that vanishes between the existence check and the open keeps
+    # the missing-input diagnostic (I238-02 classification).
+
+    def vanished(path: Path, limit: int):
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setattr(data_cli, "read_local_import", vanished)
+    store = tmp_path / "store-vanished"
+    result = runner.invoke(app, ["import-wms-http", "--input", str(valid), "--data-dir", str(store)])
+    assert result.exit_code == 1
+    assert "Import report not found:" in result.output
+    assert not store.exists()
+
+
+def test_wms_import_access_denied_uses_the_support_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """I238-02: an access refusal while checking the input path exits 2, not 8."""
+    denied = tmp_path / "denied-clock.html"
+    denied.write_bytes(_clocking_seed())
+
+    original_exists = Path.exists
+
+    def guarded_exists(self):
+        if self.name == "denied-clock.html":
+            raise PermissionError(13, "Permission denied")
+        return original_exists(self)
+
+    monkeypatch.setattr(Path, "exists", guarded_exists)
+
+    store = tmp_path / "store"
+    result = CliRunner().invoke(app, ["import-wms-http", "--input", str(denied), "--data-dir", str(store)])
+    assert result.exit_code == 2
+    assert "WMS IMPORT COULD NOT CONTINUE" in result.output
+    assert "Problem: Could not read the WMS report file:" in result.output
+    assert "Permission denied" in result.output
+    assert not store.exists()
+
 
 # --- Local ICS boundaries ---
 
@@ -748,6 +784,69 @@ def test_holidays_import_ics_sanitizes_parsed_titles(tmp_path: Path) -> None:
     assert not store.exists()
 
 
+def test_holidays_import_ics_maps_publication_failures_to_exit_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """I238-03: refused cache writes keep the base's command-level exit 2."""
+    from useorlose.storage_guard import RestrictedWriteError
+
+    ics = tmp_path / "calendar.ics"
+    ics.write_bytes(_ics_seed())
+    runner = CliRunner()
+    for exc, marker in (
+        (PermissionError(13, "Permission denied"), "Permission denied"),
+        (
+            RestrictedWriteError("CLI write targets a protected configuration or executable file"),
+            "CLI write targets a protected configuration",
+        ),
+    ):
+        store = tmp_path / f"store-{type(exc).__name__}"
+        cache_dir = store / "holiday_cache"
+        cache_dir.mkdir(parents=True)
+        cache_file = cache_dir / "federal_holidays_2026.json"
+        cache_file.write_text(json.dumps({"holidays": []}), encoding="utf-8")
+
+        def fail(path, data, **kwargs):
+            raise exc
+
+        monkeypatch.setattr(holidays_cli, "write_json", fail)
+        result = runner.invoke(
+            app,
+            ["holidays", "--action", "import-ics", "--year", "2026", "--file", str(ics), "--data-dir", str(store)],
+        )
+        assert result.exit_code == 2, (exc, result.output)
+        assert "ERROR: Failed to import ICS:" in result.output
+        assert marker in result.output
+        assert json.loads(cache_file.read_text(encoding="utf-8")) == {"holidays": []}
+
+
+def test_holidays_import_ics_reuses_an_existing_cache_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """I238-03: an existing cache directory skips the guarded creation checks."""
+    ics = tmp_path / "calendar.ics"
+    ics.write_bytes(_ics_seed())
+    store = tmp_path / "store"
+    cache_dir = store / "holiday_cache"
+    cache_dir.mkdir(parents=True)
+    cache_file = cache_dir / "federal_holidays_2026.json"
+    cache_file.write_text(json.dumps({"holidays": []}), encoding="utf-8")
+
+    def check_write_skipped(path):
+        raise AssertionError("check_write called for an existing cache directory")
+
+    monkeypatch.setattr(holidays_cli, "check_write", check_write_skipped)
+    result = CliRunner().invoke(
+        app, ["holidays", "--action", "import-ics", "--year", "2026", "--file", str(ics), "--data-dir", str(store)]
+    )
+    assert result.exit_code == 0, result.output
+    cache = json.loads(cache_file.read_text(encoding="utf-8"))
+    names = [holiday.get("name") for holiday in cache["holidays"]]
+    assert len(cache["holidays"]) == 3
+    assert "New Year's Day" in names
+    assert any("Martin Luther King" in name for name in names)
+
+
 # --- A refused import never changes the selected data folder ---
 
 
@@ -810,6 +909,35 @@ def test_refused_imports_leave_the_selected_folder_unchanged(
         assert result.exit_code == expected_exit, (argv, result.output)
         after = (store.exists(), _store_snapshot(store))
         assert after == before, (argv, result.output)
+
+
+# --- Missing input still surfaces pending recovery (I238-01) ---
+
+
+def test_missing_input_refuses_a_pending_journal(tmp_path: Path) -> None:
+    """A pending import journal wins over the missing-input diagnostics."""
+    runner = CliRunner()
+
+    store = tmp_path / "store-wms"
+    store.mkdir()
+    (store / "import-recovery.json").write_bytes(b"{}\n")
+    missing = tmp_path / "missing.html"
+    before = _store_snapshot(store)
+    result = runner.invoke(app, ["import-wms-http", "--input", str(missing), "--data-dir", str(store)])
+    assert result.exit_code == 8, result.output
+    assert "RECOVERY_REQUIRED" in result.output
+    assert "Import report not found:" not in result.output
+    assert _store_snapshot(store) == before
+
+    store = tmp_path / "store-ics"
+    store.mkdir()
+    (store / "import-recovery.json").write_bytes(b"{}\n")
+    before = _store_snapshot(store)
+    result = runner.invoke(app, ["holidays", "--action", "import-ics", "--year", "2026", "--data-dir", str(store)])
+    assert result.exit_code == 8, result.output
+    assert "RECOVERY_REQUIRED" in result.output
+    assert "--file is required for import-ics" not in result.output
+    assert _store_snapshot(store) == before
 
 
 # --- Both self-locking routes refuse a pending import journal ---
