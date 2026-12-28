@@ -1,0 +1,40 @@
+%% State: Implemented
+%% Evidence: joshua-guthrie/use-or-lose, issue #223, reviewed candidate 42224e25f32ef48857b26a1af8d0336ae1658798
+%% Scope: selected desktop Calendar operations in src/useorlose_gui/; module boxes are not classes.
+classDiagram
+    direction TB
+
+    class QMainWindow {
+        <<external PySide6>>
+    }
+    class MainWindow {
+        +print_preview() None
+        +print_month() None
+        +save_pdf() None
+        +export_data() None
+        ~_calendar_pdf_bytes() bytes
+        ~_render_pay_periods() None
+        ~_render_balances() None
+        ~_snapshot_files()
+    }
+    class UseOrLoseBackend
+    class calendar_print_export["calendar_print_export.py"] {
+        <<module>>
+        +calendar_pdf_bytes() bytes
+        +print_preview()
+        +print_month()
+        +save_pdf()
+        +export_backup()
+    }
+    class calendar_report_panels["calendar_report_panels.py"] {
+        <<module>>
+        +pay_period_panel_content()
+        +balance_panel_content()
+    }
+
+    note for MainWindow "Implemented: main_window.py keeps widgets, layout and the same entry points."
+
+    QMainWindow <|-- MainWindow
+    MainWindow --> UseOrLoseBackend : backend field
+    MainWindow ..> calendar_print_export : delegates actions
+    MainWindow ..> calendar_report_panels : prepares panel text and rows
