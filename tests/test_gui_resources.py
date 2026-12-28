@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QApplication, QTextBrowser
 
 import useorlose
 from useorlose_gui import main_window
-from useorlose_gui.resources import asset_file, help_file, help_base_url, window_icon
+from useorlose_gui.resources import asset_file, help_base_url, help_file, window_icon
 
 
 def test_gui_resource_helpers_find_packaged_files():
@@ -40,7 +40,7 @@ def test_rendered_about_binds_runtime_version_and_official_url(monkeypatch):
     assert "{{" not in rendered
     assert "0.2.1" not in rendered
     assert "westmouthbay" not in rendered
-    assert "<a href=\"https://useorloseapp.com/\">https://useorloseapp.com/</a>" in rendered
+    assert '<a href="https://useorloseapp.com/">https://useorloseapp.com/</a>' in rendered
 
     # The real About browser population registers the logo resource and the
     # local base URL, then renders the bound template.
@@ -58,14 +58,27 @@ def test_rendered_about_binds_runtime_version_and_official_url(monkeypatch):
 
 def test_rendered_about_escapes_version_and_url_values(monkeypatch, tmp_path: Path):
     template = help_file("about-useorlose-calendar.html").read_text(encoding="utf-8")
-    tampered = (tmp_path / "about.html")
+    tampered = tmp_path / "about.html"
     tampered.write_text(template, encoding="utf-8")
 
     monkeypatch.setattr(useorlose, "__version__", "<script>alert('x')</script>")
+    monkeypatch.setattr(
+        main_window,
+        "OFFICIAL_PROJECT_URL",
+        'https://evil.example/" onmouseover="alert(1)&x=1',
+    )
     rendered = main_window.render_about_html(tampered)
 
+    # The version lands in a text node; angle brackets must not survive.
     assert "&lt;script&gt;" in rendered
     assert "<script>alert" not in rendered
+
+    # The URL lands in both the href attribute and the link text. Quotes,
+    # angle brackets, and the ampersand must be escaped in each position.
+    assert '" onmouseover="alert' not in rendered
+    assert "&quot; onmouseover=&quot;alert" in rendered
+    assert "&amp;" in rendered
+    assert rendered.count("&quot; onmouseover=&quot;alert(1)&amp;x=1") == 2
 
 
 def test_gui_window_icon_loads_from_asset():

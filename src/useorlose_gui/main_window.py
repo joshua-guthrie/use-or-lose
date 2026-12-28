@@ -3068,9 +3068,8 @@ def render_about_html(path: Path) -> str:
     escaped before they are inserted into the HTML.
     """
     template = path.read_text(encoding="utf-8")
-    return (
-        template.replace("{{VERSION}}", html.escape(useorlose.__version__))
-        .replace("{{OFFICIAL_PROJECT_URL}}", html.escape(OFFICIAL_PROJECT_URL))
+    return template.replace("{{VERSION}}", html.escape(useorlose.__version__)).replace(
+        "{{OFFICIAL_PROJECT_URL}}", html.escape(OFFICIAL_PROJECT_URL)
     )
 
 
