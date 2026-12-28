@@ -140,9 +140,21 @@ class ReportChartViewModel(
                     .put("renderer_version", envelope.rendererVersion)
                     .put("assets_version", envelope.assetsVersion)
                     .put("result", envelope.result)
-                val artifact = bridge.renderArtifact(JSONObject().put("format", "png").put("payload", payload))
-                val hitRegions = bridge.renderHitRegions(JSONObject().put("payload", payload))
-                HeatmapArtifacts(envelope, artifact, hitRegions.regions)
+                // Issue #221: one render_artifact call in the combined
+                // format publishes the PNG bytes and their hit regions from
+                // the same draw - never a second region-only render that
+                // could come from a different draw. A combined success that
+                // carries no regions key is a failure, not an empty chart.
+                val artifact = bridge.renderArtifact(
+                    JSONObject().put("format", "png_with_hit_regions").put("payload", payload),
+                )
+                HeatmapArtifacts(
+                    envelope = envelope,
+                    artifact = artifact,
+                    regions = checkNotNull(artifact.regions) {
+                        "Combined chart render returned no hit regions."
+                    },
+                )
             }
             if (generation != latestRequest) {
                 return@launchRead
@@ -162,7 +174,14 @@ class ReportChartViewModel(
                 },
                 onFailure = { error ->
                     _state.update {
-                        it.copy(envelope = null, pngBytes = null, pngSha256 = null, loading = false, error = error.toCoreError())
+                        it.copy(
+                            envelope = null,
+                            pngBytes = null,
+                            pngSha256 = null,
+                            regions = emptyList(),
+                            loading = false,
+                            error = error.toCoreError(),
+                        )
                     }
                 },
             )
