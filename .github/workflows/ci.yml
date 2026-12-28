@@ -149,3 +149,47 @@ jobs:
       - name: Focused source suite
         shell: pwsh
         run: python -m pytest -q -ra tests/test_cli_version.py tests/test_config_default_data_dir.py tests/test_datastore_locking.py tests/test_storage_safety.py tests/test_import_path_security.py tests/test_windows_backend_security.py tests/test_mcp_protocol.py tests/test_gui_balance_table.py --deselect="tests/test_mcp_protocol.py::test_official_sdk_subprocess_stdio_round_trip[False]" --deselect="tests/test_mcp_protocol.py::test_official_sdk_subprocess_stdio_round_trip[True]"
+  windows-recovery:
+    # Fixture-only recovery checks for the Windows installer (issue #228).
+    # Uses a compile-time-gated test pause in the real NSIS script; never
+    # builds or publishes a released installer. See
+    # tests/installer_windows/I228-recovery.ps1.
+    name: Windows installer recovery (fixture only)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed with exit $LASTEXITCODE" }
+
+      - name: Resolve makensis and record its version
+        shell: pwsh
+        run: |
+          $candidates = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe")
+          $makensis = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $makensis) {
+            $makensis = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source
+          }
+          if (-not $makensis) { throw "makensis.exe not found after the NSIS install" }
+          $version = & $makensis /VERSION 2>&1 | Select-Object -Last 1
+          if ($LASTEXITCODE -ne 0 -or -not $version) { throw "makensis version query failed" }
+          "Resolved $makensis -- $version"
+          "MAKENSIS=$makensis" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Run the Windows installer recovery fixture
+        shell: pwsh
+        run: |
+          $scratch = Join-Path $env:RUNNER_TEMP "i228-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          pwsh -NoProfile -NonInteractive -File tests/installer_windows/I228-recovery.ps1 `
+            -ScratchMachine -ScratchRoot $scratch -MakeNsis $env:MAKENSIS
