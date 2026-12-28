@@ -23,8 +23,6 @@ import tempfile
 from datetime import date, datetime
 from pathlib import Path
 
-import pytest
-
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtPdf import QPdfDocument
@@ -224,8 +222,17 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
     ]
 
     def fake_save(parent, title, default, filter_):
-        events.append({"event": "save-file-dialog", "title": title, "default": default, "filter": filter_})
-        return save_returns.pop(0), filter_
+        selected = save_returns.pop(0)
+        events.append(
+            {
+                "event": "save-file-dialog",
+                "title": title,
+                "default": default,
+                "filter": filter_,
+                "selected": selected,
+            }
+        )
+        return selected, filter_
 
     def fake_warning(parent, title, message):
         warnings.append((title, message))
