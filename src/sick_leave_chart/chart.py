@@ -3,24 +3,35 @@
 
 from __future__ import annotations
 
-import argparse
 import json
-import os
-import shutil
-import subprocess
-import sys
+import shutil  # noqa: F401  (kept: discovery tests patch the module's shutil.which)
+import subprocess  # noqa: F401  (kept: discovery tests patch the module's subprocess.run)
+import sys  # noqa: F401  (kept: discovery tests patch the module's sys attributes)
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont  # noqa: F401  (ImageFont: font tests patch the module attribute)
 
 from useorlose.chart_style import draw_historical_and_future_line
-from useorlose.executable_search import is_executable, iter_executable_candidates
 from useorlose.exporting import export_file
-from useorlose.project_info import HELP_EPILOG
 from useorlose.report_format import round_up_to_hundred
+from useorlose.standalone_balance_chart import (
+    _parse_chart_args,
+    decimal_hours,
+    draw_diamond,
+    format_hours,
+    get_default_data_dir,
+    pay_period_end_date,  # noqa: F401  (kept as the companion's historical public name)
+    rotated_label,
+)
+from useorlose.standalone_balance_chart import find_useorlose_app as find_useorlose_app_common
+from useorlose.standalone_balance_chart import get_leave_year_data as get_leave_year_data_common
+from useorlose.standalone_balance_chart import infer_leave_year as infer_leave_year_common
+from useorlose.standalone_balance_chart import load_font as load_font_common
+from useorlose.standalone_balance_chart import run_useorlose as run_useorlose_common
+from useorlose.standalone_balance_chart import x_positions as x_positions_common
 
 # Chart rendering constants (base dimensions)
 BASE_WIDTH = 1610
@@ -72,34 +83,7 @@ def find_useorlose_app() -> Path:
     Raises:
         SystemExit: If use-or-lose cannot be found with helpful error message
     """
-    searched: list[Path] = []
-    for candidate in iter_executable_candidates("use-or-lose"):
-        searched.append(candidate)
-        if is_executable(candidate):
-            return candidate
-
-    useorlose_in_path = shutil.which("use-or-lose")
-    if useorlose_in_path:
-        return Path(useorlose_in_path)
-
-    details = "\n".join(f"  - {candidate}" for candidate in searched)
-    raise SystemExit(
-        f"""
-        
-Error: use-or-lose application not found.
-
-The SickLeaveChartForTheYear application requires use-or-lose to be installed.
-
-Install the current Use or Lose suite and keep its companion applications together.
-
-Searched:
-{details}
-
-If you downloaded both applications together, the backend should be inside the
-useorlose bundle directory next to this application.
-        
-"""
-    )
+    return find_useorlose_app_common("SickLeaveChartForTheYear")
 
 
 def run_useorlose(args: list[str]) -> Any:
@@ -115,126 +99,22 @@ def run_useorlose(args: list[str]) -> Any:
     Raises:
         SystemExit: If useorlose command fails
     """
-    useorlose = find_useorlose_app()
-    result = subprocess.run(
-        [str(useorlose), *args],
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        detail = "\n".join(part for part in [result.stdout, result.stderr] if part).strip()
-        raise SystemExit(f"useorlose command failed with exit code {result.returncode}:\n{detail}")
-    try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError as e:
-        raise SystemExit(f"Failed to parse useorlose output as JSON: {e}\nOutput: {result.stdout}")
+    return run_useorlose_common(args, find_useorlose_app)
 
 
-def get_default_data_dir() -> Path:
-    """Return the same platform-specific default data directory used by useorlose."""
-    if sys.platform.startswith("win"):
-        local_appdata = os.getenv("LOCALAPPDATA")
-        if local_appdata:
-            return Path(local_appdata) / "useorlose"
-        return Path.home() / "AppData" / "Local" / "useorlose"
-
-    xdg_data_home = os.getenv("XDG_DATA_HOME")
-    if xdg_data_home:
-        return Path(xdg_data_home) / "useorlose"
-
-    home = os.getenv("HOME")
-    if home:
-        return Path(home) / ".local" / "share" / "useorlose"
-    return Path.home() / ".local" / "share" / "useorlose"
+def load_font(size: int, bold: bool = False, scale: float = 1.0) -> Any:
+    """Load TrueType font or fall back to default."""
+    return load_font_common(size, bold=bold, scale=scale, image_font=ImageFont)
 
 
 def infer_leave_year(data_dir: Path) -> int:
     """Infer the current leave year from the data directory."""
-    leave_year_dir = data_dir / "leave_years"
-    year_files = sorted(leave_year_dir.glob("*.json"))
-    if not year_files:
-        raise SystemExit(
-            f"No leave-year files found in {leave_year_dir}. Run `useorlose init` first or specify --data-dir PATH."
-        )
-
-    today = date.today()
-    valid_years: list[int] = []
-    for year_file in year_files:
-        try:
-            year = int(year_file.stem)
-            leave_year = json.loads(year_file.read_text())
-            valid_years.append(year)
-        except (OSError, ValueError, json.JSONDecodeError):
-            continue
-
-        try:
-            start = date.fromisoformat(str(leave_year["leave_year_start"]))
-            end = date.fromisoformat(str(leave_year["leave_year_end"]))
-        except (KeyError, ValueError):
-            continue
-        if start <= today <= end:
-            return year
-
-    if valid_years:
-        return max(valid_years)
-
-    raise SystemExit(
-        f"No readable leave-year files found in {leave_year_dir}. Run `useorlose init` first or specify --data-dir PATH."
-    )
+    return infer_leave_year_common(data_dir, today=date.today)
 
 
 def get_leave_year_data(year: int, data_dir: Path | None = None) -> dict[str, Any]:
     """Obtain the CLI-owned read-only cross-year snapshot."""
-    data_dir = data_dir or get_default_data_dir()
-    payload = run_useorlose(["snapshot", "--year", str(year), "--json", "--data-dir", str(data_dir)])
-    if not isinstance(payload, dict) or "leave_year_start" not in payload:
-        raise SystemExit("useorlose returned an invalid accounting snapshot")
-    return payload
-
-
-def decimal_hours(value: Any) -> Decimal:
-    """Convert value to Decimal hours."""
-    return Decimal(str(value or "0"))
-
-
-def format_hours(value: Decimal) -> str:
-    """Format Decimal hours for display."""
-    if value == value.to_integral():
-        return str(value.quantize(Decimal("1")))
-    return format(value.normalize(), "f")
-
-
-def pay_period_end_date(period_data: Any) -> date:
-    """Return a pay period's end date from supported useorlose schemas."""
-    if isinstance(period_data, dict):
-        end_value = period_data.get("end_date") or period_data.get("end")
-        if not end_value:
-            raise SystemExit(f"Pay period is missing end_date: {period_data}")
-        return date.fromisoformat(str(end_value))
-    return period_data
-
-
-def load_font(size: int, bold: bool = False, scale: float = 1.0) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    """Load TrueType font or fall back to default."""
-    scaled_size = int(size * scale)
-    windows_fonts = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
-    candidates = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-        if bold
-        else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"
-        if bold
-        else "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
-        windows_fonts / ("arialbd.ttf" if bold else "arial.ttf"),
-        windows_fonts / ("segoeuib.ttf" if bold else "segoeui.ttf"),
-        windows_fonts / ("calibrib.ttf" if bold else "calibri.ttf"),
-    ]
-    for candidate in candidates:
-        path = Path(candidate)
-        if path.exists():
-            return ImageFont.truetype(str(path), scaled_size)
-    return ImageFont.load_default()
+    return get_leave_year_data_common(year, data_dir, runner=run_useorlose, default_data_dir=get_default_data_dir)
 
 
 def sick_leave_balance_points(year: int, data_dir: Path | None = None):
@@ -257,26 +137,7 @@ def y_to_px(value: Decimal, dims: ChartDimensions, y_max: Decimal) -> float:
 
 def x_positions(count: int, dims: ChartDimensions) -> list[float]:
     """Get X-axis pixel positions for data points."""
-    if count <= 1:
-        return [(dims.plot_left + dims.plot_right) / 2]
-    return [dims.plot_left + (dims.plot_right - dims.plot_left) * index / (count - 1) for index in range(count)]
-
-
-def rotated_label(text: str, font: ImageFont.ImageFont) -> Image.Image:
-    """Create a rotated text label."""
-    bbox = font.getbbox(text)
-    width = bbox[2] - bbox[0] + 8
-    height = bbox[3] - bbox[1] + 8
-    label = Image.new("RGBA", (width, height), (255, 255, 255, 0))
-    draw = ImageDraw.Draw(label)
-    draw.text((4 - bbox[0], 4 - bbox[1]), text, font=font, fill=TEXT)
-    return label.rotate(90, expand=True)
-
-
-def draw_diamond(draw: ImageDraw.ImageDraw, x: float, y: float, radius: int = 9) -> None:
-    """Draw a diamond marker at (x, y)."""
-    pts = [(x, y - radius), (x + radius, y), (x, y + radius), (x - radius, y)]
-    draw.polygon(pts, fill=BLUE, outline=BLUE)
+    return x_positions_common(count, dims.plot_left, dims.plot_right)
 
 
 def render(
@@ -366,40 +227,16 @@ def render(
 
 def main() -> None:
     """Main entry point."""
-    parser = argparse.ArgumentParser(
-        description="Create sick leave balance chart PNG using useorlose data.",
-        epilog=HELP_EPILOG,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+    year, output_path, resolution, data_dir = _parse_chart_args(
+        "Create sick leave balance chart PNG using useorlose data.",
+        BASE_WIDTH,
+        get_default_data_dir,
+        infer_leave_year,
     )
-    parser.add_argument("--year", type=int, help="Leave year. Defaults to current leave year.")
-    parser.add_argument("--outputFile", required=True, help="Output PNG file path")
-    parser.add_argument(
-        "--resolution",
-        type=int,
-        default=BASE_WIDTH,
-        help=f"Image width in pixels (default: {BASE_WIDTH}). Height is scaled maintaining aspect ratio.",
-    )
-    parser.add_argument("--data-dir", help="useorlose data directory (default: ~/.local/share/useorlose)")
-    args = parser.parse_args()
 
-    # Validate output file is PNG
-    output_path = Path(args.outputFile).expanduser()
-    if not output_path.suffix.lower() == ".png":
-        raise SystemExit(f"Error: Output file must have .png extension. Got: {output_path}")
-
-    # Validate resolution is positive
-    if args.resolution <= 0:
-        raise SystemExit(f"Error: Resolution must be a positive number of pixels. Got: {args.resolution}")
-
-    data_dir = Path(args.data_dir).expanduser() if args.data_dir else get_default_data_dir()
-
-    # If year not provided, try to determine current year
-    if args.year is None:
-        args.year = infer_leave_year(data_dir)
-
-    points, snapshot, max_balance = sick_leave_balance_points(args.year, data_dir)
+    points, snapshot, max_balance = sick_leave_balance_points(year, data_dir)
     output = output_path.absolute()
-    dims = ChartDimensions(width_pixels=args.resolution)
+    dims = ChartDimensions(width_pixels=resolution)
 
     # Round up max to next hundred for Y-axis
     y_max = round_up_to_hundred(max_balance)
@@ -412,12 +249,12 @@ def main() -> None:
                 "agent": "Sick Leave Chart for the Year",
                 "source_of_truth": "useorlose",
                 "product": "sick-leave-chart-png",
-                "year": args.year,
+                "year": year,
                 "leave_year_start": snapshot.get("leave_year_start"),
                 "leave_year_end": snapshot.get("leave_year_end"),
                 "point_count": len(points),
                 "warnings": snapshot.get("accounting_warnings", []),
-                "resolution_pixels": args.resolution,
+                "resolution_pixels": resolution,
                 "image_dimensions": {
                     "width": dims.width,
                     "height": dims.height,
