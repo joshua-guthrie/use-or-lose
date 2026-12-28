@@ -64,7 +64,9 @@ def print_preview(parent: QWidget, pdf_bytes: Callable[[], bytes]) -> None:
     bytes through a read-only ``QBuffer`` instead of a temporary file,
     because native Windows refuses to delete a staged PDF while the
     document still holds it open (issue #252).  The preview paints page
-    one at the dialog's print size.
+    one at the dialog's print size, and the document object itself is
+    destroyed after every attempt so repeated previews never accumulate
+    documents.
     """
     try:
         data = pdf_bytes()
@@ -103,8 +105,13 @@ def print_preview(parent: QWidget, pdf_bytes: Callable[[], bytes]) -> None:
     finally:
         # Close the document before the device it reads from, on every exit:
         # rejected input, renderer failure, dialog dismissal and error paths.
+        # close() alone leaves the Qt object parented to the window, so the
+        # document object itself is then destroyed: deleteLater() removes it
+        # once control returns to the event loop, keeping a long-lived
+        # Calendar window from accumulating one QPdfDocument per attempt.
         document.close()
         buffer.close()
+        document.deleteLater()
 
 
 def print_month(parent: QWidget, pdf_bytes: Callable[[], bytes], print_file: Callable[[Path], None]) -> None:

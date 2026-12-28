@@ -32,11 +32,11 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QObject, QTimer
+from PySide6.QtCore import QBuffer, QByteArray, QEventLoop, QIODevice, QObject, QTimer
 from PySide6.QtGui import QImage
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
-from PySide6.QtWidgets import QApplication, QFileDialog, QGroupBox, QLabel, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QGroupBox, QLabel, QMessageBox, QWidget
 from typer.testing import CliRunner
 
 from useorlose.cli import app
@@ -113,6 +113,54 @@ def _flush_events() -> None:
     loop = QEventLoop()
     QTimer.singleShot(0, loop.quit)
     loop.exec()
+
+
+class _UnexpectedModalGuard(QObject):
+    """Close and record any modal that opens during a bounded observation.
+
+    The negative-path triggers (renderer error, malformed input) are
+    synchronous and must open no modal.  If a regression opens one, the
+    modal's event loop runs and this guard closes it on the next poll, so
+    the trigger returns and the test fails on the recorded observation
+    instead of hanging.  When no modal ever appears, the polls are bounded
+    and ``stop()`` simply cancels the pending timer; if the bound expires
+    while an event loop is still running, the guard records the miss and
+    closes all windows as a hard stop.
+    """
+
+    def __init__(self, *, poll_ms: int = PREVIEW_POLL_MS, max_attempts: int = PREVIEW_MAX_ATTEMPTS) -> None:
+        super().__init__()
+        self.poll_ms = poll_ms
+        self.max_attempts = max_attempts
+        self.observed: list[dict] = []
+        self.attempts = 0
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self._tick)
+
+    def begin(self) -> None:
+        self.attempts = 0
+        self.timer.start(self.poll_ms)
+
+    def stop(self) -> None:
+        self.timer.stop()
+
+    def _tick(self) -> None:
+        self.attempts += 1
+        modal = QApplication.activeModalWidget()
+        if modal is None:
+            if self.attempts < self.max_attempts:
+                self.timer.start()
+                return
+            self.observed.append({"event": "no-modal-within-bound", "attempts": self.attempts})
+            QApplication.closeAllWindows()  # hard stop so the test cannot hang
+            return
+        try:
+            self.observed.append(
+                {"event": "unexpected-modal", "dialog": type(modal).__name__, "attempts": self.attempts}
+            )
+        finally:
+            modal.close()
 
 
 def _trigger(window: MainWindow, menu_title: str, action_text: str) -> None:
@@ -357,6 +405,9 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
         assert events[-2]["page_count"] == 1
         assert events[-2]["page_size"] == [792.0, 612.0]
         assert len(staged_calls) == staged_before  # preview staged nothing
+        # The dismissed preview leaves no QPdfDocument behind (I252-01).
+        _flush_events()
+        assert window.findChildren(QPdfDocument) == []
 
         # 2. Print Month hands the exact generated PDF to the OS printer
         # (printing still stages its own temporary PDF, removed afterwards).
@@ -435,6 +486,9 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
         assert warnings[-1][1] == "The month report could not be previewed."
         assert len(staged_calls) == staged_before
         window._calendar_pdf_bytes = counted_pdf_bytes
+        # The refused document object does not survive either (I252-01).
+        _flush_events()
+        assert window.findChildren(QPdfDocument) == []
 
         # 9. Export Use or Lose Data through the real local CLI.
         _trigger(window, "Tools", "Export Use or Lose Data...")
@@ -651,6 +705,10 @@ def test_i252_print_preview_native_path(monkeypatch, tmp_path):
         assert paint_one.stat().st_size > 0
         assert paint_one.read_bytes().startswith(b"%PDF")  # the production paint slot drew into a real device
         paint_one.unlink()
+        # The dismissed preview leaves no QPdfDocument behind (I252-01): the
+        # production finally destroys the document object, not just closes it.
+        _flush_events()
+        assert window.findChildren(QPdfDocument) == []
 
         # Round 2: the preview closes and reopens cleanly.
         second = run_preview_round(2)
@@ -667,35 +725,53 @@ def test_i252_print_preview_native_path(monkeypatch, tmp_path):
         assert paint_two.stat().st_size > 0
         assert paint_two.read_bytes().startswith(b"%PDF")
         paint_two.unlink()
+        _flush_events()
+        assert window.findChildren(QPdfDocument) == []
+
+        # The two negative paths arm a bounded modal guard before the
+        # synchronous trigger (I252-02): if a regression opens a real modal
+        # there, the guard closes and records it, so the trigger returns
+        # and the assertion below fails instead of hanging.
+
+        def run_negative_preview():
+            guard = _UnexpectedModalGuard()
+            staging_before = len(staging_calls)
+            warnings_before = len(warnings)
+            guard.begin()
+            try:
+                _trigger(window, "File", "Print Preview...")
+            finally:
+                guard.stop()
+            assert guard.observed == [], guard.observed  # no modal may open on this path
+            return staging_before, warnings_before
 
         # A renderer exception still warns: no dialog, no staging.
         def broken_pdf_bytes():
             raise OSError("synthetic renderer failure")
 
         window._calendar_pdf_bytes = broken_pdf_bytes
-        warnings_before = len(warnings)
-        staging_before = len(staging_calls)
-        _trigger(window, "File", "Print Preview...")
+        staging_before, warnings_before = run_negative_preview()
         assert len(warnings) == warnings_before + 1
         assert warnings[-1] == ("Print Preview", "synthetic renderer failure")
         assert len(staging_calls) == staging_before
         assert QApplication.activeModalWidget() is None
 
         # Invalid PDF bytes: the real loader refuses, no modal opens, one
-        # existing warning is reported, and no temporary PDF remains.
+        # existing warning is reported, no temporary PDF remains, and the
+        # refused document object does not survive (I252-01).
         malformed = b"not a pdf at all"
 
         def malformed_pdf_bytes():
             return malformed
 
         window._calendar_pdf_bytes = malformed_pdf_bytes
-        warnings_before = len(warnings)
-        staging_before = len(staging_calls)
-        _trigger(window, "File", "Print Preview...")
+        staging_before, warnings_before = run_negative_preview()
         assert len(warnings) == warnings_before + 1
         assert warnings[-1] == ("Print Preview", "The month report could not be previewed.")
         assert len(staging_calls) == staging_before
         assert QApplication.activeModalWidget() is None
+        _flush_events()
+        assert window.findChildren(QPdfDocument) == []
         window._calendar_pdf_bytes = original_pdf_bytes
 
         # Nothing ever reached the OS print adapter, and no scratch PDF
@@ -705,6 +781,53 @@ def test_i252_print_preview_native_path(monkeypatch, tmp_path):
         assert list(paint_outputs.iterdir()) == []
     finally:
         window.close()
+
+
+def test_i252_unexpected_modal_guard_closes_and_records(monkeypatch, tmp_path):
+    """The negative-path guard closes a stray modal and records it (I252-02).
+
+    The guard polls the active modal widget on a bounded schedule.  When a
+    regression opens a modal inside a negative-path trigger, the modal's
+    own event loop runs the guard's poll, which must close and record it
+    within the first polls so the trigger returns and the owning test can
+    fail on the record instead of hanging.
+    """
+    _application()
+    parent = QWidget()
+    dialog = QPrintPreviewDialog(parent)
+    guard = _UnexpectedModalGuard()
+    guard.begin()
+    dialog.exec()  # blocks; the guard closes it on the next poll
+    guard.stop()
+    assert len(guard.observed) == 1, guard.observed
+    observation = guard.observed[0]
+    assert observation["event"] == "unexpected-modal"
+    assert observation["dialog"] == "QPrintPreviewDialog"
+    assert observation["attempts"] <= 2  # caught within the bounded poll window
+    assert not dialog.isVisible()
+    dialog.deleteLater()
+    parent.deleteLater()
+
+
+def test_i252_unexpected_modal_guard_hard_stops_without_a_modal(monkeypatch, tmp_path):
+    """The guard records a bounded miss and stops even when no modal appears.
+
+    With no modal ever shown, the guard exhausts its poll budget, records
+    ``no-modal-within-bound`` and closes all windows, so a trigger stuck in
+    some event loop still returns instead of hanging the suite.  The
+    bounded budget is exercised with a shortened schedule; a real event
+    loop runs past the budget so the timer actually fires.
+    """
+    _application()
+    parent = QWidget()
+    guard = _UnexpectedModalGuard(poll_ms=5, max_attempts=3)
+    guard.begin()
+    loop = QEventLoop()
+    QTimer.singleShot(50, loop.quit)  # slightly past the 15 ms guard budget
+    loop.exec()
+    guard.stop()
+    assert guard.observed == [{"event": "no-modal-within-bound", "attempts": 3}], guard.observed
+    parent.deleteLater()
 
 
 def test_i223_report_panels_capture(monkeypatch, tmp_path):
