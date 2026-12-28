@@ -4,8 +4,8 @@ Both OPM download paths parse the feed with :func:`parse_opm_holidays`: the
 desktop ``holidays generate`` command (``useorlose.holidays``) and the
 Android maintenance bridge (``download_holidays``). This is the canonical
 parser for that feed, not a generic iCalendar reader: it does no recurrence
-expansion and applies no sanitization policy (those stay with the
-``holidays`` package and the generic file importer).
+expansion. It applies the shared text policy to decoded holiday titles,
+but not to descriptions.
 
 Each row carries the nine desktop cache fields: ``name``, ``description``,
 the three identical date fields ``actual_date`` / ``observed_date`` /
@@ -16,7 +16,7 @@ keep feed order within each year. An event without a SUMMARY keeps the
 desktop's empty name; an event without a DESCRIPTION keeps ``None``.
 
 A structural problem (no usable calendar envelope, an unbalanced
-component) or a missing/malformed event date raises
+component), a missing/malformed event date or an invalid title raises
 ``ValueError("Invalid holiday calendar data")`` without echoing input
 text. A well-formed calendar that simply has no events for a given year
 is not an error: that year has no key, and the callers decide what a
@@ -29,9 +29,11 @@ import re
 from collections.abc import Iterator
 from datetime import datetime
 
+from .validation import sanitize_text
+
 
 class _InvalidCalendar(Exception):
-    """Internal sentinel: the calendar is unusable or an event date is bad."""
+    """Internal sentinel for unusable calendar data."""
 
 
 # ASCII-only decimal digits: unlike ``\d``, ``[0-9]`` never matches
@@ -130,9 +132,13 @@ def _append_vevent(events: dict[int, list[dict[str, object]]], event: dict[str, 
         raise _InvalidCalendar
     observed = _observed_date(event["dtstart"])
     year = int(observed.split("-", 1)[0])
+    try:
+        name = sanitize_text(event["summary"] or "", field_name="Holiday title")
+    except ValueError:
+        raise _InvalidCalendar from None
     events.setdefault(year, []).append(
         {
-            "name": event["summary"] if event["summary"] is not None else "",
+            "name": name,
             "description": event["description"],
             "actual_date": observed,
             "observed_date": observed,
