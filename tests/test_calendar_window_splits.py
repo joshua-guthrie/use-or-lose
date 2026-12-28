@@ -25,6 +25,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPrintSupport import QPrintPreviewDialog
 from PySide6.QtWidgets import QApplication, QFileDialog, QGroupBox, QLabel, QMessageBox
@@ -263,6 +264,7 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
     monkeypatch.setattr(tempfile, "tempdir", str(scratch))
 
     previews: list[QPrintPreviewDialog] = []
+    loaded_buffers: list[QBuffer] = []
     original_load = QPdfDocument.load
     load_fail = {"on": False}
 
@@ -271,7 +273,20 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
         events.append({"event": "preview-document", "staged_in_scratch": Path(path).parent == scratch})
         if load_fail["on"]:
             return QPdfDocument.Error.FileNotFound
-        result = original_load(self, path)
+        # Windows note: QPdfDocument.load(fileName) opens a QFile and keeps it
+        # open for pdfium's on-demand block reads until the document is
+        # destroyed, so the app's cleanup unlink of the staged file fails with
+        # WinError 32 while the document is alive (base and candidate behave
+        # identically at that seam). The harness loads the same real bytes
+        # through an in-memory buffer instead, so the real document parses the
+        # real PDF without holding the scratch file; the page count and size
+        # recorded below come from that same parse.
+        payload = Path(path).read_bytes()
+        buffer = QBuffer()
+        buffer.setData(QByteArray(payload))
+        buffer.open(QIODevice.ReadOnly)
+        loaded_buffers.append(buffer)  # keep the device alive for the document
+        original_load(self, buffer)
         events.append(
             {
                 "event": "preview-loaded",
@@ -279,7 +294,7 @@ def test_i223_print_export_capture(monkeypatch, tmp_path):
                 "page_size": [round(self.pagePointSize(0).width(), 2), round(self.pagePointSize(0).height(), 2)],
             }
         )
-        return result
+        return QPdfDocument.Error.None_ if self.status() == QPdfDocument.Status.Ready else self.error()
 
     monkeypatch.setattr(QPdfDocument, "load", recording_load)
 
