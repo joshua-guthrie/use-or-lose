@@ -72,6 +72,11 @@ def holidays(
 
                 raw = read_local_import(Path(file_text), HOLIDAY_ICS_MAX_BYTES)
                 parsed = _parse_ics(raw)
+                # Approved addendum (planner, 2026-12-27): validate each
+                # newly parsed holiday title at this command seam before
+                # anything is written. #239 owns the parser/record boundary.
+                for h in parsed.get("holidays", []):
+                    h["name"] = sanitize_text(h["name"], field_name="Holiday title")
                 # set year if possible
                 for h in parsed.get("holidays", []):
                     if parsed.get("year") is None and h.get("actual_date"):

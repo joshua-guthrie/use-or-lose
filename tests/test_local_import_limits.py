@@ -700,6 +700,53 @@ def test_holidays_import_ics_rejects_malformed_calendars_and_missing_file(tmp_pa
     assert not store.exists()
 
 
+def test_holidays_import_ics_sanitizes_parsed_titles(tmp_path: Path) -> None:
+    """Approved addendum (planner, 2026-12-27): the title seam for #239."""
+    runner = CliRunner()
+
+    ok = tmp_path / "ok.ics"
+    ok.write_text(
+        "BEGIN:VCALENDAR\n"
+        "VERSION:2.0\n"
+        "BEGIN:VEVENT\n"
+        "UID:1@example.com\n"
+        "DTSTAMP:20260101T000000Z\n"
+        "DTSTART;VALUE=DATE:20260101\n"
+        "SUMMARY:New Year's Day\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n",
+        encoding="utf-8",
+    )
+    store = tmp_path / "store-ok"
+    result = runner.invoke(
+        app, ["holidays", "--action", "import-ics", "--year", "2026", "--file", str(ok), "--data-dir", str(store)]
+    )
+    assert result.exit_code == 0, result.output
+    cache = json.loads((store / "holiday_cache" / "federal_holidays_2026.json").read_text(encoding="utf-8"))
+    assert [holiday["name"] for holiday in cache["holidays"]] == ["New Year's Day"]
+
+    rejected = tmp_path / "rejected-title.ics"
+    rejected.write_text(
+        "BEGIN:VCALENDAR\n"
+        "VERSION:2.0\n"
+        "BEGIN:VEVENT\n"
+        "UID:2@example.com\n"
+        "DTSTAMP:20260101T000000Z\n"
+        "DTSTART;VALUE=DATE:20260102\n"
+        f"SUMMARY:{'A' * 1100}\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n",
+        encoding="utf-8",
+    )
+    store = tmp_path / "store-rejected"
+    result = runner.invoke(
+        app,
+        ["holidays", "--action", "import-ics", "--year", "2026", "--file", str(rejected), "--data-dir", str(store)],
+    )
+    assert result.exit_code == 2
+    assert "ERROR: Failed to import ICS: Holiday title too long (max 1024 characters)" in result.output
+    assert not store.exists()
+
 
 # --- A refused import never changes the selected data folder ---
 
