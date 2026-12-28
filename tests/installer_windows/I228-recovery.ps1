@@ -76,6 +76,7 @@ $script:OwnedProcess = $null
 $script:CurrentPair = $null
 $script:CreatedStages = New-Object System.Collections.Generic.List[string]
 $script:PreflightPassed = $false
+$script:TeardownClean = $true
 
 function Assert-True {
     param([bool]$Condition, [string]$Message)
@@ -111,8 +112,23 @@ function Test-IsReparsePoint {
     return (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
 }
 
+function Get-StageEntries {
+    # Every Program Files child whose name matches UseOrLose-stage*,
+    # directories and regular files alike, so the preflight fails closed on
+    # ANY existing stage-prefixed entry. The enumeration is unfiltered and
+    # its errors are fatal on every platform: an inventory we cannot read
+    # means we cannot prove the machine is clean (a filtered enumeration
+    # would silently swallow access errors on some PowerShell platforms).
+    return @(Get-ChildItem -LiteralPath $env:ProgramFiles -Force -ErrorAction Stop |
+        Where-Object { $_.Name -like "UseOrLose-stage*" } |
+        ForEach-Object { $_.FullName })
+}
+
 function Get-StageDirs {
-    return @(Get-ChildItem -LiteralPath $env:ProgramFiles -Directory -Force -Filter "UseOrLose-stage*" -ErrorAction SilentlyContinue |
+    # Directory stage entries only, for set-difference tracking. The same
+    # fail-closed enumeration rules apply: never guess at which stages exist.
+    return @(Get-ChildItem -LiteralPath $env:ProgramFiles -Directory -Force -ErrorAction Stop |
+        Where-Object { $_.Name -like "UseOrLose-stage*" } |
         ForEach-Object { $_.FullName })
 }
 
@@ -256,13 +272,48 @@ function Start-Setup {
 }
 
 function Run-Setup {
+    # Every unarmed setup launch gets its own stage snapshot, and leftover
+    # stages are recorded in a failure-safe path: even when the wait throws
+    # (timeout or a failed assertion later), the exact stages this launch
+    # created are registered for teardown.
     param([string]$What = "setup")
+    $stagesBefore = Get-StageDirs
     $proc = Start-Setup
     try {
         return (Wait-ProcessExit -Process $proc -TimeoutMs 60000 -What $What)
     } finally {
         $script:OwnedProcess = $null
+        try {
+            $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $stagesBefore))
+        } catch {
+            Write-Host ("  (leftover-stage inventory failed after {0}; teardown will report it): {1}" -f $What, $_.Exception.Message)
+        }
     }
+}
+
+function Invoke-UnarmedSetupAttempt {
+    # Run one unarmed setup attempt and capture its exit code and this
+    # attempt's appended refusal-log lines, recorded before any teardown.
+    # The optional FailureCapture block receives one hashtable argument
+    # (ExitCode, FlatLog, LeftoverStages) and returns extra diagnostic text
+    # when the attempt exits nonzero.
+    param([string]$Context, [scriptblock]$FailureCapture = $null)
+    $logBefore = Get-RefusalLogText
+    $stagesBefore = Get-StageDirs
+    $exit = Run-Setup $Context
+    $logNow = Get-RefusalLogText
+    $delta = $logNow.Substring($logBefore.Length)
+    $flat = $delta -replace "`r?`n", " | "
+    $extra = ""
+    if ($exit -ne 0 -and $null -ne $FailureCapture) {
+        $leftovers = @(Get-NewStageDirs $stagesBefore)
+        $extra = (& $FailureCapture @{ ExitCode = $exit; FlatLog = $flat; LeftoverStages = $leftovers })
+    }
+    if ($exit -ne 0) {
+        Write-Host ("  {0} DIAGNOSTIC (captured before teardown): exit={1}; refusalLog='{2}'; {3}" -f $Context, $exit, $flat, $extra)
+    }
+    Assert-True ($exit -eq 0) ("{0}: setup attempt failed; exit={1}; refusalLog='{2}'; {3}" -f $Context, $exit, $flat, $extra)
+    return @{ ExitCode = $exit; LogLines = $delta; Flat = $flat; Extra = $extra }
 }
 
 function Get-RefusalLogText {
@@ -323,6 +374,20 @@ function Get-FirstPublishRow {
     }
 }
 
+function Test-ProductPathAbsent {
+    # Fail closed: an uninspectable product path is a refusal, never a pass.
+    param([string]$Path, [string]$What)
+    $present = $false
+    try {
+        $present = Test-Path -LiteralPath $Path
+    } catch {
+        throw "Refusing with no cleanup: cannot inspect $What ($Path): $($_.Exception.Message)"
+    }
+    if ($present) {
+        throw "Refusing with no cleanup: $What already exists: $Path"
+    }
+}
+
 function Assert-Preflight {
     # Refuse before any write unless this is a 64-bit elevated GitHub-hosted
     # disposable runner, the scratch root is fresh, and every product path
@@ -333,6 +398,12 @@ function Assert-Preflight {
     }
     if ($env:GITHUB_ACTIONS -ne "true") {
         throw "Refusing to run outside a GitHub-hosted disposable runner (GITHUB_ACTIONS is not 'true')."
+    }
+    # GitHub sets GITHUB_ACTIONS and RUNNER_TEMP on self-hosted runners too,
+    # so the hosted-runner marker itself must match before any product path
+    # is considered. Fail closed otherwise.
+    if ($env:RUNNER_ENVIRONMENT -ne "github-hosted") {
+        throw "Refusing: not a GitHub-hosted runner (RUNNER_ENVIRONMENT is '$($env:RUNNER_ENVIRONMENT)', expected 'github-hosted')."
     }
     if (-not [Environment]::Is64BitOperatingSystem) {
         throw "Refusing: this harness requires a 64-bit Windows host."
@@ -390,23 +461,20 @@ function Assert-Preflight {
     }
     $script:MakeNsisFull = $makeNsisFull
 
-    if (Test-Path -LiteralPath $script:InstallDir) {
-        throw "Refusing with no cleanup: the product destination already exists: $($script:InstallDir)"
-    }
+    Test-ProductPathAbsent $script:InstallDir "the product destination"
     if ($null -ne (Get-ProductRegistration)) {
         throw "Refusing with no cleanup: the 64-bit HKLM product record already exists."
     }
-    if (Test-Path -LiteralPath (Get-CommonProgramsProductDir)) {
-        throw "Refusing with no cleanup: the Common Programs product folder already exists."
+    Test-ProductPathAbsent (Get-CommonProgramsProductDir) "the Common Programs product folder"
+    Test-ProductPathAbsent (Get-DesktopShortcut) "the product desktop shortcut"
+    Test-ProductPathAbsent (Get-UserDataDir) "%LOCALAPPDATA%\use-or-lose"
+    try {
+        $stageEntries = Get-StageEntries
+    } catch {
+        throw "Refusing with no cleanup: cannot inventory Program Files for UseOrLose-stage* entries: $($_.Exception.Message)"
     }
-    if (Test-Path -LiteralPath (Get-DesktopShortcut)) {
-        throw "Refusing with no cleanup: the product desktop shortcut already exists."
-    }
-    if (Test-Path -LiteralPath (Get-UserDataDir)) {
-        throw "Refusing with no cleanup: %LOCALAPPDATA%\use-or-lose already exists."
-    }
-    if ((Get-StageDirs).Count -gt 0) {
-        throw "Refusing with no cleanup: UseOrLose-stage* already exists under Program Files."
+    if ($stageEntries.Count -gt 0) {
+        throw "Refusing with no cleanup: UseOrLose-stage* entries already exist under Program Files: $($stageEntries -join ', ')"
     }
 }
 
@@ -431,34 +499,125 @@ function Reset-ProductState {
     Assert-True (-not (Test-Path -LiteralPath $script:InstallDir)) "$($Context): destination reset failed"
 }
 
+function Get-ScratchProcessIds {
+    # Process IDs whose executable image lives under the scratch root
+    # (the setup runs from scratch\out, the uninstaller's private copy runs
+    # from the scratch TEMP). Inaccessible processes are not ours to touch
+    # and are skipped; a locked scratch removal reports them visibly.
+    $ids = @()
+    foreach ($proc in (Get-Process -ErrorAction Stop)) {
+        try {
+            $image = $proc.MainModule.FileName
+            if ([string]::IsNullOrEmpty($image)) { continue }
+            if ($image.StartsWith($script:ScratchDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $ids += $proc.Id
+            }
+        } catch {
+            # MainModule access denied (protected/elevated foreign process);
+            # not ours to touch.
+            Write-Verbose ("scratch process image check skipped for PID {0}: {1}" -f $proc.Id, $_.Exception.Message)
+        }
+    }
+    return $ids
+}
+
+function Stop-ScratchProcesses {
+    # Terminate every scratch-image process; returns the list of failures
+    # (empty when all stopped).
+    $issues = @()
+    foreach ($processId in (Get-ScratchProcessIds)) {
+        try {
+            Stop-Process -Id $processId -Force -ErrorAction Stop
+        } catch {
+            $issues += "scratch process $processId termination failed: $($_.Exception.Message)"
+        }
+    }
+    return $issues
+}
+
 function Invoke-Teardown {
-    # Exact paths only: the recorded leftover stages, the inert sibling, the
-    # product paths this run created, and the scratch root.
+    # Bounded, exact-path cleanup. Process termination runs first and its
+    # failure never skips file cleanup; every deletion failure is collected
+    # and reported visibly at the end (ambiguous cleanup is never silent).
+    # Only exact paths created during this run are ever touched.
+    $cleanupIssues = New-Object System.Collections.Generic.List[string]
+
+    # 1. Owned processes first; a termination failure is recorded, then
+    #    cleanup continues.
     if ($null -ne $script:OwnedProcess) {
-        Stop-OwnedProcess $script:OwnedProcess
+        try {
+            Stop-OwnedProcess $script:OwnedProcess
+        } catch {
+            $cleanupIssues.Add("owned process termination failed: $($_.Exception.Message)")
+        }
         $script:OwnedProcess = $null
     }
     if ($null -ne $script:CurrentPair) {
-        Close-EventPair $script:CurrentPair
+        try {
+            Close-EventPair $script:CurrentPair
+        } catch {
+            $cleanupIssues.Add("event pair close failed: $($_.Exception.Message)")
+        }
         $script:CurrentPair = $null
     }
+
+    # 2. Any installer-owned process whose image lives under scratch
+    #    (e.g. the uninstaller's private copy) before file removal begins.
+    try {
+        foreach ($issue in (Stop-ScratchProcesses)) {
+            $cleanupIssues.Add($issue)
+        }
+    } catch {
+        $cleanupIssues.Add("scratch process inventory failed: $($_.Exception.Message)")
+    }
+
+    # 3. Exact-path removals; every failure is recorded, none suppressed.
     foreach ($dir in $script:CreatedStages) {
-        if (Test-Path -LiteralPath $dir) {
-            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        try {
+            if (Test-Path -LiteralPath $dir) {
+                Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop
+            }
+        } catch {
+            $cleanupIssues.Add("stage cleanup failed for $dir : $($_.Exception.Message)")
         }
     }
     foreach ($dir in @($script:InstallDir, (Get-UserDataDir), (Get-CommonProgramsProductDir))) {
-        if (Test-Path -LiteralPath $dir) {
-            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        try {
+            if (Test-Path -LiteralPath $dir) {
+                Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop
+            }
+        } catch {
+            $cleanupIssues.Add("product path cleanup failed for $dir : $($_.Exception.Message)")
         }
     }
     $shortcut = Get-DesktopShortcut
-    if (Test-Path -LiteralPath $shortcut) {
-        Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue
+    try {
+        if (Test-Path -LiteralPath $shortcut) {
+            Remove-Item -LiteralPath $shortcut -Force -ErrorAction Stop
+        }
+    } catch {
+        $cleanupIssues.Add("desktop shortcut cleanup failed: $($_.Exception.Message)")
     }
-    Remove-ProductRegistration
-    if (Test-Path -LiteralPath $script:ScratchDir) {
-        Remove-Item -LiteralPath $script:ScratchDir -Recurse -Force -ErrorAction SilentlyContinue
+    try {
+        Remove-ProductRegistration
+        if ($null -ne (Get-ProductRegistration)) {
+            $cleanupIssues.Add("product registry record still present after teardown")
+        }
+    } catch {
+        $cleanupIssues.Add("registry cleanup failed: $($_.Exception.Message)")
+    }
+    try {
+        if (Test-Path -LiteralPath $script:ScratchDir) {
+            Remove-Item -LiteralPath $script:ScratchDir -Recurse -Force -ErrorAction Stop
+        }
+    } catch {
+        $cleanupIssues.Add("scratch root cleanup failed: $($_.Exception.Message)")
+    }
+
+    # 4. Fail visibly on ambiguous cleanup.
+    $script:TeardownClean = ($cleanupIssues.Count -eq 0)
+    foreach ($issue in $cleanupIssues) {
+        Write-Error ("TEARDOWN CLEANUP FAILURE: " + $issue) -ErrorAction Continue
     }
 }
 
@@ -560,11 +719,17 @@ try {
             $script:OwnedProcess = $null
         }
     } finally {
+        # Failure-safe stage recording: leftover stages are captured even
+        # when an assertion above threw, so teardown can still remove them.
+        try {
+            $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $before))
+        } catch {
+            Write-Host ("  (leftover-stage inventory failed after this case; teardown will report it): {0}" -f $_.Exception.Message)
+        }
         Close-EventPair $pair
         $script:CurrentPair = $null
     }
-    $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $before))
-    Assert-True ((Run-Setup "stage-write retry") -eq 0) "stage-write: unarmed retry failed"
+    $null = Invoke-UnarmedSetupAttempt "stage-write retry"
     Assert-ExactInstallInventory "stage-write retry"
     Assert-V4Registration "stage-write retry"
     Write-Host "  stage-write retry: exact install and matching v4 record"
@@ -598,13 +763,19 @@ try {
             $script:OwnedProcess = $null
         }
     } finally {
+        # Failure-safe stage recording: leftover stages are captured even
+        # when an assertion above threw, so teardown can still remove them.
+        try {
+            $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $before))
+        } catch {
+            Write-Host ("  (leftover-stage inventory failed after this case; teardown will report it): {0}" -f $_.Exception.Message)
+        }
         Close-EventPair $pair
         $script:CurrentPair = $null
     }
-    $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $before))
     $firstFile = Join-Path $script:InstallDir $script:FirstRow.DestRelative
     $priorFileId = Get-FileId $firstFile
-    Assert-True ((Run-Setup "subset-published retry") -eq 0) "subset-published: unarmed retry failed"
+    $null = Invoke-UnarmedSetupAttempt "subset-published retry"
     Assert-ExactInstallInventory "subset-published retry"
     Assert-V4Registration "subset-published retry"
     $afterFileId = Get-FileId $firstFile
@@ -624,13 +795,11 @@ try {
             Assert-True (-not $proc.HasExited) "before-ownership: setup exited on its own (missed fault, not recovery)"
             Stop-OwnedProcess $proc
             Assert-True $proc.HasExited "before-ownership: owned setup did not exit after termination"
-            # Footprint: complete payload, matching InstallLocation and
-            # uninstaller digest, but no ownership marker yet.
+            # Footprint: the exact interrupted payload (every row byte-checked
+            # against the fixture, Uninstall.exe the only permitted extra)
+            # plus matching registration values and no ownership marker yet.
             $inventory = Get-Inventory $script:InstallDir
-            $expected = Get-Inventory $script:BundleDir
-            $missing = @($expected.Keys | Where-Object { -not $inventory.ContainsKey($_) })
-            Assert-True ($missing.Count -eq 0) "before-ownership: payload incomplete at the kill footprint: $missing"
-            Assert-True ($inventory.ContainsKey("Uninstall.exe")) "before-ownership: uninstaller missing at the kill footprint"
+            Assert-ExactInstallInventory "before-ownership kill footprint"
             $reg = Get-ProductRegistration
             Assert-True ($null -ne $reg) "before-ownership: registration missing at the kill footprint"
             Assert-True ($null -eq $reg.Ownership) "before-ownership: Ownership already committed at the pause"
@@ -644,17 +813,44 @@ try {
             foreach ($key in $inventory.Keys) {
                 $script:PriorFileIds[$key] = Get-FileId (Join-Path $script:InstallDir $key.Replace("/", "\"))
             }
-            Write-Host "  before-ownership kill: complete payload, matching registration values, no Ownership"
+            Write-Host "  before-ownership kill: exact interrupted payload, matching registration values, no Ownership"
         } finally {
             Stop-OwnedProcess $proc
             $script:OwnedProcess = $null
         }
     } finally {
+        # Failure-safe stage recording: leftover stages are captured even
+        # when an assertion above threw, so teardown can still remove them.
+        try {
+            $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $before))
+        } catch {
+            Write-Host ("  (leftover-stage inventory failed after this case; teardown will report it): {0}" -f $_.Exception.Message)
+        }
         Close-EventPair $pair
         $script:CurrentPair = $null
     }
-    $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $before))
-    Assert-True ((Run-Setup "before-ownership retry") -eq 0) "before-ownership: unarmed retry failed"
+    $null = Invoke-UnarmedSetupAttempt "before-ownership retry" -FailureCapture {
+        param($Attempt)
+        # IR-01: record the retained (installed) uninstaller digest and the
+        # staged one when available, plus the registered digest, before any
+        # teardown removes the evidence.
+        $retainedUninstaller = Join-Path $script:InstallDir "Uninstall.exe"
+        $retainedDigest = if (Test-Path -LiteralPath $retainedUninstaller) {
+            (Get-FileHash -LiteralPath $retainedUninstaller -Algorithm SHA256).Hash.ToLowerInvariant()
+        } else { "<absent>" }
+        $registered = Get-ProductRegistration
+        $registeredDigest = if ($null -ne $registered) { [string]$registered.UninstallerSha256 } else { "<no registration>" }
+        $stagedDigest = "<no leftover stage with Uninstall.exe>"
+        foreach ($candidate in $Attempt.LeftoverStages) {
+            $candidateUninstaller = Join-Path $candidate "Uninstall.exe"
+            if (Test-Path -LiteralPath $candidateUninstaller) {
+                $stagedDigest = (Get-FileHash -LiteralPath $candidateUninstaller -Algorithm SHA256).Hash.ToLowerInvariant()
+                break
+            }
+        }
+        return ("registeredUninstallerSha256={0}; retainedUninstallerDigest={1}; stagedUninstallerDigest={2}" -f `
+                $registeredDigest, $retainedDigest, $stagedDigest)
+    }
     Assert-ExactInstallInventory "before-ownership retry"
     Assert-V4Registration "before-ownership retry"
     foreach ($key in $script:PriorFileIds.Keys) {
@@ -689,19 +885,31 @@ try {
             Assert-True ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -eq $script:LateCollisionDigest) `
                 "before-slot-move: collision bytes no longer exact"
             Assert-True ($null -eq (Get-ProductRegistration)) "before-slot-move: ownership committed on a refused slot"
-            Write-Host "  before-slot-move refusal: exit 2, collision bytes intact, no ownership committed"
+            # The collision must be the ONLY destination file, so the retry
+            # cannot mask unexpected writes made during the refusal.
+            $inventoryAfter = Get-Inventory $script:InstallDir
+            $collisionKey = $script:FirstRow.DestRelative.Replace("\", "/")
+            Assert-True (($inventoryAfter.Keys.Count -eq 1) -and $inventoryAfter.ContainsKey($collisionKey)) `
+                "before-slot-move: destination must contain only the collision file before removal: '$($inventoryAfter.Keys | Sort-Object)'"
+            Write-Host "  before-slot-move refusal: exit 2, collision bytes intact and the only destination file, no ownership committed"
         } finally {
             Stop-OwnedProcess $proc
             $script:OwnedProcess = $null
         }
     } finally {
+        # Failure-safe stage recording: leftover stages are captured even
+        # when an assertion above threw, so teardown can still remove them.
+        try {
+            $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $before))
+        } catch {
+            Write-Host ("  (leftover-stage inventory failed after this case; teardown will report it): {0}" -f $_.Exception.Message)
+        }
         Close-EventPair $pair
         $script:CurrentPair = $null
     }
-    $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $before))
     Remove-Item -LiteralPath $target -Force
     Assert-True (-not (Test-Path -LiteralPath $target)) "before-slot-move: collision removal failed"
-    Assert-True ((Run-Setup "before-slot-move retry") -eq 0) "before-slot-move: retry after collision removal failed"
+    $null = Invoke-UnarmedSetupAttempt "before-slot-move retry"
     Assert-ExactInstallInventory "before-slot-move retry"
     Assert-V4Registration "before-slot-move retry"
     Write-Host "  before-slot-move retry: exact install after removing only the harness collision"
@@ -714,7 +922,6 @@ try {
     Write-ExactBytes $foreign "foreign"
     Assert-True ((Get-FileHash -LiteralPath $foreign -Algorithm SHA256).Hash.ToLowerInvariant() -eq $script:ForeignDigest) `
         "silent refusal: foreign.txt seed digest mismatch"
-    $before = Get-StageDirs
     $logBefore = Get-RefusalLogText
     $exit = Run-Setup "silent refusal"
     $logDelta = (Get-RefusalLogText).Substring($logBefore.Length)
@@ -730,7 +937,6 @@ try {
     Assert-True ($logDelta -match "Setup cannot verify the files already in the installation folder") `
         "silent refusal: refusal reason missing from the log"
     Write-Host "  silent refusal: exit 2, exact inventory, no registration change"
-    $script:CreatedStages.AddRange([string[]](Get-NewStageDirs $before))
     Reset-ProductState "after silent refusal"
 
     # ------------------------------------------------------------------
@@ -784,6 +990,13 @@ try {
         }
         Start-Sleep -Milliseconds 500
     }
+    if (-not $done) {
+        # The uninstaller-owned child is still working: account for it
+        # (terminate every scratch-image process) before failing, so
+        # teardown never races a live installer child.
+        $stopped = Stop-ScratchProcesses
+        Write-Host ("  uninstall poll timed out after 30 s; scratch processes terminated: '{0}'" -f ($stopped -join ', '))
+    }
     Assert-True $done "uninstall: registration or uninstaller still present after 30 s"
     $inventory = Get-Inventory $script:InstallDir
     Assert-True ($inventory.Keys.Count -eq 1 -and $inventory.ContainsKey("_internal/ci-unrelated.txt")) `
@@ -805,5 +1018,11 @@ try {
     if ($script:PreflightPassed) {
         Invoke-Teardown
     }
+}
+if ($script:PreflightPassed -and $script:ExitCode -eq 0 -and -not $script:TeardownClean) {
+    # A successful case run must not end silently dirty: ambiguous cleanup
+    # fails the harness even when every case assertion passed.
+    Write-Host "I228 Windows installer recovery: teardown left owned paths behind; failing"
+    $script:ExitCode = 1
 }
 exit $script:ExitCode
