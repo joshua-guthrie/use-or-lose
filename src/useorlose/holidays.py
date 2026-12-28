@@ -7,8 +7,6 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-import holidays
-
 from .config_models import DEFAULT_OPM_ICS_URL as DEFAULT_OPM_ICS_URL
 from .network import read_bounded
 from .opm_ics import parse_opm_holidays
@@ -110,6 +108,8 @@ def generate_federal_holidays(
 ) -> dict[str, object]:
     """Generate a holiday-cache payload from the configured source."""
     if source == "python_holidays":
+        import holidays
+
         us_holidays = holidays.US(years=[year])
         entries = []
         for dt, name in sorted(us_holidays.items()):
