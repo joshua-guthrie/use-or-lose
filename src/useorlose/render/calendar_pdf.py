@@ -8,10 +8,9 @@ never a custom date (T-CAL-SHARE-01).
 from __future__ import annotations
 
 from datetime import date as _date
-from decimal import Decimal
 
 from ..report_format import format_hours
-from ..report_labels import short_label
+from ._month_text import _entry_parts, _format_generated, _month_name, _wrap
 from .pdf_writer import FONT_COURIER, FONT_HELVETICA, FONT_HELVETICA_BOLD, PdfCanvas, write_pdf
 from .profiles import (
     BACKGROUND,
@@ -30,21 +29,6 @@ from .profiles import (
 
 PAGE_WIDTH = 792.0
 PAGE_HEIGHT = 612.0
-
-
-def _month_name(month: int) -> str:
-    import calendar
-
-    return calendar.month_name[month]
-
-
-def _entry_parts(entry: dict) -> tuple[str, str]:
-    from ..report_data import format_hours_signed
-    from ..transaction_effects import signed_balance_effect
-
-    category = str(entry.get("category", ""))
-    signed = signed_balance_effect(entry)
-    return short_label(category), format_hours_signed(Decimal(str(signed)))
 
 
 def build_calendar_pdf(result: dict, profile, assets_version: str, renderer_version: str) -> bytes:
@@ -242,35 +226,6 @@ def _fmt(value: object) -> str:
         return ""
     # D4 (#183): hour text rounds to hundredths with ties away from zero.
     return format_hours(abs(number))
-
-
-def _format_generated(generated_at: str) -> str:
-    # generated_at is "YYYY-MM-DD HH:MM"; render "Month D, YYYY HH:MM".
-    parts = generated_at.split(" ")
-    date_part = parts[0]
-    time_part = parts[1] if len(parts) > 1 else "00:00"
-    try:
-        d = _date.fromisoformat(date_part)
-    except ValueError:
-        return generated_at
-    return f"{_month_name(d.month)} {d.day}, {d.year} {time_part}"
-
-
-def _wrap(text: str, max_chars: int) -> list[str]:
-    words = text.split()
-    lines: list[str] = []
-    current = ""
-    for word in words:
-        candidate = word if not current else f"{current} {word}"
-        if len(candidate) <= max_chars:
-            current = candidate
-        else:
-            if current:
-                lines.append(current)
-            current = word
-    if current:
-        lines.append(current)
-    return lines[:2]
 
 
 def render_calendar_pdf(

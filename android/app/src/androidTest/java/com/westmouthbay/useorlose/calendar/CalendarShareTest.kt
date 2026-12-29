@@ -56,9 +56,12 @@ class CalendarShareTest : CalendarUiTestBase() {
         val pdfs = sharePdfs()
         assert(pdfs.isNotEmpty()) { "No PDF was written to the report-share cache." }
         // The exact bytes the desktop `calendar-pdf` produces for the same
-        // month and Today (tests/goldens/renderer/manifest.json, calendar-pdf).
+        // month and Today. The pin asserts the committed desktop golden
+        // (tests/goldens/renderer/manifest.json, calendar-pdf); it was
+        // updated to that golden, replacing the retired pre-#150 pin, with
+        // the owner's approval on issue #236.
         assertEquals(
-            "c927592a9fb1b20d8a9f4aade5ac8657648d480e475cebea6863b6b12f077df1",
+            "6046b9053e2a5b802023f79c0d55cf3c2bd1411a46a96fb4d282b2e50065ce77",
             sha256(pdfs.first()),
         )
     }
