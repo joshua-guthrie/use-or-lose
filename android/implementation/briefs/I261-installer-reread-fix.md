@@ -1,0 +1,24 @@
+# I261 · Rewind retained Windows installer files before verification
+
+- **Risk:** R3, planner-led. This changes how setup reads a file during the ownership proof; it does not change what setup accepts as proof.
+- **Authority:** [Issue #261](https://github.com/joshua-guthrie/use-or-lose/issues/261), approved by [the owner’s “sounds good.” reply at 2026-12-29T00:20:26Z](https://github.com/joshua-guthrie/use-or-lose/issues/261#issuecomment-8168980851).
+- **Base:** `origin/release/1.4.1` at `13a37fd32dcdb895d9f5a2925755a56d6136ce30`. Work on `issue/261-installer-reread-fix`; local commit only.
+- **Allowlist:** This brief and `installer/windows/UseOrLose.nsi` only. No version, dialog, registry, ownership, test, or workflow edits.
+
+## Defect and exact edit
+
+[Run 52378536099, job 162012761375](https://github.com/joshua-guthrie/use-or-lose/actions/runs/52378536099/job/162012761375) and the #228 QA report record exit 2 on the unarmed `before-ownership` retry. The interruption leaves the exact payload and registration values but no `Ownership` marker. On retry, `RecoveryFileRow` and `RecoveryUninstallerRow` open and verify files during recovery enumeration. On the recognized-files path, the strict verification pass opens and hashes files before publication. `PublishRow` and `PublishUninstaller` then hash the already-read handles stored in the retained-handle table. The first hash leaves each handle at end-of-file, so the second hash can read zero bytes from a nonempty file and fail the existing byte-count check.
+
+In `UseOrLose.nsi`, replace the installer-only `!insertmacro HashOpenFile ""` with `!insertmacro HashOpenFile "AtStart"` and a `Function HashOpenFile` wrapper. Call `kernel32::SetFilePointer(p R9, i 0, p 0, i 0) i .R8` once at entry (`FILE_BEGIN`). Zero is the only successful offset for that call. On zero, call `AtStartHashOpenFile` to run the unchanged verifier; otherwise return the existing empty-digest failure result with count zero. Keep the same native handle, sharing mode, and verification checks. The `FileSeek` example is not used because these are raw Win32 handles. Leave `PayloadIdentity.nsh`, `un.HashOpenFile`, and the separate shortcut reader unchanged.
+
+## Backward-compatibility risk assessment
+
+Compatible by design; native verification is pending. Successful first reads already start at zero and use the same verifier, including for staged and installed files. The changed behavior is that a retained file can pass the same size and digest checks on a second read. Seek failures still fail closed. No file formats, registration fields, ownership rules, UI, or upgrade and uninstall interfaces change. This change does not establish cross-version retry support or make claims about ACL-specific acceptance (#156).
+
+## Verification and integration
+
+- Run `git diff --check` and inspect `git diff -- installer/windows/UseOrLose.nsi`. Expect no whitespace errors and one source hunk at the installer hash instantiation. Trace the staged, retained-payload, retained-uninstaller, and uninstall paths to confirm the seek happens once per installer hash, not per block.
+- Run `python tests/installer_windows/I140-fixture.py --scratch <new-scratch-dir>` and `python -m pytest -q -rs tests/test_release_packaging.py tests/test_windows_installer.py -k 'nsis or test_installer_choice'` (use `--basetemp <new-scratch-dir>` if `/tmp` is full). On this host: `I140 fixture OK`; 23 passed, 1 skipped (no `makensis`), 61 deselected. The skip is not compilation evidence.
+- Fixture generator: `tests/installer_windows/I140-fixture.py`, SHA-256 `6a93e9ccb43196885a647eef49abfc1bb80c5402debe07750deebdce612ed554`. Trigger file: `bundle/_internal/multi-read.dat`, 131,073 ASCII `A` bytes, SHA-256 `027834c3408428d92caa105b4da46b5da61005c84c4e49528a396b6afb363503`.
+- After the separate #261 review and normal PR checks, **#261’s PR lands on `release/1.4.1` first**. Then the #228 lane rebases `issue/228-windows-recovery-ci` onto the updated `release/1.4.1` and runs `.github/workflows/ci.yml` → `windows-recovery` on that rebased SHA. That job installs NSIS and runs `tests/installer_windows/I228-recovery.ps1 -ScratchMachine -ScratchRoot <unique-runner-scratch> -MakeNsis <resolved-makensis>`. The harness observed at #228 tip `c3ecdaafc1526ba4268c5e920eb36d9d67c4386d` has SHA-256 `4aee713ee6e67277754e68d6da861f241ec7c913991b343b2036614b579d1e66`; do not change it for #261.
+- Require all five recovery/refusal cases (`stage-write`, `subset-published`, `before-ownership`, `before-slot-move`, and silent foreign-file refusal), plus the harness’s final stage-cleanup/uninstall preservation case and clean teardown. In particular, `before-ownership` must retry with exit 0, the same payload bytes and file identities, and valid v4 ownership. Require exit 0, `I228 Windows installer recovery PASSED`, and a green job linked to the rebased candidate SHA. Previous runs do not satisfy this gate.
