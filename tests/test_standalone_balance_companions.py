@@ -226,8 +226,7 @@ def test_missing_backend_diagnostics_name_each_published_command(monkeypatch):
             "Install the current Use or Lose suite and keep its companion applications together.\n"
             "\n"
             "Searched:\n"
-            "  - /fixed/app-dir/use-or-lose\n"
-            "  - /fixed/bundle/use-or-lose/use-or-lose\n"
+            f"  - {candidates[0]}\n  - {candidates[1]}\n"
             "\n"
             "If you downloaded both applications together, the backend should be inside the\n"
             "useorlose bundle directory next to this application.\n"
@@ -244,7 +243,7 @@ def test_snapshot_adapter_uses_the_callers_runner_and_default_resolver():
 
     def runner(args):
         calls["runner"] += 1
-        assert args == ["snapshot", "--year", "2026", "--json", "--data-dir", "/data"]
+        assert args == ["snapshot", "--year", "2026", "--json", "--data-dir", str(Path("/data"))]
         return payload
 
     def default_dir():
