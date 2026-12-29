@@ -55,9 +55,10 @@ import kotlinx.coroutines.awaitCancellation
 /**
  * Issue #103 splash, approved candidate 01 — Centered mark: the standalone
  * calendar-and-flip-flops mark centered in a tinted circle, the app name and
- * the two-line tagline underneath on a plain background, and the design
- * doc's copy table (author, installed version, useorloseapp.com link, federal
- * disclaimer) above the pinned OK button. See
+ * the tagline underneath on a plain background, and the design
+ * doc's copy table (author, installed version, useorloseapp.com link,
+ * neutral affiliation statement and OPM rules guidance) above the pinned
+ * OK button. See
  * assets/Splash Screen Designs/splash-design.md for the approved copy,
  * theme roles and launch notes.
  *
@@ -71,11 +72,12 @@ import kotlinx.coroutines.awaitCancellation
  * offline: nothing is read or written, and only a user tap on the link
  * opens the browser.
  *
- * I103 copy lives in strings.xml (splash_* entries). The tagline renders as
- * two centered lines via a newline in the resource, per the approved
- * mockup. The app name reuses the existing app_name entry. The issue #113
- * link text lives in values/strings_splash.xml (splash_license), kept out
- * of the coordinator-owned strings.xml per the working rules.
+ * I207 copy lives in values/strings_splash.xml (splash_neutral_tagline,
+ * splash_neutral_disclaimer), kept out of the coordinator-owned strings.xml
+ * per the working rules. The tagline is one string with no hard line break;
+ * the splash lets it wrap naturally, centered. The app name reuses the
+ * existing app_name entry. The issue #113 link text lives in the same
+ * per-feature file (splash_license).
  *
  * Issue #113 adds an inconspicuous "MIT License" link directly under the
  * version line. Tapping it swaps the splash content for the bundled license
@@ -234,8 +236,11 @@ fun SplashScreen(
                                 modifier = Modifier.semantics { heading() },
                             )
                             Spacer(modifier = Modifier.height(12.dp))
+                            // I207: the shared neutral tagline as one
+                            // string; natural centered wrapping replaces
+                            // the old hard two-line break.
                             Text(
-                                text = stringResource(R.string.splash_tagline),
+                                text = stringResource(R.string.splash_neutral_tagline),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 textAlign = TextAlign.Center,
@@ -316,8 +321,10 @@ fun SplashScreen(
                             .testTag("splash_website_link"),
                     )
                     Spacer(modifier = Modifier.height(8.dp))
+                    // I207: the neutral affiliation statement followed by
+                    // the unchanged OPM/HR rules guidance on the next line.
                     Text(
-                        text = stringResource(R.string.splash_disclaimer),
+                        text = stringResource(R.string.splash_neutral_disclaimer),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

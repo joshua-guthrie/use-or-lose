@@ -38,6 +38,11 @@ import java.io.FileOutputStream
  * visible underneath, the countdown stops while reading, and OK, the
  * top-bar arrow or system Back dismisses the splash flow into the app. The
  * overlay body is pinned against the owner-approved copy (P-D6).
+ *
+ * I207: the splash tagline and the splash disclaimer switch to the neutral
+ * copy pinned in the I207 brief; showsApprovedCopyAndOkDismissesIntoTheApp
+ * checks those literals verbatim, and capturesTheSplashWithTheDisclaimer
+ * is reused for the PR evidence captures.
  */
 class SplashScreenTest {
 
@@ -102,11 +107,11 @@ class SplashScreenTest {
     fun showsApprovedCopyAndOkDismissesIntoTheApp() {
         waitForSplash()
         composeRule.onNodeWithTag("splash_screen").assertIsDisplayed()
-        // Candidate 01 copy table (design doc): name, two-line tagline,
-        // author, installed version, MIT License link, terms link, website
-        // link, disclaimer, OK.
+        // Splash copy table: name, neutral tagline (one string, natural
+        // wrap), author, installed version, MIT License link, terms link,
+        // website link, disclaimer, OK.
         composeRule.onNodeWithText("Use or Lose").assertIsDisplayed()
-        composeRule.onNodeWithText("An Interactive\nFederal Leave Calendar").assertIsDisplayed()
+        composeRule.onNodeWithText("Track your leave, check your balances, and plan ahead.").assertIsDisplayed()
         composeRule.onNodeWithText("Joshua Guthrie").assertIsDisplayed()
         composeRule.onNodeWithText("Version 1.4.1").assertIsDisplayed()
         composeRule.onNodeWithTag("splash_license_link").assertIsDisplayed()
@@ -118,7 +123,7 @@ class SplashScreenTest {
         composeRule.onNodeWithTag("splash_website_link").assertIsDisplayed()
         composeRule.onNodeWithText("https://useorloseapp.com").assertIsDisplayed()
         composeRule.onNodeWithText(
-            "This project is not associated with or endorsed by the U.S. federal government.\n" +
+            "Use or Lose is an independent app. It is not affiliated with or endorsed by the U.S. government.\n" +
                 "For the rules that apply to you, including carryover and use-or-lose limits, " +
                 "see the U.S. Office of Personnel Management at https://www.opm.gov/ and your local agency HR office.",
         ).assertIsDisplayed()

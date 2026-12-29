@@ -8,4 +8,10 @@
     <!-- Issue #139: the "Additional Terms of Use" link, directly under the
          license link in the same small, muted style. -->
     <string name="splash_terms">Additional Terms of Use</string>
+    <!-- Issue #207: the shared neutral tagline. One string with no hard
+         line break; the splash lets it wrap naturally, centered. -->
+    <string name="splash_neutral_tagline">Track your leave, check your balances, and plan ahead.</string>
+    <!-- Issue #207: the neutral affiliation statement followed by the
+         unchanged OPM/HR rules guidance, separated by a newline. -->
+    <string name="splash_neutral_disclaimer">Use or Lose is an independent app. It is not affiliated with or endorsed by the U.S. government.\nFor the rules that apply to you, including carryover and use-or-lose limits, see the U.S. Office of Personnel Management at https://www.opm.gov/ and your local agency HR office.</string>
 </resources>
