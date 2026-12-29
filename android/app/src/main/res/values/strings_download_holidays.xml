@@ -5,6 +5,7 @@
     <string name="settings_download_holidays">Download holidays</string>
     <string name="download_holidays_title">Download holidays</string>
     <string name="download_holidays_body_current_year">Downloads the official federal holidays from OPM for the current leave year and stores them in the holiday cache.</string>
+    <string name="download_holidays_opm_link">OPM Federal Holidays</string>
     <string name="download_holidays_action">Download from OPM</string>
     <string name="download_holidays_done">Downloaded %1$d holidays for %2$s.</string>
 </resources>

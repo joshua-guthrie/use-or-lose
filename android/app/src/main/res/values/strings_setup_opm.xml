@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue #216: the setup OPM guidance link and the shared unavailable
+     note (also shown by the Download holidays screen). Feature strings
+     live in per-feature resource files per the spawned-agent working
+     rules. -->
+<resources>
+    <string name="setup_opm_guidance_link">OPM leave-year beginning and ending dates</string>
+    <string name="opm_link_unavailable">No browser could open this link.</string>
+</resources>
