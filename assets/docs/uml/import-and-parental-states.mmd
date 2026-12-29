@@ -1,7 +1,7 @@
 %% Source of truth: docs/uml/import-and-parental-states.mmd
 stateDiagram-v2
     accTitle: Two separate review flows: import and parental edit
-    accDescr: An import plan can be blocked, need a decision, or be ready. A parental edit can be blocked, need an acknowledgment bound to its review ID, or be eligible for confirmation.
+    accDescr: An import can be blocked, need a decision, or be ready. A parental edit with questions is eligible after acknowledgment of the matching review ID; a stale ID blocks it. Successful acknowledgment retains the questions for context.
     state "Import preview" as ImportPreview {
         [*] --> BuildPlan
         BuildPlan --> Blocked: block records a conflict
@@ -15,10 +15,13 @@ stateDiagram-v2
     }
     state "Parental write review (separate flow)" as ParentalReview {
         [*] --> CheckCandidate
-        CheckCandidate --> HardBlocked: hard_blocks is nonempty
-        CheckCandidate --> ReviewQuestion: question and review_id returned
-        CheckCandidate --> Eligible: no blocks and no questions
-        ReviewQuestion --> CheckCandidate: resubmit acknowledgment and review ID
-        Eligible --> Commit: caller confirms stable candidate
+        CheckCandidate --> HardBlocked: candidate fails validation
+        CheckCandidate --> StaleReview: expected or acknowledgment ID differs
+        StaleReview --> CheckCandidate: request a fresh review
+        CheckCandidate --> ReviewQuestion: questions, no matching acknowledgment
+        ReviewQuestion --> CheckCandidate: resubmit candidate and acknowledgment
+        CheckCandidate --> Eligible: no questions or matching acknowledgment
+        note right of Eligible: Accepted questions remain in the result
+        Eligible --> Commit: caller publishes reviewed ledger
         Commit --> [*]
     }
