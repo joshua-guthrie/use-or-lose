@@ -312,7 +312,7 @@ private fun EditDayForm(
     val groupCount = state.groups.firstOrNull { it.category == state.selectedCategory && it.direction == state.selectedDirection }?.entryCount
     if (selected != null && groupCount != null && groupCount > 0) {
         SecondaryAction(
-            text = context.getString(R.string.day_edit_view_entries, groupCount),
+            text = context.getString(R.string.day_edit_view_entries, groupCount.toInt()),
             onClick = { viewModel.onViewEntries() },
             modifier = Modifier.padding(vertical = 4.dp).testTag("day_edit_view_entries"),
         )
