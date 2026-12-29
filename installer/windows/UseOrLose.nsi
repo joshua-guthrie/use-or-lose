@@ -992,7 +992,19 @@ SectionEnd
 !insertmacro OpenProtectedFile ""
 !insertmacro CheckProtectedObject ""
 !insertmacro CheckProtectedAcl ""
-!insertmacro HashOpenFile ""
+!insertmacro HashOpenFile "AtStart"
+
+Function HashOpenFile
+  ; Publication reuses verified handles whose first hash left them at EOF.
+  System::Call 'kernel32::SetFilePointer(p R9, i 0, p 0, i 0) i .R8'
+  ${If} $R8 = 0
+    Call AtStartHashOpenFile
+  ${Else}
+    StrCpy $R8 ""
+    StrCpy $R7 0
+  ${EndIf}
+FunctionEnd
+
 !insertmacro ReadProductValue ""
 !insertmacro AcquireProductMutex ""
 !insertmacro OpenProtectedFile "un."

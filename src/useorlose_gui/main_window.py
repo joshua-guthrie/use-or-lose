@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+import useorlose
 from useorlose.config import get_default_data_dir
 from useorlose.default_store import RESELECT_FOLDER, Selection, select_store
 from useorlose.exporting import print_file_to_os
@@ -2975,14 +2976,7 @@ class MainWindow(QMainWindow):
         browser = QTextBrowser()
         browser.setOpenExternalLinks(True)
         if path.exists():
-            if filename == "about-useorlose-calendar.html":
-                browser.document().addResource(
-                    QTextDocument.ImageResource,
-                    QUrl("qrc:/about-useorlose-calendar-logo"),
-                    QPixmap(str(asset_file("useorlose-logo.png"))),
-                )
-            browser.document().setBaseUrl(help_base_url(filename))
-            browser.setHtml(path.read_text(encoding="utf-8"))
+            populate_help_browser(browser, filename, path)
         else:
             browser.setHtml(f"<h1>{html.escape(title)}</h1><p>Help file was not found.</p>")
         layout.addWidget(browser)
@@ -3063,6 +3057,40 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "About useorlose Backend", f"Backend information could not be read.\n\n{exc}")
             return
         QMessageBox.information(self, "About useorlose Backend", f"{version}\n\nExecutable: {executable}")
+
+
+def render_about_html(path: Path) -> str:
+    """Render the bundled About template with the runtime version and project URL.
+
+    The About page ships with ``{{VERSION}}`` and ``{{OFFICIAL_PROJECT_URL}}``
+    template tokens so the displayed values always come from the running
+    application instead of a second hand-maintained copy. Both values are
+    escaped before they are inserted into the HTML.
+    """
+    template = path.read_text(encoding="utf-8")
+    return template.replace("{{VERSION}}", html.escape(useorlose.__version__)).replace(
+        "{{OFFICIAL_PROJECT_URL}}", html.escape(OFFICIAL_PROJECT_URL)
+    )
+
+
+def populate_help_browser(browser: QTextBrowser, filename: str, path: Path) -> None:
+    """Fill a help browser from a packaged HTML file.
+
+    The About resource gets its logo registered and its template tokens bound;
+    every help file keeps its local base URL so relative links and the logo
+    resource resolve as they did before.
+    """
+    if filename == "about-useorlose-calendar.html":
+        browser.document().addResource(
+            QTextDocument.ImageResource,
+            QUrl("qrc:/about-useorlose-calendar-logo"),
+            QPixmap(str(asset_file("useorlose-logo.png"))),
+        )
+        content = render_about_html(path)
+    else:
+        content = path.read_text(encoding="utf-8")
+    browser.document().setBaseUrl(help_base_url(filename))
+    browser.setHtml(content)
 
 
 def _monday_first(days: list[dict[str, Any]]) -> list[dict[str, Any]]:

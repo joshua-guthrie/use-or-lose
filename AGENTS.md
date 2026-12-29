@@ -22,6 +22,14 @@
 - Releases are owner-only by rule: the Distribution workflow is dispatched
   only by the owner (browser), never by the bot, even though the bot token
   technically carries the `workflow` scope.
+- Issue closing (owner convention, December 28, 2026): the bot closes an
+  issue only when it is **completely** covered by an accepted and merged
+  PR. When closing, it first posts a detailed comment on the issue that
+  references the merged PR (number, title, merge date) and summarizes what
+  shipped and the verification evidence, then closes. If coverage is
+  partial, or any remaining work from the issue is tracked elsewhere and
+  the issue itself still requires it, the issue stays open with a comment
+  saying why. The bot never closes on an open, unmerged, or rejected PR.
 - Branch protection on `master` (owner-managed): require a pull request,
   require one approving review, require the status checks
   `android (build, test, lint)`, `tests (ubuntu-latest)`,

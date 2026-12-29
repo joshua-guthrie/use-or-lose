@@ -687,7 +687,7 @@ def test_open_project_website_uses_official_url(monkeypatch):
 
     window.open_project_website()
 
-    assert opened == ["https://www.westmouthbay.com/UseOrLose-application/"]
+    assert opened == ["https://useorloseapp.com/"]
 
 
 def test_open_user_manual_uses_the_wiki_url(monkeypatch):

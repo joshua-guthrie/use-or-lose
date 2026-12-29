@@ -156,7 +156,15 @@ def init(
     leave_year_start: str | None = typer.Option(
         None, help="Manual start date; carryover derives the adjacent source end + 1 day."
     ),
-    annual_accrual: float | None = typer.Option(None, help="Manual annual accrual hours per period (default 6)."),
+    annual_accrual: float | None = typer.Option(
+        None,
+        help=(
+            "Manual annual leave accrual hours per pay period (app default: 6 hours). "
+            "Enter the rate your agency confirms. "
+            "OPM annual leave fact sheet: "
+            "https://www.opm.gov/policy-data-oversight/pay-leave/leave-administration/fact-sheets/annual-leave/"
+        ),
+    ),
     annual_start: float | None = typer.Option(None, help="Manual starting annual hours."),
     sick_start: float | None = typer.Option(None, help="Manual starting sick hours."),
     comp_start: float | None = typer.Option(None, help="Manual starting comp hours."),

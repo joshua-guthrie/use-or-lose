@@ -35,6 +35,19 @@ ignores.
 CI runs the complete test suite on Ubuntu and Windows. A separate Ubuntu job
 runs quality checks and builds both Python distribution formats.
 
+## Comments in changed code
+
+Comment the code your change adds or modifies, in any language. If a rule or
+choice would surprise a reader, explain **why** it exists and **what must stay
+true** when someone edits it later. State the boundary it guards — for example,
+whether an end date counts as a day of leave, or which saved records a step may
+change. Skip comments that merely restate what the code already says:
+`# Increment the count` beside `count += 1` adds nothing. Straightforward code
+needs no comment just to pass review, and do not bundle comment cleanup for
+untouched code into the same change. Reviewers apply the same rule; see
+["Review and approval"](../android/specification/chapters/07-organization/07-02-multi-model-development-workflow.md#review-and-approval)
+in Chapter 07.02.
+
 ## Generated files
 
 Virtual environments, editable-install metadata, PyInstaller workspaces,

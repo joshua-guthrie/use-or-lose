@@ -1,0 +1,38 @@
+# I234 · Narrow historical secret-scan baseline (SEC-003 / roadmap 28a)
+
+**Dispatch:** #234, R3 (security policy), base `930ebf973afa0cf5378c55ee73ed22863a920fb5`, target `release/1.4.1`. Planner owns the baseline adjudication and security review; a worker may prepare the mechanical patch but may not decide that a finding is safe. Obtain explicit owner authorization if delegating any R3 decision. Use a local pre-integration scan, not a workflow change; if the owner wants a recurring CI gate, that is a separate coordinator-owned change (.github is out of scope).
+
+**Write allowlist (main repo):** `.gitleaksignore`, `docs/security/secret-scan-baseline.md`, `android/implementation/briefs/I234-secret-scan-baseline.md` (carry unchanged), `android/qa/reports/I234.md`, `android/implementation/passdowns/I234.md`, `android/reviews/code/I234.md` (independent reviewer). Do not commit scanner binaries, report JSON, raw findings or synthetic test credentials. No history rewrite, no path/commit/rule wildcards, and no exceptions on the new-change scan.
+
+## Trusted inputs and mechanism
+
+`which gitleaks` returned no executable on the dispatch host. Use upstream released Gitleaks **8.30.1**, Linux x86-64 tarball `gitleaks_8.30.1_linux_x64.tar.gz`, from `https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1`. Download it and `gitleaks_8.30.1_checksums.txt` with `gh release download v8.30.1 -R gitleaks/gitleaks -p gitleaks_8.30.1_linux_x64.tar.gz -p gitleaks_8.30.1_checksums.txt -D "$TOOLDIR"`. Verify the upstream checksum and pin SHA-256 `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb` before extracting just `gitleaks`. An authorized verified copy is at `/home/jlguthri/bin/i234-scanner/gitleaks`; `gitleaks version` must report `8.30.1`. No fork, prerelease or replacement scanner.
+
+SEC-003's private audit input is `/home/jlguthri/bin/fedleave/untracked/security/design-review-2026-12-20/gitleaks-history-redacted.json`, SHA-256 `f3eaffed607be3024753f28ad9c11e571abfca79e16175e1381053fb186be482`. The audit's 160 distinct `generic-api-key` hits were reviewed synthetic data, **not vendored credentials**. Its exact path/count allowlist for historical fingerprints is:
+
+| Path | Recorded hits |
+| --- | ---: |
+| `android/app/src/androidTest/resources/renderer/hit_regions/balance-annual.json` | 52 |
+| `android/app/src/test/resources/renderer/hit_regions/balance-annual.json` | 52 |
+| `tests/goldens/renderer/hit_regions/balance-annual.json` | 52 |
+| `android/app/src/test/java/com/westmouthbay/useorlose/calendar/ReportChartViewModelTest.kt` | 2 |
+| `android/app/src/test/java/com/westmouthbay/useorlose/core/CoreModelsTest.kt` | 2 |
+
+Document the separate reviewed vendored finding: the unverified TruffleHog placeholder at `lib/python3.13/site-packages/pip/_vendor/urllib3/util/url.py:148`, initial commit `a9a5db31d806da9605b455e700ff9d5be84aa2db`, Git blob `a960b2f3c5f3d11fc9ae43638da9877d635e8d91`. The virtualenv was removed from the tree in `5481462cbff22e5d713f6d6bc3a41130867c1f23`; the historical context included `bin/`, `lib/`, `lib64/`, `pyvenv.cfg` and public certifi CA roots. The only flagged vendored file in the audit was the urllib3 file above; don't imply those directories were approved wholesale. Do not copy the matched string or add a Gitleaks suppression for a TruffleHog-only match.
+
+**Planner adjudication on the pinned release ancestry:** the fresh scan found 82 distinct findings, 80 from the reviewed audit set and two new fingerprints at commit `7939befd9513f29b7b35c0e56c006f52151329f2`, `android/app/src/test/java/com/westmouthbay/useorlose/calendar/ReportChartViewModelTest.kt`, rule `generic-api-key`, lines 87 and 581. Both values are synthetic date-bearing `HitRegion` identifiers in canned chart geometry used by `RecordingBridge`, not credentials or production configuration. The planner-reviewed exact sorted list (LF, no header; SHA-256 `3dc4a6f1caf75b00dde46c8a9c8e886f2bd559f67dba36e639ac6dc614de0c45`) is staged for copying from `/home/jlguthri/bin/fedleave/untracked/security/i234-dispatch/.gitleaksignore`, outside tracked source. It consists of 26 hits in each of the three JSON paths, three in `ReportChartViewModelTest.kt` and one in `CoreModelsTest.kt`. The historical scan with this exact list exited `0`. No real or unresolved finding was identified in that run. Never extend this list on a worker's judgment.
+
+## Gates and expected results
+
+1. In a disposable clone of the release work, freeze the baseline scope to the pinned base's ancestors (not `--all` in a shared worktree). Put private scan output outside the candidate, under `untracked/security/`, with `umask 077`. Let `G` be the verified executable, `BASE` the full dispatch SHA, `CANDIDATE` the frozen candidate SHA, `PRIVATE` that private scratch directory, and initialize `: > "$PRIVATE/empty.gitleaksignore"`. Run from the repo root with `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML` unset and no `.gitleaks.toml`:
+   ```bash
+   "$G" git --redact=100 --ignore-gitleaks-allow \
+     -i "$PRIVATE/empty.gitleaksignore" --log-opts="$BASE" \
+     --report-format=json --report-path="$PRIVATE/history.json" . >"$PRIVATE/history.log" 2>&1
+   ```
+   Expect exit `1` with the same 82 findings; `1` is the findings signal, not automatic approval. Compare `Fingerprint`, `File`, `RuleID`, commit and line against the reviewed inputs privately. Copy only the planner-adjudicated exact list above into `.gitleaksignore`; if the local copy is missing, reproduce by intersecting the report fingerprints with the 160 audit fingerprints plus the two exact newly reviewed identities, then require the pinned digest. If there are unmatched findings or a digest mismatch, stop for planner triage; do not generate exceptions from the new report. Rerun with `-i .gitleaksignore` and separate private output paths; expect exit `0`. Record scope, rule, safe counts and rationale in the note.
+2. Scan new commits with **no** baseline, even if a finding is in one of the five historical paths; pin the base for each retest (verify it is an ancestor). Use `--log-opts="-m --first-parent $BASE..$CANDIDATE"` with the empty ignore file and otherwise the same redaction/redirect commands; expect `0`, zero findings. Repeat at coordinator integration with the then-current target as base and the final candidate as head. For work not yet committed, the same empty-ignore command with `--staged` is optional preflight, not a substitute for the frozen range. Nonzero other than a findings exit is a tool failure, never a pass.
+3. In a throwaway repository only, show that a known synthetic positive (reuse one of the audit's synthetic hit-region inputs) committed after the base is detected with exit `1`, including if added at an already reviewed path. Confirm a benign change returns `0`, and that the baseline permits only the exact previously reviewed fingerprints. Never put the synthetic detector sample in the product history just to test this gate.
+4. If any finding might be real, stop and keep it out of chat, logs visible to others, comments, patches and artifacts. Contact the owner privately to rotate/revoke it. Do not publish or reclassify it until reviewed; no history rewriting in this item. Public evidence is limited to tool version, commit/range, exit codes, safe counts and reviewed paths. `git diff --check` and a candidate-bound security verdict are required.
+
+**Backward compatibility:** No runtime, installer, data, or API changes. Historical exceptions affect only the explicitly baselined historical command. New work remains unconditionally scanned with default rules.
