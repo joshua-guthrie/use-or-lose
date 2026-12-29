@@ -104,3 +104,44 @@ jobs:
 
       - name: Build source and wheel distributions
         run: make package
+
+  windows-python311:
+    # Source compatibility leg on the declared minimum (issue #227).
+    # The dedicated native test proves the existing fail-closed export
+    # refusal on CPython 3.11.9; the protected 3.13 Windows tests and the
+    # installer build are unchanged elsewhere.
+    name: Windows Python 3.11 source compatibility
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.9'
+          architecture: x64
+
+      - name: Verify the interpreter
+        shell: pwsh
+        run: |
+          python -c "import platform, struct, sys; print(platform.platform(), sys.version, sys.executable, flush=True); assert sys.platform == 'win32' and sys.version_info[:3] == (3, 11, 9) and struct.calcsize('P') == 8"
+
+      - name: Install the candidate and record dependencies
+        shell: pwsh
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pip check
+          python -m pip list --format=freeze
+
+      - name: Native 3.11 export-refusal test
+        shell: pwsh
+        run: python -m pytest -v tests/test_windows_python311.py::test_native_windows3119_export_refuses_before_staging
+
+      - name: Focused source suite
+        shell: pwsh
+        run: python -m pytest -q -ra tests/test_cli_version.py tests/test_config_default_data_dir.py tests/test_datastore_locking.py tests/test_storage_safety.py tests/test_import_path_security.py tests/test_windows_backend_security.py tests/test_mcp_protocol.py tests/test_gui_balance_table.py
