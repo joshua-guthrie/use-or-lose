@@ -987,6 +987,7 @@ try {
             $logDelta = (Get-RefusalLogText).Substring($logBefore.Length)
             $logStateAfter = Get-RefusalLogState
             Write-Host ("  before-slot-move refusal-log delta: '{0}'" -f ($logDelta -replace "[\r\n]+", " / "))
+            Write-Host ("  before-slot-move refusal-log full content: '{0}'" -f ($logStateAfter.Content -replace "[\r\n]+", " / "))
             Write-Host ("  before-slot-move refusal-log state: exists={0} size={1} mtime={2} digest={3} error='{4}'" -f `
                 $logStateAfter.Exists, $logStateAfter.Size, $logStateAfter.Mtime, $logStateAfter.Digest, $logStateAfter.Error)
             Assert-True ($exit -eq 2) "before-slot-move: exit code $exit, expected 2"
