@@ -15,6 +15,8 @@ on:
         description: 'Capture paths to pull from files/ (comma-separated, relative)'
         required: false
         default: ''
+  push:
+    branches: ['evidence/**']
 
 jobs:
   device-evidence:
@@ -23,6 +25,9 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    env:
+      INSTRUMENT: ${{ github.event.inputs.instrument || 'com.westmouthbay.useorlose.SplashScreenTest' }}
+      CAPTURE: ${{ github.event.inputs.capture || 'qa/I139/splash-with-terms-link.png' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -53,11 +58,11 @@ jobs:
           script: |
             ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
             ./gradlew :app:connectedDebugAndroidTest \
-              "-Pandroid.testInstrumentationRunnerArguments.class=${{ github.event.inputs.instrument }}" \
+              "-Pandroid.testInstrumentationRunnerArguments.class=${INSTRUMENT}" \
               --console=plain
             mkdir -p captures
-            if [ -n "${{ github.event.inputs.capture }}" ]; then
-              echo "${{ github.event.inputs.capture }}" | tr ',' '\n' | while read -r path; do
+            if [ -n "$CAPTURE" ]; then
+              echo "$CAPTURE" | tr ',' '\n' | while read -r path; do
                 [ -z "$path" ] && continue
                 out="captures/$(basename "$path")"
                 adb exec-out run-as com.westmouthbay.useorlose cat "files/$path" > "$out" || echo "missing: $path" >> captures/missing.txt
