@@ -933,7 +933,11 @@ def test_ensure_automatic_accruals_honors_profile_for_new_rows(tmp_path: Path):
 # --- Android bridge parity ------------------------------------------------------
 
 
-def test_android_creation_bridge_propagates_the_standard_profile():
+def test_android_creation_bridge_applies_the_final_period_credit_directly():
+    """I277: the Android boundary credits the six-tier final period without a
+    stored activation year. The fresh config carries no profile key and the
+    preview carries no standard_schedule flag, for both the manual flow and
+    the Today flow."""
     from android_bridge_support import bridge_call
 
     standard = bridge_call(
@@ -946,16 +950,17 @@ def test_android_creation_bridge_propagates_the_standard_profile():
         sick_accrual=4.0,
         balances={"annual": 0.0},
         timezone="America/New_York",
-        standard_schedule=True,
     )
     assert standard["ok"], standard
     config = json.loads(standard["result"]["files"]["config.json"])
-    assert config["rules"]["annual"]["standard_schedule_from_leave_year"] == 2026
-    assert standard["result"]["preview"]["standard_schedule"] is True
+    assert "standard_schedule_from_leave_year" not in config["rules"]["annual"]
+    assert "standard_schedule" not in standard["result"]["preview"]
     ledger = json.loads(standard["result"]["files"]["leave_years/2026.json"])
     annual = [row for row in ledger["transactions"] if row["category"] == "annual" and row["source"] == "auto_accrual"]
     assert annual[-1]["hours"] == 10.0
 
+    # A Custom 6.0 through the same real flow: still the six-hour tier, still
+    # the ten-hour final period — there is no flat-six escape hatch.
     custom = bridge_call(
         "creation",
         "manual_create",
@@ -966,17 +971,16 @@ def test_android_creation_bridge_propagates_the_standard_profile():
         sick_accrual=4.0,
         balances={"annual": 0.0},
         timezone="America/New_York",
-        standard_schedule=False,
     )
     assert custom["ok"], custom
     custom_config = json.loads(custom["result"]["files"]["config.json"])
     assert "standard_schedule_from_leave_year" not in custom_config["rules"]["annual"]
-    assert custom["result"]["preview"]["standard_schedule"] is False
+    assert "standard_schedule" not in custom["result"]["preview"]
     custom_ledger = json.loads(custom["result"]["files"]["leave_years/2026.json"])
     custom_annual = [
         row for row in custom_ledger["transactions"] if row["category"] == "annual" and row["source"] == "auto_accrual"
     ]
-    assert custom_annual[-1]["hours"] == 6.0
+    assert custom_annual[-1]["hours"] == 10.0
 
     today = bridge_call(
         "creation",
@@ -989,11 +993,10 @@ def test_android_creation_bridge_propagates_the_standard_profile():
         today="2026-06-15",
         balances={"annual": 100.0},
         timezone="America/New_York",
-        standard_schedule=True,
     )
     assert today["ok"], today
     today_config = json.loads(today["result"]["files"]["config.json"])
-    assert today_config["rules"]["annual"]["standard_schedule_from_leave_year"] == 2026
+    assert "standard_schedule_from_leave_year" not in today_config["rules"]["annual"]
     today_ledger = json.loads(today["result"]["files"]["leave_years/2026.json"])
     today_annual = [
         row for row in today_ledger["transactions"] if row["category"] == "annual" and row["source"] == "auto_accrual"
@@ -1001,11 +1004,11 @@ def test_android_creation_bridge_propagates_the_standard_profile():
     assert today_annual[-1]["hours"] == 10.0
 
 
-def test_android_creation_keeps_an_existing_stores_profile_rule():
+def test_android_creation_keeps_an_existing_stores_config_untouched():
     from android_bridge_support import bridge_call
 
-    # An existing store already covers 2025; creating 2026 must not rewrite
-    # the store's config, and the covered year still seeds ten.
+    # An existing store (whatever profile key it carries) keeps its config
+    # byte-untouched; the created six-tier year still seeds ten.
     existing_config = {
         "schema_version": 1,
         "rules": {"annual": {"standard_schedule_from_leave_year": 2025}},
@@ -1021,13 +1024,12 @@ def test_android_creation_keeps_an_existing_stores_profile_rule():
         sick_accrual=4.0,
         balances={"annual": 0.0},
         timezone="America/New_York",
-        standard_schedule=False,
         config=json.dumps(existing_config),
     )
     assert created["ok"], created
     # No config file is returned: the existing store's config is untouched.
     assert "config.json" not in created["result"]["files"]
-    assert created["result"]["preview"]["standard_schedule"] is True  # covered by the saved rule
+    assert "standard_schedule" not in created["result"]["preview"]
     ledger = json.loads(created["result"]["files"]["leave_years/2026.json"])
     annual = [row for row in ledger["transactions"] if row["category"] == "annual" and row["source"] == "auto_accrual"]
     assert annual[-1]["hours"] == 10.0

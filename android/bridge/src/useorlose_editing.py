@@ -451,8 +451,14 @@ def _correct_entry(body: dict) -> tuple[dict, dict]:
 
 
 def _balance_for(candidate_files: dict, year: int, as_of: str, category: str) -> float | None:
+    # The reviewed balances read through the Android six-tier final-period
+    # credit (I277); the scope is operation-local and the candidate store
+    # copy is never serialized.
+    from useorlose.ledger import android_final_period_credit_scope
+
     try:
-        result = dated_balance(candidate_files, {"year": year, "as_of": as_of}, local_date=as_of)
+        with android_final_period_credit_scope():
+            result = dated_balance(candidate_files, {"year": year, "as_of": as_of}, local_date=as_of)
     except (ValueError, KeyError, TypeError):
         return None
     value = result.get("balances", {}).get(category)

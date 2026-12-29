@@ -31,6 +31,34 @@ enum class SetupOpmSource {
     FETCHED,
 }
 
+/**
+ * The accrual rate choices offered in the year setup (I277). Presets submit
+ * their exact hours; only [CUSTOM] exposes the numeric input.
+ */
+enum class AccrualRateChoice(val presetHours: Double?) {
+    FOUR(4.0),
+    SIX(6.0),
+    EIGHT(8.0),
+    CUSTOM(null),
+}
+
+/**
+ * The rate selection a saved or suggested accrual maps to. Values that match
+ * a preset exactly (4, 4.0, 4.00, …) select that preset; any other saved
+ * value stays in Custom with its lossless text, so 5.9999 is never rounded
+ * into six (I277).
+ */
+fun accrualRateChoiceFor(text: String): AccrualRateChoice? {
+    val value = text.trim().toBigDecimalOrNull() ?: return null
+    val six = java.math.BigDecimal("6")
+    return when {
+        value.compareTo(java.math.BigDecimal("4")) == 0 -> AccrualRateChoice.FOUR
+        value.compareTo(six) == 0 -> AccrualRateChoice.SIX
+        value.compareTo(java.math.BigDecimal("8")) == 0 -> AccrualRateChoice.EIGHT
+        else -> AccrualRateChoice.CUSTOM
+    }
+}
+
 /** Values proposed by the caller (Calendar metadata or shared-core defaults). */
 data class SetupProposal(
     val year: Int,
@@ -61,8 +89,19 @@ data class SetupUiState(
      * or act, even on the first frame before the load starts.
      */
     val entryToken: Any? = null,
-    val annualAccrual: String = "",
-    val sickAccrual: String = "",
+    /**
+     * The selected annual accrual rate choice, or null when no suggestion
+     * matched and the user has not picked one yet (I277). Only
+     * [AccrualRateChoice.CUSTOM] exposes [annualCustom]; a preset submits its
+     * exact hours and ignores the hidden Custom text.
+     */
+    val annualRate: AccrualRateChoice? = null,
+    /** The annual Custom rate text, kept only while the choice is Custom. */
+    val annualCustom: String = "",
+    /** The selected sick accrual rate choice (4 or Custom), or null. */
+    val sickRate: AccrualRateChoice? = null,
+    /** The sick Custom rate text, kept only while the choice is Custom. */
+    val sickCustom: String = "",
     val openings: Map<String, String> = emptyMap(),
     val todayTargets: Map<String, String> = emptyMap(),
     val showOtherOpenings: Boolean = false,
@@ -81,15 +120,6 @@ data class SetupUiState(
     val carryoverPreview: CarryoverPreview? = null,
     /** The explicit 26/27 schedule override reviewed for this carryover, if any. */
     val carryoverPayPeriods: Int? = null,
-    /**
-     * The explicit schedule-profile choice (D1). Standard credits 10 annual
-     * hours in the final period of the six-hour tier; custom stays flat.
-     * Only a fresh store (no saved config) offers the choice — an existing
-     * store's saved profile governs the new year.
-     */
-    val standardSchedule: Boolean = true,
-    /** Whether the store already has a saved config (null until known). */
-    val storeHasConfig: Boolean? = null,
     /** The injected local day for the Today choice and its review. */
     val todayIso: String? = null,
     val loading: Boolean = false,

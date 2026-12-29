@@ -239,7 +239,12 @@ def test_delete_preview_computes_both_balances_and_returns_only_the_target_ledge
         "balances"
     ]["annual"]
     assert entry_balance == expected_entry
-    assert year_end_balance == expected_end
+    # I277: the entry-date amount matches the unscoped desktop oracle exactly,
+    # while the year-end preview deliberately carries the Android boundary's
+    # six-tier final-period credit (+4 h): the difference IS the pinned
+    # separation between the two calculation scopes.
+    assert expected_end == 256.0
+    assert year_end_balance == 260.0
 
 
 def test_mixed_review_lists_editable_rows_and_separates_protected_activity():

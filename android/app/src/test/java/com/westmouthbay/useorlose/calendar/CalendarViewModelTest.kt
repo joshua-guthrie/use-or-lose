@@ -138,8 +138,9 @@ class CalendarViewModelTest {
         assertEquals(2026, proposal.year)
         assertEquals("2026-01-11", proposal.leaveYearStart)
         assertEquals(26, proposal.payPeriods)
-        assertEquals("6.00", proposal.annualAccrual)
-        assertEquals("4.00", proposal.sickAccrual)
+        // Lossless plain decimal text (I277): no formatter rounding.
+        assertEquals("6", proposal.annualAccrual)
+        assertEquals("4", proposal.sickAccrual)
         assertTrue(proposal.opmDefaults)
         // The request carries the fresh-store metadata selection only.
         assertEquals(2026, creation.lastRequest?.year)
@@ -166,8 +167,8 @@ class CalendarViewModelTest {
         assertEquals(2027, proposal.year)
         assertEquals("2027-01-10", proposal.leaveYearStart)
         assertEquals(26, proposal.payPeriods)
-        assertEquals("6.00", proposal.annualAccrual)
-        assertEquals("4.00", proposal.sickAccrual)
+        assertEquals("6", proposal.annualAccrual)
+        assertEquals("4", proposal.sickAccrual)
         assertFalse(proposal.opmDefaults)
         // The successor date and the saved config ride along for the shared
         // defaults projection.
@@ -192,7 +193,29 @@ class CalendarViewModelTest {
 
         val proposal = vm.setupProposalFor(jan16)
         assertEquals("1.25", proposal.annualAccrual)
-        assertEquals("3.50", proposal.sickAccrual)
+        assertEquals("3.5", proposal.sickAccrual)
+    }
+
+    @Test
+    fun proposalKeepsASavedNonPresetAtFullPrecision() = runBlocking {
+        val root = tmp.newFolder("fresh")
+        val creation = FakeCreationBridge().apply {
+            setupDefaultsResult = SetupDefaultsResult(
+                leaveYearStart = LocalDate.parse("2026-01-11"),
+                payPeriodCount = 26,
+                annualAccrual = 5.9999,
+                sickAccrual = 4.0,
+            )
+        }
+        val vm = viewModel(StoreCoordinator(root), standardBridge(), creation)
+        vm.onLaunch()
+        vm.awaitIdle()
+
+        // The old formatter rounded 5.9999 into "6.00"; the proposal now
+        // carries the lossless value so it can never select the six preset.
+        val proposal = vm.setupProposalFor(jan16)
+        assertEquals("5.9999", proposal.annualAccrual)
+        assertEquals("4", proposal.sickAccrual)
     }
 
     @Test

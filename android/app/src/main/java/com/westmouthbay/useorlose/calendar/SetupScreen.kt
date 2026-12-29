@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +16,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -208,25 +213,7 @@ private fun MethodStep(viewModel: SetupViewModel, state: SetupUiState, onExit: (
         modifier = Modifier.padding(bottom = 8.dp),
     )
     ScheduleRows(viewModel, state)
-    if (state.storeHasConfig == false) {
-        ScheduleProfileRow(viewModel, state)
-    }
-    SetupFieldRow(
-        label = stringResource(R.string.setup_annual_accrual),
-        value = state.annualAccrual,
-        onChange = viewModel::onAnnualAccrualChanged,
-        tag = "setup_accrual",
-        suffix = stringResource(R.string.setup_hours_per_period, "").trim(),
-        error = state.fieldErrors["annual"],
-    )
-    SetupFieldRow(
-        label = stringResource(R.string.setup_sick_accrual),
-        value = state.sickAccrual,
-        onChange = viewModel::onSickAccrualChanged,
-        tag = "setup_sick",
-        suffix = stringResource(R.string.setup_hours_per_period, "").trim(),
-        error = state.fieldErrors["sick"],
-    )
+    RateSection(viewModel, state)
     Spacer(Modifier.height(12.dp))
     if (state.carryoverSourceYear != null) {
         SecondaryAction(
@@ -391,45 +378,146 @@ internal fun OpmGuidanceLink(
     }
 }
 
+/**
+ * The reusable accrual-rate section (I277): one dropdown per category with
+ * its own selection state. Only Custom exposes the category's numeric input.
+ * The same section renders on the method step, both independent-start forms
+ * and stays on the one draft across them.
+ */
 @Composable
-private fun ScheduleProfileRow(viewModel: SetupViewModel, state: SetupUiState) {
-    Text(
-        text = stringResource(R.string.setup_schedule_profile),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(vertical = 4.dp),
+private fun RateSection(viewModel: SetupViewModel, state: SetupUiState) {
+    RateSelectorRow(
+        label = stringResource(R.string.setup_annual_accrual),
+        choice = state.annualRate,
+        customText = state.annualCustom,
+        options = ANNUAL_RATE_CHOICES,
+        tag = "setup_annual",
+        error = state.fieldErrors["annual"],
+        onSelect = viewModel::onAnnualRateSelected,
+        onCustomChange = viewModel::onAnnualCustomChanged,
     )
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+    RateSelectorRow(
+        label = stringResource(R.string.setup_sick_accrual),
+        choice = state.sickRate,
+        customText = state.sickCustom,
+        options = SICK_RATE_CHOICES,
+        tag = "setup_sick",
+        error = state.fieldErrors["sick"],
+        onSelect = viewModel::onSickRateSelected,
+        onCustomChange = viewModel::onSickCustomChanged,
+    )
+}
+
+private val ANNUAL_RATE_CHOICES = listOf(
+    AccrualRateChoice.FOUR,
+    AccrualRateChoice.SIX,
+    AccrualRateChoice.EIGHT,
+    AccrualRateChoice.CUSTOM,
+)
+
+private val SICK_RATE_CHOICES = listOf(
+    AccrualRateChoice.FOUR,
+    AccrualRateChoice.CUSTOM,
+)
+
+@Composable
+private fun rateChoiceText(choice: AccrualRateChoice): String = when (choice) {
+    AccrualRateChoice.FOUR -> stringResource(R.string.setup_rate_option_four)
+    AccrualRateChoice.SIX -> stringResource(R.string.setup_rate_option_six)
+    AccrualRateChoice.EIGHT -> stringResource(R.string.setup_rate_option_eight)
+    AccrualRateChoice.CUSTOM -> stringResource(R.string.setup_rate_option_custom)
+}
+
+/**
+ * One rate selector: a labeled Material 3 dropdown with a clear selected
+ * state and accessible menu items (each at least 48 dp tall), the Custom
+ * numeric field shown only for the Custom choice, and the inline field error
+ * underneath. Controls stack vertically and never shrink their text.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RateSelectorRow(
+    label: String,
+    choice: AccrualRateChoice?,
+    customText: String,
+    options: List<AccrualRateChoice>,
+    tag: String,
+    error: String?,
+    onSelect: (AccrualRateChoice) -> Unit,
+    onCustomChange: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
     ) {
-        FilterChip(
-            selected = state.standardSchedule,
-            onClick = { viewModel.onStandardScheduleChanged(true) },
-            label = { Text(stringResource(R.string.setup_standard_schedule)) },
-            modifier = Modifier
-                .padding(end = 4.dp)
-                .testTag("setup_standard_schedule"),
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
         )
-        FilterChip(
-            selected = !state.standardSchedule,
-            onClick = { viewModel.onStandardScheduleChanged(false) },
-            label = { Text(stringResource(R.string.setup_custom_schedule)) },
-            modifier = Modifier.testTag("setup_custom_schedule"),
-        )
+        ExposedDropdownMenuBox(
+            expanded = expanded,
+            onExpandedChange = { expanded = it },
+            modifier = Modifier.padding(top = 4.dp),
+        ) {
+            OutlinedTextField(
+                value = choice?.let { rateChoiceText(it) } ?: "",
+                onValueChange = {},
+                readOnly = true,
+                singleLine = true,
+                label = { Text(stringResource(R.string.setup_rate_units)) },
+                isError = error != null,
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                modifier = Modifier
+                    .menuAnchor()
+                    .fillMaxWidth()
+                    .testTag("${tag}_rate"),
+            )
+            ExposedDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+            ) {
+                options.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(rateChoiceText(option)) },
+                        onClick = {
+                            expanded = false
+                            onSelect(option)
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("${tag}_option_${option.name.lowercase()}"),
+                    )
+                }
+            }
+        }
+        if (choice == AccrualRateChoice.CUSTOM) {
+            OutlinedTextField(
+                value = customText,
+                onValueChange = onCustomChange,
+                singleLine = true,
+                label = { Text(stringResource(R.string.setup_rate_custom_label)) },
+                isError = error != null,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .testTag("${tag}_custom"),
+            )
+        }
+        error?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+            )
+        }
     }
-    Text(
-        text = stringResource(
-            if (state.standardSchedule) {
-                R.string.setup_standard_schedule_body
-            } else {
-                R.string.setup_custom_schedule_body
-            },
-        ),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(vertical = 4.dp),
-    )
 }
 
 @Composable
@@ -588,14 +676,7 @@ private fun StartFormStep(viewModel: SetupViewModel, state: SetupUiState) {
         modifier = Modifier.padding(bottom = 8.dp),
     )
     ScheduleRows(viewModel, state)
-    SetupFieldRow(
-        label = stringResource(R.string.setup_annual_accrual),
-        value = state.annualAccrual,
-        onChange = viewModel::onAnnualAccrualChanged,
-        tag = "setup_accrual",
-        suffix = stringResource(R.string.setup_hours_per_period, "").trim(),
-        error = state.fieldErrors["annual"],
-    )
+    RateSection(viewModel, state)
     SetupFieldRow(
         label = stringResource(R.string.setup_annual_opening),
         value = state.openings["annual"] ?: "",
@@ -679,6 +760,8 @@ private fun TodayFormStep(viewModel: SetupViewModel, state: SetupUiState) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(bottom = 8.dp),
     )
+    // The selected rates become the accrual changes effective Today (I277).
+    RateSection(viewModel, state)
     SetupFieldRow(
         label = BalancePresentation.fullLabel(LocalContext.current, "annual"),
         value = state.todayTargets["annual"] ?: "",
@@ -756,24 +839,26 @@ private fun ReviewStep(
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.padding(bottom = 8.dp),
     )
-    if (state.storeHasConfig == false) {
-        Text(
-            text = stringResource(R.string.setup_review_schedule_profile),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 4.dp),
-        )
-        Text(
-            text = if (preview.standardSchedule) {
-                stringResource(R.string.setup_review_standard_schedule)
-            } else {
-                stringResource(R.string.setup_review_custom_schedule)
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 8.dp),
-        )
-    }
+    // The two rates exactly as they will be saved, without rounding a Custom
+    // value into a different rate; the annual six tier shows the short
+    // 6 h / 10 h final-period rule (I277).
+    RateReviewRow(
+        context = context,
+        label = stringResource(R.string.setup_annual_accrual),
+        rate = preview.annualAccrual,
+        note = if (java.math.BigDecimal.valueOf(preview.annualAccrual)
+                .compareTo(java.math.BigDecimal("6")) == 0
+        ) {
+            stringResource(R.string.setup_review_six_rule)
+        } else {
+            null
+        },
+    )
+    RateReviewRow(
+        context = context,
+        label = stringResource(R.string.setup_sick_accrual),
+        rate = preview.sickAccrual,
+    )
     when (state.previewKind) {
         SetupKind.MANUAL -> {
             Surface(
@@ -960,6 +1045,18 @@ private fun CarryoverReviewStep(
     val categoryOrder = listOf(
         "annual", "sick", "credit", "comp", "travel_comp", "time_off_award", "restored_annual", "ppl",
     )
+    // The target rates the source year passes down (I277): inherited from the
+    // predecessor, never the independent-start draft rates.
+    RateReviewRow(
+        context = context,
+        label = context.getString(R.string.setup_carryover_rate_label, context.getString(R.string.setup_annual_accrual)),
+        rate = preview.annualAccrual,
+    )
+    RateReviewRow(
+        context = context,
+        label = context.getString(R.string.setup_carryover_rate_label, context.getString(R.string.setup_sick_accrual)),
+        rate = preview.sickAccrual,
+    )
     preview.openings
         .filter { (_, hours) -> hours != 0.0 }
         .entries
@@ -1095,6 +1192,51 @@ private fun ReviewRow(label: String, value: String) {
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/**
+ * One reviewed accrual rate: the exact value with its per-period unit, never
+ * rounded into a different rate (a Custom 5.9999 stays 5.9999, I277), plus
+ * an optional rule note under the annual-six tier.
+ */
+@Composable
+private fun RateReviewRow(
+    context: android.content.Context,
+    label: String,
+    rate: Double,
+    note: String? = null,
+) {
+    val valueText = java.math.BigDecimal.valueOf(rate).stripTrailingZeros().toPlainString()
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = context.getString(R.string.setup_review_rate_value, valueText),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            note?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
     }
 }

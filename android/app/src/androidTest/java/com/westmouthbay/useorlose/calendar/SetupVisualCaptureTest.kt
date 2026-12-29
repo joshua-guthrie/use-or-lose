@@ -1,6 +1,7 @@
 package com.westmouthbay.useorlose.calendar
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -17,11 +18,15 @@ import org.junit.Test
 
 /**
  * Evidence captures for the I06 setup screens, rendered from an empty store
- * with the frozen clock, for the image-agent mockup comparison.
+ * with the frozen clock, for the image-agent mockup comparison. The I277
+ * cases capture the new accrual-rate selectors, their open menus, the Custom
+ * error state, and the corrected review.
  */
 class SetupVisualCaptureTest : CalendarUiTestBase() {
 
     override val importFixtureStore: Boolean = false
+
+    override fun captureDirectory(): String = "qa/I277"
 
     private fun waitForWelcome() {
         composeRule.waitUntil(timeoutMillis = 30_000) {
@@ -93,5 +98,57 @@ class SetupVisualCaptureTest : CalendarUiTestBase() {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
         capture("setup-today-review")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun captureSetupRateMethodAndMenus() {
+        setAppContent()
+        waitForWelcome()
+        composeRule.onNodeWithTag("welcome_setup").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Jan 11, 2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        capture("method")
+        // Open the annual menu with its four choices.
+        composeRule.onNodeWithTag("setup_annual_rate").performClick()
+        composeRule.waitForIdle()
+        capture("annual-options")
+        pressBack()
+        // Open the sick menu with its two choices.
+        composeRule.onNodeWithTag("setup_sick_rate").performClick()
+        composeRule.waitForIdle()
+        capture("sick-options")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun captureCustomErrorAndCorrectedReview() {
+        setAppContent()
+        waitForWelcome()
+        composeRule.onNodeWithTag("welcome_setup").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Jan 11, 2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("setup_annual_rate").performClick()
+        composeRule.onNodeWithTag("setup_annual_option_custom").performClick()
+        composeRule.onNodeWithTag("setup_annual_custom").performTextClearance()
+        composeRule.onNodeWithTag("setup_annual_custom").performTextInput("six")
+        composeRule.onNodeWithTag("setup_start_choice").performClick()
+        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Enter valid nonnegative hours per period.")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        capture("custom-error")
+        // Correct the value to a preset and reach the review.
+        composeRule.onNodeWithTag("setup_annual_rate").performClick()
+        composeRule.onNodeWithTag("setup_annual_option_six").performClick()
+        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
+        }
+        capture("review")
     }
 }

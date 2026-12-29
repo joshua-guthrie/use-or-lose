@@ -367,11 +367,12 @@ class SetupDefaultsFlowTest : CalendarUiTestBase() {
         }
         composeRule.onNodeWithTag("balances_setup_action").performClick()
         // The successor proposal loads the saved defaults through the
-        // shared core: annual 1.25 h and sick 3.50 h on the year form.
+        // shared core: annual 1.25 h and sick 3.5 h on the year form (the
+        // lossless Custom values, never formatter-rounded).
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodesWithText("1.25").fetchSemanticsNodes().isNotEmpty() &&
-                composeRule.onAllNodesWithText("3.50").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("3.5").fetchSemanticsNodes().isNotEmpty()
         }
         // Looking at the suggestion wrote nothing: the whole file map and
         // the active generation are unchanged.
@@ -389,7 +390,7 @@ class SetupDefaultsFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodesWithText("1.25").fetchSemanticsNodes().isNotEmpty() &&
-                composeRule.onAllNodesWithText("3.50").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("3.5").fetchSemanticsNodes().isNotEmpty()
         }
         assertStoreUnchanged(baseline)
         composeRule.onNodeWithText("Cancel").performClick()

@@ -24,13 +24,6 @@ data class ManualCreateRequest(
     val balances: Map<String, Double>,
     val configJson: String?,
     val timezone: String,
-    /**
-     * The explicit schedule-profile choice: a fresh store's standard profile
-     * records the first covered leave year and credits 10 h in the six-hour
-     * tier's final period. An existing store's saved config governs; the
-     * bridge never silently edits it.
-     */
-    val standardSchedule: Boolean = true,
 )
 
 data class TodayCreateRequest(
@@ -43,7 +36,6 @@ data class TodayCreateRequest(
     val targets: Map<String, Double>,
     val configJson: String?,
     val timezone: String,
-    val standardSchedule: Boolean = true,
 )
 
 data class NextAccrual(
@@ -62,8 +54,6 @@ data class CreationPreview(
     val sickAccrual: Double,
     val openings: Map<String, Double>,
     val nextAccrual: NextAccrual?,
-    /** True when the created year is covered by the standard-schedule profile. */
-    val standardSchedule: Boolean = false,
 )
 
 data class CreationResult(
@@ -101,6 +91,9 @@ data class CarryoverPreview(
     val end: LocalDate,
     val payPeriodCount: Int,
     val firstPayPeriod: LocalDate,
+    /** The target rates inherited from the predecessor year (I277). */
+    val annualAccrual: Double,
+    val sickAccrual: Double,
     val openings: Map<String, Double>,
     val reductions: List<CarryoverReduction>,
     val lots: List<CarryoverLot>,
@@ -172,7 +165,6 @@ class CreationBridge() : CreationRead {
             .put("sick_accrual", request.sickAccrual)
             .put("balances", JSONObject(request.balances))
             .put("timezone", request.timezone)
-            .put("standard_schedule", request.standardSchedule)
             .apply { request.configJson?.let { put("config", it) } },
     )
 
@@ -187,7 +179,6 @@ class CreationBridge() : CreationRead {
             .put("today", request.today.toString())
             .put("balances", JSONObject(request.targets))
             .put("timezone", request.timezone)
-            .put("standard_schedule", request.standardSchedule)
             .apply { request.configJson?.let { put("config", it) } },
     )
 
@@ -215,6 +206,8 @@ class CreationBridge() : CreationRead {
                     end = LocalDate.parse(previewObject.getString("end")),
                     payPeriodCount = previewObject.getInt("pay_period_count"),
                     firstPayPeriod = LocalDate.parse(previewObject.getString("first_pay_period")),
+                    annualAccrual = previewObject.getDouble("annual_accrual"),
+                    sickAccrual = previewObject.getDouble("sick_accrual"),
                     openings = previewObject.optJSONObject("openings")?.let { openings ->
                         val map = mutableMapOf<String, Double>()
                         for (key in openings.keys()) {
@@ -415,7 +408,6 @@ class CreationBridge() : CreationRead {
                             sick = next.getDouble("sick"),
                         )
                     },
-                    standardSchedule = previewObject.optBoolean("standard_schedule", false),
                 ),
             )
         }

@@ -34,8 +34,12 @@ def _maintenance(operation, **body):
     return bridge_call("maintenance", operation, year=2026, **body)
 
 
-def _inputs(base, *rows):
-    ledger = manual_ledger(2026, "2026-01-11", 6.0, {"annual": 100.0}, pay_periods=26)
+def _inputs(base, *rows, annual=6.0):
+    # I277: the annual rate is parameterized so the six-tier Android
+    # boundary credit (which intentionally changes bridge bytes versus the
+    # desktop CLI) never disturbs the physical codec-parity oracle; the
+    # default keeps the unrelated tests' fixture unchanged.
+    ledger = manual_ledger(2026, "2026-01-11", annual, {"annual": 100.0}, pay_periods=26)
     ledger["transactions"].extend(rows)
     ledger["extra"] = {"text": "Café 😀", "fraction": 2.25}
     files = {
@@ -98,13 +102,15 @@ def test_today_creation_writes_shared_plan_bytes_and_preserves_existing_settings
     put_files(tmp_path, files)
     before = file_hashes(tmp_path, files)
     targets = {"annual": 80.0, "sick": 24.0, "credit": 2.25}
+    # I277: a non-six annual tier keeps the exact desktop byte oracle (the
+    # six-tier boundary credit is pinned separately).
     result = bridge_call(
         "creation",
         "today_create",
         year=2026,
         leave_year_start="2026-01-11",
         pay_periods=26,
-        annual_accrual=6.0,
+        annual_accrual=4.0,
         sick_accrual=4.0,
         timezone=ZONE,
         today=today,
@@ -118,7 +124,7 @@ def test_today_creation_writes_shared_plan_bytes_and_preserves_existing_settings
     build_config["defaults"]["sick_leave_accrual_hours"] = 0.0
     expected = manual_ledger(2026, "2026-01-11", 0.0, {}, pay_periods=26, config=build_config)
     reason = "Balances as of Today · leave year setup"
-    for category, rate in (("annual", 6.0), ("sick", 4.0)):
+    for category, rate in (("annual", 4.0), ("sick", 4.0)):
         upsert_accrual_rate_change(
             expected, category=category, effective_date=today, hours_per_pay_period=rate, reason=reason
         )
@@ -129,11 +135,11 @@ def test_today_creation_writes_shared_plan_bytes_and_preserves_existing_settings
     (tmp_path / "leave_years").mkdir()
     atomic_write_json(tmp_path / LEDGER, expected)
     ledger = assert_cli_bytes(result, tmp_path, LEDGER)[LEDGER]
-    assert result["result"]["preview"]["next_accrual"] == {"date": "2026-02-21", "annual": 6.0, "sick": 4.0}
+    assert result["result"]["preview"]["next_accrual"] == {"date": "2026-02-21", "annual": 4.0, "sick": 4.0}
     for day, amounts in (
         ("2026-01-24", (0.0, 0.0, 0.0)),
         (today, (80.0, 24.0, 2.25)),
-        ("2026-02-21", (86.0, 28.0, 2.25)),
+        ("2026-02-21", (84.0, 28.0, 2.25)),
     ):
         balances = calculate_balances(ledger, until_date=day)
         assert tuple(balances[category] for category in targets) == amounts
@@ -143,13 +149,15 @@ def test_today_creation_writes_shared_plan_bytes_and_preserves_existing_settings
 @pytest.mark.parametrize("followup", ["none", "acknowledge", "chain"])
 def test_linked_creation_and_maintenance_match_cli_bytes(tmp_path, monkeypatch, followup):
     freeze_write_clock(monkeypatch)
-    files = _inputs(tmp_path)
+    # I277: a non-six annual source keeps the exact desktop byte oracle for
+    # the linked pair (the six-tier boundary credit is pinned separately).
+    files = _inputs(tmp_path, annual=4.0)
     before = file_hashes(tmp_path, files)
     carryover = bridge_call("creation", "carryover_create", year=2027, source_year=2026, files=files)
     cli(tmp_path, "init", "--year", "2027", "--from-year", "2026", "--json")
     successor = assert_cli_bytes(carryover, tmp_path, SUCCESSOR)[SUCCESSOR]
     assert successor["initialization"]["source_leave_year"] == 2026
-    assert successor["starting_balances"]["annual"] == 240.0
+    assert successor["starting_balances"]["annual"] == 204.0
     assert file_hashes(tmp_path, before) == before
     if followup == "none":
         return
@@ -176,7 +184,7 @@ def test_linked_creation_and_maintenance_match_cli_bytes(tmp_path, monkeypatch, 
         assert file_hashes(tmp_path, files) == before
         cli(tmp_path, "carryover-reconcile", "--year", "2027", "--json")
         written = assert_cli_bytes(result, tmp_path, SUCCESSOR, tail)
-        assert written[SUCCESSOR]["starting_balances"]["annual"] == 216.0
+        assert written[SUCCESSOR]["starting_balances"]["annual"] == 164.0
         assert written[tail]["initialization"]["source_leave_year"] == 2027
     assert file_hashes(tmp_path, (name for name in before if name not in written)) == {
         name: digest for name, digest in before.items() if name not in written
@@ -223,16 +231,18 @@ def test_maintenance_ledger_write_has_cli_bytes(tmp_path, monkeypatch, operation
 
 def test_maintenance_no_ops_do_not_reencode_an_old_sorted_ledger(tmp_path, monkeypatch):
     freeze_write_clock(monkeypatch)
-    files = _inputs(tmp_path)
+    # I277: a non-six tier keeps the genuine same-rate no-op byte-identical
+    # (the six-tier boundary re-rate is pinned separately).
+    files = _inputs(tmp_path, annual=4.0)
     ledger = json.loads(files[LEDGER])
-    upsert_accrual_rate_change(ledger, category="annual", effective_date=DAY, hours_per_pay_period=6.0, reason=COMMENT)
+    upsert_accrual_rate_change(ledger, category="annual", effective_date=DAY, hours_per_pay_period=4.0, reason=COMMENT)
     files[LEDGER] = json.dumps(ledger, sort_keys=True)
     put_files(tmp_path, files)
     before = file_hashes(tmp_path, files)
 
     for operation, fields in (
         ("force_balance", {"date": DAY, "hours": 100.0, "comment": COMMENT}),
-        ("accrual_change", {"effective_date": DAY, "hours": 6.0, "reason": COMMENT}),
+        ("accrual_change", {"effective_date": DAY, "hours": 4.0, "reason": COMMENT}),
         ("starting_balance", {"hours": 100.0, "reason": COMMENT}),
     ):
         result = _maintenance(operation, files=files, category="annual", **fields)

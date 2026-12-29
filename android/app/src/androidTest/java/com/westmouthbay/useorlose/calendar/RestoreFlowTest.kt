@@ -22,6 +22,7 @@ import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -270,6 +271,106 @@ class RestoreFlowTest : CalendarUiTestBase() {
             }
             assertEquals(90.0, balance.balances.getValue("annual"), 0.001)
             assertEquals(20.0, balance.balances.getValue("sick"), 0.001)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    /** The pinned version-1 base backup, rebuilt from the Calendar assets. */
+    private fun baseBackupArchiveText(): String {        val assetsContext = InstrumentationRegistry.getInstrumentation().context
+        val names = listOf(
+            "config.json",
+            "leave_years/2026.json",
+            "holiday_cache/federal_holidays_2026.json",
+        )
+        val files = HashMap<String, Any>()
+        for (name in names) {
+            val text = assetsContext.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            files[name] = jsonToJava(JSONObject(text))
+        }
+        // Reconstruct through the same shared export_backup the host-side
+        // recipe uses, so the bytes (sorted keys, compact separators,
+        // ensure_ascii, trailing newline) match the pinned digest exactly.
+        val python = com.chaquo.python.Python.getInstance()
+        val helper = python.getModule("builtins").callAttr(
+            "eval",
+            "lambda files: __import__(\"json\").dumps(\n" +
+                "    __import__(\"useorlose.read_api\", fromlist=[\"export_backup\"]).export_backup(\n" +
+                "        files,\n" +
+                "        {\"source_label\": \"android\", \"exported_at\": \"2026-01-16T00:00:00\"},\n" +
+                "        local_date=\"2026-01-16\"),\n" +
+                "    sort_keys=True, separators=(\",\", \":\"), ensure_ascii=True) + \"\\n\"",
+        )
+        return helper.call(files).toString()
+    }
+
+    /** A JSONObject/JSONArray tree converted to plain Java maps and lists. */
+    private fun jsonToJava(value: Any?): Any = when (value) {
+        is JSONObject -> {
+            val map = HashMap<String, Any>()
+            val keys = value.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                map[key] = jsonToJava(value.opt(key))
+            }
+            map
+        }
+        is org.json.JSONArray -> (0 until value.length()).map { jsonToJava(value.opt(it)) }
+        else -> value ?: JSONObject.NULL
+    }
+
+    private fun sha256Text(text: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    @Test
+    fun thePinnedOldBackupOpensThroughReviewAndApplyWithoutActivation() {
+        val archiveText = baseBackupArchiveText()
+        // The independently pinned base digest binds the reconstruction
+        // before the archive is opened (I277).
+        assertEquals(
+            "c035db0c4c8493b474152e6cd13f91f125ae6b0b76caed47a9e09b42d8728d05",
+            sha256Text(archiveText),
+        )
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val root = Files.createTempDirectory(instrumentation.targetContext.cacheDir.toPath(), "restore-base-backup-").toFile()
+        try {
+            val store = StoreCoordinator(root)
+            val vm = RestoreViewModel(MaintenanceBridge(), store)
+            // The same selection path the file picker uses.
+            val selection = RestoreArchive.read(
+                ByteArrayInputStream(archiveText.toByteArray(Charsets.UTF_8)),
+                "leave-backup.json",
+            )
+            instrumentation.runOnMainSync { vm.begin(selection) }
+            runBlocking { vm.awaitIdle() }
+            assertEquals("ready", vm.state.value.review?.summary?.status)
+            assertTrue(runBlocking { store.open() } is OpenResult.Empty)
+
+            instrumentation.runOnMainSync { vm.apply() }
+            val completion = runBlocking {
+                vm.awaitIdle()
+                checkNotNull(vm.state.value.completion) { vm.state.value.error?.message.orEmpty() }
+            }
+            val date = LocalDate.parse(CalendarDeveloperConfig.FIXTURE_LOCAL_DATE)
+            // The restored store reads like the fixture with no activation
+            // step anywhere.
+            val balance = runBlocking {
+                dependencies.bridge.datedBalance(completion.snapshot, DatedBalanceRequest(asOf = date, year = 2026), date)
+            }
+            assertEquals(90.0, balance.balances.getValue("annual"), 0.001)
+            // No synthetic profile was written into the restored config.
+            val config = JSONObject(completion.snapshot.files.getValue("config.json"))
+            assertFalse(
+                "the restored config must not carry an activation year",
+                config.optJSONObject("rules")?.optJSONObject("annual")?.has("standard_schedule_from_leave_year") == true,
+            )
+            // The corrected close reads directly (243 annual).
+            val yearEnd = runBlocking {
+                dependencies.bridge.yearEndBalance(completion.snapshot, asOf = date, year = 2026, localDate = date)
+            }
+            assertEquals(243.0, yearEnd.balances.getValue("annual"), 0.0)
         } finally {
             root.deleteRecursively()
         }

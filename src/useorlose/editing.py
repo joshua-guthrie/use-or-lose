@@ -221,6 +221,7 @@ def force_balance_entry(
     category: str,
     hours: float,
     comment: str,
+    calculation_ledger: dict[str, Any] | None = None,
 ) -> dict:
     """Force one category balance as of a date (the CLI's force-balance core).
 
@@ -228,6 +229,12 @@ def force_balance_entry(
     increase or decrease row whose magnitude is the difference between the
     target and the computed balance. A zero target on an accrual day is
     exact because the accrual is part of the computed balance.
+
+    ``calculation_ledger`` is an optional detached copy the previous balance
+    is computed against (I277: the Android bridge supplies a copy that has
+    the standard final-period read correction applied); the default keeps the
+    existing behavior of computing against ``ledger`` itself. Only the
+    adjustment row is ever appended to ``ledger``.
     """
     if category not in CATEGORY_POLICIES:
         raise AccountingError("INVALID_CATEGORY", "category", f"Invalid category: {category}.")
@@ -254,7 +261,8 @@ def force_balance_entry(
     if replaced_ids:
         transactions[:] = [tx for tx in transactions if str(tx.get("id", "")) not in replaced_ids]
 
-    previous_balance = float(calculate_balances(ledger, until_date=date).get(category, 0.0))
+    basis = ledger if calculation_ledger is None else calculation_ledger
+    previous_balance = float(calculate_balances(basis, until_date=date).get(category, 0.0))
     adjustment = float(hours) - previous_balance
     transaction_id = None
     if abs(adjustment) > 0.000001:
