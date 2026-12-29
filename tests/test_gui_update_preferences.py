@@ -7,11 +7,17 @@ from datetime import datetime, timedelta, timezone
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QDialog, QMessageBox
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QDialog, QFormLayout, QMessageBox
 
 from useorlose_gui.main_window import MainWindow, PreferencesDialog
 from useorlose_gui.settings import load_settings
+
+UPDATE_CHECK_DISCLOSURE = (
+    "By default, while Use or Lose Calendar is open, it checks GitHub for updates at most once "
+    "every 24 hours; to turn off automatic checks, go to File → Preferences, clear the "
+    "“Check for updates automatically” box, and select Save."
+)
 
 
 @pytest.fixture
@@ -141,3 +147,52 @@ def test_reenable_restores_periodic_checks_with_existing_daily_throttle(update_w
     assert calls == ([] if recent_check else [True])
     assert load_settings().automatic_update_checks is True
     assert settings_file.exists()
+
+
+def test_preferences_disclosure_label_and_tooltip_use_the_exact_copy(update_window, qtbot):
+    window, settings_file, calls = update_window
+    dialog = PreferencesDialog(window.settings)
+    qtbot.addWidget(dialog)
+
+    # One shared sentence on the visible label and the checkbox tooltip;
+    # the old tooltip wording is gone.
+    assert dialog.automatic_update_checks.toolTip() == UPDATE_CHECK_DISCLOSURE
+    assert dialog.update_disclosure.text() == UPDATE_CHECK_DISCLOSURE
+    assert dialog.update_disclosure.wordWrap()
+    assert "at most once per day" not in dialog.automatic_update_checks.toolTip()
+
+    # The label sits on the row directly below the Software updates
+    # checkbox, spanning both form columns.
+    form = dialog.layout().itemAt(0).layout()
+    checkbox_row, _ = form.getWidgetPosition(dialog.automatic_update_checks)
+    label_row, label_role = form.getWidgetPosition(dialog.update_disclosure)
+    assert label_role == QFormLayout.SpanningRole
+    assert label_row == checkbox_row + 1
+
+    # Readable without hover: visible once shown, and word wrapped at a
+    # compact desktop width (the wrapped height exceeds the single line).
+    dialog.resize(380, 420)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    assert dialog.update_disclosure.isVisible()
+    assert dialog.update_disclosure.heightForWidth(180) > dialog.update_disclosure.heightForWidth(1200)
+
+    # The form row must never under-allocate the wrapped label (a real
+    # clipping bug at high-DPI offscreen); the allocated height covers the
+    # wrapped height at the label's actual width.
+    assert dialog.update_disclosure.height() >= dialog.update_disclosure.heightForWidth(
+        dialog.update_disclosure.width()
+    )
+
+    # Keyboard focus order: the checkbox participates in tabbing; the
+    # disclosure label is informational and cannot take keyboard focus.
+    chain = []
+    widget = dialog
+    for _ in range(60):
+        widget = widget.nextInFocusChain()
+        if widget is dialog or widget in chain:
+            break
+        chain.append(widget)
+    assert dialog.automatic_update_checks in chain
+    assert dialog.automatic_update_checks.focusPolicy() & Qt.TabFocus
+    assert not (dialog.update_disclosure.focusPolicy() & Qt.TabFocus)

@@ -79,6 +79,12 @@ fun HelpScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 12.dp),
             )
+            Text(
+                text = stringResource(R.string.help_cloud_backup_disclosure),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
             Button(
                 onClick = { failed = !onOpenManual() },
                 modifier = Modifier

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue #232: the in-app Help disclosure about Android cloud backup.
+     Feature strings live here per the spawned-agent working rules; the
+     coordinator may merge these entries at wrap-up. -->
+<resources>
+    <!-- Shown in Calendar > Menu > Settings > Data > Help, between the
+         introduction and the "Open the user manual" button. -->
+    <string name="help_cloud_backup_disclosure">When Android cloud backup is enabled, Android can back up your leave records; to manage backup, open your device’s Settings and search for Backup.</string>
+</resources>
