@@ -542,11 +542,9 @@
     <string name="day_entry_comment">Comment: %1$s</string>
     <!-- Issue #102: Download holidays setting. -->
     <!-- Issue #103: splash screen copy. -->
-    <string name="splash_tagline">An Interactive\nFederal Leave Calendar</string>
     <string name="splash_author">Joshua Guthrie</string>
     <string name="splash_version">Version %1$s</string>
     <string name="splash_website">https://useorloseapp.com</string>
-    <string name="splash_disclaimer">This project is not associated with or endorsed by the U.S. federal government.\nFor the rules that apply to you, including carryover and use-or-lose limits, see the U.S. Office of Personnel Management at https://www.opm.gov/ and your local agency HR office.</string>
     <string name="splash_ok">OK</string>
     <!-- Issue #106: license screen. -->
     <string name="settings_license">License</string>
