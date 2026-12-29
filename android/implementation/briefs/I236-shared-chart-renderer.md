@@ -171,6 +171,33 @@ Never hand-edit generated files or update fixtures/goldens to pass.
 | Separately share text helpers only where byte checks agree; do not force different layouts together. | **B1:** Check helper outputs independently: empty/whitespace-only wrap, exact fit, third-line discard, oversized word, ordinary/date-only/invalid generated stamp, and positive/negative/zero signed entry text. Test code must not derive its expected text by calling a second importer of the same new helper. Compare raw base/candidate PNGs and PDFs as specified below, keeping caller layouts intact. |
 | Keep output and hit regions stable, including the shared Android caller. | **B2:** Compare every existing manifest entry and region fixture using the focused gates below. For both month profiles check empty ordered regions from both `render_png_hit_regions` and `render_png_with_hit_regions`; require its combined PNG is the same raw PNG as the PNG-only path. Android JVM renderer parity must pass and connected Month Report PNG share and Calendar PDF share must still produce the same shared bytes. No layout/region version bumps. |
 
+#### A2 amendment · I236-05 (planner-approved, 2026-12-28)
+
+For stdout from `--help` on both companion commands, require exactly
+one `Official project website: https://www.westmouthbay.com/UseOrLose-application/`
+line in the `799e0c4f` archive and exactly one
+`Official project website: https://useorloseapp.com/` line in the
+candidate. The new line is pinned to the value from owner-approved
+[#233 / PR #263](https://github.com/joshua-guthrie/use-or-lose/pull/263)
+in the integrated release tip `1a275b8178902d47d10133582c88f348e7bfa2d9`.
+Replace that one complete line in the expected stdout, in place, then
+compare every byte, including line endings. Do not derive the expected
+new address from the candidate. Exit status, stderr, the checks for
+no image and no backend call on help, every other A2 case, and all
+A1/B1/B2 checks are unchanged. Keep using the `799e0c4f` archive in
+the gate commands below.
+
+This is a correction to the parity expectation, not permission to
+change a product interface or skip a gate. The owner already approved
+the website change in #233; I236 adds no website change against the
+release tip. Only the existing allowlisted
+`tests/test_standalone_balance_companions.py::test_a2_failure_mode_parity`
+comparison and its test helper need updating. No scope expansion (as
+was needed for I236-01), risk class change, or further owner decision
+is needed. Rerun the A and B suites against the approved archive and
+the full desktop check, then submit the frozen candidate and QA to
+independent review.
+
 **B1 artifact oracle:** in `test_shared_month_render_text.py`, run the
 same small worker in separate Python subprocesses with `PYTHONPATH`
 set to the archived base `src` or candidate `src` (not both); check

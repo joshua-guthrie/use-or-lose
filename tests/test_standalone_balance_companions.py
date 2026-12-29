@@ -5,7 +5,7 @@ snapshot and Pillow helpers in ``useorlose.standalone_balance_chart`` while keep
 their published commands, diagnostics and PNG/JSON outputs unchanged.
 
 The two-source (base vs candidate) captures are opt-in: set ``I236_BASE_SRC`` to an
-unpacked ``git archive <base-revision> src`` directory to run the real before/after
+unpacked ``git archive 799e0c4f src`` directory to run the real before/after
 parity cases. When the variable is set the tests assert the selected source inside
 every subprocess and never skip. Without it, CI still runs the contract and
 failure-mode checks that only need the candidate tree.
@@ -660,6 +660,19 @@ def test_a1_balance_chart_png_parity(parity_data):
             }
 
 
+def _assert_help_stdout_parity(base: bytes, candidate: bytes) -> None:
+    """Require exact help output with only the approved I236-05 line replaced."""
+    # #233 changed this line on the release branch after the archive was
+    # pinned. Keep independent literals so a new candidate URL cannot pass.
+    old_line = b"Official project website: https://www.westmouthbay.com/UseOrLose-application/"
+    new_line = b"Official project website: https://useorloseapp.com/"
+    base_lines = base.split(b"\n")
+    assert base_lines.count(old_line) == 1
+    assert candidate.split(b"\n").count(new_line) == 1
+    base_lines[base_lines.index(old_line)] = new_line
+    assert candidate == b"\n".join(base_lines)
+
+
 def test_a2_failure_mode_parity(parity_data):
     calendar = str(parity_data["calendar"])
     for chart_key, (module, _product, _agent) in CHART_MODULES.items():
@@ -718,8 +731,11 @@ def test_a2_failure_mode_parity(parity_data):
 
             base_result, candidate_result = runs["base"], runs["candidate"]
             assert candidate_result.returncode == base_result.returncode
-            assert candidate_result.stdout == base_result.stdout
             assert candidate_result.stderr == base_result.stderr
+            if case_id == "help":
+                _assert_help_stdout_parity(base_result.stdout, candidate_result.stdout)
+            else:
+                assert candidate_result.stdout == base_result.stdout
 
             if case_id == "help":
                 assert base_result.returncode == 0
