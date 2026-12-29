@@ -985,8 +985,13 @@ try {
             $pair.Arm.Set()
             $exit = Wait-ProcessExit -Process $proc -TimeoutMs 60000 -What "setup at before-slot-move"
             $logDelta = (Get-RefusalLogText).Substring($logBefore.Length)
+            $logStateAfter = Get-RefusalLogState
+            Write-Host ("  before-slot-move refusal-log delta: '{0}'" -f ($logDelta -replace "[\r\n]+", " / "))
+            Write-Host ("  before-slot-move refusal-log state: exists={0} size={1} mtime={2} digest={3} error='{4}'" -f `
+                $logStateAfter.Exists, $logStateAfter.Size, $logStateAfter.Mtime, $logStateAfter.Digest, $logStateAfter.Error)
             Assert-True ($exit -eq 2) "before-slot-move: exit code $exit, expected 2"
-            Assert-True ($logDelta -match "already present") "before-slot-move: refusal reason missing from the log"
+            Assert-True ($logDelta -match "already present") `
+                ("before-slot-move: refusal reason missing from the log; delta='{0}'" -f $logDelta)
             $collision = Get-Item -LiteralPath $target -Force
             $expectedCollisionLength = [System.Text.Encoding]::ASCII.GetByteCount("late collision")
             Assert-True ($collision.Length -eq $expectedCollisionLength) "before-slot-move: collision bytes were changed"
