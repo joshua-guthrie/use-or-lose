@@ -261,9 +261,17 @@ or confirmation workflow; the CLI's existing storage backups remain unchanged.
 
 `tools/list` is generated from the real Typer/Click registry at startup.
 There is one stable tool per executable command path, plus `use_or_lose_version`.
-The current inventory has **33 tools and 306 parameter entries**, including
-inherited parameters and automatically registered help options. The 32 CLI
-command paths include the compatibility alias `use-or-loose`.
+The **current source inventory** at this revision has **37 tools and 351
+parameter entries**, including inherited parameters and automatically
+registered help options; its 36 CLI command paths include the compatibility
+alias `use-or-loose`. The **published Use or Lose 1.3.1 release** ships
+**36 tools and 337 parameter entries**, as its installed `--inventory` reports
+and as the wiki [MCP Operator Manual](https://github.com/joshua-guthrie/use-or-lose/wiki/Operator-Manual-MCP)
+documents. The two inventories are labeled separately because the source tree
+can gain commands (for example `accrual-profile`) before the next release
+ships. The tool count is what discovery *lists*, not authority granted: the
+catalog always contains all tools, and permission checks happen at invocation
+(see Full access and optional restricted profiles above).
 
 Tool names normalize the full path: `starting-balance set` becomes
 `use_or_lose_starting_balance_set`. Collisions receive deterministic hash suffixes.
