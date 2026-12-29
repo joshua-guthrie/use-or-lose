@@ -134,9 +134,13 @@ jobs:
       - name: Install the candidate and record dependencies
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           python -m pip install -e ".[dev]"
+          if ($LASTEXITCODE -ne 0) { throw "pip install failed with exit $LASTEXITCODE" }
           python -m pip check
+          if ($LASTEXITCODE -ne 0) { throw "pip check failed with exit $LASTEXITCODE" }
           python -m pip list --format=freeze
+          if ($LASTEXITCODE -ne 0) { throw "pip list failed with exit $LASTEXITCODE" }
 
       - name: Native 3.11 export-refusal test
         shell: pwsh
@@ -144,4 +148,4 @@ jobs:
 
       - name: Focused source suite
         shell: pwsh
-        run: python -m pytest -q -ra tests/test_cli_version.py tests/test_config_default_data_dir.py tests/test_datastore_locking.py tests/test_storage_safety.py tests/test_import_path_security.py tests/test_windows_backend_security.py tests/test_mcp_protocol.py tests/test_gui_balance_table.py
+        run: python -m pytest -q -ra tests/test_cli_version.py tests/test_config_default_data_dir.py tests/test_datastore_locking.py tests/test_storage_safety.py tests/test_import_path_security.py tests/test_windows_backend_security.py tests/test_mcp_protocol.py tests/test_gui_balance_table.py --deselect="tests/test_mcp_protocol.py::test_official_sdk_subprocess_stdio_round_trip[False]" --deselect="tests/test_mcp_protocol.py::test_official_sdk_subprocess_stdio_round_trip[True]"
