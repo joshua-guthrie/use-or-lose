@@ -1,0 +1,77 @@
+name: Android device evidence
+
+# Optional lane for running connected tests and pulling screenshots on a
+# GitHub-hosted runner (more RAM than the build host). Used for the
+# evidence that the local emulator cannot produce under memory pressure.
+# Test-only: no artifacts are published, no release inputs are touched.
+on:
+  workflow_dispatch:
+    inputs:
+      instrument:
+        description: 'Instrumentation class filter (comma-separated, no spaces)'
+        required: true
+        default: 'com.westmouthbay.useorlose.SplashScreenTest'
+      capture:
+        description: 'Capture paths to pull from files/ (comma-separated, relative)'
+        required: false
+        default: ''
+
+jobs:
+  device-evidence:
+    name: Connected tests and captures (API 36)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || true
+
+      - name: Run connected tests and collect captures
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          cores: 2
+          ram-size: 2048M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -no-metrics -camera-back none -camera-front none
+          script: |
+            ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+            ./gradlew :app:connectedDebugAndroidTest \
+              "-Pandroid.testInstrumentationRunnerArguments.class=${{ github.event.inputs.instrument }}" \
+              --console=plain
+            mkdir -p captures
+            if [ -n "${{ github.event.inputs.capture }}" ]; then
+              echo "${{ github.event.inputs.capture }}" | tr ',' '\n' | while read -r path; do
+                [ -z "$path" ] && continue
+                out="captures/$(basename "$path")"
+                adb exec-out run-as com.westmouthbay.useorlose cat "files/$path" > "$out" || echo "missing: $path" >> captures/missing.txt
+              done
+            fi
+            adb shell uiautomator dump /sdcard/window.xml 2>/dev/null || true
+            adb pull /sdcard/window.xml captures/ 2>/dev/null || true
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-evidence-${{ github.run_id }}
+          path: |
+            captures/
+            android/app/build/reports/androidTests/connected/
+          if-no-files-found: warn
