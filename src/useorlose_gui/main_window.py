@@ -781,13 +781,6 @@ class DiagnosticDialog(QDialog):
         self.report.copy()
 
 
-UPDATE_CHECK_DISCLOSURE = (
-    "By default, while Use or Lose Calendar is open, it checks GitHub for updates at most once "
-    "every 24 hours; to turn off automatic checks, go to File → Preferences, clear the "
-    "“Check for updates automatically” box, and select Save."
-)
-
-
 class PreferencesDialog(QDialog):
     """Edit backend paths, calendar display choices, and reminder preferences."""
 
@@ -795,6 +788,11 @@ class PreferencesDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Preferences")
         self.settings = settings
+        update_check_disclosure = (
+            "By default, while Use or Lose Calendar is open, it checks GitHub for updates at most once "
+            "every 24 hours; to turn off automatic checks, go to File → Preferences, clear the "
+            "“Check for updates automatically” box, and select Save."
+        )
         layout = QVBoxLayout(self)
         form = QFormLayout()
         self.useorlose_path = QLineEdit(settings.useorlose_path)
@@ -822,7 +820,7 @@ class PreferencesDialog(QDialog):
         self.pdf_folder = QLineEdit(settings.pdf_export_folder)
         self.automatic_update_checks = QCheckBox("Check for updates automatically")
         self.automatic_update_checks.setChecked(settings.automatic_update_checks)
-        self.automatic_update_checks.setToolTip(UPDATE_CHECK_DISCLOSURE)
+        self.automatic_update_checks.setToolTip(update_check_disclosure)
         self.expiration_reminders = QLineEdit(
             ", ".join(str(value) for value in settings.expiration_reminder_pay_periods)
         )
@@ -838,7 +836,7 @@ class PreferencesDialog(QDialog):
         form.addRow("Print orientation", self.orientation)
         form.addRow("PDF export folder", self.pdf_folder)
         form.addRow("Software updates", self.automatic_update_checks)
-        self.update_disclosure = QLabel(UPDATE_CHECK_DISCLOSURE)
+        self.update_disclosure = QLabel(update_check_disclosure)
         self.update_disclosure.setWordWrap(True)
         # QFormLayout can under-allocate a wrapped spanning label (observed
         # offscreen at high-DPI scale 2); pin the height the sentence needs
