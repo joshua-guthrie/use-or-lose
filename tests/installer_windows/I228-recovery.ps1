@@ -991,8 +991,14 @@ try {
             Write-Host ("  before-slot-move refusal-log state: exists={0} size={1} mtime={2} digest={3} error='{4}'" -f `
                 $logStateAfter.Exists, $logStateAfter.Size, $logStateAfter.Mtime, $logStateAfter.Digest, $logStateAfter.Error)
             Assert-True ($exit -eq 2) "before-slot-move: exit code $exit, expected 2"
-            Assert-True ($logDelta -match "already present") `
-                ("before-slot-move: refusal reason missing from the log; delta='{0}'" -f $logDelta)
+            # The installer's refusal-log writes land at offset 0 and overwrite
+            # earlier lines (issue #271), so the delta is diagnostic output
+            # only. Assert instead that the reason was absent before the
+            # attempt and is present in the full post-run content.
+            Assert-True (-not ($logBefore -match "already present")) `
+                "before-slot-move: the refusal reason was already in the log before the attempt"
+            Assert-True ($logStateAfter.Content -match "already present") `
+                ("before-slot-move: refusal reason missing from the log; content='{0}'" -f ($logStateAfter.Content -replace "[\r\n]+", " / "))
             $collision = Get-Item -LiteralPath $target -Force
             $expectedCollisionLength = [System.Text.Encoding]::ASCII.GetByteCount("late collision")
             Assert-True ($collision.Length -eq $expectedCollisionLength) "before-slot-move: collision bytes were changed"
@@ -1035,7 +1041,10 @@ try {
         "silent refusal: foreign.txt seed digest mismatch"
     $logBefore = Get-RefusalLogText
     $exit = Run-Setup "silent refusal"
+    $logStateAfter = Get-RefusalLogState
     $logDelta = (Get-RefusalLogText).Substring($logBefore.Length)
+    Write-Host ("  silent refusal-log delta: '{0}'" -f ($logDelta -replace "[\r\n]+", " / "))
+    Write-Host ("  silent refusal-log full content: '{0}'" -f ($logStateAfter.Content -replace "[\r\n]+", " / "))
     Assert-True ($exit -eq 2) "silent refusal: exit code $exit, expected 2"
     $inventory = Get-Inventory $script:InstallDir
     Assert-True ($inventory.Keys.Count -eq 1 -and $inventory.ContainsKey("foreign.txt")) `
@@ -1043,9 +1052,19 @@ try {
     Assert-True ($inventory["foreign.txt"].Length -eq 7) "silent refusal: foreign.txt length changed"
     Assert-True ($inventory["foreign.txt"].Hash -eq $script:ForeignDigest) "silent refusal: foreign.txt bytes changed"
     Assert-True ($null -eq (Get-ProductRegistration)) "silent refusal: registration changed"
-    Assert-True ($logDelta -match ("unrecognized: .*foreign\.txt \(size 7, sha256 " + $script:ForeignDigest + "\)")) `
+    # The installer's refusal-log writes land at offset 0 and overwrite
+    # earlier lines (issue #271), so the delta is diagnostic output only.
+    # Both the collect-pass detail and the final refusal reason must be
+    # present in the full post-run content; the overwrite may erase the
+    # detail, in which case this case stays red until the installer fix
+    # lands (planner decision: keep both assertions, never weaken).
+    Assert-True (-not ($logBefore -match ("unrecognized: .*foreign\.txt \(size 7, sha256 " + $script:ForeignDigest + "\)"))) `
+        "silent refusal: the unrecognized entry was already in the log before the attempt"
+    Assert-True ($logStateAfter.Content -match ("unrecognized: .*foreign\.txt \(size 7, sha256 " + $script:ForeignDigest + "\)")) `
         "silent refusal: unrecognized entry missing from the refusal log"
-    Assert-True ($logDelta -match "Setup cannot verify the files already in the installation folder") `
+    Assert-True (-not ($logBefore -match "Setup cannot verify the files already in the installation folder")) `
+        "silent refusal: the refusal reason was already in the log before the attempt"
+    Assert-True ($logStateAfter.Content -match "Setup cannot verify the files already in the installation folder") `
         "silent refusal: refusal reason missing from the log"
     Write-Host "  silent refusal: exit 2, exact inventory, no registration change"
     Reset-ProductState "after silent refusal"
