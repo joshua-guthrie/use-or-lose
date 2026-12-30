@@ -28,6 +28,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.westmouthbay.useorlose.R
 
+/** The pinned OPM Federal Holidays page (issue #216; not the .ics feed). */
+internal const val OPM_FEDERAL_HOLIDAYS_URL =
+    "https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/"
+
 /**
  * The Download Holidays setting (I102): one tap downloads the official
  * federal holidays from OPM and publishes them into the holiday cache the
@@ -76,6 +80,15 @@ fun DownloadHolidaysScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp).testTag("download_holidays_body"),
+            )
+            // Issue #216: the display-only OPM Federal Holidays link between
+            // the body note and the download action. Only Download from OPM
+            // below starts a download; tapping this link opens the pinned
+            // holidays page in the browser and never touches the cache.
+            OpmGuidanceLink(
+                label = stringResource(R.string.download_holidays_opm_link),
+                url = OPM_FEDERAL_HOLIDAYS_URL,
+                tag = "download_holidays_opm_link",
             )
             if (state.loading) {
                 CircularProgressIndicator(modifier = Modifier.padding(vertical = 12.dp).height(20.dp))

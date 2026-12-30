@@ -1,0 +1,40 @@
+%% Source of truth: docs/uml/mcp-execution-sequence.mmd
+sequenceDiagram
+    accTitle: MCP tool execution
+    accDescr: The executor validates and authorizes tool arguments before starting the child. It bounds execution time and output, returns a result and may audit the outcome.
+    participant Client as MCP client
+    participant E as Executor.call
+    participant C as Command
+    participant P as Policy
+    participant CLI as CLI process
+    participant A as Executor.audit
+    Client->>E: call(tool name, arguments)
+    E->>E: Look up Command in catalog
+    alt Unknown tool
+        E-->>Client: unknown_tool, no child launched
+    else Recognized tool
+        E->>C: values and validate
+        C-->>E: Validated values or CatalogError
+        E->>E: Select JSON, effect and CLI
+        E->>P: authorize(command, arguments, protected paths)
+        alt Denied
+            P-->>E: PolicyError
+            E->>E: Create permission_denied result
+        else Authorized
+            P-->>E: Arguments, selected base and effect
+            E->>P: child_environment(base, effect)
+            E->>C: argv(arguments)
+            E->>CLI: Run without shell, close stdin, drain output
+            alt Deadline or output cap reached
+                E->>CLI: Terminate and reap child
+                CLI-->>E: Bounded output and exit code
+            else Child exits
+                CLI-->>E: stdout, stderr and exit code
+            end
+            E->>E: Parse requested JSON or map command failure
+        end
+        opt Classified write or unattended/full-access result
+            E->>A: Log concise outcome, optionally append audit line
+        end
+        E-->>Client: Structured result
+    end

@@ -1,5 +1,10 @@
 package com.westmouthbay.useorlose.calendar
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -8,9 +13,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.LinkAnnotation
 import com.westmouthbay.useorlose.core.AppDependencies
 import com.westmouthbay.useorlose.core.CoreBridge
 import com.westmouthbay.useorlose.core.TimeSource
@@ -19,10 +26,24 @@ import com.westmouthbay.useorlose.storage.PublishResult
 import com.westmouthbay.useorlose.storage.StoreCandidate
 import com.westmouthbay.useorlose.storage.StoreCoordinator
 import com.westmouthbay.useorlose.storage.StorePaths
+import com.westmouthbay.useorlose.ui.UseOrLoseApp
+import com.westmouthbay.useorlose.ui.theme.UseOrLoseTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+/** The pinned OPM leave-year schedule destination from the I216 brief. */
+private const val OPM_LEAVE_YEAR_EXPECTED_URL =
+    "https://www.opm.gov/policy-data-oversight/pay-leave/leave-administration/fact-sheets/leave-year-beginning-and-ending-dates"
+
+/** Records every URI the app hands to the platform URI handler. */
+private class RecordingSetupUriHandler : UriHandler {
+    val uris = mutableListOf<String>()
+    override fun openUri(uri: String) {
+        uris += uri
+    }
+}
 
 /**
  * First-use setup from an empty store: the welcome, the manual creation,
@@ -42,6 +63,63 @@ class SetupFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Welcome to Use or Lose").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    /** The harness content with a recording URI handler (issue #216 links). */
+    private fun setAppContentWithUriHandler(handler: UriHandler) {
+        dismissAnrDialogs()
+        composeRule.setContent {
+            UseOrLoseTheme {
+                CompositionLocalProvider(LocalUriHandler provides handler) {
+                    UseOrLoseApp(dependencies)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun opmGuidanceLinkOpensThePinnedSchedulePageAndLeavesSetupIntact() {
+        val opened = RecordingSetupUriHandler()
+        setAppContentWithUriHandler(opened)
+        waitForWelcome()
+        composeRule.onNodeWithTag("welcome_setup").performClick()
+        // The interactive form appears once the defaults load lands.
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Jan 11, 2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        // The method step and its prefilled schedule are captured BEFORE
+        // the link is used, so the post-check proves the link changed
+        // nothing.
+        composeRule.onNodeWithTag("setup_start_choice").assertIsDisplayed()
+        composeRule.onNodeWithText("Jan 11, 2026").assertIsDisplayed()
+        val payPeriodsBefore = selectedPayPeriodCount()
+        // The whole label is one annotated link span; activating it through
+        // the real link semantics hands exactly the pinned OPM schedule URL
+        // to the platform URI handler.
+        composeRule.onNodeWithTag("setup_opm_guidance_link")
+            .performFirstLinkClick {
+                (it.item as? LinkAnnotation.Url)?.url == OPM_LEAVE_YEAR_EXPECTED_URL
+            }
+        assertEquals(listOf(OPM_LEAVE_YEAR_EXPECTED_URL), opened.uris)
+        // Nothing changed: the method step, the prefilled start date and
+        // the selected pay-period count are all intact after the link
+        // opened, and Cancel still returns to the Welcome screen.
+        composeRule.onNodeWithTag("setup_start_choice").assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_start_date").assertIsDisplayed()
+        composeRule.onNodeWithText("Jan 11, 2026").assertIsDisplayed()
+        assertEquals(payPeriodsBefore, selectedPayPeriodCount())
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Welcome to Use or Lose").assertIsDisplayed()
+    }
+
+    /** The pay-period chip currently selected on the setup method step. */
+    private fun selectedPayPeriodCount(): Int {
+        val selected = listOf(26, 27).filter { count ->
+            composeRule.onNodeWithText(count.toString()).fetchSemanticsNode()
+                .config.getOrNull(SemanticsProperties.Selected) == true
+        }
+        assertTrue("expected exactly one selected pay-period chip, got $selected", selected.size == 1)
+        return selected.single()
     }
 
     @Test
