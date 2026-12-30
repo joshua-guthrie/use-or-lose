@@ -54,7 +54,6 @@ jobs:
           cores: 2
           ram-size: 2048M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -no-metrics -camera-back none -camera-front none
           script: |
             ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
             ./gradlew :app:connectedDebugAndroidTest \
