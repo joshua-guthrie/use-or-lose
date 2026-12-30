@@ -1,0 +1,39 @@
+%% Source of truth: docs/uml/storage-locking-sequence.mmd
+sequenceDiagram
+    accTitle: Calendar selection and CLI writes
+    accDescr: Startup checks the default folder and captures session identity. During a later write the CLI verifies the selection and checks the destination under the appropriate locks.
+    participant GUI as Calendar
+    participant Select as select_store
+    participant Gate as Namespace gate
+    participant CLI as LockedCommand
+    participant Leaf as Leaf write lock
+    participant Write as Storage writer
+    GUI->>Select: Select the data folder
+    alt Default folder, regular startup
+        Select->>Gate: Open exclusive selection gate
+        Select->>Select: Check root and observe SessionIdentity
+        alt Folder is unsafe
+            Select-->>GUI: UnsafeStore, or selection with a write error
+        else Identity observed
+            Select-->>GUI: Selection with encoded DefaultSession stamp
+        end
+        Note over Select,Gate: Release gate before returning
+    else Explicit folder or smoke path
+        Select-->>GUI: Selection without a default session
+    end
+    GUI->>CLI: Invoke mutation and pass the session when required
+    CLI->>Gate: Check selected namespace under exclusive gate
+    CLI->>CLI: Verify inherited identity before guarded write
+    alt Selection cannot be trusted
+        CLI-->>GUI: Refuse the mutation
+    else Safe selection
+        CLI->>Leaf: Take writer lock for ordinary mutation
+        Note over CLI,Leaf: Imports take their own leaf locks
+        Leaf->>Write: Invoke leaf callback
+        alt Operation is outside allowed write scope
+            Write-->>CLI: RestrictedWriteError from check_write
+        else Allowed write
+            Write-->>CLI: Return command result
+        end
+        CLI-->>GUI: Return result and release locks
+    end

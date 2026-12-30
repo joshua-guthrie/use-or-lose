@@ -1,0 +1,26 @@
+%% Source of truth: docs/uml/what-if-projection-flow.mmd
+sequenceDiagram
+    accTitle: What-if leave projection
+    accDescr: A validated scenario is applied to an alternate branch, not the stored ledger. The result compares balances, capacity, events, and lot outcomes.
+    participant Reader as Planning caller
+    participant P as planning.project
+    participant S as Snapshot
+    participant V as Validate scenario
+    participant B as Branch copies
+    participant R as ProjectionResult
+    Reader->>P: Snapshot, Scenario, and today's date
+    P->>V: Validate scenario and each ScenarioOperation
+    V->>S: Check IDs and fingerprints
+    alt Invalid operation or changed original
+        V-->>Reader: PlanningValidationError
+    else Valid scenario
+        V-->>P: Normalized Scenario
+        P->>S: Prepare baseline and warnings
+        P->>B: Copy baseline and create alternate branch
+        B->>B: Remove targeted rows and add proposed add/replace rows
+        Note over B: Capacity can use known absences
+        B->>R: Compare CategoryComparison and DailyBalance series
+        B->>R: Add CapacityDay, ProjectionEvent and LotEffect results
+        P->>R: Attach PlanningWarning items
+        R-->>Reader: Projection result only, no store writes
+    end
