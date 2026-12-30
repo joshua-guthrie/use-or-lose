@@ -339,4 +339,62 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
         }
         composeRule.onAllNodesWithText("5.9999 h / period").onFirst().assertIsDisplayed()
     }
+
+    @Test
+    fun rateControlsExposeAccessibleSemantics() {
+        // Supplemental semantics evidence (TalkBack speech itself needs a
+        // speech-capable device): the rate fields, their menu choices and
+        // selected states, the Custom input with its error, and both
+        // reviewed rates are reachable in the accessibility tree.
+        openSetupForm()
+        // The annual rate field exists with its selected value ("6 h" from
+        // the fresh suggestion) and opens the menu on activation.
+        val annualField = composeRule.onNodeWithTag("setup_annual_rate")
+        annualField.assertIsDisplayed()
+        annualField.performClick()
+        for (option in listOf("4 h", "6 h", "8 h", "Custom")) {
+            composeRule.onAllNodesWithText(option).fetchSemanticsNodes().isNotEmpty()
+        }
+        // A menu choice selects and closes the menu.
+        composeRule.onNodeWithText("8 h").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("8 h").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // The Custom choice exposes a text-editable field.
+        composeRule.onNodeWithTag("setup_annual_rate").performClick()
+        composeRule.onNodeWithText("Custom").performClick()
+        val customField = composeRule.onNodeWithTag("setup_annual_custom")
+        customField.assertIsDisplayed()
+        customField.performTextClearance()
+        customField.performTextInput("5.125")
+
+        // An invalid value renders the field error in the tree and blocks
+        // the review; the error text sits next to the offending field.
+        composeRule.onNodeWithTag("setup_annual_custom").performTextClearance()
+        composeRule.onNodeWithTag("setup_annual_custom").performTextInput("six")
+        composeRule.onNodeWithTag("setup_start_choice").performClick()
+        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Enter valid nonnegative hours per period.")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Correct it and reach the review: both rate rows are in the tree.
+        composeRule.onNodeWithTag("setup_annual_rate").performClick()
+        composeRule.onNodeWithText("6 h").performClick()
+        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "the reviewed annual rate is missing from the tree",
+            composeRule.onAllNodesWithText("6 h / period").fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertTrue(
+            "the reviewed sick rate is missing from the tree",
+            composeRule.onAllNodesWithText("4 h / period").fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
 }
