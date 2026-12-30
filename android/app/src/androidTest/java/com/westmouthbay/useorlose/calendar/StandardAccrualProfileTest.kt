@@ -1,5 +1,8 @@
 package com.westmouthbay.useorlose.calendar
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -341,38 +344,106 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
     }
 
     @Test
-    fun rateControlsExposeAccessibleSemantics() {
-        // Supplemental semantics evidence (TalkBack speech itself needs a
-        // speech-capable device): the rate fields, their menu choices and
-        // selected states, the Custom input with its error, and both
-        // reviewed rates are reachable in the accessibility tree.
+    fun customSixPointZeroConfirmsTheRuleAndSavesTheFinalCredit() {
+        // I277-REV-04: typing exactly 6.0 under Custom sends the same six
+        // tier as the preset (it cannot opt out of the final credit), the
+        // review shows the 6 h / 10 h rule, and the created year stores the
+        // ten-hour final period.
         openSetupForm()
-        // The annual rate field exists with its selected value ("6 h" from
-        // the fresh suggestion) and opens the menu on activation.
+        selectRate("annual", "custom")
+        composeRule.onNodeWithTag("setup_annual_custom").performTextClearance()
+        composeRule.onNodeWithTag("setup_annual_custom").performTextInput("6.0")
+        composeRule.onNodeWithTag("setup_start_choice").performClick()
+        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText("6 h / period").onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText(
+            "A 6-hour annual rate credits 10 hours in the last full pay period of the leave year.",
+        ).onFirst().assertIsDisplayed()
+        dismissAnrDialogs()
+        composeRule.onNodeWithTag("setup_create").performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty()
+        }
+        val ledger = createdLedger()
+        assertEquals(6.0, ledger.getDouble("annual_leave_accrual_hours"), 0.0001)
+        val rows = ledger.getJSONArray("transactions")
+        val finalAnnual = (0 until rows.length()).map { rows.getJSONObject(it) }.first {
+            it.optString("category") == "annual" &&
+                it.optString("source") == "auto_accrual" &&
+                it.optString("date") == "2027-01-09"
+        }
+        assertEquals(10.0, finalAnnual.getDouble("hours"), 0.0001)
+    }
+
+    @Test
+    fun rateControlsExposeAccessibleSemantics() {
+        // Supplemental semantics evidence for both categories (TalkBack
+        // speech itself needs a speech-capable device): the anchors expose
+        // the dropdown-list role and their category label, the menu items
+        // expose the selected state, the Custom input carries the category
+        // label and the specific semantic error, and the review lists both
+        // rate rows (I277-REV-05).
+        openSetupForm()
         val annualField = composeRule.onNodeWithTag("setup_annual_rate")
         annualField.assertIsDisplayed()
-        annualField.performClick()
-        for (option in listOf("4 h", "6 h", "8 h", "Custom")) {
-            composeRule.onAllNodesWithText(option).fetchSemanticsNodes().isNotEmpty()
-        }
-        // A menu choice selects and closes the menu.
-        composeRule.onNodeWithText("8 h").performClick()
-        composeRule.waitUntil(timeoutMillis = 20_000) {
-            composeRule.onAllNodesWithText("8 h").fetchSemanticsNodes().isNotEmpty()
-        }
+        // The accessible name is the category label, not the generic units.
+        assertEquals(
+            Role.DropdownList,
+            annualField.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role),
+        )
+        assertTrue(
+            "the annual anchor must be named by its category",
+            annualField.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+                ?.any { it.text == "Annual accrual" } == true,
+        )
+        val sickField = composeRule.onNodeWithTag("setup_sick_rate")
+        sickField.assertIsDisplayed()
+        assertEquals(
+            Role.DropdownList,
+            sickField.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role),
+        )
+        assertTrue(
+            "the sick anchor must be named by its category",
+            sickField.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+                ?.any { it.text == "Sick accrual" } == true,
+        )
 
-        // The Custom choice exposes a text-editable field.
-        composeRule.onNodeWithTag("setup_annual_rate").performClick()
+        // The annual menu: all four choices, the selected one flagged.
+        annualField.performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Custom").fetchSemanticsNodes().isNotEmpty()
+        }
+        for (option in listOf("4 h", "6 h", "8 h", "Custom")) {
+            assertTrue(
+                "missing annual option $option",
+                composeRule.onAllNodesWithText(option, useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty(),
+            )
+        }
+        assertTrue(
+            "the suggested six must be the selected annual option",
+            composeRule.onAllNodesWithText("6 h", useUnmergedTree = true)
+                .fetchSemanticsNodes().any {
+                    it.config.getOrNull(SemanticsProperties.Selected) == true
+                },
+        )
+        // Choosing Custom exposes the labeled numeric input.
         composeRule.onNodeWithText("Custom").performClick()
         val customField = composeRule.onNodeWithTag("setup_annual_custom")
         customField.assertIsDisplayed()
-        customField.performTextClearance()
-        customField.performTextInput("5.125")
+        assertTrue(
+            "the Custom input must be named by its category",
+            customField.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+                ?.any { it.text == "Annual accrual" } == true,
+        )
 
-        // An invalid value renders the field error in the tree and blocks
-        // the review; the error text sits next to the offending field.
-        composeRule.onNodeWithTag("setup_annual_custom").performTextClearance()
-        composeRule.onNodeWithTag("setup_annual_custom").performTextInput("six")
+        // An invalid value attaches the specific error to the control.
+        customField.performTextClearance()
+        customField.performTextInput("six")
         composeRule.onNodeWithTag("setup_start_choice").performClick()
         composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
         composeRule.onNodeWithTag("setup_review_action").performClick()
@@ -380,8 +451,27 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
             composeRule.onAllNodesWithText("Enter valid nonnegative hours per period.")
                 .fetchSemanticsNodes().isNotEmpty()
         }
+        assertEquals(
+            "Enter valid nonnegative hours per period.",
+            composeRule.onNodeWithTag("setup_annual_custom")
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Error),
+        )
 
-        // Correct it and reach the review: both rate rows are in the tree.
+        // The sick menu: 4 h and Custom, the suggested four selected.
+        composeRule.onNodeWithTag("setup_sick_rate").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("Custom").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "the suggested four must be the selected sick option",
+            composeRule.onAllNodesWithText("4 h", useUnmergedTree = true)
+                .fetchSemanticsNodes().any {
+                    it.config.getOrNull(SemanticsProperties.Selected) == true
+                },
+        )
+        pressBack()
+
+        // Fix the annual value and reach the review: both rate rows exist.
         composeRule.onNodeWithTag("setup_annual_rate").performClick()
         composeRule.onNodeWithText("6 h").performClick()
         composeRule.onNodeWithTag("setup_review_action").performClick()

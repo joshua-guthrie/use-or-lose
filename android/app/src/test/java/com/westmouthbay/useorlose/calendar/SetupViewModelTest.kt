@@ -671,8 +671,8 @@ class SetupViewModelTest {
         assertTrue(bridge.requests.isEmpty())
         val fields = vm.state.value.fieldErrors
         assertEquals("Choose the first pay period start date.", fields["start"])
-        assertEquals("Enter valid nonnegative hours per period.", fields["annual"])
-        assertEquals("Enter valid nonnegative hours per period.", fields["sick"])
+        assertEquals(SetupRateErrors.INVALID, fields["annual"])
+        assertEquals(SetupRateErrors.INVALID, fields["sick"])
         assertEquals("Enter valid nonnegative hours.", fields["hours:annual"])
         assertEquals("Enter valid nonnegative hours.", fields["hours:credit"])
         // Editing a field clears its highlight and the banner.
@@ -829,8 +829,8 @@ class SetupViewModelTest {
         // Every unfilled field is highlighted and nothing was requested. The
         // unselected rates carry their own choose-rate messages (I277).
         assertEquals(setOf("start", "payPeriods", "annual", "sick"), vm.state.value.fieldErrors.keys)
-        assertEquals("Choose an annual accrual rate.", vm.state.value.fieldErrors["annual"])
-        assertEquals("Choose a sick accrual rate.", vm.state.value.fieldErrors["sick"])
+        assertEquals(SetupRateErrors.CHOOSE_ANNUAL, vm.state.value.fieldErrors["annual"])
+        assertEquals(SetupRateErrors.CHOOSE_SICK, vm.state.value.fieldErrors["sick"])
         assertTrue(bridge.requests.isEmpty())
         assertNull(vm.state.value.preview)
 
@@ -1147,6 +1147,39 @@ class SetupViewModelTest {
     }
 
     @Test
+    fun savedSickSixOrEightStaysCustomWithItsExactText() = runBlocking {
+        // The sick menu only offers 4 and Custom: a saved sick 6 or 8 must
+        // never select a preset the user cannot re-pick (I277-REV-04).
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val bridge = FakeCreation()
+        var captured: ManualCreateRequest? = null
+        bridge.beforeManual = { captured = it }
+        val vm = viewModel(coordinator, bridge)
+        vm.begin(
+            { proposal().copy(annualAccrual = "6", sickAccrual = "6") },
+            resumeDate = null,
+        )
+        vm.awaitIdle()
+        // Annual 6 is a real annual preset; sick 6 is Custom with its text.
+        assertEquals(AccrualRateChoice.SIX, vm.state.value.annualRate)
+        assertEquals(AccrualRateChoice.CUSTOM, vm.state.value.sickRate)
+        assertEquals("6", vm.state.value.sickCustom)
+
+        vm.onChooseStartOfYear()
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals(6.0, captured?.sickAccrual ?: 0.0, 0.0)
+
+        // A saved sick 8 behaves the same way.
+        val vm2 = viewModel(StoreCoordinator(tmp.newFolder("store2")), FakeCreation())
+        vm2.begin({ proposal().copy(sickAccrual = "8") }, resumeDate = null)
+        vm2.awaitIdle()
+        assertEquals(AccrualRateChoice.CUSTOM, vm2.state.value.sickRate)
+        assertEquals("8", vm2.state.value.sickCustom)
+    }
+
+    @Test
     fun zeroAndFractionCustomRatesAreAccepted() = runBlocking {
         val root = tmp.newFolder("store")
         val coordinator = StoreCoordinator(root)
@@ -1183,7 +1216,7 @@ class SetupViewModelTest {
             vm.awaitIdle()
 
             assertNull("$text must not preview", vm.state.value.preview)
-            assertEquals("Enter valid nonnegative hours per period.", vm.state.value.fieldErrors["annual"])
+            assertEquals(SetupRateErrors.INVALID, vm.state.value.fieldErrors["annual"])
             assertTrue(bridge.requests.isEmpty())
         }
     }
@@ -1203,8 +1236,8 @@ class SetupViewModelTest {
         vm.awaitIdle()
 
         assertNull(vm.state.value.preview)
-        assertEquals("Choose an annual accrual rate.", vm.state.value.fieldErrors["annual"])
-        assertEquals("Choose a sick accrual rate.", vm.state.value.fieldErrors["sick"])
+        assertEquals(SetupRateErrors.CHOOSE_ANNUAL, vm.state.value.fieldErrors["annual"])
+        assertEquals(SetupRateErrors.CHOOSE_SICK, vm.state.value.fieldErrors["sick"])
         assertTrue(bridge.requests.isEmpty())
     }
 

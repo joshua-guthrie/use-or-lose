@@ -10,7 +10,11 @@
     <string name="setup_rate_option_six">6 h</string>
     <string name="setup_rate_option_eight">8 h</string>
     <string name="setup_rate_option_custom">Custom</string>
-    <string name="setup_rate_custom_label">Hours per pay period</string>
+
+    <!-- Rate validation copy (rendered inline under the offending field). -->
+    <string name="setup_rate_choose_annual">Choose an annual accrual rate.</string>
+    <string name="setup_rate_choose_sick">Choose a sick accrual rate.</string>
+    <string name="setup_rate_invalid">Enter valid nonnegative hours per period.</string>
 
     <!-- Review: the rate rows and the annual-six final-period note. -->
     <string name="setup_review_rate_value">%1$s h / period</string>

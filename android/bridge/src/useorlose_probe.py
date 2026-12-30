@@ -61,14 +61,35 @@ def call(payload: str) -> str:
     # Every calculation-bearing Android read runs under the six-tier
     # final-period credit; the override is operation-local and reset in
     # finally, so the raw backup payload and the desktop policy stay
-    # untouched (I277).
+    # untouched (I277). The explicitly requested year gates the
+    # fingerprint-sensitive copy correction; balance substitution applies to
+    # every scoped calculation.
     from useorlose.ledger import android_final_period_credit_scope
 
-    with android_final_period_credit_scope():
+    with android_final_period_credit_scope(target_year=_correction_target(files, request, local_date)):
         try:
             return json.dumps(read(files, request, local_date=local_date), sort_keys=True)
         except ReadApiError as exc:
             return _error(exc.code, exc.field, str(exc))
+
+
+def _correction_target(files: dict, request: dict, local_date: str) -> int | None:
+    """The explicitly requested leave year, or None when it cannot be named."""
+    if not isinstance(request, dict):
+        return None
+    year = request.get("year")
+    if isinstance(year, bool):
+        return None
+    if isinstance(year, int):
+        return year
+    try:
+        from datetime import date as _date
+
+        from useorlose.read_api import _find_year
+
+        return _find_year(files, _date.fromisoformat(local_date))
+    except (ReadApiError, TypeError, ValueError):
+        return None
 
 
 def _parse_files(raw_files: object, *, error_field: str = "files") -> dict | None:
@@ -128,7 +149,7 @@ def _report_result(body: dict) -> str:
     from useorlose.ledger import android_final_period_credit_scope
 
     try:
-        with android_final_period_credit_scope():
+        with android_final_period_credit_scope(target_year=_correction_target(files, request, local_date)):
             result = build_report(files, report_request, local_date=local_date)
     except ReadApiError as exc:
         return _error(exc.code, exc.field, str(exc))
@@ -218,7 +239,7 @@ def _render_artifact(body: dict) -> str:
         from useorlose.ledger import android_final_period_credit_scope
 
         try:
-            with android_final_period_credit_scope():
+            with android_final_period_credit_scope(target_year=_correction_target(files, request, local_date)):
                 data = render_calendar_pdf(
                     files,
                     int(request["year"]),

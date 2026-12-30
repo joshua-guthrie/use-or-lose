@@ -215,6 +215,12 @@ def _carryover_create(body: dict) -> tuple[dict, dict]:
         start=start,
         pay_periods=pay_periods,
     )
+    # I277-REV-02: the creation scope applies the final-period credit only
+    # through the balance substitution (never as a copy mutation), so the
+    # source fingerprint creation_plan_from recorded is the uncorrected,
+    # resolved-copy fingerprint — the same representation carryover status
+    # recomputes against the raw source. An untouched predecessor therefore
+    # never reports stale.
     files = {f"leave_years/{year}.json": dump_store_json(target)}
     preview = {
         "kind": "carryover",

@@ -260,6 +260,13 @@ def force_balance_entry(
     ]
     if replaced_ids:
         transactions[:] = [tx for tx in transactions if str(tx.get("id", "")) not in replaced_ids]
+        if calculation_ledger is not None:
+            # The basis must exclude exactly the same replaced rows as the
+            # output, otherwise repeating a Force Balance would treat the
+            # soon-to-be-removed adjustment as earned and drop it (I277-REV-03).
+            calculation_ledger["transactions"] = [
+                tx for tx in calculation_ledger.get("transactions", []) if str(tx.get("id", "")) not in replaced_ids
+            ]
 
     basis = ledger if calculation_ledger is None else calculation_ledger
     previous_balance = float(calculate_balances(basis, until_date=date).get(category, 0.0))

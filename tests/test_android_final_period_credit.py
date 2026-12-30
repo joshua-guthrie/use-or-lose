@@ -11,12 +11,12 @@ import json
 from datetime import date
 from pathlib import Path
 from runpy import run_path
+from tempfile import TemporaryDirectory
 
 from android_bridge_support import bridge_call
 from leave_year_support import tx
 
 ROOT = Path(__file__).resolve().parents[1]
-BACKUP = Path("/tmp/opencode/277-base-backup.json")
 BACKUP_DIGEST = "c035db0c4c8493b474152e6cd13f91f125ae6b0b76caed47a9e09b42d8728d05"
 
 ZERO_BALANCES = {
@@ -275,24 +275,160 @@ def test_a_non_full_final_period_never_gets_ten():
     assert result["balances"]["annual"] == 25 * 6.0
 
 
+def test_read_correction_refuses_a_stated_count_that_does_not_match_the_recorded_schedule():
+    # 26 recorded periods (complete schedule, unchanged year-end date) while
+    # the year claims 27: the recorded last period is not a complete final
+    # period, so the read must NOT correct the stored six (I277-REV-01).
+    from useorlose.cross_year import manual_ledger
+
+    ledger = manual_ledger(2026, "2026-01-11", 6.0, {}, pay_periods=26)
+    ledger["pay_period_count"] = 27
+    result = _probe_read(
+        _raw_files(ledger),
+        "dated_balance",
+        year=2026,
+        as_of="2027-01-09",
+        local_date="2026-01-16",
+    )
+    assert result["balances"]["annual"] == 156.0
+
+
+def test_read_correction_refuses_two_generated_sixes_in_the_final_period():
+    # A duplicated generated six makes the candidate ambiguous: the read must
+    # leave both rows stored and never correct either (I277-REV-01).
+    from useorlose.cross_year import manual_ledger
+
+    ledger = manual_ledger(2026, "2026-01-11", 6.0, {}, pay_periods=26)
+    duplicate = dict(
+        next(
+            row
+            for row in ledger["transactions"]
+            if row.get("source") == "auto_accrual"
+            and row.get("category") == "annual"
+            and row.get("date") == "2027-01-09"
+        )
+    )
+    duplicate["id"] = "20270109-999"
+    ledger["transactions"].append(duplicate)
+    result = _probe_read(
+        _raw_files(ledger),
+        "dated_balance",
+        year=2026,
+        as_of="2027-01-09",
+        local_date="2026-01-16",
+    )
+    assert result["balances"]["annual"] == 162.0  # 156 + the extra stored six, no ten
+
+
+def test_read_correction_refuses_when_a_ten_is_already_recorded():
+    # A recorded ten in the final period must never be credited again: the
+    # stored six stays six and the read adds nothing (I277-REV-01).
+    from useorlose.cross_year import manual_ledger
+
+    ledger = manual_ledger(2026, "2026-01-11", 6.0, {}, pay_periods=26)
+    for row in ledger["transactions"]:
+        if row.get("source") == "auto_accrual" and row.get("category") == "annual" and row.get("date") == "2027-01-09":
+            row["hours"] = 10.0
+    result = _probe_read(
+        _raw_files(ledger),
+        "dated_balance",
+        year=2026,
+        as_of="2027-01-09",
+        local_date="2026-01-16",
+    )
+    assert result["balances"]["annual"] == 160.0
+
+
+def test_read_correction_requires_the_effective_rate_to_be_exactly_six():
+    # A stored six whose posting date's effective rate is eight must not be
+    # corrected: the row does not represent a six-tier accrual (I277-REV-01).
+    from useorlose.cross_year import manual_ledger
+
+    ledger = manual_ledger(2026, "2026-01-11", 6.0, {}, pay_periods=26)
+    ledger["accrual_rate_changes"] = [
+        {"category": "annual", "effective_date": "2026-12-27", "hours_per_pay_period": 8.0, "reason": "synthetic"}
+    ]
+    result = _probe_read(
+        _raw_files(ledger),
+        "dated_balance",
+        year=2026,
+        as_of="2027-01-09",
+        local_date="2026-01-16",
+    )
+    assert result["balances"]["annual"] == 156.0
+
+    # The inclusive posting-date boundary: a change effective ON the posting
+    # date re-rates that date to eight (no correction), while a change one
+    # day AFTER it leaves the effective rate six (correction applies).
+    on = json.loads(json.dumps(ledger))
+    on["accrual_rate_changes"] = [
+        {"category": "annual", "effective_date": "2027-01-09", "hours_per_pay_period": 8.0, "reason": "synthetic"}
+    ]
+    result = _probe_read(
+        _raw_files(on),
+        "dated_balance",
+        year=2026,
+        as_of="2027-01-09",
+        local_date="2026-01-16",
+    )
+    assert result["balances"]["annual"] == 156.0
+    after = json.loads(json.dumps(ledger))
+    after["accrual_rate_changes"] = [
+        {"category": "annual", "effective_date": "2027-01-10", "hours_per_pay_period": 8.0, "reason": "synthetic"}
+    ]
+    result = _probe_read(
+        _raw_files(after),
+        "dated_balance",
+        year=2026,
+        as_of="2027-01-09",
+        local_date="2026-01-16",
+    )
+    assert result["balances"]["annual"] == 160.0
+
+
+def test_read_correction_still_applies_to_the_pinned_fixture():
+    files = _backup_files()
+    result = _probe_read(
+        files,
+        "scheduled_year_end",
+        year=2026,
+        date="2026-01-16",
+        local_date="2026-01-16",
+    )
+    assert result["balances"]["annual"] == 243.0
+    assert result["balances"]["sick"] == 124.0
+
+
 # --- A4: existing data -------------------------------------------------------
 
 
 def _backup_files():
-    assert BACKUP.exists(), "the pinned base backup is missing"
-    archive = json.loads(BACKUP.read_text(encoding="utf-8"))
-    assert BACKUP_DIGEST == _sha256_file(BACKUP), "the base backup does not match the pinned digest"
+    """The pinned version-1 base backup, rebuilt from the committed Calendar
+    fixture through the same shared export recipe the base used. Portable:
+    no host-side /tmp file, works on a clean checkout (including Windows)."""
+    from hashlib import sha256
+
+    from useorlose.read_api import export_backup
+
+    root = ROOT / "android/qa/fixtures/calendar-2026"
+    fixture_files = {
+        str(path.relative_to(root).as_posix()): json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(root.rglob("*.json"))
+    }
+    archive = export_backup(
+        fixture_files,
+        {"source_label": "android", "exported_at": "2026-01-16T00:00:00"},
+        local_date="2026-01-16",
+    )
+    text = json.dumps(archive, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
+    assert sha256(text.encode("utf-8")).hexdigest() == BACKUP_DIGEST, (
+        "the rebuilt base backup does not match the pinned digest"
+    )
     return {
         "config.json": json.dumps(archive["config"]),
         "leave_years/2026.json": json.dumps(archive["leave_years"]["2026"]),
         "holiday_cache/federal_holidays_2026.json": json.dumps(archive["holiday_cache"]["federal_holidays_2026"]),
     }
-
-
-def _sha256_file(path):
-    from hashlib import sha256
-
-    return sha256(path.read_bytes()).hexdigest()
 
 
 def test_old_backup_reads_the_corrected_close_and_keeps_its_bytes():
@@ -491,6 +627,164 @@ def test_six_rate_carryover_seeds_ten_and_leaves_the_predecessor_untouched():
     assert status["ok"], status
     row = status["result"]["preview"]["rows"][0]
     assert row["state"] not in ("stale", "broken")
+
+
+def test_carryover_from_the_pinned_archive_opens_current_and_never_reports_stale():
+    # I277-REV-02 direction (a): create 2027 from the pinned flat-six 2026
+    # archive. The successor opens with the corrected 240 annual opening and
+    # reports CURRENT (not stale), and the untouched predecessor bytes stay
+    # byte-identical.
+    files = _backup_files()
+    before = {name: text for name, text in files.items()}
+    carryover = bridge_call("creation", "carryover_create", year=2027, source_year=2026, files=files)
+    assert carryover["ok"], carryover
+    target = json.loads(carryover["result"]["files"]["leave_years/2027.json"])
+    assert target["starting_balances"]["annual"] == 240.0
+    assert files == before
+    linked = {**files, "leave_years/2027.json": carryover["result"]["files"]["leave_years/2027.json"]}
+    status = bridge_call("maintenance", "carryover_status", year=2027, files=linked)
+    assert status["ok"], status
+    preview = status["result"]["preview"]
+    assert preview["rows"][0]["state"] not in ("stale", "broken")
+    assert preview["stale"] == [] and preview["broken"] == []
+
+
+def test_old_desktop_linked_history_reads_through_android_without_a_false_stale_prompt():
+    # I277-REV-02 direction (b): build the linked 2027 with the base/unscoped
+    # desktop rule (raw opening 239, raw source fingerprint), then open it
+    # through the Android bridge without editing anything. The stored opening
+    # stays 239 in memory, no STALE_CARRYOVER warning is emitted, and the
+    # successor's own six-tier final period still corrects by four.
+    from pathlib import Path as _Path
+
+    from typer.testing import CliRunner
+
+    from useorlose.cli import app
+
+    files = _backup_files()
+    with TemporaryDirectory() as tmp:
+        base = _Path(tmp)
+        for name, text in files.items():
+            path = base / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        result = CliRunner().invoke(
+            app, ["init", "--year", "2027", "--from-year", "2026", "--json", "--data-dir", str(base)]
+        )
+        assert result.exit_code == 0, result.output
+        old_target = (base / "leave_years/2027.json").read_text(encoding="utf-8")
+    old_target_ledger = json.loads(old_target)
+    assert old_target_ledger["starting_balances"]["annual"] == 239.0
+
+    linked = {**files, "leave_years/2027.json": old_target}
+    status = bridge_call("maintenance", "carryover_status", year=2027, files=linked)
+    assert status["ok"], status
+    assert status["result"]["preview"]["rows"][0]["state"] not in ("stale", "broken")
+
+    read = _probe_read(
+        linked,
+        "dated_balance",
+        year=2027,
+        as_of=old_target_ledger["leave_year_end"],
+        local_date="2026-01-16",
+    )
+    warnings = read.get("warnings") or []
+    assert not any(warning.get("code") == "STALE_CARRYOVER" for warning in warnings)
+    # Stored rows plus the successor's own final-period credit, nothing more.
+    stored = 239.0 + sum(
+        float(row.get("hours", 0.0))
+        for row in old_target_ledger["transactions"]
+        if row.get("source") == "auto_accrual" and row.get("category") == "annual"
+    )
+    assert read["balances"]["annual"] == stored + 4.0
+
+
+def test_repeating_force_balance_never_undoes_the_requested_balance():
+    # I277-REV-03: the calculation basis must exclude the same replaced rows
+    # as the output. Forcing 250 twice keeps 250 (a repeat must not delete
+    # the prior adjustment and fall back to the corrected close), and a
+    # changed target moves by exactly the difference.
+    files = _backup_files()
+    first = bridge_call(
+        "maintenance",
+        "force_balance",
+        year=2026,
+        date="2027-01-09",
+        category="annual",
+        hours=250.0,
+        comment="corrected target",
+        files=files,
+    )
+    assert first["ok"], first
+    assert first["result"]["preview"]["previous_balance"] == 243.0
+    assert first["result"]["preview"]["adjustment"] == 7.0
+    files = {**files, **first["result"]["files"]}
+
+    again = bridge_call(
+        "maintenance",
+        "force_balance",
+        year=2026,
+        date="2027-01-09",
+        category="annual",
+        hours=250.0,
+        comment="corrected target",
+        files=files,
+    )
+    assert again["ok"], again
+    # The basis excludes the row being replaced, so the repeat recomputes
+    # from the corrected close (243) and writes a replacement +7 row — the
+    # balance can never silently drop back to 243.
+    assert again["result"]["preview"]["previous_balance"] == 243.0
+    assert again["result"]["preview"]["adjustment"] == 7.0
+    files = {**files, **again["result"]["files"]}
+    stored = json.loads(files["leave_years/2026.json"])
+    forced = [
+        row
+        for row in stored["transactions"]
+        if row.get("source") == "forced-balance" and row.get("date") == "2027-01-09"
+    ]
+    assert len(forced) == 1 and forced[0]["hours"] == 7.0
+    read = _probe_read(
+        files,
+        "dated_balance",
+        year=2026,
+        as_of="2027-01-09",
+        local_date="2026-01-16",
+    )
+    assert read["balances"]["annual"] == 250.0
+
+    changed = bridge_call(
+        "maintenance",
+        "force_balance",
+        year=2026,
+        date="2027-01-09",
+        category="annual",
+        hours=260.0,
+        comment="changed target",
+        files=files,
+    )
+    assert changed["ok"], changed
+    # The changed target replaces the prior row: the basis is again the
+    # corrected close, and the new row is the full difference.
+    assert changed["result"]["preview"]["previous_balance"] == 243.0
+    assert changed["result"]["preview"]["adjustment"] == 17.0
+    files = {**files, **changed["result"]["files"]}
+    read = _probe_read(
+        files,
+        "dated_balance",
+        year=2026,
+        as_of="2027-01-09",
+        local_date="2026-01-16",
+    )
+    assert read["balances"]["annual"] == 260.0
+    # The original six-hour final accrual remains stored as six: the
+    # corrected basis never serializes the read copy.
+    final = next(
+        row
+        for row in json.loads(files["leave_years/2026.json"])["transactions"]
+        if row.get("category") == "annual" and row.get("source") == "auto_accrual" and row.get("date") == "2027-01-09"
+    )
+    assert final["hours"] == 6.0
 
 
 def test_force_balance_uses_the_corrected_basis_without_serializing_the_copy():

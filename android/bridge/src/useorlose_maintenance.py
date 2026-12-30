@@ -249,17 +249,16 @@ def _force_balance(body: dict) -> tuple[dict, dict]:
     hours = _require_number(body, "hours")
     comment = sanitize_text(_require_str(body, "comment"), field_name="comment")
     # I277: compute the previous balance against a detached copy that carries
-    # the standard final-period read correction (the Android scope makes the
-    # placeholder visible without a stored activation year), so an explicit
-    # Force Balance needs the corrected annual basis without serializing the
-    # read copy. Only the original ledger (plus the explicit adjustment row)
-    # is ever returned.
+    # the standard final-period read correction for the explicitly requested
+    # year, so an explicit Force Balance needs the corrected annual basis
+    # without serializing the read copy. Only the original ledger (plus the
+    # explicit adjustment row) is ever returned.
     from copy import deepcopy
 
     from useorlose.ledger import android_final_period_credit_scope, apply_standard_final_read_correction
 
     calculation = deepcopy(ledger)
-    with android_final_period_credit_scope():
+    with android_final_period_credit_scope(target_year=year):
         apply_standard_final_read_correction(
             calculation, files.get("config.json") if isinstance(files.get("config.json"), dict) else None
         )
@@ -302,7 +301,7 @@ def _accrual_change(body: dict) -> tuple[dict, dict]:
     # final period without a stored activation year.
     from useorlose.ledger import android_final_period_credit_scope
 
-    with android_final_period_credit_scope():
+    with android_final_period_credit_scope(target_year=year):
         outcome = change_accrual_rate(
             ledger,
             category=category,

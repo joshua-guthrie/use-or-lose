@@ -128,13 +128,19 @@ class SetupViewModel(
                     year = proposal.year.toString(),
                     leaveYearStart = proposal.leaveYearStart,
                     payPeriods = proposal.payPeriods,
-                    annualRate = accrualRateChoiceFor(proposal.annualAccrual),
+                    annualRate = accrualRateChoiceFor(proposal.annualAccrual, AccrualRateChoice.ANNUAL_CHOICES),
                     annualCustom = proposal.annualAccrual
-                        .takeIf { accrualRateChoiceFor(proposal.annualAccrual) == AccrualRateChoice.CUSTOM }
+                        .takeIf {
+                            accrualRateChoiceFor(proposal.annualAccrual, AccrualRateChoice.ANNUAL_CHOICES) ==
+                                AccrualRateChoice.CUSTOM
+                        }
                         .orEmpty(),
-                    sickRate = accrualRateChoiceFor(proposal.sickAccrual),
+                    sickRate = accrualRateChoiceFor(proposal.sickAccrual, AccrualRateChoice.SICK_CHOICES),
                     sickCustom = proposal.sickAccrual
-                        .takeIf { accrualRateChoiceFor(proposal.sickAccrual) == AccrualRateChoice.CUSTOM }
+                        .takeIf {
+                            accrualRateChoiceFor(proposal.sickAccrual, AccrualRateChoice.SICK_CHOICES) ==
+                                AccrualRateChoice.CUSTOM
+                        }
                         .orEmpty(),
                     opmSource = if (proposal.opmDefaults) SetupOpmSource.STANDARD else SetupOpmSource.NONE,
                     resumeDate = resumeDate,
@@ -429,8 +435,8 @@ class SetupViewModel(
             val fieldErrors = buildMap {
                 if (start == null) put("start", "Choose the first pay period start date.")
                 if (payPeriods == null) put("payPeriods", "Choose 26 or 27 pay periods.")
-                if (annual == null) put("annual", annualRateError ?: "Choose an annual accrual rate.")
-                if (sick == null) put("sick", sickRateError ?: "Choose a sick accrual rate.")
+                if (annual == null) put("annual", annualRateError ?: SetupRateErrors.CHOOSE_ANNUAL)
+                if (sick == null) put("sick", sickRateError ?: SetupRateErrors.CHOOSE_SICK)
                 parsedHours.invalid.forEach { put("hours:$it", "Enter valid nonnegative hours.") }
             }
             stopReview(
@@ -601,11 +607,11 @@ class SetupViewModel(
         }
         val trimmed = custom.trim()
         if (trimmed.isEmpty()) {
-            return null to "Enter valid nonnegative hours per period."
+            return null to SetupRateErrors.INVALID
         }
         val value = trimmed.toDoubleOrNull()
         if (value == null || !value.isFinite() || value < 0) {
-            return null to "Enter valid nonnegative hours per period."
+            return null to SetupRateErrors.INVALID
         }
         return value to null
     }

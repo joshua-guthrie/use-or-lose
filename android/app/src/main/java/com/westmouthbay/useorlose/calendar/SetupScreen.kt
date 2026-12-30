@@ -41,7 +41,9 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
@@ -390,9 +392,9 @@ private fun RateSection(viewModel: SetupViewModel, state: SetupUiState) {
         label = stringResource(R.string.setup_annual_accrual),
         choice = state.annualRate,
         customText = state.annualCustom,
-        options = ANNUAL_RATE_CHOICES,
+        options = AccrualRateChoice.ANNUAL_CHOICES,
         tag = "setup_annual",
-        error = state.fieldErrors["annual"],
+        error = rateErrorText(state.fieldErrors["annual"]),
         onSelect = viewModel::onAnnualRateSelected,
         onCustomChange = viewModel::onAnnualCustomChanged,
     )
@@ -400,25 +402,22 @@ private fun RateSection(viewModel: SetupViewModel, state: SetupUiState) {
         label = stringResource(R.string.setup_sick_accrual),
         choice = state.sickRate,
         customText = state.sickCustom,
-        options = SICK_RATE_CHOICES,
+        options = AccrualRateChoice.SICK_CHOICES,
         tag = "setup_sick",
-        error = state.fieldErrors["sick"],
+        error = rateErrorText(state.fieldErrors["sick"]),
         onSelect = viewModel::onSickRateSelected,
         onCustomChange = viewModel::onSickCustomChanged,
     )
 }
 
-private val ANNUAL_RATE_CHOICES = listOf(
-    AccrualRateChoice.FOUR,
-    AccrualRateChoice.SIX,
-    AccrualRateChoice.EIGHT,
-    AccrualRateChoice.CUSTOM,
-)
-
-private val SICK_RATE_CHOICES = listOf(
-    AccrualRateChoice.FOUR,
-    AccrualRateChoice.CUSTOM,
-)
+/** The localized copy for the rate field errors; other errors pass through. */
+@Composable
+private fun rateErrorText(error: String?): String? = when (error) {
+    SetupRateErrors.CHOOSE_ANNUAL -> stringResource(R.string.setup_rate_choose_annual)
+    SetupRateErrors.CHOOSE_SICK -> stringResource(R.string.setup_rate_choose_sick)
+    SetupRateErrors.INVALID -> stringResource(R.string.setup_rate_invalid)
+    else -> error
+}
 
 @Composable
 private fun rateChoiceText(choice: AccrualRateChoice): String = when (choice) {
@@ -432,7 +431,11 @@ private fun rateChoiceText(choice: AccrualRateChoice): String = when (choice) {
  * One rate selector: a labeled Material 3 dropdown with a clear selected
  * state and accessible menu items (each at least 48 dp tall), the Custom
  * numeric field shown only for the Custom choice, and the inline field error
- * underneath. Controls stack vertically and never shrink their text.
+ * underneath. Controls stack vertically and never shrink their text. The
+ * category label is the control's accessible name (both categories are
+ * distinguishable), the units ride as supporting text, the chosen menu item
+ * exposes its selected state, and the field error is attached to the
+ * affected control's semantics (I277-REV-05).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -452,26 +455,23 @@ private fun RateSelectorRow(
             .fillMaxWidth()
             .padding(vertical = 4.dp),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-        )
         ExposedDropdownMenuBox(
             expanded = expanded,
             onExpandedChange = { expanded = it },
-            modifier = Modifier.padding(top = 4.dp),
         ) {
             OutlinedTextField(
                 value = choice?.let { rateChoiceText(it) } ?: "",
                 onValueChange = {},
                 readOnly = true,
                 singleLine = true,
-                label = { Text(stringResource(R.string.setup_rate_units)) },
+                label = { Text(label) },
+                supportingText = { Text(stringResource(R.string.setup_rate_units)) },
                 isError = error != null,
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                 modifier = Modifier
                     .menuAnchor()
                     .fillMaxWidth()
+                    .semantics { error?.let { error(it) } }
                     .testTag("${tag}_rate"),
             )
             ExposedDropdownMenu(
@@ -487,6 +487,7 @@ private fun RateSelectorRow(
                         },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
+                            .semantics { selected = option == choice }
                             .testTag("${tag}_option_${option.name.lowercase()}"),
                     )
                 }
@@ -497,7 +498,8 @@ private fun RateSelectorRow(
                 value = customText,
                 onValueChange = onCustomChange,
                 singleLine = true,
-                label = { Text(stringResource(R.string.setup_rate_custom_label)) },
+                label = { Text(label) },
+                supportingText = { Text(stringResource(R.string.setup_rate_units)) },
                 isError = error != null,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                     keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
@@ -506,6 +508,7 @@ private fun RateSelectorRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp)
+                    .semantics { error?.let { error(it) } }
                     .testTag("${tag}_custom"),
             )
         }

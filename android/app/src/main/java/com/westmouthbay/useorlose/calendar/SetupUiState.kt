@@ -39,24 +39,33 @@ enum class AccrualRateChoice(val presetHours: Double?) {
     FOUR(4.0),
     SIX(6.0),
     EIGHT(8.0),
-    CUSTOM(null),
+    CUSTOM(null);
+
+    companion object {
+        /** The annual menu: 4, 6, 8 and Custom. */
+        val ANNUAL_CHOICES = listOf(FOUR, SIX, EIGHT, CUSTOM)
+
+        /** The sick menu: 4 and Custom only. */
+        val SICK_CHOICES = listOf(FOUR, CUSTOM)
+    }
 }
 
 /**
- * The rate selection a saved or suggested accrual maps to. Values that match
- * a preset exactly (4, 4.0, 4.00, …) select that preset; any other saved
+ * The rate selection a saved or suggested accrual maps to, against that
+ * category's own menu (I277). Values that match one of the category's
+ * presets exactly (4, 4.0, 4.00, …) select that preset; any other saved
  * value stays in Custom with its lossless text, so 5.9999 is never rounded
- * into six (I277).
+ * into six and a saved sick six or eight (no such sick preset) stays Custom.
  */
-fun accrualRateChoiceFor(text: String): AccrualRateChoice? {
+fun accrualRateChoiceFor(text: String, choices: List<AccrualRateChoice>): AccrualRateChoice? {
     val value = text.trim().toBigDecimalOrNull() ?: return null
-    val six = java.math.BigDecimal("6")
-    return when {
-        value.compareTo(java.math.BigDecimal("4")) == 0 -> AccrualRateChoice.FOUR
-        value.compareTo(six) == 0 -> AccrualRateChoice.SIX
-        value.compareTo(java.math.BigDecimal("8")) == 0 -> AccrualRateChoice.EIGHT
-        else -> AccrualRateChoice.CUSTOM
+    for (choice in choices) {
+        val preset = choice.presetHours ?: continue
+        if (value.compareTo(java.math.BigDecimal.valueOf(preset)) == 0) {
+            return choice
+        }
     }
+    return AccrualRateChoice.CUSTOM.takeIf { it in choices }
 }
 
 /** Values proposed by the caller (Calendar metadata or shared-core defaults). */
@@ -160,3 +169,14 @@ data class SetupUiState(
 
 /** True when the state belongs to the currently composed setup entry. */
 fun SetupUiState.isCurrentEntry(entryId: Any?): Boolean = entryId != null && entryToken == entryId
+
+/**
+ * Field-error keys the setup screen resolves to localized strings. The rate
+ * validation copy comes from resources instead of hard-coded English, while
+ * the screen keeps the existing field-error mechanism (I277-REV-05).
+ */
+object SetupRateErrors {
+    const val CHOOSE_ANNUAL = "rate:annual:choose"
+    const val CHOOSE_SICK = "rate:sick:choose"
+    const val INVALID = "rate:invalid"
+}
