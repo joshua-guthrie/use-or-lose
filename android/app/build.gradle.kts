@@ -119,6 +119,13 @@ android {
         versionCode = 4
         versionName = rootProject.file("../VERSION").readText().trim()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // I197: the app has no native code of its own. Every bundled .so is
+        // Chaquopy's prebuilt, already-stripped CPython 3.13 runtime and its
+        // stdlib extension modules (base/assets/chaquopy/bootstrap-native/...).
+        // ndk.debugSymbolLevel is deliberately NOT set: it only extracts symbols
+        // for NDK-compiled sources, and there are none. Play's "native code, no
+        // debug symbols" warning is advisory; native crashes are diagnosed from
+        // the exact Chaquopy (17.2.0) / Python (3.13) version in the release record.
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
