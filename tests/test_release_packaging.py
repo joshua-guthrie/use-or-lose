@@ -152,6 +152,39 @@ def test_bundle_validation_is_driven_by_all_project_scripts(tmp_path: Path) -> N
         module.validate_bundle(bundle, "linux")
 
 
+def test_bundle_validation_is_scoped_to_the_requested_suite(tmp_path: Path) -> None:
+    module = _load_packaging_module()
+    bundle = _fake_bundle(module, tmp_path)
+
+    gui = module.project_scripts("gui")
+    cli_mcp = module.project_scripts("cli-mcp")
+    assert "use-or-lose-mcp" not in gui
+    assert "UseOrLoseCalendar" in gui and "UseOrLoseAnalytics" in gui
+    assert "use-or-lose-mcp" in cli_mcp
+    assert "UseOrLoseCalendar" not in cli_mcp and "UseOrLoseAnalytics" not in cli_mcp
+    # The two products share the CLI and every chart companion, and their
+    # union is the full project script list.
+    assert "use-or-lose" in gui and "use-or-lose" in cli_mcp
+    for companion in ("AnnualLeaveChartForTheYear", "AnnualLeaveYearlyComparison", "UseOrLoseMonthReportGraphic"):
+        assert companion in gui and companion in cli_mcp
+    assert set(gui) | set(cli_mcp) == set(module.project_scripts())
+
+    assert len(module.validate_bundle(bundle, "linux", "gui")) == len(gui)
+    assert len(module.validate_bundle(bundle, "linux", "cli-mcp")) == len(cli_mcp)
+
+    mcp_executable = bundle / "use-or-lose-mcp"
+    mcp_executable.unlink()
+    # The GUI suite never requires the MCP server ...
+    module.validate_bundle(bundle, "linux", "gui")
+    # ... and the CLI+MCP suite never requires the Qt GUIs.
+    (bundle / "UseOrLoseCalendar").unlink()
+    with pytest.raises(module.PackagingError, match=re.escape(str(mcp_executable))):
+        module.validate_bundle(bundle, "linux", "cli-mcp")
+
+    with pytest.raises(module.PackagingError, match="Unknown packaging suite"):
+        module.validate_bundle(bundle, "linux", "mobile")
+
+
 def test_nsis_payload_uses_exact_shared_install_publish_verify_and_remove_lists(tmp_path):
     module = _load_packaging_module()
     bundle = _fake_bundle(module, tmp_path, "windows")
@@ -639,6 +672,7 @@ def test_nsis_fixture_compiles_with_makensis(tmp_path):
         [
             "makensis",
             "-WX",
+            "-DSUITE=gui",
             "-DVERSION=9.140.0",
             "-DNUMERIC_VERSION=9.140.0.0",
             f"-DSOURCE_DIR={bundle}",
@@ -657,6 +691,7 @@ def test_nsis_fixture_compiles_with_makensis(tmp_path):
         [
             "makensis",
             "-DI140_TEST_PAUSE",
+            "-DSUITE=gui",
             "-DVERSION=9.140.1",
             "-DNUMERIC_VERSION=9.140.1.0",
             f"-DSOURCE_DIR={bundle}",
@@ -674,6 +709,7 @@ def test_nsis_fixture_compiles_with_makensis(tmp_path):
             "makensis",
             "-WX",
             "-DI140_TEST_PAUSE",
+            "-DSUITE=gui",
             "-DVERSION=9.140.0",
             "-DNUMERIC_VERSION=9.140.0.0",
             f"-DSOURCE_DIR={bundle}",
@@ -859,7 +895,12 @@ def test_runtime_dependencies_and_bundle_manifest_remain_lean() -> None:
 
     for dependency in ("numpy", "pytest", "hypothesis", "pyinstaller"):
         assert dependency not in runtime_requirements
+    # The MCP SDK is an optional extra (issue #225), never a base runtime
+    # dependency, and the dev extra keeps pulling it for the MCP tests.
+    assert "mcp" not in runtime_requirements
+    assert project["optional-dependencies"]["mcp"] == ["mcp==2.3.0"]
     assert "use-or-lose[gui,test,build]" in development_requirements
+    assert "use-or-lose[mcp]" in development_requirements
     assert "ruff" in development_requirements
     assert "mypy" in development_requirements
     assert 'collect_all = ["shiboken6"]' not in manifest

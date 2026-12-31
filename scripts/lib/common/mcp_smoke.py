@@ -171,35 +171,42 @@ async def smoke(command: str, args: list[str], expected_names=None, *, restricte
             # issue in installed/frozen children too. Windows NUL previously
             # appeared interactive, so a clean-store validation would miss it.
             base = root / "data" if restricted else root / ("local" if os.name == "nt" else "xdg") / "use-or-lose"
-            # The existing packaged Analytics executable must actually render
+            # The packaged Analytics executable must actually render
             # Seasonality's two selectors against this exact CLI/datastore.
+            # The CLI+MCP product does not ship the Qt GUIs, so this
+            # datastore-compatibility exercise only runs where the Analytics
+            # sibling exists next to the server (issue #225).
             suffix = ".exe" if os.name == "nt" else ""
             sibling = application_directory(command, args)
-            before_gui = {
-                str(path.relative_to(base)): hashlib.sha256(path.read_bytes()).hexdigest()
-                for path in base.rglob("*")
-                if path.is_file()
-            }
-            subprocess.run(
-                [
-                    str(sibling / ("UseOrLoseAnalytics" + suffix)),
-                    "--smoke-test",
-                    "--backend",
-                    str(sibling / ("use-or-lose" + suffix)),
-                    "--data-dir",
-                    str(base),
-                    "--year",
-                    "2026",
-                ],
-                env={**env, "QT_QPA_PLATFORM": "offscreen"},
-                check=True,
-                timeout=120,
-            )
-            assert {
-                str(path.relative_to(base)): hashlib.sha256(path.read_bytes()).hexdigest()
-                for path in base.rglob("*")
-                if path.is_file()
-            } == before_gui
+            analytics_gui = sibling / ("UseOrLoseAnalytics" + suffix)
+            if analytics_gui.is_file():
+                before_gui = {
+                    str(path.relative_to(base)): hashlib.sha256(path.read_bytes()).hexdigest()
+                    for path in base.rglob("*")
+                    if path.is_file()
+                }
+                subprocess.run(
+                    [
+                        str(analytics_gui),
+                        "--smoke-test",
+                        "--backend",
+                        str(sibling / ("use-or-lose" + suffix)),
+                        "--data-dir",
+                        str(base),
+                        "--year",
+                        "2026",
+                    ],
+                    env={**env, "QT_QPA_PLATFORM": "offscreen"},
+                    check=True,
+                    timeout=120,
+                )
+                assert {
+                    str(path.relative_to(base)): hashlib.sha256(path.read_bytes()).hexdigest()
+                    for path in base.rglob("*")
+                    if path.is_file()
+                } == before_gui
+            else:
+                print(json.dumps({"analytics_gui": "skipped (not part of this product)"}))
             year_path = base / "leave_years" / "2026.json"
             year = json.loads(year_path.read_text(encoding="utf-8"))
             original_date = year["transactions"][0]["date"]
