@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
+import com.westmouthbay.useorlose.storage.DeveloperFixture
 import com.westmouthbay.useorlose.storage.OpenResult
 import com.westmouthbay.useorlose.storage.PublishResult
 import com.westmouthbay.useorlose.storage.StoreCandidate
@@ -131,7 +132,7 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
     }
 
     private fun selectRate(category: String, choice: String) {
-        composeRule.onNodeWithTag("setup_${category}_rate").performClick()
+        composeRule.onNodeWithTag("setup_${category}_rate").performScrollTo().performClick()
         composeRule.onNodeWithTag("setup_${category}_option_$choice").performClick()
     }
 
@@ -146,7 +147,7 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
     fun allChoicesRenderAndPresetsFlowThroughReviewAndCreation() {
         openSetupForm()
         // The fresh-store suggestion selects the six/four presets.
-        composeRule.onNodeWithTag("setup_annual_rate").assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_annual_rate").performScrollTo().assertIsDisplayed()
         // Every annual choice is offered; only Custom reveals its input.
         selectRate("annual", "eight")
         assertFalse(
@@ -160,23 +161,23 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
         )
         // Preset -> Custom -> preset keeps the draft usable; the hidden
         // Custom text never blocks or leaks into the preset.
-        composeRule.onNodeWithTag("setup_annual_custom").performTextInput("not a number")
+        composeRule.onNodeWithTag("setup_annual_custom").performScrollTo().performTextInput("not a number")
         selectRate("annual", "six")
         assertFalse(
             "switching to a preset must hide the Custom field",
             composeRule.onAllNodesWithTag("setup_annual_custom").fetchSemanticsNodes().isNotEmpty(),
         )
 
-        composeRule.onNodeWithTag("setup_start_choice").performClick()
-        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
+        composeRule.onNodeWithText("Start-of-year balances").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
         // The review names the exact rates that will be saved.
-        composeRule.onAllNodesWithText("6 h / period").onFirst().assertIsDisplayed()
-        composeRule.onAllNodesWithText("4 h / period").onFirst().assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_create").performClick()
+        composeRule.onAllNodesWithText("6 h / period").onFirst().performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("4 h / period").onFirst().performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_create").performScrollTo().performClick()
 
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty()
@@ -189,18 +190,18 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
     @Test
     fun freshSixDefaultsCreditTheFinalPeriodWithoutAnActivationYear() {
         openSetupForm()
-        composeRule.onNodeWithTag("setup_start_choice").performClick()
-        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
+        composeRule.onNodeWithText("Start-of-year balances").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
         // The annual-six rule note appears on the review.
         composeRule.onAllNodesWithText(
             "A 6-hour annual rate credits 10 hours in the last full pay period of the leave year.",
-        ).onFirst().assertIsDisplayed()
+        ).onFirst().performScrollTo().assertIsDisplayed()
         dismissAnrDialogs()
-        composeRule.onNodeWithTag("setup_create").performClick()
+        composeRule.onNodeWithTag("setup_create").performScrollTo().performClick()
 
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty()
@@ -227,24 +228,24 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
     fun customRatesShowAndSaveExactlyWithoutRounding() {
         openSetupForm()
         selectRate("annual", "custom")
-        composeRule.onNodeWithTag("setup_annual_custom").performTextClearance()
-        composeRule.onNodeWithTag("setup_annual_custom").performTextInput("5.125")
+        composeRule.onNodeWithTag("setup_annual_custom").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("setup_annual_custom").performScrollTo().performTextInput("5.125")
         selectRate("sick", "custom")
-        composeRule.onNodeWithTag("setup_sick_custom").performTextClearance()
-        composeRule.onNodeWithTag("setup_sick_custom").performTextInput("0")
+        composeRule.onNodeWithTag("setup_sick_custom").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("setup_sick_custom").performScrollTo().performTextInput("0")
 
-        composeRule.onNodeWithTag("setup_start_choice").performClick()
-        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
+        composeRule.onNodeWithText("Start-of-year balances").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
         // The Custom values stay exact: 5.125 is never rounded, and a zero
         // rate is accepted.
-        composeRule.onAllNodesWithText("5.125 h / period").onFirst().assertIsDisplayed()
-        composeRule.onAllNodesWithText("0 h / period").onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText("5.125 h / period").onFirst().performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("0 h / period").onFirst().performScrollTo().assertIsDisplayed()
         dismissAnrDialogs()
-        composeRule.onNodeWithTag("setup_create").performClick()
+        composeRule.onNodeWithTag("setup_create").performScrollTo().performClick()
 
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty()
@@ -258,21 +259,21 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
     fun annualZeroAndSickFractionFlowThroughReview() {
         openSetupForm()
         selectRate("annual", "custom")
-        composeRule.onNodeWithTag("setup_annual_custom").performTextClearance()
-        composeRule.onNodeWithTag("setup_annual_custom").performTextInput("0")
+        composeRule.onNodeWithTag("setup_annual_custom").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("setup_annual_custom").performScrollTo().performTextInput("0")
         selectRate("sick", "custom")
-        composeRule.onNodeWithTag("setup_sick_custom").performTextClearance()
-        composeRule.onNodeWithTag("setup_sick_custom").performTextInput("3.5")
+        composeRule.onNodeWithTag("setup_sick_custom").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("setup_sick_custom").performScrollTo().performTextInput("3.5")
 
-        composeRule.onNodeWithTag("setup_start_choice").performClick()
-        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
+        composeRule.onNodeWithText("Start-of-year balances").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onAllNodesWithText("3.5 h / period").onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText("3.5 h / period").onFirst().performScrollTo().assertIsDisplayed()
         dismissAnrDialogs()
-        composeRule.onNodeWithTag("setup_create").performClick()
+        composeRule.onNodeWithTag("setup_create").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -285,11 +286,11 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
     fun invalidCustomFieldShowsAnErrorAndBlocksReview() {
         openSetupForm()
         selectRate("annual", "custom")
-        composeRule.onNodeWithTag("setup_annual_custom").performTextClearance()
-        composeRule.onNodeWithTag("setup_annual_custom").performTextInput("six")
-        composeRule.onNodeWithTag("setup_start_choice").performClick()
-        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_annual_custom").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("setup_annual_custom").performScrollTo().performTextInput("six")
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
+        composeRule.onNodeWithText("Start-of-year balances").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
 
         // The inline field error appears and the review never opens.
         composeRule.waitUntil(timeoutMillis = 20_000) {
@@ -304,7 +305,7 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
         // A hidden invalid Custom value never blocks a preset, and fixing the
         // Custom value reaches the review.
         selectRate("annual", "six")
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
@@ -313,34 +314,45 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
     @Test
     fun savedNonPresetDefaultStaysCustomAndNeverBecomesSix() {
         // A saved 5.9999 annual default: the old formatter rounded it into
-        // the six preset; the proposal now keeps it exactly in Custom.
+        // the six preset; the proposal now keeps it exactly in Custom. The
+        // store needs a leave year for the config override to publish, so
+        // the Calendar fixture is imported first and only the config is
+        // replaced (the SetupDefaultsFlowTest pattern).
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val coordinator = StoreCoordinator(StorePaths.forContext(context))
+        runBlocking {
+            DeveloperFixture.importNamedAssets(
+                InstrumentationRegistry.getInstrumentation().context,
+                coordinator,
+                CalendarDeveloperConfig.calendarFixtureAssets,
+                "",
+            )
+        }
         val customConfig =
             "{\"schema_version\":1,\"defaults\":{\"annual_leave_accrual_hours\":5.9999," +
                 "\"sick_leave_accrual_hours\":4.0,\"time_increment_hours\":0.25}}"
         runBlocking {
-            val snapshot = (coordinator.open() as OpenResult.Empty)
-            val candidate = StoreCandidate().put("config.json", customConfig)
-            val published = coordinator.publish(candidate, expectedBase = null, fingerprint = "non-preset-override")
+            val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
+            val candidate = StoreCandidate(snapshot.files).put("config.json", customConfig)
+            val published = coordinator.publish(candidate, expectedBase = snapshot.generationId, fingerprint = "non-preset-override")
             assertTrue("Expected publish, got $published", published is PublishResult.Published)
         }
         setAppContent()
         waitForWelcome()
         composeRule.onNodeWithTag("welcome_setup").performClick()
-        // The successor-of-nothing proposal shows the saved custom value in
-        // the Custom field, not the six preset.
+        // The successor proposal shows the saved custom value in the Custom
+        // field, not the six preset.
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("5.9999").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("setup_annual_rate").assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_start_choice").performClick()
-        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_annual_rate").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
+        composeRule.onNodeWithText("Start-of-year balances").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Review 2027 leave year").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onAllNodesWithText("5.9999 h / period").onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText("5.9999 h / period").onFirst().performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -351,20 +363,20 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
         // ten-hour final period.
         openSetupForm()
         selectRate("annual", "custom")
-        composeRule.onNodeWithTag("setup_annual_custom").performTextClearance()
-        composeRule.onNodeWithTag("setup_annual_custom").performTextInput("6.0")
-        composeRule.onNodeWithTag("setup_start_choice").performClick()
-        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_annual_custom").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("setup_annual_custom").performScrollTo().performTextInput("6.0")
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
+        composeRule.onNodeWithText("Start-of-year balances").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onAllNodesWithText("6 h / period").onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText("6 h / period").onFirst().performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithText(
             "A 6-hour annual rate credits 10 hours in the last full pay period of the leave year.",
-        ).onFirst().assertIsDisplayed()
+        ).onFirst().performScrollTo().assertIsDisplayed()
         dismissAnrDialogs()
-        composeRule.onNodeWithTag("setup_create").performClick()
+        composeRule.onNodeWithTag("setup_create").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -389,7 +401,7 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
         // rate rows (I277-REV-05).
         openSetupForm()
         val annualField = composeRule.onNodeWithTag("setup_annual_rate")
-        annualField.assertIsDisplayed()
+        annualField.performScrollTo().assertIsDisplayed()
         // The accessible name is the category label, not the generic units.
         assertEquals(
             Role.DropdownList,
@@ -401,7 +413,7 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
                 ?.any { it.text == "Annual accrual" } == true,
         )
         val sickField = composeRule.onNodeWithTag("setup_sick_rate")
-        sickField.assertIsDisplayed()
+        sickField.performScrollTo().assertIsDisplayed()
         assertEquals(
             Role.DropdownList,
             sickField.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role),
@@ -412,7 +424,9 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
                 ?.any { it.text == "Sick accrual" } == true,
         )
 
-        // The annual menu: all four choices, the selected one flagged.
+        // The annual menu: all four choices, the selected one flagged on the
+        // option's own node (the unmerged text child does not carry the
+        // selected state, I277 device fix).
         annualField.performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("Custom").fetchSemanticsNodes().isNotEmpty()
@@ -424,17 +438,16 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
                     .fetchSemanticsNodes().isNotEmpty(),
             )
         }
-        assertTrue(
+        assertEquals(
             "the suggested six must be the selected annual option",
-            composeRule.onAllNodesWithText("6 h", useUnmergedTree = true)
-                .fetchSemanticsNodes().any {
-                    it.config.getOrNull(SemanticsProperties.Selected) == true
-                },
+            true,
+            composeRule.onNodeWithTag("setup_annual_option_six", useUnmergedTree = true)
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected),
         )
         // Choosing Custom exposes the labeled numeric input.
         composeRule.onNodeWithText("Custom").performClick()
         val customField = composeRule.onNodeWithTag("setup_annual_custom")
-        customField.assertIsDisplayed()
+        customField.performScrollTo().assertIsDisplayed()
         assertTrue(
             "the Custom input must be named by its category",
             customField.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
@@ -444,9 +457,9 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
         // An invalid value attaches the specific error to the control.
         customField.performTextClearance()
         customField.performTextInput("six")
-        composeRule.onNodeWithTag("setup_start_choice").performClick()
-        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
+        composeRule.onNodeWithText("Start-of-year balances").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("Enter valid nonnegative hours per period.")
                 .fetchSemanticsNodes().isNotEmpty()
@@ -458,23 +471,22 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
         )
 
         // The sick menu: 4 h and Custom, the suggested four selected.
-        composeRule.onNodeWithTag("setup_sick_rate").performClick()
+        composeRule.onNodeWithTag("setup_sick_rate").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodesWithText("Custom").fetchSemanticsNodes().isNotEmpty()
         }
-        assertTrue(
+        assertEquals(
             "the suggested four must be the selected sick option",
-            composeRule.onAllNodesWithText("4 h", useUnmergedTree = true)
-                .fetchSemanticsNodes().any {
-                    it.config.getOrNull(SemanticsProperties.Selected) == true
-                },
+            true,
+            composeRule.onNodeWithTag("setup_sick_option_four", useUnmergedTree = true)
+                .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected),
         )
         pressBack()
 
         // Fix the annual value and reach the review: both rate rows exist.
-        composeRule.onNodeWithTag("setup_annual_rate").performClick()
+        composeRule.onNodeWithTag("setup_annual_rate").performScrollTo().performClick()
         composeRule.onNodeWithText("6 h").performClick()
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }

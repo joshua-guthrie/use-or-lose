@@ -55,7 +55,7 @@ class SetupFlowTest : CalendarUiTestBase() {
     override val importFixtureStore: Boolean = false
 
     private fun fillField(tag: String, text: String) {
-        composeRule.onNodeWithTag(tag).performTextClearance()
+        composeRule.onNodeWithTag(tag).performScrollTo().performTextClearance()
         composeRule.onNodeWithTag(tag).performTextInput(text)
     }
 
@@ -90,8 +90,8 @@ class SetupFlowTest : CalendarUiTestBase() {
         // The method step and its prefilled schedule are captured BEFORE
         // the link is used, so the post-check proves the link changed
         // nothing.
-        composeRule.onNodeWithTag("setup_start_choice").assertIsDisplayed()
-        composeRule.onNodeWithText("Jan 11, 2026").assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Jan 11, 2026").performScrollTo().assertIsDisplayed()
         val payPeriodsBefore = selectedPayPeriodCount()
         // The whole label is one annotated link span; activating it through
         // the real link semantics hands exactly the pinned OPM schedule URL
@@ -104,11 +104,11 @@ class SetupFlowTest : CalendarUiTestBase() {
         // Nothing changed: the method step, the prefilled start date and
         // the selected pay-period count are all intact after the link
         // opened, and Cancel still returns to the Welcome screen.
-        composeRule.onNodeWithTag("setup_start_choice").assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_start_date").assertIsDisplayed()
-        composeRule.onNodeWithText("Jan 11, 2026").assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_start_date").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Jan 11, 2026").performScrollTo().assertIsDisplayed()
         assertEquals(payPeriodsBefore, selectedPayPeriodCount())
-        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Cancel").performScrollTo().performClick()
         composeRule.onNodeWithText("Welcome to Use or Lose").assertIsDisplayed()
     }
 
@@ -143,15 +143,15 @@ class SetupFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Jan 11, 2026").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("setup_start_date").assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_start_date").performScrollTo().assertIsDisplayed()
         // The provenance note appears while the auto-detected defaults hold;
         // its wording depends on whether the live OPM fetch succeeded.
         composeRule.onNodeWithTag("setup_opm_note").assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_start_choice").performClick()
-        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
+        composeRule.onNodeWithText("Start-of-year balances").performScrollTo().assertIsDisplayed()
         fillField("setup_opening_annual", "100")
         fillField("setup_opening_sick", "20")
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
@@ -160,7 +160,7 @@ class SetupFlowTest : CalendarUiTestBase() {
             .assertTextFits("Annual leave", maxLines = 1)
         composeRule.exactTextNode("100.00 h").assertTextFits("100.00 h", maxLines = 1)
         dismissAnrDialogs()
-        composeRule.onNodeWithTag("setup_create").performClick()
+        composeRule.onNodeWithTag("setup_create").performScrollTo().performClick()
         // The Calendar opens on the new year with the entered openings; the
         // same hour texts appear on the review screen, so wait for the card
         // and its loaded values together.
@@ -180,7 +180,7 @@ class SetupFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Cancel").performScrollTo().performClick()
         composeRule.onNodeWithText("Welcome to Use or Lose").assertIsDisplayed()
         // The store is still empty: reopening setup works.
         composeRule.onNodeWithTag("welcome_setup").performClick()
@@ -210,17 +210,17 @@ class SetupFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Jan 11, 2026").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("setup_today_choice").performClick()
-        composeRule.onNodeWithText("Balances as of Today").assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_today_choice").performScrollTo().performClick()
+        composeRule.onNodeWithText("Balances as of Today").performScrollTo().assertIsDisplayed()
         fillField("setup_today_annual", "80")
         fillField("setup_today_sick", "24")
         fillField("setup_today_credit", "2.25")
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
         dismissAnrDialogs()
-        composeRule.onNodeWithTag("setup_create").performClick()
+        composeRule.onNodeWithTag("setup_create").performScrollTo().performClick()
         // The Calendar balance card renders today's targets; the same hour
         // text also appears on the review screen, so wait for the card and
         // its loaded value together.
@@ -280,13 +280,13 @@ class SetupResumeTest : CalendarUiTestBase() {
             composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodesWithText("Jan 10, 2027").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("setup_start_choice").performClick()
-        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
+        composeRule.onNodeWithText("Start-of-year balances").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2027 leave year").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("setup_create").performClick()
+        composeRule.onNodeWithTag("setup_create").performScrollTo().performClick()
         // The Calendar resumes the balance lookup for January 10, 2027 on
         // the created year (card header shows the committed cutoff; the
         // values render once the resumed read lands).
@@ -378,7 +378,7 @@ class SetupDefaultsFlowTest : CalendarUiTestBase() {
         // the active generation are unchanged.
         assertStoreUnchanged(baseline)
         // Cancel without creating anything: the store stays byte-identical.
-        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Cancel").performScrollTo().performClick()
         assertStoreUnchanged(baseline)
         // Repeat the ACTUAL suggestion on the same seeded store: a second
         // entry performs a second shared-core lookup, which must return the
@@ -393,7 +393,7 @@ class SetupDefaultsFlowTest : CalendarUiTestBase() {
                 composeRule.onAllNodesWithText("3.5").fetchSemanticsNodes().isNotEmpty()
         }
         assertStoreUnchanged(baseline)
-        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Cancel").performScrollTo().performClick()
         assertStoreUnchanged(baseline)
         assertEquals(customConfig, storeConfigText())
     }
@@ -514,14 +514,14 @@ class ConsecutiveSetupFlowTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Jan 11, 2026").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("setup_start_choice").performClick()
-        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_review_action").performClick()
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
+        composeRule.onNodeWithText("Start-of-year balances").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
         dismissAnrDialogs()
-        composeRule.onNodeWithTag("setup_create").performClick()
+        composeRule.onNodeWithTag("setup_create").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -555,8 +555,8 @@ class ConsecutiveSetupFlowTest : CalendarUiTestBase() {
             composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodesWithText("Jan 10, 2027").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("setup_start_choice").performClick()
-        composeRule.onNodeWithText("Start-of-year balances").assertIsDisplayed()
+        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
+        composeRule.onNodeWithText("Start-of-year balances").performScrollTo().assertIsDisplayed()
         // Cancel the second flow: it pops back to the balance screen (this
         // setup entry was pushed from there), never to a completed flow.
         composeRule.onNodeWithContentDescription("Back to Calendar").performClick()
