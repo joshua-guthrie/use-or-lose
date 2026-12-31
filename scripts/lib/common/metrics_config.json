@@ -1,0 +1,104 @@
+{
+  "_notes": [
+    "Boundary decisions for the three mutually exclusive architecture buckets (issue #251 §3.4). Every file that tokei reports must match exactly one bucket glob; the script fails closed on zero or two-or-more matches. Bucket globs are fnmatch patterns matched against the repo-root-relative POSIX path.",
+    "shared: the cross-platform core (src/useorlose), the seven CLI chart companions (src/*_chart and src/yearly_leave_comparison_chart - the brief's 'shared chart companions except the GUI/analytics apps'), the root test suite (tests/, which covers the shared core plus host-side parity and packaging smoke tests), and pyproject.toml (the build definition of the shared Python package).",
+    "desktop: the GUI app, the analytics app, the month-report graphic, both installer directories (installer/ and installers/ - the brief pins 'installer/**' and the repo also has installers/), scripts/ (pinned), tools/ (renderer/report capture tooling that drives the desktop renderer), and the root Makefile (the desktop check/package entry point).",
+    "android: every Android app source set under android/app/src/ (main, test, androidTest, debug - the brief pins main/ but the unit and instrumented test source sets live beside it and must land in a bucket), the Python bridge (android/bridge/), the Gradle build scripts (the app and root build.gradle.kts, settings.gradle.kts, and the version catalog libs.versions.toml - the brief pins only android/app/build.gradle.kts), the proguard rules, and android/qa/ (Android store fixtures, goldens, and QA tooling).",
+    "test_patterns: the issue §3.6 list verbatim (tests/**, test/**, androidTest/**, *_test.*, test_*.*, *Test.kt, android/app/src/test/**) plus android/qa/** (fixtures, goldens, and fixture tooling are test code per §3.6). Directory-style patterns also match at any depth (an implicit **/ prefix), so androidTest/** catches android/app/src/androidTest/** and tests/** catches nested tests/ directories such as android/bridge/tests/. Known edge: android/app/src/main/java/com/westmouthbay/useorlose/calendar/ReportHitTest.kt is production tap-mapping code (33 lines) but matches the pinned *Test.kt pattern, so it is counted as Test Code; the pattern list is pinned verbatim and the edge is flagged to the planner.",
+    "doc_patterns: .md, .rst, and .adoc (issue §3.3) plus docs/*.txt and help/*.html (the user-facing About page loaded by the desktop GUI counts as documentation). tokei counts Markdown body lines as comments, so documentation lines are code+comments for doc files.",
+    "tokei_excludes: the brief's pinned list (.git, .github, assets/, node_modules, venv/.venv, __pycache__, build, dist, .build, .gradle, lockfiles) plus target/ (issue §3.2), the generated Gradle wrapper (android/gradlew, android/gradlew.bat, android/gradle/wrapper - third-party generated code per §3.2), and android/specification/artwork/ (design mockup JSON data and its render.py renderer - artwork, not product code).",
+    "image_base_url: pending the owner's answer to brief question 2 (the issue writes 'main' but this repo's default branch is 'master'). Phase 1 renders text only and never writes the wiki, so the URL is only interpolated into the emitted Markdown block."
+  ],
+  "buckets": {
+    "shared": {
+      "label": "Shared CLI & Shared Libraries",
+      "globs": [
+        "src/useorlose/**",
+        "src/annual_leave_chart/**",
+        "src/comp_time_chart/**",
+        "src/credit_hours_chart/**",
+        "src/sick_leave_chart/**",
+        "src/time_off_award_chart/**",
+        "src/travel_comp_chart/**",
+        "src/yearly_leave_comparison_chart/**",
+        "tests/**",
+        "pyproject.toml"
+      ]
+    },
+    "desktop": {
+      "label": "Windows/Linux Desktop App",
+      "globs": [
+        "src/useorlose_gui/**",
+        "src/useorlose_analytics/**",
+        "src/useorlose_month_report_graphic/**",
+        "installer/**",
+        "installers/**",
+        "scripts/**",
+        "tools/**",
+        "Makefile"
+      ]
+    },
+    "android": {
+      "label": "Android App",
+      "globs": [
+        "android/app/src/**",
+        "android/bridge/**",
+        "android/app/build.gradle.kts",
+        "android/build.gradle.kts",
+        "android/settings.gradle.kts",
+        "android/gradle/libs.versions.toml",
+        "android/app/proguard-rules.pro",
+        "android/qa/**"
+      ]
+    }
+  },
+  "test_patterns": [
+    "tests/**",
+    "test/**",
+    "androidTest/**",
+    "*_test.*",
+    "test_*.*",
+    "*Test.kt",
+    "android/app/src/test/**",
+    "android/qa/**"
+  ],
+  "doc_patterns": [
+    "*.md",
+    "*.rst",
+    "*.adoc",
+    "docs/*.txt",
+    "help/*.html"
+  ],
+  "tokei_excludes": [
+    ".git",
+    ".github",
+    "assets",
+    "node_modules",
+    "venv",
+    ".venv",
+    "__pycache__",
+    "build",
+    "dist",
+    ".build",
+    ".gradle",
+    "target",
+    "*.lock",
+    "package-lock.json",
+    "poetry.lock",
+    "Cargo.lock",
+    "gradle.lockfile",
+    "android/gradlew",
+    "android/gradlew.bat",
+    "android/gradle/wrapper",
+    "android/specification/artwork"
+  ],
+  "app_test_labels": {
+    "app": "App Code (Production)",
+    "test": "Test Code"
+  },
+  "chart": {
+    "dpi": 150,
+    "language_group_threshold_pct": 1.5
+  },
+  "image_base_url": "https://raw.githubusercontent.com/joshua-guthrie/use-or-lose/main/assets/code-metrics"
+}
