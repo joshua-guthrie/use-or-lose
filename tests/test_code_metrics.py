@@ -1,14 +1,16 @@
 """Fail-closed tests for scripts/lib/common/code_metrics.py (issue #251).
 
-These tests feed canned tokei JSON, so neither ``tokei`` nor ``matplotlib``
-is required to run the categorization and reconciliation assertions.  The
-one PNG-render test skips itself when matplotlib is unavailable.
+These tests feed canned tokei JSON and monkeypatch the ``_run_tokei_process``
+subprocess seam, so no tokei binary, matplotlib, POSIX shell, or any real
+executable is required on any platform.  The one PNG-render test skips
+itself when matplotlib is unavailable.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -120,25 +122,53 @@ def test_duplicate_reported_path_raises():
         compute([("Python", "src/useorlose/a.py", 10, 0, False), ("Python", "src/useorlose/a.py", 5, 0, False)])
 
 
-def test_missing_tokei_binary_raises():
+def test_tokei_spawn_failure_raises(monkeypatch):
     cm = _code_metrics()
+
+    def boom(command, cwd):
+        raise OSError("no such executable")
+
+    monkeypatch.setattr(cm, "_run_tokei_process", boom)
     with pytest.raises(cm.CodeMetricsError, match="could not run tokei"):
-        cm.run_tokei("/nonexistent/tokei-binary", ROOT, [])
+        cm.run_tokei("tokei", ROOT, [])
 
 
-def test_tokei_nonzero_exit_raises():
+def test_tokei_nonzero_exit_raises(monkeypatch):
     cm = _code_metrics()
+    monkeypatch.setattr(
+        cm,
+        "_run_tokei_process",
+        lambda command, cwd: subprocess.CompletedProcess(command, 1, "", "tokei exploded"),
+    )
     with pytest.raises(cm.CodeMetricsError, match="tokei failed"):
-        cm.run_tokei("/bin/false", ROOT, [])
+        cm.run_tokei("tokei", ROOT, [])
 
 
-def test_tokei_invalid_json_raises(tmp_path):
+def test_tokei_invalid_json_raises(monkeypatch):
     cm = _code_metrics()
-    fake = tmp_path / "fake-tokei"
-    fake.write_text("#!/bin/sh\necho 'not json'\n", encoding="utf-8")
-    fake.chmod(0o755)
+    monkeypatch.setattr(
+        cm,
+        "_run_tokei_process",
+        lambda command, cwd: subprocess.CompletedProcess(command, 0, "not json", ""),
+    )
     with pytest.raises(cm.CodeMetricsError, match="invalid JSON"):
-        cm.run_tokei(str(fake), ROOT, [])
+        cm.run_tokei("tokei", ROOT, [])
+
+
+def test_run_tokei_builds_command_and_parses_json(monkeypatch):
+    cm = _code_metrics()
+    captured = {}
+
+    def fake(command, cwd):
+        captured["command"] = command
+        captured["cwd"] = cwd
+        return subprocess.CompletedProcess(command, 0, json.dumps({"Total": {"code": 7}}), "")
+
+    monkeypatch.setattr(cm, "_run_tokei_process", fake)
+    payload = cm.run_tokei("mytokei", ROOT, ["a", "b"])
+    assert captured["command"] == ["mytokei", "--output", "json", "--exclude", "a", "--exclude", "b", "."]
+    assert captured["cwd"] == ROOT
+    assert payload == {"Total": {"code": 7}}
 
 
 # ---------------------------------------------------------------------------

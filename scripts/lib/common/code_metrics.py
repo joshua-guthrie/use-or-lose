@@ -133,6 +133,16 @@ def load_config(path: Path | str) -> dict[str, Any]:
 # tokei
 
 
+def _run_tokei_process(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    """Run one tokei subprocess and return the completed result.
+
+    Kept as a single-call seam so tests can inject canned results without
+    creating real executables (the Windows CI runner has no POSIX shell or
+    ``/bin/false``).
+    """
+    return subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)
+
+
 def run_tokei(tokei_binary: str, root: Path, excludes: list[str]) -> dict[str, Any]:
     """Run tokei on ``root`` and return the parsed JSON output."""
     command = [tokei_binary, "--output", "json"]
@@ -140,7 +150,7 @@ def run_tokei(tokei_binary: str, root: Path, excludes: list[str]) -> dict[str, A
         command.extend(["--exclude", pattern])
     command.append(".")
     try:
-        completed = subprocess.run(command, cwd=root, capture_output=True, text=True, check=False)
+        completed = _run_tokei_process(command, root)
     except OSError as exc:
         raise CodeMetricsError(f"could not run tokei binary {tokei_binary!r}: {exc}") from exc
     if completed.returncode != 0:
