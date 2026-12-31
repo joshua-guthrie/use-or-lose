@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -316,8 +317,11 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
         // A saved 5.9999 annual default: the old formatter rounded it into
         // the six preset; the proposal now keeps it exactly in Custom. The
         // store needs a leave year for the config override to publish, so
-        // the Calendar fixture is imported first and only the config is
-        // replaced (the SetupDefaultsFlowTest pattern).
+        // the Calendar fixture is imported first and only the saved annual
+        // default is changed (every other config key is preserved). A
+        // seeded store opens the Calendar, never the first-use Welcome, so
+        // the successor setup is reached through the uncovered-date path
+        // (the SetupResumeTest pattern).
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val coordinator = StoreCoordinator(StorePaths.forContext(context))
         runBlocking {
@@ -328,20 +332,44 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
                 "",
             )
         }
-        val customConfig =
-            "{\"schema_version\":1,\"defaults\":{\"annual_leave_accrual_hours\":5.9999," +
-                "\"sick_leave_accrual_hours\":4.0,\"time_increment_hours\":0.25}}"
         runBlocking {
             val snapshot = (coordinator.open() as OpenResult.Ready).snapshot
-            val candidate = StoreCandidate(snapshot.files).put("config.json", customConfig)
+            val fixtureConfig = JSONObject(snapshot.files.getValue("config.json"))
+            fixtureConfig.getJSONObject("defaults").put("annual_leave_accrual_hours", 5.9999)
+            val candidate = StoreCandidate(snapshot.files).put("config.json", fixtureConfig.toString())
             val published = coordinator.publish(candidate, expectedBase = snapshot.generationId, fingerprint = "non-preset-override")
             assertTrue("Expected publish, got $published", published is PublishResult.Published)
         }
         setAppContent()
-        waitForWelcome()
-        composeRule.onNodeWithTag("welcome_setup").performClick()
-        // The successor proposal shows the saved custom value in the Custom
-        // field, not the six preset.
+        waitForBalanceCard()
+        composeRule.onNodeWithTag("calendar_balance_card").performClick()
+        composeRule.onNodeWithText("Choose date").performClick()
+        waitForPickerGrid()
+        // Navigate the picker forward twelve months to January 2027.
+        repeat(12) {
+            composeRule.onNodeWithContentDescription("Next month").performClick()
+        }
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("January 2027").fetchSemanticsNodes().isNotEmpty()
+        }
+        // The month grid loads asynchronously after the last month change.
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(hasTestTag("balance_picker_day_2027-01-10"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balance_picker_day_2027-01-10").performScrollTo().performClick()
+        composeRule.onNodeWithText("Show January 10").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Balance unavailable").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("balances_setup_action").performClick()
+        // The adjacent successor is proposed with the saved defaults: 2027
+        // starting January 10, and the saved 5.9999 stays in the Custom
+        // field instead of rounding into the six preset.
+        composeRule.waitUntil(timeoutMillis = 30_000) {
+            composeRule.onAllNodesWithText("Set up leave year").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Jan 10, 2027").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("5.9999").fetchSemanticsNodes().isNotEmpty()
         }
