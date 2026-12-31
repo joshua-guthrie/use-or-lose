@@ -223,10 +223,11 @@ def is_test_file(path: str, test_patterns: list[str]) -> bool:
 
 
 def display_percentages(counts: Mapping[str, int]) -> dict[str, float]:
-    """Return per-slice display percentages (one decimal) that sum to 100.0.
+    """Return per-row table percentages (one decimal) that sum to 100.0.
 
-    Uses largest-remainder rounding so the chart labels and the Markdown
-    tables always total exactly 100.0%, as issue #251 §7 requires.
+    Uses largest-remainder rounding so the Markdown tables always total
+    exactly 100.0%, as issue #251 §7 requires.  Chart labels instead use the
+    honest rounding in :func:`chart_slices`.
     """
     total = sum(counts.values())
     if total <= 0:
@@ -311,31 +312,40 @@ def compute_report(file_reports: list[FileReport], config: dict[str, Any], tokei
 
 
 def chart_slices(report: MetricsReport, config: dict[str, Any], kind: str) -> list[Slice]:
-    """Build the display slices for one of the three charts."""
+    """Build the display slices for one of the three charts.
+
+    Chart labels always carry the honest rounding of each slice's share
+    (``round(100 * lines / total, 1)``, issue §4.2).  The Markdown tables are
+    computed separately with :func:`display_percentages`, which distributes
+    the rounding remainder so table rows total exactly 100.0% (issue §7);
+    when the honest roundings do not happen to sum to 100.0, one table row
+    can therefore differ from its chart label by 0.1.
+    """
+
+    def honest(lines: int) -> float:
+        return round(100.0 * lines / report.total_loc, 1)
+
     threshold: float = config["chart"]["language_group_threshold_pct"]
     if kind == "architecture":
         buckets = config["buckets"]
         counts = {buckets[name]["label"]: report.architecture[name] for name in REQUIRED_BUCKET_KEYS}
-    elif kind == "language":
+        return [Slice(name=name, lines=value, pct=honest(value)) for name, value in counts.items()]
+    if kind == "language":
         counts = dict(report.languages)
-        table_pcts = display_percentages(report.languages)
         big = {name: value for name, value in counts.items() if 100.0 * value / report.total_loc >= threshold}
         small = {name: value for name, value in counts.items() if name not in big}
-        slices = [Slice(name=name, lines=value, pct=table_pcts[name]) for name, value in big.items()]
+        slices = [Slice(name=name, lines=value, pct=honest(value)) for name, value in big.items()]
         if small:
             other_lines = sum(small.values())
-            other_pct = round(100.0 - sum(s.pct for s in slices), 1)
-            slices.append(Slice(name="Other", lines=other_lines, pct=other_pct))
+            slices.append(Slice(name="Other", lines=other_lines, pct=honest(other_lines)))
         return sorted(slices, key=lambda slice_: -slice_.lines)
-    elif kind == "app_test":
+    if kind == "app_test":
         counts = {
             config["app_test_labels"]["app"]: report.app_lines,
             config["app_test_labels"]["test"]: report.test_lines,
         }
-    else:  # pragma: no cover - guarded by the caller
-        raise CodeMetricsError(f"unknown chart kind {kind!r}")
-    percentages = display_percentages(counts)
-    return [Slice(name=name, lines=value, pct=percentages[name]) for name, value in counts.items()]
+        return [Slice(name=name, lines=value, pct=honest(value)) for name, value in counts.items()]
+    raise CodeMetricsError(f"unknown chart kind {kind!r}")  # pragma: no cover - guarded by the caller
 
 
 def render_charts(
@@ -391,13 +401,21 @@ def format_lines(count: int) -> str:
 
 
 def render_markdown_block(report: MetricsReport, config: dict[str, Any], generated_at: str, short_sha: str) -> str:
-    """Emit the §5.3 report block; text only - this function never writes anything."""
+    """Emit the §5.3 report block; text only - this function never writes anything.
+
+    Table percentages come from :func:`display_percentages` so every table
+    totals exactly 100.0% (issue §7); chart labels are honest roundings.
+    """
     buckets = config["buckets"]
     base = config["image_base_url"].rstrip("/")
-    architecture_slices = chart_slices(report, config, "architecture")
-    architecture_by_label = {s.name: s for s in architecture_slices}
-    app_test_slices = chart_slices(report, config, "app_test")
-    app_test_by_label = {s.name: s for s in app_test_slices}
+    architecture_counts = {buckets[name]["label"]: report.architecture[name] for name in REQUIRED_BUCKET_KEYS}
+    architecture_pcts = display_percentages(architecture_counts)
+    app_test_labels = (config["app_test_labels"]["app"], config["app_test_labels"]["test"])
+    app_test_counts = {
+        config["app_test_labels"]["app"]: report.app_lines,
+        config["app_test_labels"]["test"]: report.test_lines,
+    }
+    app_test_pcts = display_percentages(app_test_counts)
     language_pcts = display_percentages(report.languages)
 
     lines = [
@@ -420,8 +438,7 @@ def render_markdown_block(report: MetricsReport, config: dict[str, Any], generat
     ]
     for name in REQUIRED_BUCKET_KEYS:
         label = buckets[name]["label"]
-        s = architecture_by_label[label]
-        lines.append(f"| {label} | {format_lines(s.lines)} | {s.pct:.1f}% |")
+        lines.append(f"| {label} | {format_lines(architecture_counts[label])} | {architecture_pcts[label]:.1f}% |")
     lines.append(f"| **Total** | **{format_lines(report.total_loc)}** | **100.0%** |")
     lines += [
         "",
@@ -446,9 +463,8 @@ def render_markdown_block(report: MetricsReport, config: dict[str, Any], generat
         "| Code Type | Lines of Code | Percentage |",
         "| :--- | ---: | ---: |",
     ]
-    for label in (config["app_test_labels"]["app"], config["app_test_labels"]["test"]):
-        s = app_test_by_label[label]
-        lines.append(f"| {label} | {format_lines(s.lines)} | {s.pct:.1f}% |")
+    for label in app_test_labels:
+        lines.append(f"| {label} | {format_lines(app_test_counts[label])} | {app_test_pcts[label]:.1f}% |")
     lines.append(f"| **Total** | **{format_lines(report.total_loc)}** | **100.0%** |")
     lines.append(BLOCK_END)
     return "\n".join(lines) + "\n"

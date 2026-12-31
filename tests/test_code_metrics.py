@@ -256,11 +256,76 @@ def test_language_slices_group_small_languages_into_other():
     )
     slices = cm.chart_slices(report, make_config(), "language")
     assert [(s.name, s.lines) for s in slices] == [("Python", 97), ("Other", 3)]
-    # Kept languages must carry their table percentages so chart labels and
-    # table rows match exactly (issue §7).
+    # Chart labels are honest roundings (issue §4.2); in this dataset the
+    # table percentages happen to equal them because the rows sum to exactly
+    # 100.0 without a remainder bump.
     table_pcts = cm.display_percentages(report.languages)
     assert slices[0].pct == table_pcts["Python"] == 97.0
     assert slices[1].pct == 3.0
+
+
+def test_language_other_slice_uses_honest_rounding():
+    cm = _code_metrics()
+    report = cm.MetricsReport(
+        total_loc=179830,
+        doc_lines=0,
+        architecture={"shared": 179830, "desktop": 0, "android": 0},
+        languages={
+            "Python": 79192,
+            "JSON": 53073,
+            "Kotlin": 45017,
+            "Shell": 907,
+            "XML": 791,
+            "PowerShell": 265,
+            "SVG": 264,
+            "TOML": 199,
+            "RPM Specfile": 62,
+            "Batch": 40,
+            "Makefile": 20,
+            "Plain Text": 0,
+            "Prolog": 0,
+        },
+        app_lines=179830,
+        test_lines=0,
+        incomplete_paths=(),
+    )
+    slices = cm.chart_slices(report, make_config(), "language")
+    other = next(slice_ for slice_ in slices if slice_.name == "Other")
+    assert other.lines == 2548
+    # 2548 / 179830 = 1.4169% -> the label is the honest rounding 1.4, not a
+    # forced 1.5 that would make the chart labels total 100.0.
+    assert other.pct == 1.4
+    # Kept languages still match their table rows exactly.
+    table_pcts = cm.display_percentages(report.languages)
+    for slice_ in slices:
+        if slice_.name != "Other":
+            assert slice_.pct == table_pcts[slice_.name]
+    # The table totals 100.0% (largest-remainder, issue §7) while the honest
+    # chart labels may not: here they sum to 99.9.
+    assert sum(table_pcts.values()) == pytest.approx(100.0)
+    assert sum(slice_.pct for slice_ in slices) == pytest.approx(99.9)
+
+
+def test_chart_labels_honest_while_table_bumps_one_row():
+    cm = _code_metrics()
+    report = cm.MetricsReport(
+        total_loc=3,
+        doc_lines=0,
+        architecture={"shared": 1, "desktop": 1, "android": 1},
+        languages={"Python": 3},
+        app_lines=3,
+        test_lines=0,
+        incomplete_paths=(),
+    )
+    # Chart labels: the honest rounding of each slice (issue §4.2) - they sum
+    # to 99.9 and are not forced to total 100.0.
+    slices = cm.chart_slices(report, make_config(), "architecture")
+    assert [s.pct for s in slices] == [33.3, 33.3, 33.3]
+    # Table rows: largest-remainder totals exactly 100.0 (issue §7), so one
+    # row differs from its chart label by the 0.1 remainder.
+    table_pcts = cm.display_percentages({"shared": 1, "desktop": 1, "android": 1})
+    assert sorted(table_pcts.values()) == [33.3, 33.3, 33.4]
+    assert sum(table_pcts.values()) == pytest.approx(100.0)
 
 
 def test_language_slices_keep_all_when_none_below_threshold():
