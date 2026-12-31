@@ -327,6 +327,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pull-requests: write
     env:
       PACKAGE_VERSION: ${{ needs.metadata.outputs.package-version }}
       SOURCE_COMMIT: ${{ github.sha }}
@@ -394,14 +395,19 @@ jobs:
           python installer/package.py check-release-tag --required --version "$PACKAGE_VERSION" --source "$SOURCE_COMMIT"
           # Only the tiny BUILD.txt is version controlled; the installer
           # binaries live on the release and never enter the repository.
-          printf 'source_commit=%s\nversion=%s\n' \
-            "$SOURCE_COMMIT" "$PACKAGE_VERSION" > installers/BUILD.txt
+          state="$(python scripts/lib/common/build_pointer.py --version "$PACKAGE_VERSION" --source "$SOURCE_COMMIT" \
+            --write installers/BUILD.txt)"
+          if [[ "$state" == "unchanged" ]]; then
+            echo "BUILD.txt unchanged; no pull request needed."
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="bot/build-pointer-v$PACKAGE_VERSION"
+          git checkout -b "$branch"
           git add installers/BUILD.txt
-          if git diff --cached --quiet; then
-            echo "BUILD.txt unchanged; nothing to commit."
-          else
-            git commit -m "Record published build $PACKAGE_VERSION"
-            git push origin HEAD:master
-          fi
+          git commit -m "Record published build $PACKAGE_VERSION"
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base master --head "$branch" \
+            --title "Build pointer $PACKAGE_VERSION" \
+            --body "Records the published desktop release \`$PACKAGE_VERSION\` (source \`$SOURCE_COMMIT\`) in \`installers/BUILD.txt\`. Please review and merge."
