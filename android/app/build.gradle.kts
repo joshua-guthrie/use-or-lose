@@ -144,6 +144,12 @@ android {
 
     buildTypes {
         release {
+            // I196: R8/minification is deliberately OFF. The app is not
+            // obfuscated, so no mapping.txt is produced and none is uploaded;
+            // Play's "no deobfuscation file" warning is advisory. Enabling
+            // minifyEnabled + shrinkResources requires the Chaquopy keep rules
+            // and full bridge + connected regression pinned in I196 before it
+            // is safe — do not flip these without that brief.
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Never fall back to the debug keystore. The release variant is
