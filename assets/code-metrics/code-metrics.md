@@ -1,11 +1,11 @@
 <!-- CODE-METRICS-START -->
 ## Codebase & Documentation Metrics
 
-*Last updated: 2027-01-01 00:47 UTC (`67f8bf7a`)*
+*Last updated: 2027-01-01 03:46 UTC (`999bd63e`)*
 
 ### Summary
-* **Total Lines of Code (LOC):** 179,927
-* **Total Lines of Documentation:** 38,206
+* **Total Lines of Code (LOC):** 180,088
+* **Total Lines of Documentation:** 38,792
 
 ---
 
@@ -14,10 +14,10 @@
 
 | Component | Lines of Code | Percentage |
 | :--- | ---: | ---: |
-| Shared CLI & Shared Libraries | 84,858 | 47.1% |
-| Windows/Linux Desktop App | 14,155 | 7.9% |
-| Android App | 80,914 | 45.0% |
-| **Total** | **179,927** | **100.0%** |
+| Shared CLI & Shared Libraries | 84,959 | 47.2% |
+| Windows/Linux Desktop App | 14,215 | 7.9% |
+| Android App | 80,914 | 44.9% |
+| **Total** | **180,088** | **100.0%** |
 
 ---
 
@@ -26,7 +26,7 @@
 
 | Language | Lines of Code | Percentage |
 | :--- | ---: | ---: |
-| Python | 79,289 | 44.1% |
+| Python | 79,450 | 44.1% |
 | JSON | 53,073 | 29.5% |
 | Kotlin | 45,017 | 25.0% |
 | Shell | 907 | 0.5% |
@@ -39,7 +39,7 @@
 | Makefile | 20 | 0.0% |
 | Plain Text | 0 | 0.0% |
 | Prolog | 0 | 0.0% |
-| **Total** | **179,927** | **100.0%** |
+| **Total** | **180,088** | **100.0%** |
 
 ---
 
@@ -48,7 +48,7 @@
 
 | Code Type | Lines of Code | Percentage |
 | :--- | ---: | ---: |
-| App Code (Production) | 68,427 | 38.0% |
-| Test Code | 111,500 | 62.0% |
-| **Total** | **179,927** | **100.0%** |
+| App Code (Production) | 68,487 | 38.0% |
+| Test Code | 111,601 | 62.0% |
+| **Total** | **180,088** | **100.0%** |
 <!-- CODE-METRICS-END -->
