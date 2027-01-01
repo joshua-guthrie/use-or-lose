@@ -5,6 +5,16 @@ name: Code metrics
 # Markdown table as a run artifact + step summary.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'release/**'
+    paths-ignore:
+      - 'assets/code-metrics/**'
+      - 'docs/**'
+      - '**/*.md'
+      - '**/*.rst'
+      - '**/*.adoc'
+      - 'help/*.html'
 
 permissions:
   contents: read
