@@ -121,10 +121,11 @@ def test_release_artifact_and_published_asset_identity(tmp_path):
     version, source = "1.0.0", "a" * 40
     names = []
     for platform in ("windows", "linux"):
-        path = tmp_path / module.release_artifact_name(platform, version)
-        path.write_bytes(platform.encode())
-        names.extend([path.name, module.write_checksum(path).name])
-        module.write_artifact_receipt(tmp_path, platform, version, source)
+        for suite in ("gui", "cli-mcp"):
+            path = tmp_path / module.release_artifact_name(platform, version, suite)
+            path.write_bytes(platform.encode())
+            names.extend([path.name, module.write_checksum(path).name])
+            module.write_artifact_receipt(tmp_path, platform, version, source, suite)
     module.verify_release_artifacts(tmp_path, version, source)
     with pytest.raises(module.PackagingError, match="Build receipt"):
         module.verify_release_artifacts(tmp_path, version, "b" * 40)

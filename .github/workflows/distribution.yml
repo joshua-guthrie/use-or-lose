@@ -75,17 +75,24 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      - name: Build PyInstaller applications
+      - name: Build PyInstaller applications (GUI)
         shell: cmd
-        run: scripts\WindowsInstall.bat --unattended --build-only --verbose
+        run: scripts\WindowsInstall.bat --unattended --build-only --verbose --suite gui
 
-      - name: Verify complete Windows bundle
-        run: python installer/package.py validate-bundle --platform windows --bundle-dir dist/use-or-lose-Windows
+      - name: Build PyInstaller applications (CLI+MCP)
+        shell: cmd
+        run: scripts\WindowsInstall.bat --unattended --build-only --verbose --suite cli-mcp
+
+      - name: Verify complete Windows bundles
+        run: |
+          python installer/package.py validate-bundle --platform windows --bundle-dir dist/use-or-lose-Windows --suite gui
+          python installer/package.py validate-bundle --platform windows --bundle-dir dist/use-or-lose-cli-mcp-Windows --suite cli-mcp
 
       - name: Check resolved Windows build and runtime advisories
         run: |
           python -m pip install "pip-audit>=2.10,<3"
           python -m pip_audit --strict --disable-pip --no-deps --vulnerability-service osv --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r dist/use-or-lose-Windows/DEPENDENCIES.txt
+          python -m pip_audit --strict --disable-pip --no-deps --vulnerability-service osv --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r dist/use-or-lose-cli-mcp-Windows/DEPENDENCIES.txt
 
       - name: Remove duplicate build workspace
         shell: pwsh
@@ -95,39 +102,62 @@ jobs:
         shell: pwsh
         run: choco install nsis --no-progress -y
 
-      - name: Compile installer and checksum
+      - name: Compile installers and checksums
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $artifactDir = Join-Path $PWD "artifacts"
-          $sourceDir = Join-Path $PWD "dist\use-or-lose-Windows"
-          $payload = Join-Path $env:RUNNER_TEMP "UseOrLosePayload.nsh"
           New-Item -ItemType Directory -Force -Path $artifactDir | Out-Null
-          python installer/package.py nsis-payload --bundle-dir $sourceDir --output $payload
-          if ($LASTEXITCODE -ne 0) { throw "NSIS payload generation failed" }
           # Chocolatey updates the machine PATH after this job has already
           # started, so use its deterministic install path in the next step.
           $makensis = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
           if (-not (Test-Path $makensis)) {
             $makensis = (Get-Command makensis -ErrorAction Stop).Source
           }
+          $sourceCommit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $sourceCommit -ne $env:GITHUB_SHA) { throw "Checkout does not match the build commit" }
+
+          # GUI product
+          $guiSource = Join-Path $PWD "dist\use-or-lose-Windows"
+          $guiPayload = Join-Path $env:RUNNER_TEMP "UseOrLoseGuiPayload.nsh"
+          python installer/package.py nsis-payload --bundle-dir $guiSource --output $guiPayload --suite gui
+          if ($LASTEXITCODE -ne 0) { throw "GUI NSIS payload generation failed" }
           & $makensis `
             "/DVERSION=$env:PACKAGE_VERSION" `
             "/DNUMERIC_VERSION=$env:NUMERIC_VERSION" `
-            "/DSOURCE_DIR=$sourceDir" `
+            "/DSOURCE_DIR=$guiSource" `
             "/DOUTPUT_DIR=$artifactDir" `
-            "/DPAYLOAD_INCLUDE=$payload" `
+            "/DPAYLOAD_INCLUDE=$guiPayload" `
+            "/DSUITE=gui" `
             "installer\windows\UseOrLose.nsi"
-          if ($LASTEXITCODE -ne 0) { throw "NSIS compilation failed with exit code $LASTEXITCODE" }
-          $installer = Join-Path $artifactDir "UseOrLose-Setup-$env:PACKAGE_VERSION-Windows-x64.exe"
-          if (-not (Test-Path $installer)) { throw "NSIS did not create $installer" }
-          python installer/package.py checksum $installer
-          if ($LASTEXITCODE -ne 0) { throw "Installer checksum failed" }
-          $sourceCommit = git rev-parse HEAD
-          if ($LASTEXITCODE -ne 0 -or $sourceCommit -ne $env:GITHUB_SHA) { throw "Checkout does not match the build commit" }
-          python installer/package.py artifact-receipt --directory $artifactDir --platform windows --version $env:PACKAGE_VERSION --source $sourceCommit
+          if ($LASTEXITCODE -ne 0) { throw "GUI NSIS compilation failed with exit code $LASTEXITCODE" }
+          $guiInstaller = Join-Path $artifactDir "UseOrLose-Setup-$env:PACKAGE_VERSION-Windows-x64.exe"
+          if (-not (Test-Path $guiInstaller)) { throw "NSIS did not create $guiInstaller" }
+          python installer/package.py checksum $guiInstaller
+          if ($LASTEXITCODE -ne 0) { throw "GUI installer checksum failed" }
+          python installer/package.py artifact-receipt --directory $artifactDir --platform windows --version $env:PACKAGE_VERSION --source $sourceCommit --suite gui
 
-      - name: Silent installation, upgrade, refusal, and uninstall smoke test
+          # CLI+MCP product
+          $cliSource = Join-Path $PWD "dist\use-or-lose-cli-mcp-Windows"
+          $cliPayload = Join-Path $env:RUNNER_TEMP "UseOrLoseCliMcpPayload.nsh"
+          python installer/package.py nsis-payload --bundle-dir $cliSource --output $cliPayload --suite cli-mcp
+          if ($LASTEXITCODE -ne 0) { throw "CLI+MCP NSIS payload generation failed" }
+          & $makensis `
+            "/DVERSION=$env:PACKAGE_VERSION" `
+            "/DNUMERIC_VERSION=$env:NUMERIC_VERSION" `
+            "/DSOURCE_DIR=$cliSource" `
+            "/DOUTPUT_DIR=$artifactDir" `
+            "/DPAYLOAD_INCLUDE=$cliPayload" `
+            "/DSUITE=cli-mcp" `
+            "installer\windows\UseOrLose.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "CLI+MCP NSIS compilation failed with exit code $LASTEXITCODE" }
+          $cliInstaller = Join-Path $artifactDir "UseOrLose-CLI-MCP-Setup-$env:PACKAGE_VERSION-Windows-x64.exe"
+          if (-not (Test-Path $cliInstaller)) { throw "NSIS did not create $cliInstaller" }
+          python installer/package.py checksum $cliInstaller
+          if ($LASTEXITCODE -ne 0) { throw "CLI+MCP installer checksum failed" }
+          python installer/package.py artifact-receipt --directory $artifactDir --platform windows --version $env:PACKAGE_VERSION --source $sourceCommit --suite cli-mcp
+
+      - name: Silent installation, upgrade, refusal, and uninstall smoke test (GUI)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -144,13 +174,9 @@ jobs:
             $reason = if (Test-Path $refusalLog) { Get-Content $refusalLog -Raw } else { "no refusal log" }
             throw "Silent installation failed: $($install.ExitCode). Refusal reason: $reason"
           }
-          python installer/package.py validate-bundle --platform windows --bundle-dir $installDir
+          python installer/package.py validate-bundle --platform windows --bundle-dir $installDir --suite gui
           $version = & "$installDir\use-or-lose.exe" --version
           if ($LASTEXITCODE -ne 0 -or $version -ne "useorlose $env:PACKAGE_VERSION") { throw "Installed CLI version mismatch" }
-          python -m pip install "mcp==2.3.0"
-          python scripts/lib/common/mcp_smoke.py --server "$installDir\use-or-lose-mcp.exe"
-          if ($LASTEXITCODE -ne 0) { throw "Installed MCP stdio read/write smoke test failed" }
-
           $unrelated = Join-Path $installDir "_internal\ci-unrelated.txt"
           Set-Content -Path $unrelated -Value "unrelated file"
           $unrelatedHash = (Get-FileHash $unrelated).Hash
@@ -178,13 +204,46 @@ jobs:
             throw "Setup accepted or changed an unowned nonempty destination"
           }
 
+          # The refusal test left an unowned nonempty destination; remove it
+          # so the CLI+MCP smoke below starts from a clean install root.
+          Remove-Item -Recurse -Force $installDir
+
+      - name: Silent install and MCP smoke test (CLI+MCP)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = Join-Path $PWD "artifacts\UseOrLose-CLI-MCP-Setup-$env:PACKAGE_VERSION-Windows-x64.exe"
+          $installDir = Join-Path $env:ProgramFiles "UseOrLose"
+
+          $install = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
+          if ($install.ExitCode -ne 0) {
+            $refusalLog = Join-Path $env:TEMP "UseOrLose-setup-refusal.txt"
+            $reason = if (Test-Path $refusalLog) { Get-Content $refusalLog -Raw } else { "no refusal log" }
+            throw "Silent CLI+MCP installation failed: $($install.ExitCode). Refusal reason: $reason"
+          }
+          python installer/package.py validate-bundle --platform windows --bundle-dir $installDir --suite cli-mcp
+          $version = & "$installDir\use-or-lose.exe" --version
+          if ($LASTEXITCODE -ne 0 -or $version -ne "useorlose $env:PACKAGE_VERSION") { throw "Installed CLI version mismatch" }
+          python -m pip install "mcp==2.3.0"
+          python scripts/lib/common/mcp_smoke.py --server "$installDir\use-or-lose-mcp.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Installed MCP stdio read/write smoke test failed" }
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # pin@v4
         with:
           name: use-or-lose-windows-${{ needs.metadata.outputs.package-version }}
           path: |
             artifacts/UseOrLose-Setup-*-Windows-x64.exe
             artifacts/UseOrLose-Setup-*-Windows-x64.exe.sha256
-            artifacts/windows.json
+            artifacts/windows-gui.json
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # pin@v4
+        with:
+          name: use-or-lose-cli-mcp-windows-${{ needs.metadata.outputs.package-version }}
+          path: |
+            artifacts/UseOrLose-CLI-MCP-Setup-*-Windows-x64.exe
+            artifacts/UseOrLose-CLI-MCP-Setup-*-Windows-x64.exe.sha256
+            artifacts/windows-cli-mcp.json
           if-no-files-found: error
 
   linux:
@@ -219,65 +278,111 @@ jobs:
           sudo env FEDLEAVE_TEST_UID="$(id -u)" FEDLEAVE_TEST_GID="$(id -g)" \
             "$(command -v python)" -m pytest -q tests/test_linux_system_install_security.py
 
-      - name: Build PyInstaller applications
-        run: ./scripts/LinuxInstall.sh --unattended --build-only --verbose
+      - name: Build PyInstaller applications (GUI)
+        run: ./scripts/LinuxInstall.sh --unattended --build-only --verbose --suite gui
 
-      - name: Verify complete Linux bundle
-        run: python installer/package.py validate-bundle --platform linux --bundle-dir dist/use-or-lose-Ubuntu
+      - name: Build PyInstaller applications (CLI+MCP)
+        run: ./scripts/LinuxInstall.sh --unattended --build-only --verbose --suite cli-mcp
+
+      - name: Verify complete Linux bundles
+        run: |
+          python installer/package.py validate-bundle --platform linux --bundle-dir dist/use-or-lose-Ubuntu --suite gui
+          python installer/package.py validate-bundle --platform linux --bundle-dir dist/use-or-lose-cli-mcp-Ubuntu --suite cli-mcp
 
       - name: Enforce Linux GLIBC compatibility baseline
-        run: python installer/package.py audit-linux-abi --bundle-dir dist/use-or-lose-Ubuntu --max-glibc 2.35
+        run: |
+          python installer/package.py audit-linux-abi --bundle-dir dist/use-or-lose-Ubuntu --max-glibc 2.35
+          python installer/package.py audit-linux-abi --bundle-dir dist/use-or-lose-cli-mcp-Ubuntu --max-glibc 2.35
 
       - name: Check resolved Linux build and runtime advisories
         run: |
           python -m pip install "pip-audit>=2.10,<3"
           python -m pip_audit --strict --disable-pip --no-deps --vulnerability-service osv --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r dist/use-or-lose-Ubuntu/DEPENDENCIES.txt
+          python -m pip_audit --strict --disable-pip --no-deps --vulnerability-service osv --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r dist/use-or-lose-cli-mcp-Ubuntu/DEPENDENCIES.txt
 
       - name: Remove duplicate build workspace
         run: rm -rf .build
 
-      - name: Create archive and checksum
+      - name: Create archives and checksums
         run: |
           set -Eeuo pipefail
           source_commit=$(git rev-parse HEAD)
           [[ "$source_commit" == "$GITHUB_SHA" ]]
+
           python installer/package.py linux-archive \
             --bundle-dir dist/use-or-lose-Ubuntu \
             --output-dir artifacts \
-            --version "$PACKAGE_VERSION"
-          archive="artifacts/UseOrLose-${PACKAGE_VERSION}-Linux-x86_64.tar.gz"
+            --version "$PACKAGE_VERSION" --suite gui
+          gui_archive="artifacts/UseOrLose-${PACKAGE_VERSION}-Linux-x86_64.tar.gz"
           python installer/package.py artifact-receipt --directory artifacts --platform linux \
-            --version "$PACKAGE_VERSION" --source "$source_commit"
-          python installer/package.py check-size "$archive" --max-mib 300
-          archive_size="$(du -h "$archive" | cut -f1)"
-          printf '### Linux installer size\n\n- Compressed archive: %s\n- Enforced limit: 300 MiB\n' \
-            "$archive_size" >> "$GITHUB_STEP_SUMMARY"
+            --version "$PACKAGE_VERSION" --source "$source_commit" --suite gui
+          python installer/package.py check-size "$gui_archive" --max-mib 300
 
-      - name: Validate extracted archive and CLI
+          python installer/package.py linux-archive \
+            --bundle-dir dist/use-or-lose-cli-mcp-Ubuntu \
+            --output-dir artifacts \
+            --version "$PACKAGE_VERSION" --suite cli-mcp
+          cli_archive="artifacts/UseOrLose-${PACKAGE_VERSION}-CLI-MCP-Linux-x86_64.tar.gz"
+          python installer/package.py artifact-receipt --directory artifacts --platform linux \
+            --version "$PACKAGE_VERSION" --source "$source_commit" --suite cli-mcp
+          python installer/package.py check-size "$cli_archive" --max-mib 300
+
+          gui_size="$(du -h "$gui_archive" | cut -f1)"
+          cli_size="$(du -h "$cli_archive" | cut -f1)"
+          printf '### Linux installer sizes\n\n- GUI archive: %s\n- CLI+MCP archive: %s\n- Enforced limit: 300 MiB\n' \
+            "$gui_size" "$cli_size" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validate extracted archives and CLIs
         run: |
           set -Eeuo pipefail
-          extract_dir="$(mktemp -d)"
-          tar -xzf "artifacts/UseOrLose-${PACKAGE_VERSION}-Linux-x86_64.tar.gz" -C "$extract_dir"
-          python installer/package.py validate-bundle --platform linux --bundle-dir "$extract_dir/UseOrLose"
-          [[ "$("$extract_dir/UseOrLose/use-or-lose" --version)" == "useorlose $PACKAGE_VERSION" ]]
+          gui_extract="$(mktemp -d)"
+          tar -xzf "artifacts/UseOrLose-${PACKAGE_VERSION}-Linux-x86_64.tar.gz" -C "$gui_extract"
+          python installer/package.py validate-bundle --platform linux --bundle-dir "$gui_extract/UseOrLose" --suite gui
+          [[ "$("$gui_extract/UseOrLose/use-or-lose" --version)" == "useorlose $PACKAGE_VERSION" ]]
 
-      - name: Validate and exercise bootstrap installer
+          cli_extract="$(mktemp -d)"
+          tar -xzf "artifacts/UseOrLose-${PACKAGE_VERSION}-CLI-MCP-Linux-x86_64.tar.gz" -C "$cli_extract"
+          python installer/package.py validate-bundle --platform linux --bundle-dir "$cli_extract/UseOrLose" --suite cli-mcp
+          [[ "$("$cli_extract/UseOrLose/use-or-lose" --version)" == "useorlose $PACKAGE_VERSION" ]]
+
+      - name: Validate and exercise bootstrap installer (GUI)
         run: |
           set -Eeuo pipefail
           shellcheck installer/linux/install.sh
-          install_root="$RUNNER_TEMP/use-or-lose-bootstrap"
-          bin_dir="$RUNNER_TEMP/use-or-lose-bin"
+          install_root="$RUNNER_TEMP/use-or-lose-bootstrap-gui"
+          bin_dir="$RUNNER_TEMP/use-or-lose-bin-gui"
           rolling_dir="$RUNNER_TEMP/use-or-lose-stable-assets"
           mkdir "$rolling_dir"
           cp "artifacts/UseOrLose-${PACKAGE_VERSION}-Linux-x86_64.tar.gz" \
             "$rolling_dir/UseOrLose-${PACKAGE_VERSION}-Linux-x86_64.tar.gz"
+          cp "artifacts/UseOrLose-${PACKAGE_VERSION}-CLI-MCP-Linux-x86_64.tar.gz" \
+            "$rolling_dir/UseOrLose-${PACKAGE_VERSION}-CLI-MCP-Linux-x86_64.tar.gz"
           (
             cd "$rolling_dir"
             sha256sum "UseOrLose-${PACKAGE_VERSION}-Linux-x86_64.tar.gz" \
               > "UseOrLose-${PACKAGE_VERSION}-Linux-x86_64.tar.gz.sha256"
+            sha256sum "UseOrLose-${PACKAGE_VERSION}-CLI-MCP-Linux-x86_64.tar.gz" \
+              > "UseOrLose-${PACKAGE_VERSION}-CLI-MCP-Linux-x86_64.tar.gz.sha256"
           )
           installer/linux/install.sh \
             --unattended \
+            --product gui \
+            --version "$PACKAGE_VERSION" \
+            --asset-base-url "file://$rolling_dir" \
+            --install-root "$install_root" \
+            --bin-dir "$bin_dir"
+          "$bin_dir/use-or-lose" --version
+          test -L "$install_root/current"
+
+      - name: Validate and exercise bootstrap installer (CLI+MCP)
+        run: |
+          set -Eeuo pipefail
+          install_root="$RUNNER_TEMP/use-or-lose-bootstrap-cli"
+          bin_dir="$RUNNER_TEMP/use-or-lose-bin-cli"
+          rolling_dir="$RUNNER_TEMP/use-or-lose-stable-assets"
+          installer/linux/install.sh \
+            --unattended \
+            --product cli-mcp \
             --version "$PACKAGE_VERSION" \
             --asset-base-url "file://$rolling_dir" \
             --install-root "$install_root" \
@@ -291,9 +396,18 @@ jobs:
         with:
           name: use-or-lose-linux-${{ needs.metadata.outputs.package-version }}
           path: |
-            artifacts/UseOrLose-*-Linux-x86_64.tar.gz
-            artifacts/UseOrLose-*-Linux-x86_64.tar.gz.sha256
-            artifacts/linux.json
+            artifacts/UseOrLose-${{ needs.metadata.outputs.package-version }}-Linux-x86_64.tar.gz
+            artifacts/UseOrLose-${{ needs.metadata.outputs.package-version }}-Linux-x86_64.tar.gz.sha256
+            artifacts/linux-gui.json
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # pin@v4
+        with:
+          name: use-or-lose-cli-mcp-linux-${{ needs.metadata.outputs.package-version }}
+          path: |
+            artifacts/UseOrLose-${{ needs.metadata.outputs.package-version }}-CLI-MCP-Linux-x86_64.tar.gz
+            artifacts/UseOrLose-${{ needs.metadata.outputs.package-version }}-CLI-MCP-Linux-x86_64.tar.gz.sha256
+            artifacts/linux-cli-mcp.json
           if-no-files-found: error
 
   linux-compatibility:
@@ -343,7 +457,17 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # pin@v4
         with:
+          name: use-or-lose-cli-mcp-windows-${{ needs.metadata.outputs.package-version }}
+          path: release
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # pin@v4
+        with:
           name: use-or-lose-linux-${{ needs.metadata.outputs.package-version }}
+          path: release
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # pin@v4
+        with:
+          name: use-or-lose-cli-mcp-linux-${{ needs.metadata.outputs.package-version }}
           path: release
 
       - name: Prepare desktop release assets
@@ -379,8 +503,12 @@ jobs:
             --verify-tag \
             "release/UseOrLose-Setup-$PACKAGE_VERSION-Windows-x64.exe" \
             "release/UseOrLose-Setup-$PACKAGE_VERSION-Windows-x64.exe.sha256" \
+            "release/UseOrLose-CLI-MCP-Setup-$PACKAGE_VERSION-Windows-x64.exe" \
+            "release/UseOrLose-CLI-MCP-Setup-$PACKAGE_VERSION-Windows-x64.exe.sha256" \
             "release/UseOrLose-$PACKAGE_VERSION-Linux-x86_64.tar.gz" \
             "release/UseOrLose-$PACKAGE_VERSION-Linux-x86_64.tar.gz.sha256" \
+            "release/UseOrLose-$PACKAGE_VERSION-CLI-MCP-Linux-x86_64.tar.gz" \
+            "release/UseOrLose-$PACKAGE_VERSION-CLI-MCP-Linux-x86_64.tar.gz.sha256" \
             release/install.sh
 
       - name: Update the committed build pointer

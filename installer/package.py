@@ -557,17 +557,23 @@ def distribution_version(version: str, source: str, *, publish: bool) -> str:
     return development_version(source)
 
 
-def release_artifact_name(platform: str, version: str) -> str:
+def release_artifact_name(platform: str, version: str, suite: str = "gui") -> str:
     if not SAFE_VERSION.fullmatch(version):
         raise PackagingError("Invalid artifact version")
+    if suite not in VALID_SUITES:
+        raise PackagingError(f"Unknown packaging suite: {suite!r}")
     if platform == "windows":
+        if suite == "cli-mcp":
+            return f"UseOrLose-CLI-MCP-Setup-{version}-Windows-x64.exe"
         return f"UseOrLose-Setup-{version}-Windows-x64.exe"
+    if suite == "cli-mcp":
+        return f"UseOrLose-{version}-CLI-MCP-Linux-x86_64.tar.gz"
     return f"UseOrLose-{version}-Linux-x86_64.tar.gz"
 
 
-def write_artifact_receipt(directory: Path, platform: str, version: str, source: str) -> None:
-    name = release_artifact_name(platform, version)
-    (directory / f"{platform}.json").write_text(
+def write_artifact_receipt(directory: Path, platform: str, version: str, source: str, suite: str = "gui") -> None:
+    name = release_artifact_name(platform, version, suite)
+    (directory / f"{platform}-{suite}.json").write_text(
         json.dumps(
             {"source_commit": source, "version": version, "artifact": name, "sha256": sha256_file(directory / name)}
         ),
@@ -577,17 +583,22 @@ def write_artifact_receipt(directory: Path, platform: str, version: str, source:
 
 def verify_release_artifacts(directory: Path, version: str, source: str) -> None:
     for platform in ("windows", "linux"):
-        name = release_artifact_name(platform, version)
-        digest = sha256_file(directory / name)
-        receipt = json.loads((directory / f"{platform}.json").read_text(encoding="utf-8"))
-        if receipt != {"source_commit": source, "version": version, "artifact": name, "sha256": digest}:
-            raise PackagingError(f"Build receipt does not match {name}, version {version}, and commit {source}")
-        if (directory / f"{name}.sha256").read_text(encoding="ascii").split() != [digest, name]:
-            raise PackagingError(f"Checksum does not match {name}")
+        for suite in ("gui", "cli-mcp"):
+            name = release_artifact_name(platform, version, suite)
+            digest = sha256_file(directory / name)
+            receipt = json.loads((directory / f"{platform}-{suite}.json").read_text(encoding="utf-8"))
+            if receipt != {"source_commit": source, "version": version, "artifact": name, "sha256": digest}:
+                raise PackagingError(f"Build receipt does not match {name}, version {version}, and commit {source}")
+            if (directory / f"{name}.sha256").read_text(encoding="ascii").split() != [digest, name]:
+                raise PackagingError(f"Checksum does not match {name}")
 
 
 def verify_published_assets(directory: Path, version: str, release: dict) -> None:
-    names = [release_artifact_name(platform, version) for platform in ("windows", "linux")]
+    names = [
+        release_artifact_name(platform, version, suite)
+        for platform in ("windows", "linux")
+        for suite in ("gui", "cli-mcp")
+    ]
     expected = [*names, *(f"{name}.sha256" for name in names), "install.sh"]
     remote = {asset["name"]: asset.get("digest") for asset in release["assets"]}
     if release.get("tag_name") != f"v{version}" or remote != {
@@ -651,6 +662,12 @@ def build_parser() -> argparse.ArgumentParser:
             artifact_parser.add_argument("--source", required=True)
         if command == "artifact-receipt":
             artifact_parser.add_argument("--platform", required=True, choices=("windows", "linux"))
+            artifact_parser.add_argument(
+                "--suite",
+                choices=("gui", "cli-mcp"),
+                default="gui",
+                help="write the receipt for this product (default: gui)",
+            )
 
     archive_parser = subparsers.add_parser("linux-archive", help="create the Linux tarball and checksum")
     archive_parser.add_argument("--bundle-dir", type=Path, required=True)
@@ -696,7 +713,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "check-release-tag":
             print("matched" if check_release_tag(args.version, args.source, required=args.required) else "missing")
         elif args.command == "artifact-receipt":
-            write_artifact_receipt(args.directory, args.platform, args.version, args.source)
+            write_artifact_receipt(args.directory, args.platform, args.version, args.source, args.suite)
         elif args.command == "verify-release-artifacts":
             verify_release_artifacts(args.directory, args.version, args.source)
         elif args.command == "verify-published-assets":
