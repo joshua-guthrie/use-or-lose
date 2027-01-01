@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ master, 'release/**' ]
 
+# Least privilege (issue #231, CDR SEC-008): every job is read-only.
+# upload-artifact needs no actions:write, so no per-job grant is added.
+permissions:
+  contents: read
+
 jobs:
   test:
     name: tests (${{ matrix.os }})
@@ -21,10 +26,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # pin@v4
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # pin@v5
         with:
           # Match the Windows installer runtime that supports private export directories.
           python-version: ${{ runner.os == 'Windows' && '3.13' || '3.11' }}
@@ -62,19 +67,19 @@ jobs:
 
       - name: Upload runtime dependency inventory
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # pin@v4
         with:
           name: source-dependencies-${{ runner.os }}
           path: source-dependencies.*
 
       - name: Upload MCP parity inventory
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # pin@v4
         with:
           name: mcp-inventory-${{ runner.os }}
           path: mcp-inventory.json
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # pin@v4
         with:
           name: coverage-${{ runner.os }}
           path: coverage.xml
@@ -85,10 +90,10 @@ jobs:
     # Same rationale as the test job: fail fast on a hang (issue #193).
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # pin@v4
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # pin@v5
         with:
           python-version: '3.11'
           cache: pip
@@ -118,10 +123,10 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # pin@v4
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # pin@v5
         with:
           python-version: '3.11.9'
           architecture: x64
