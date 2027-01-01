@@ -70,13 +70,34 @@ def make_config(**overrides):
     return config
 
 
-def compute(files, config=None, total_override=None):
+def compute(files, config=None, total_override=None, excluded_nested_repos=()):
     """Run compute_report over canned files; returns the report."""
     cm = _code_metrics()
     payload = make_payload(files)
     if total_override is not None:
         payload["Total"]["code"] = total_override
-    return cm.compute_report(cm.iter_file_reports(payload), config or make_config(), cm.tokei_total_code(payload))
+    return cm.compute_report(
+        cm.iter_file_reports(payload),
+        config or make_config(),
+        cm.tokei_total_code(payload),
+        excluded_nested_repos,
+    )
+
+
+def make_git_repo(root, tracked_files):
+    """Create a minimal git repository in ``root`` with the given tracked files."""
+    root.mkdir(parents=True, exist_ok=True)
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True)
+
+    git("-c", "user.email=test@example.invalid", "-c", "user.name=Test", "init", "-q")
+    for rel in tracked_files:
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("line\n" * 3, encoding="utf-8")
+    git("add", "-A")
+    git("-c", "user.email=test@example.invalid", "-c", "user.name=Test", "commit", "-qm", "fixture")
 
 
 # ---------------------------------------------------------------------------
@@ -169,6 +190,278 @@ def test_run_tokei_builds_command_and_parses_json(monkeypatch):
     assert captured["command"] == ["mytokei", "--output", "json", "--exclude", "a", "--exclude", "b", "."]
     assert captured["cwd"] == ROOT
     assert payload == {"Total": {"code": 7}}
+
+
+# ---------------------------------------------------------------------------
+# Nested repository exclusion (issue #251 defect fix)
+
+
+def test_find_nested_repos_detects_git_dir_and_gitfile(tmp_path):
+    cm = _code_metrics()
+    (tmp_path / "plain").mkdir()
+    checkout = tmp_path / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    (linked / ".git").write_text("gitdir: /somewhere/else\n", encoding="utf-8")
+    deeper = tmp_path / "deeper"
+    (deeper / "sub" / ".git").mkdir(parents=True)  # not an immediate child marker
+    (tmp_path / "file.txt").write_text("x", encoding="utf-8")
+    try:
+        (tmp_path / "sym").symlink_to(checkout, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pass  # symlinks unsupported here; the skip assertion below is vacuous
+    nested = cm.find_nested_repos(tmp_path)
+    assert [path.name for path in nested] == ["checkout", "linked"]
+    assert "sym" not in [path.name for path in nested]
+    assert "plain" not in [path.name for path in nested]
+    assert "deeper" not in [path.name for path in nested]
+
+
+def test_build_excludes_appends_deduplicated_nested_names(tmp_path):
+    cm = _code_metrics()
+    nested = [tmp_path / "checkout", tmp_path / "linked"]
+    assert cm.build_excludes(["build", "checkout"], nested, tmp_path) == ["build", "checkout", "linked"]
+
+
+def test_nested_repo_file_still_counted_raises():
+    cm = _code_metrics()
+    with pytest.raises(cm.CodeMetricsError, match="was excluded"):
+        compute([("Python", "nested/src/useorlose/copy.py", 10, 0, False)], excluded_nested_repos=("nested",))
+
+
+def test_nested_exclusion_does_not_overmatch_sibling_names():
+    # "src/useorlose/nested_helpers.py" merely contains the nested name; it
+    # must count normally while the exclusion list is recorded for provenance.
+    report = compute(
+        [("Python", "src/useorlose/nested_helpers.py", 10, 0, False)],
+        excluded_nested_repos=("fedleave-i156",),
+    )
+    assert report.total_loc == 10
+    assert report.excluded_nested_repos == ("fedleave-i156",)
+    default_report = compute([("Python", "src/useorlose/nested_helpers.py", 10, 0, False)])
+    assert default_report.excluded_nested_repos == ()
+
+
+def test_markdown_block_records_nested_exclusions():
+    cm = _code_metrics()
+    report = cm.MetricsReport(
+        total_loc=10,
+        doc_lines=0,
+        architecture={"shared": 10, "desktop": 0, "android": 0},
+        languages={"Python": 10},
+        app_lines=10,
+        test_lines=0,
+        incomplete_paths=(),
+        excluded_nested_repos=("fedleave-i156", "other-checkout"),
+    )
+    block = cm.render_markdown_block(report, make_config(), "2026-12-31 12:34", "abc1234")
+    assert "* **Nested repositories excluded:** `fedleave-i156`, `other-checkout`" in block
+    clean = cm.MetricsReport(
+        total_loc=10,
+        doc_lines=0,
+        architecture={"shared": 10, "desktop": 0, "android": 0},
+        languages={"Python": 10},
+        app_lines=10,
+        test_lines=0,
+        incomplete_paths=(),
+    )
+    block = cm.render_markdown_block(clean, make_config(), "2026-12-31 12:34", "abc1234")
+    assert "* **Nested repositories excluded:** None" in block
+
+
+def test_main_excludes_nested_repo_and_reports_it(tmp_path, monkeypatch, capsys):
+    cm = _code_metrics()
+    root = tmp_path / "repo"
+    make_git_repo(root, ["src/useorlose/core.py"])
+    nested = root / "nested-checkout"
+    (nested / ".git").mkdir(parents=True)
+    (nested / "src/useorlose").mkdir(parents=True)
+    (nested / "src/useorlose/copy.py").write_text("y\n" * 5, encoding="utf-8")
+    config_path = tmp_path / "metrics_config.json"
+    config_path.write_text(json.dumps(make_config(tokei_excludes=[".git", "assets"])), encoding="utf-8")
+
+    counted_payload = make_payload([("Python", "src/useorlose/core.py", 5, 0, False)])
+    universe_payload = make_payload(
+        [
+            ("Python", "src/useorlose/core.py", 5, 0, False),
+            ("Python", "nested-checkout/src/useorlose/copy.py", 5, 0, False),
+        ]
+    )
+    commands = []
+
+    def fake_run(command, cwd):
+        commands.append(command)
+        payload = universe_payload if "--exclude" not in command else counted_payload
+        return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
+
+    monkeypatch.setattr(cm, "_run_tokei_process", fake_run)
+    monkeypatch.setattr(cm, "render_charts", lambda report, config, out_dir, generated_at, short_sha: [])
+    monkeypatch.setattr(cm, "short_commit_sha", lambda root: "deadbee")
+
+    exit_code = cm.main(
+        ["--config", str(config_path), "--root", str(root), "--tokei", "fake-tokei", "--out-dir", str(tmp_path / "out")]
+    )
+    assert exit_code == 0
+    counted_command = next(command for command in commands if "--exclude" in command)
+    assert "nested-checkout" in counted_command
+    captured_out = capsys.readouterr()
+    assert "* **Nested repositories excluded:** `nested-checkout`" in captured_out.out
+    assert "excluding nested repositories: nested-checkout" in captured_out.err
+    assert "**Total Lines of Code (LOC):** 5" in captured_out.out
+
+
+def test_main_fails_loud_when_nested_file_still_counted(tmp_path, monkeypatch, capsys):
+    cm = _code_metrics()
+    root = tmp_path / "repo"
+    make_git_repo(root, ["src/useorlose/core.py"])
+    nested = root / "nested-checkout"
+    (nested / ".git").mkdir(parents=True)
+    config_path = tmp_path / "metrics_config.json"
+    config_path.write_text(json.dumps(make_config()), encoding="utf-8")
+
+    payload = make_payload(
+        [
+            ("Python", "src/useorlose/core.py", 5, 0, False),
+            ("Python", "nested-checkout/src/useorlose/copy.py", 7, 0, False),
+        ]
+    )
+    monkeypatch.setattr(
+        cm,
+        "_run_tokei_process",
+        lambda command, cwd: subprocess.CompletedProcess(command, 0, json.dumps(payload), ""),
+    )
+    monkeypatch.setattr(cm, "render_charts", lambda *args, **kwargs: [])
+
+    exit_code = cm.main(
+        ["--config", str(config_path), "--root", str(root), "--tokei", "fake-tokei", "--out-dir", str(tmp_path / "out")]
+    )
+    assert exit_code == 1
+    captured_err = capsys.readouterr().err
+    assert "not git-tracked" in captured_err
+    assert "nested-checkout/src/useorlose/copy.py" in captured_err
+
+
+# ---------------------------------------------------------------------------
+# Git-tracked reconciliation (owner guarantee: only count code we wrote)
+
+
+def test_matches_exclude_pattern_segment_and_anchored_semantics():
+    cm = _code_metrics()
+    # Slash-free patterns match a path segment at any depth.
+    assert cm.matches_exclude_pattern("assets/docs/uml/x.svg", "assets")
+    assert cm.matches_exclude_pattern("foo/build/x.py", "build")
+    assert cm.matches_exclude_pattern("docs/x.lock", "*.lock")
+    assert not cm.matches_exclude_pattern("src/useorlose/core.py", "assets")
+    # Slashed patterns are anchored to the root; a directory pattern hides
+    # everything beneath it.
+    assert cm.matches_exclude_pattern("android/gradlew", "android/gradlew")
+    assert not cm.matches_exclude_pattern("android/gradlewx", "android/gradlew")
+    assert cm.matches_exclude_pattern("android/gradle/wrapper/gradle-wrapper.jar", "android/gradle/wrapper")
+    assert cm.matches_exclude_pattern(
+        "android/specification/artwork/mockups/calendar.json", "android/specification/artwork"
+    )
+
+
+def test_tracked_files_returns_tracked_set(tmp_path):
+    cm = _code_metrics()
+    root = tmp_path / "repo"
+    make_git_repo(root, ["src/core.py", "tests/test_core.py", "docs/readme.md"])
+    assert cm.tracked_files(root) == {"src/core.py", "tests/test_core.py", "docs/readme.md"}
+
+
+def test_tracked_files_fails_closed_outside_a_repo(tmp_path):
+    cm = _code_metrics()
+    with pytest.raises(cm.CodeMetricsError, match="git ls-files failed"):
+        cm.tracked_files(tmp_path)
+
+
+def test_reconcile_fails_on_counted_untracked_file(tmp_path, monkeypatch):
+    cm = _code_metrics()
+    root = tmp_path / "repo"
+    make_git_repo(root, ["src/core.py"])
+    (root / "stray.py").write_text("x\n" * 3, encoding="utf-8")  # untracked junk
+    reports = [
+        cm.FileReport(path="src/core.py", language="Python", code=3, comments=0, blanks=0, incomplete=False),
+        cm.FileReport(path="stray.py", language="Python", code=3, comments=0, blanks=0, incomplete=False),
+    ]
+    monkeypatch.setattr(cm, "run_tokei_universe", lambda binary, root_: {"src/core.py", "stray.py"})
+    with pytest.raises(cm.CodeMetricsError, match="not git-tracked") as excinfo:
+        cm.reconcile_with_git(reports, "tokei", root, make_config())
+    assert "stray.py" in str(excinfo.value)
+
+
+def test_reconcile_allows_declared_config_exclusions(tmp_path, monkeypatch):
+    cm = _code_metrics()
+    root = tmp_path / "repo"
+    make_git_repo(root, ["src/core.py", "assets/logo/icon.svg"])
+    reports = [cm.FileReport(path="src/core.py", language="Python", code=3, comments=0, blanks=0, incomplete=False)]
+    monkeypatch.setattr(cm, "run_tokei_universe", lambda binary, root_: {"src/core.py", "assets/logo/icon.svg"})
+    # Both tracked files hidden by the deliberate "assets" pattern are allowed.
+    cm.reconcile_with_git(reports, "tokei", root, make_config(tokei_excludes=["assets"]))
+
+
+def test_reconcile_fails_on_tracked_file_hidden_by_undeclared_exclusion(tmp_path, monkeypatch):
+    cm = _code_metrics()
+    root = tmp_path / "repo"
+    make_git_repo(root, ["src/core.py"])
+    reports: list = []
+    monkeypatch.setattr(cm, "run_tokei_universe", lambda binary, root_: {"src/core.py"})
+    with pytest.raises(cm.CodeMetricsError, match="undeclared exclusion") as excinfo:
+        cm.reconcile_with_git(reports, "tokei", root, make_config())
+    assert "src/core.py" in str(excinfo.value)
+
+
+def test_main_fails_on_untracked_counted_file_by_name(tmp_path, monkeypatch, capsys):
+    cm = _code_metrics()
+    root = tmp_path / "repo"
+    make_git_repo(root, ["src/useorlose/core.py"])
+    (root / "stray.py").write_text("x\n" * 3, encoding="utf-8")  # untracked, counted anyway
+    config_path = tmp_path / "metrics_config.json"
+    config_path.write_text(json.dumps(make_config()), encoding="utf-8")
+
+    payload = make_payload(
+        [
+            ("Python", "src/useorlose/core.py", 5, 0, False),
+            ("Python", "stray.py", 3, 0, False),
+        ]
+    )
+    monkeypatch.setattr(
+        cm,
+        "_run_tokei_process",
+        lambda command, cwd: subprocess.CompletedProcess(command, 0, json.dumps(payload), ""),
+    )
+    monkeypatch.setattr(cm, "render_charts", lambda *args, **kwargs: [])
+
+    exit_code = cm.main(
+        ["--config", str(config_path), "--root", str(root), "--tokei", "fake-tokei", "--out-dir", str(tmp_path / "out")]
+    )
+    assert exit_code == 1
+    captured_err = capsys.readouterr().err
+    assert "not git-tracked" in captured_err
+    assert "stray.py" in captured_err
+
+
+def test_main_reconciles_tracked_set_on_scratch_git_repo(tmp_path, monkeypatch, capsys):
+    cm = _code_metrics()
+    root = tmp_path / "repo"
+    make_git_repo(root, ["src/useorlose/core.py"])
+    config_path = tmp_path / "metrics_config.json"
+    config_path.write_text(json.dumps(make_config()), encoding="utf-8")
+
+    payload = make_payload([("Python", "src/useorlose/core.py", 5, 0, False)])
+    monkeypatch.setattr(
+        cm,
+        "_run_tokei_process",
+        lambda command, cwd: subprocess.CompletedProcess(command, 0, json.dumps(payload), ""),
+    )
+    monkeypatch.setattr(cm, "render_charts", lambda report, config, out_dir, generated_at, short_sha: [])
+
+    exit_code = cm.main(
+        ["--config", str(config_path), "--root", str(root), "--tokei", "fake-tokei", "--out-dir", str(tmp_path / "out")]
+    )
+    assert exit_code == 0
+    assert "**Total Lines of Code (LOC):** 5" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------------------

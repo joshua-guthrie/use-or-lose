@@ -5,17 +5,31 @@ The pipeline, per `metrics_config.json` next to this file:
 
 1. Run ``tokei --output json`` over the repository root with the configured
    exclusions, so tokei's own totals already exclude generated/vendor files.
-2. Map every reported file to exactly one of the three mutually exclusive
+   Before counting, immediate child directories of the root that contain a
+   ``.git`` entry (nested checkouts and linked worktrees) are detected and
+   added to the exclusions dynamically - a stray full-project copy inside
+   the repository must never be counted twice (issue #251 defect fix).
+2. Reconcile against git (the owner's "only count code we wrote"
+   guarantee): every counted file must be in ``git ls-files``, and every
+   tracked file that tokei's own defaults would report must be counted
+   unless it matches a configured exclusion pattern.  A second,
+   exclude-free tokei pass establishes tokei's default universe so its
+   built-in skips (ignore files, hidden paths, binaries, unknown
+   languages) are never second-guessed.  Violations fail the run with a
+   named list.
+3. Map every reported file to exactly one of the three mutually exclusive
    architecture buckets (shared / desktop / android) and to exactly one of
    app vs. test.  Documentation files are counted separately and excluded
    from all LOC totals.
-3. Fail closed (non-zero exit) whenever a file matches zero or several
+4. Fail closed (non-zero exit) whenever a file matches zero or several
    buckets, whenever tokei's own totals do not reconcile with the per-file
-   numbers, or whenever the bucket/app-test sums do not add up to the total.
-4. Render three pie charts (150 DPI, white background, name + exact count +
+   numbers, whenever the bucket/app-test sums do not add up to the total,
+   or whenever tokei still reports a file inside an excluded nested
+   repository.
+5. Render three pie charts (150 DPI, white background, name + exact count +
    percentage labels, title + UTC timestamp + short SHA) into
    ``assets/code-metrics/``.
-5. Emit the ``<!-- CODE-METRICS-START -->`` ... ``<!-- CODE-METRICS-END -->``
+6. Emit the ``<!-- CODE-METRICS-START -->`` ... ``<!-- CODE-METRICS-END -->``
    Markdown block (issue #251 §5.3) to stdout, optionally to a file
    (``--write-markdown``), and to the GitHub step summary when
    ``GITHUB_STEP_SUMMARY`` is set.  Phase 1 renders text only; this script
@@ -85,6 +99,7 @@ class MetricsReport:
     app_lines: int
     test_lines: int
     incomplete_paths: tuple[str, ...]
+    excluded_nested_repos: tuple[str, ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -199,6 +214,152 @@ def tokei_total_code(payload: Mapping[str, Any]) -> int | None:
 
 
 # ---------------------------------------------------------------------------
+# Nested repository detection (issue #251 defect fix)
+
+
+def find_nested_repos(root: Path) -> list[Path]:
+    """Return immediate child directories of ``root`` that contain a ``.git`` entry.
+
+    A nested checkout carries ``.git`` as a directory; a linked worktree
+    carries it as a file (``gitdir: <path>``).  Both are detected.  Only
+    immediate children are scanned - nested copies deeper in the tree are
+    covered by the fail-closed re-check in :func:`compute_report` only when
+    a ``.git`` marker sits directly under the root, which is the defect's
+    shape.  Symlinked directories are skipped because tokei's walker does
+    not follow symlinks, so they cannot be counted anyway.  The result is
+    sorted by name for deterministic exclusion lists and output.
+    """
+    nested: list[Path] = []
+    try:
+        children = list(root.iterdir())
+    except OSError:
+        return nested
+    for child in children:
+        if not child.is_dir() or child.is_symlink():
+            continue
+        if (child / ".git").exists():
+            nested.append(child)
+    return sorted(nested, key=lambda path: path.name)
+
+
+def build_excludes(configured: list[str], nested: list[Path], root: Path) -> list[str]:
+    """Return the tokei exclusion list: configured patterns plus nested repos.
+
+    Nested repository directories are appended as their root-relative POSIX
+    names (e.g. ``fedleave-i156``), deduplicated against the configured
+    patterns so the command line stays deterministic.
+    """
+    excludes = list(configured)
+    for path in nested:
+        name = path.relative_to(root).as_posix()
+        if name not in excludes:
+            excludes.append(name)
+    return excludes
+
+
+def assert_nested_repos_excluded(file_reports: list[FileReport], excluded_nested_repos: tuple[str, ...]) -> None:
+    """Fail closed when tokei still reported a file inside an excluded nested repo."""
+    for report in file_reports:
+        for name in excluded_nested_repos:
+            if report.path == name or report.path.startswith(name + "/"):
+                raise CodeMetricsError(
+                    f"nested repository '{name}' was excluded from tokei but tokei still reported '{report.path}'"
+                )
+
+
+# ---------------------------------------------------------------------------
+# Git-tracked reconciliation (owner guarantee: only count code we wrote)
+
+
+def tracked_files(root: Path) -> set[str]:
+    """Return every git-tracked path (POSIX, root-relative) via ``git ls-files -z``.
+
+    Fails closed when git is unavailable, exits non-zero, or reports no
+    files: without the tracked set the "count only code we wrote" guarantee
+    cannot be established.
+    """
+    try:
+        completed = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, text=True, check=False)
+    except OSError as exc:
+        raise CodeMetricsError(f"could not run git to enumerate tracked files: {exc}") from exc
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "").strip()
+        raise CodeMetricsError(f"git ls-files failed (exit {completed.returncode}): {detail}")
+    names = [name for name in completed.stdout.split("\0") if name]
+    if not names:
+        raise CodeMetricsError("git ls-files returned no tracked files; cannot reconcile the count")
+    return set(names)
+
+
+def matches_exclude_pattern(path: str, pattern: str) -> bool:
+    """True when an exclusion ``pattern`` (tokei-style) hides ``path``.
+
+    tokei applies exclude patterns like ignore rules: a pattern without a
+    slash matches a path segment at any depth (so ``assets`` hides
+    ``assets/docs/uml/x.svg``); a pattern with a slash is anchored to the
+    repository root and, when it names a directory, hides everything
+    beneath it (so ``android/gradle/wrapper`` hides
+    ``android/gradle/wrapper/gradle-wrapper.jar``).
+    """
+    if "/" not in pattern:
+        return any(fnmatch.fnmatch(segment, pattern) for segment in path.split("/"))
+    if fnmatch.fnmatch(path, pattern) or path == pattern:
+        return True
+    return path.startswith(pattern.rstrip("/") + "/")
+
+
+def run_tokei_universe(tokei_binary: str, root: Path) -> set[str]:
+    """Return tokei's default report universe: one pass with no exclusions.
+
+    The universe is exactly what tokei's own defaults (ignore files, hidden
+    paths, binaries, unknown languages) would ever report, so the tracked
+    reconciliation never second-guesses tokei's built-in skips.
+    """
+    payload = run_tokei(tokei_binary, root, [])
+    return {report.path for report in iter_file_reports(payload)}
+
+
+def reconcile_with_git(
+    file_reports: list[FileReport],
+    tokei_binary: str,
+    root: Path,
+    config: Mapping[str, Any],
+) -> None:
+    """Fail closed unless the counted set matches the git-tracked set.
+
+    Direction 1: every counted file must be tracked.  A counted untracked
+    file - a nested checkout, a stray website copy, a junk directory -
+    fails the run with a named list.
+
+    Direction 2: every tracked file that tokei's own defaults would report
+    must be counted, unless it matches one of the configured exclusion
+    patterns (the deliberate, documented exclusions).  A tracked file
+    hidden by anything else - including a dynamically excluded nested
+    repository or a future config edit - fails the run with a named list.
+    """
+    tracked = tracked_files(root)
+    counted = {report.path for report in file_reports}
+    untracked_counted = sorted(counted - tracked)
+    if untracked_counted:
+        raise CodeMetricsError(
+            f"tokei counted {len(untracked_counted)} file(s) that are not git-tracked: " + ", ".join(untracked_counted)
+        )
+    visible_universe = run_tokei_universe(tokei_binary, root)
+    hidden_tracked = sorted((tracked & visible_universe) - counted)
+    allowed_patterns = config["tokei_excludes"]
+    unexplained = [
+        path
+        for path in hidden_tracked
+        if not any(matches_exclude_pattern(path, pattern) for pattern in allowed_patterns)
+    ]
+    if unexplained:
+        raise CodeMetricsError(
+            "git-tracked file(s) hidden from the count by an undeclared exclusion "
+            f"({len(unexplained)}): " + ", ".join(unexplained)
+        )
+
+
+# ---------------------------------------------------------------------------
 # Classification
 
 
@@ -255,13 +416,20 @@ def display_percentages(counts: Mapping[str, int]) -> dict[str, float]:
     return {name: tenth / 10.0 for name, tenth in tenths.items()}
 
 
-def compute_report(file_reports: list[FileReport], config: dict[str, Any], tokei_total: int | None) -> MetricsReport:
+def compute_report(
+    file_reports: list[FileReport],
+    config: dict[str, Any],
+    tokei_total: int | None,
+    excluded_nested_repos: tuple[str, ...] = (),
+) -> MetricsReport:
     """Classify every reported file and assert all fail-closed invariants."""
     seen: set[str] = set()
     for report in file_reports:
         if report.path in seen:
             raise CodeMetricsError(f"tokei reported the file twice: {report.path}")
         seen.add(report.path)
+
+    assert_nested_repos_excluded(file_reports, excluded_nested_repos)
 
     per_file_code = sum(report.code for report in file_reports)
     if tokei_total is None:
@@ -314,6 +482,7 @@ def compute_report(file_reports: list[FileReport], config: dict[str, Any], tokei
         app_lines=app_lines,
         test_lines=test_lines,
         incomplete_paths=tuple(incomplete_paths),
+        excluded_nested_repos=tuple(excluded_nested_repos),
     )
 
 
@@ -410,6 +579,13 @@ def format_lines(count: int) -> str:
     return f"{count:,}"
 
 
+def format_nested_repos(names: tuple[str, ...]) -> str:
+    """Format the excluded nested repository list for provenance, or 'None'."""
+    if not names:
+        return "None"
+    return ", ".join(f"`{name}`" for name in names)
+
+
 def render_markdown_block(report: MetricsReport, config: dict[str, Any], generated_at: str, short_sha: str) -> str:
     """Emit the §5.3 report block; text only - this function never writes anything.
 
@@ -437,6 +613,7 @@ def render_markdown_block(report: MetricsReport, config: dict[str, Any], generat
         "### Summary",
         f"* **Total Lines of Code (LOC):** {format_lines(report.total_loc)}",
         f"* **Total Lines of Documentation:** {format_lines(report.doc_lines)}",
+        f"* **Nested repositories excluded:** {format_nested_repos(report.excluded_nested_repos)}",
         "",
         "---",
         "",
@@ -502,6 +679,27 @@ def resolve_root(requested: Path | None) -> Path:
     return Path.cwd()
 
 
+def git_toplevel(root: Path) -> Path | None:
+    """Return the git toplevel of ``root``, or None when it is not in a repo.
+
+    Canonicalizing to the toplevel keeps tokei's root-relative paths and
+    ``git ls-files`` paths in the same coordinate system.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if completed.returncode == 0 and completed.stdout.strip():
+            return Path(completed.stdout.strip())
+    except OSError:
+        pass
+    return None
+
+
 def short_commit_sha(root: Path) -> str:
     """Return the short commit SHA, or 'unknown' when git is unavailable."""
     try:
@@ -549,10 +747,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config = load_config(args.config)
         root = resolve_root(args.root)
+        root = git_toplevel(root) or root
+        nested_repos = find_nested_repos(root)
+        excludes = build_excludes(config["tokei_excludes"], nested_repos, root)
+        excluded_names = tuple(path.relative_to(root).as_posix() for path in nested_repos)
+        if excluded_names:
+            print(f"code_metrics: excluding nested repositories: {', '.join(excluded_names)}", file=sys.stderr)
         out_dir = args.out_dir if args.out_dir is not None else root / "assets" / "code-metrics"
-        payload = run_tokei(args.tokei, root, config["tokei_excludes"])
+        payload = run_tokei(args.tokei, root, excludes)
         file_reports = iter_file_reports(payload)
-        report = compute_report(file_reports, config, tokei_total_code(payload))
+        reconcile_with_git(file_reports, args.tokei, root, config)
+        report = compute_report(file_reports, config, tokei_total_code(payload), excluded_names)
         for path in report.incomplete_paths:
             print(f"code_metrics: warning: tokei marked this file incomplete: {path}", file=sys.stderr)
         generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")

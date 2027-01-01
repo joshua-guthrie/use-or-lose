@@ -7,6 +7,9 @@
     "test_patterns: the issue §3.6 list verbatim (tests/**, test/**, androidTest/**, *_test.*, test_*.*, *Test.kt, android/app/src/test/**) plus android/qa/** (fixtures, goldens, and fixture tooling are test code per §3.6). Directory-style patterns also match at any depth (an implicit **/ prefix), so androidTest/** catches android/app/src/androidTest/** and tests/** catches nested tests/ directories such as android/bridge/tests/. Known edge: android/app/src/main/java/com/westmouthbay/useorlose/calendar/ReportHitTest.kt is production tap-mapping code (33 lines) but matches the pinned *Test.kt pattern, so it is counted as Test Code; the pattern list is pinned verbatim and the edge is flagged to the planner.",
     "doc_patterns: .md, .rst, and .adoc (issue §3.3) plus docs/*.txt and help/*.html (the user-facing About page loaded by the desktop GUI counts as documentation). tokei counts Markdown body lines as comments, so documentation lines are code+comments for doc files.",
     "tokei_excludes: the brief's pinned list (.git, .github, assets/, node_modules, venv/.venv, __pycache__, build, dist, .build, .gradle, lockfiles) plus target/ (issue §3.2), the generated Gradle wrapper (android/gradlew, android/gradlew.bat, android/gradle/wrapper - third-party generated code per §3.2), and android/specification/artwork/ (design mockup JSON data and its render.py renderer - artwork, not product code).",
+    "nested_repos: not a config key - before counting, code_metrics.py scans the repository root for immediate child directories containing a .git entry (nested checkouts and linked worktrees, .git as file or directory) and appends each to the tokei exclusions dynamically, with the names recorded in the emitted block's Summary. No directory names are hard-coded. If tokei still reports a file inside an excluded nested repository, the run fails closed (issue #251 defect fix).",
+    "www and untracked: untracked working directories that sit in the repo directory (the website copy and the working-paper pile, ~14K and ~12K code lines). Neither is gitignored, so they are excluded here so a local run in the repo dir does not count them. The git-tracked reconciliation is the hard guarantee: any tracked file later committed under these directories fails the run until this list is updated.",
+    "git-tracked reconciliation (owner guarantee 'only count code we wrote'): every file tokei counts must be in `git ls-files`, and every tracked file that tokei's own defaults would report must be counted unless it matches a tokei_excludes pattern above. Counted untracked files and tracked files hidden by undeclared exclusions both fail the run with a named list. The excluded dirs are therefore irrelevant for correctness: the tracked set is the truth.",
     "image_base_url: pending the owner's answer to brief question 2 (the issue writes 'main' but this repo's default branch is 'master'). Phase 1 renders text only and never writes the wiki, so the URL is only interpolated into the emitted Markdown block."
   ],
   "buckets": {
@@ -90,7 +93,9 @@
     "android/gradlew",
     "android/gradlew.bat",
     "android/gradle/wrapper",
-    "android/specification/artwork"
+    "android/specification/artwork",
+    "www",
+    "untracked"
   ],
   "app_test_labels": {
     "app": "App Code (Production)",
