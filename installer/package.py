@@ -23,7 +23,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = ROOT / "pyproject.toml"
 VERSION_FILE = ROOT / "VERSION"
+MANIFEST = ROOT / "scripts" / "lib" / "common" / "application_manifest.toml"
 SAFE_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+VALID_SUITES = {"gui", "cli-mcp"}
 
 
 class PackagingError(RuntimeError):
@@ -40,6 +42,30 @@ def project_metadata() -> dict:
     return project
 
 
+def project_manifest() -> dict:
+    """Return the per-target packaging manifest that declares suite membership."""
+    with MANIFEST.open("rb") as handle:
+        data = tomllib.load(handle)
+    return data
+
+
+def suite_members(name: str, target_meta: dict) -> list[str]:
+    """Return the validated suite names one manifest target belongs to."""
+    declared = target_meta.get("suite")
+    if declared is None:
+        raise PackagingError(f"Packaging target {name!r} is missing a suite declaration")
+    if isinstance(declared, str):
+        members = [declared]
+    elif isinstance(declared, list) and all(isinstance(item, str) for item in declared):
+        members = list(declared)
+    else:
+        raise PackagingError(f"Invalid suite declaration for packaging target {name!r}: {declared!r}")
+    invalid = sorted(set(members) - VALID_SUITES)
+    if invalid:
+        raise PackagingError(f"Unknown suite(s) for packaging target {name!r}: " + ", ".join(invalid))
+    return members
+
+
 def project_version() -> str:
     """Return the validated release version used in artifact names."""
     version = VERSION_FILE.read_text(encoding="utf-8").strip()
@@ -48,12 +74,28 @@ def project_version() -> str:
     return version
 
 
-def project_scripts() -> list[str]:
-    """Return every executable name declared by the package metadata."""
+def project_scripts(suite: str | None = None) -> list[str]:
+    """Return every executable name declared by the package metadata.
+
+    With a suite, return only the scripts whose packaging manifest declares
+    that suite, so suite validation never requires another product's
+    executables (issue #225).
+    """
     scripts = project_metadata().get("scripts")
     if not isinstance(scripts, dict) or not scripts:
         raise PackagingError("pyproject.toml does not declare any project.scripts")
-    return list(scripts)
+    if suite is None:
+        return list(scripts)
+    if suite not in VALID_SUITES:
+        raise PackagingError(f"Unknown packaging suite: {suite!r}")
+    manifest = project_manifest()
+    names = []
+    for name in scripts:
+        if name not in manifest:
+            raise PackagingError(f"Missing packaging metadata for script: {name}")
+        if suite in suite_members(name, manifest[name]):
+            names.append(name)
+    return names
 
 
 def abbreviated_sha(explicit_sha: str | None = None) -> str:
@@ -99,8 +141,8 @@ def expected_executable(bundle_dir: Path, platform: str, command: str) -> Path:
     return bundle_dir / f"{command}{suffix}"
 
 
-def validate_bundle(bundle_dir: Path, platform: str) -> list[Path]:
-    """Require the shared runtime and every declared application executable."""
+def validate_bundle(bundle_dir: Path, platform: str, suite: str | None = None) -> list[Path]:
+    """Require the shared runtime and the requested suite's executables."""
     if platform not in {"linux", "windows"}:
         raise PackagingError(f"Unsupported bundle platform: {platform}")
     if not bundle_dir.is_dir():
@@ -111,7 +153,7 @@ def validate_bundle(bundle_dir: Path, platform: str) -> list[Path]:
     support_dir = bundle_dir / "_internal"
     if not support_dir.is_dir():
         missing.append(str(support_dir))
-    for command in project_scripts():
+    for command in project_scripts(suite):
         executable = expected_executable(bundle_dir, platform, command)
         if not executable.is_file():
             missing.append(str(executable))
@@ -126,14 +168,14 @@ def validate_bundle(bundle_dir: Path, platform: str) -> list[Path]:
     return executables
 
 
-def write_nsis_payload(bundle_dir: Path, output: Path) -> None:
+def write_nsis_payload(bundle_dir: Path, output: Path, suite: str | None = None) -> None:
     """Embed the exact installed file list, sizes, and digests in each build.
 
     One sorted enumeration of the bundle drives installation, publication,
     recovery verification, and removal, so the installer and its uninstaller
     can never disagree about which bytes belong to the release.
     """
-    validate_bundle(bundle_dir, "windows")
+    validate_bundle(bundle_dir, "windows", suite)
     directories: list[Path] = []
     files: list[tuple[Path, int, str]] = []
     seen_names: dict[str, Path] = {}
@@ -438,13 +480,23 @@ def validate_file_size(path: Path, max_mib: float) -> int:
     return size
 
 
-def create_linux_archive(bundle_dir: Path, output_dir: Path, version: str) -> tuple[Path, Path]:
+def create_linux_archive(
+    bundle_dir: Path, output_dir: Path, version: str, suite: str | None = None
+) -> tuple[Path, Path]:
     """Atomically create the versioned Linux archive and its checksum."""
-    validate_bundle(bundle_dir, "linux")
+    validate_bundle(bundle_dir, "linux", suite)
+    if suite is not None and suite not in VALID_SUITES:
+        raise PackagingError(f"Unknown packaging suite: {suite!r}")
     if not SAFE_VERSION.fullmatch(version):
         raise PackagingError(f"Version is unsafe for artifact filenames: {version!r}")
     output_dir.mkdir(parents=True, exist_ok=True)
-    archive = output_dir / f"UseOrLose-{version}-Linux-x86_64.tar.gz"
+    # The GUI product keeps the public archive name; the CLI+MCP product uses
+    # the working name from the issue #225 owner questions (Q1) until the
+    # coordinator confirms the final public naming.
+    if suite == "cli-mcp":
+        archive = output_dir / f"UseOrLose-{version}-CLI-MCP-Linux-x86_64.tar.gz"
+    else:
+        archive = output_dir / f"UseOrLose-{version}-Linux-x86_64.tar.gz"
     pending_archive = archive.with_name(archive.name + ".tmp")
     pending_archive.unlink(missing_ok=True)
     # "UseOrLose" is intentionally version independent. The bootstrap installer
@@ -562,10 +614,22 @@ def build_parser() -> argparse.ArgumentParser:
     validate_parser = subparsers.add_parser("validate-bundle", help="verify every packaged application")
     validate_parser.add_argument("--platform", choices=("linux", "windows"), required=True)
     validate_parser.add_argument("--bundle-dir", type=Path, required=True)
+    validate_parser.add_argument(
+        "--suite",
+        choices=("gui", "cli-mcp"),
+        default=None,
+        help="validate only this product's executables (default: every script)",
+    )
 
     nsis_parser = subparsers.add_parser("nsis-payload", help="generate an exact-file NSIS payload include")
     nsis_parser.add_argument("--bundle-dir", type=Path, required=True)
     nsis_parser.add_argument("--output", type=Path, required=True)
+    nsis_parser.add_argument(
+        "--suite",
+        choices=("gui", "cli-mcp"),
+        default=None,
+        help="validate only this product's executables (default: every script)",
+    )
 
     request_parser = subparsers.add_parser("distribution-version", help="validate the build and release request")
     request_parser.add_argument("--version", required=True)
@@ -592,6 +656,12 @@ def build_parser() -> argparse.ArgumentParser:
     archive_parser.add_argument("--bundle-dir", type=Path, required=True)
     archive_parser.add_argument("--output-dir", type=Path, required=True)
     archive_parser.add_argument("--version", required=True)
+    archive_parser.add_argument(
+        "--suite",
+        choices=("gui", "cli-mcp"),
+        default=None,
+        help="validate and name the archive for this product (default: GUI)",
+    )
 
     checksum_parser = subparsers.add_parser("checksum", help="write FILE.sha256")
     checksum_parser.add_argument("file", type=Path)
@@ -617,10 +687,10 @@ def main(argv: list[str] | None = None) -> int:
             verify_tag(args.tag)
             print(f"Tag {args.tag} matches project version {project_version()}.")
         elif args.command == "validate-bundle":
-            executables = validate_bundle(args.bundle_dir.resolve(), args.platform)
+            executables = validate_bundle(args.bundle_dir.resolve(), args.platform, args.suite)
             print(f"Validated {len(executables)} {args.platform} application executables.")
         elif args.command == "nsis-payload":
-            write_nsis_payload(args.bundle_dir, args.output)
+            write_nsis_payload(args.bundle_dir, args.output, args.suite)
         elif args.command == "distribution-version":
             print(distribution_version(args.version, args.source, publish=args.publish))
         elif args.command == "check-release-tag":
@@ -632,7 +702,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "verify-published-assets":
             verify_published_assets(args.directory, args.version, json.loads(args.release_json.read_bytes()))
         elif args.command == "linux-archive":
-            archive, checksum = create_linux_archive(args.bundle_dir.resolve(), args.output_dir.resolve(), args.version)
+            archive, checksum = create_linux_archive(
+                args.bundle_dir.resolve(), args.output_dir.resolve(), args.version, args.suite
+            )
             print(archive)
             print(checksum)
         elif args.command == "checksum":

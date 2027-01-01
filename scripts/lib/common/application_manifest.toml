@@ -1,18 +1,31 @@
 # Packaging metadata for scripts defined in pyproject.toml [project.scripts].
 # Any new script added to pyproject.toml must have a matching section here.
+#
+# `suite` declares which installer product ships the target (issue #225):
+#   gui     - the GUI product: the Qt applications, the sibling CLI, and the
+#             chart companions; never the MCP server or SDK.
+#   cli-mcp - the separate CLI+MCP product: the CLI, the MCP server, and the
+#             chart companions; never the Qt GUIs (no PySide6).
+# `excludes` drops packages from this target's collect_all traversal. In the
+# GUI build venv the SDK is absent, and excluding useorlose.mcp keeps the
+# shared collect_all("useorlose") from silently importing the MCP SDK.
 
 [use-or-lose]
 mode = "console"
+suite = ["gui", "cli-mcp"]
+excludes = ["useorlose.mcp"]
 hidden_imports = ["useorlose", "holidays", "icalendar"]
 collect_all = ["useorlose"]
 
 [use-or-lose-mcp]
 mode = "console"
+suite = "cli-mcp"
 hidden_imports = ["useorlose.cli", "mcp.server.lowlevel", "mcp.server.stdio", "portalocker"]
 collect_all = ["mcp", "mcp_types", "jsonschema_specifications", "portalocker"]
 
 [UseOrLoseCalendar]
 mode = "windowed"
+suite = "gui"
 icon = "assets/use-or-lose-icon.ico"
 add_data = ["help:help", "assets:assets"]
 hidden_imports = [
@@ -26,62 +39,77 @@ hidden_imports = [
 
 [UseOrLoseAnalytics]
 mode = "windowed"
+suite = "gui"
 icon = "assets/use-or-lose-icon.ico"
 hidden_imports = ["PySide6.QtCore", "PySide6.QtGui", "PySide6.QtWidgets", "PySide6.QtPrintSupport", "shiboken6", "shiboken6.Shiboken"]
 collect_all = ["useorlose_analytics"]
 
 [AnnualLeaveChartForTheYear]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]
 
 [SickLeaveChartForTheYear]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]
 
 [CreditHoursChartForTheYear]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]
 
 [CompTimeChartForTheYear]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]
 
 [TravelCompChartForTheYear]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]
 
 [TimeOffAwardChartForTheYear]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]
 
 [AnnualLeaveYearlyComparison]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]
 
 [SickLeaveYearlyComparison]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]
 
 [CreditHoursYearlyComparison]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]
 
 [CompTimeYearlyComparison]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]
 
 [TravelCompYearlyComparison]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]
 
 [TimeOffAwardYearlyComparison]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]
 
 [OvertimeYearlyComparison]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]
 
 [UseOrLoseMonthReportGraphic]
 mode = "console"
+suite = ["gui", "cli-mcp"]
 hidden_imports = ["PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"]

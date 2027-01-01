@@ -44,19 +44,31 @@ ${StrTok}
 !endif
 !include "${PAYLOAD_INCLUDE}"
 
+!ifndef SUITE
+  !error "SUITE is required and must be gui or cli-mcp (for example /DSUITE=gui)"
+!endif
+
 ; These checks complement package.py's pyproject-driven full validation and
 ; make a direct NSIS invocation fail clearly for the core applications.
+; Required entry points are per-product (issue #225): the GUI installer
+; requires the Qt applications, the CLI+MCP installer requires the MCP
+; server, and neither requires the other product's executables.
 !if ! /FileExists "${SOURCE_DIR}\use-or-lose.exe"
   !error "Required use-or-lose CLI is missing from SOURCE_DIR"
 !endif
-!if ! /FileExists "${SOURCE_DIR}\use-or-lose-mcp.exe"
-  !error "Required Use or Lose MCP executable is missing from SOURCE_DIR"
-!endif
-!if ! /FileExists "${SOURCE_DIR}\UseOrLoseCalendar.exe"
-  !error "Required Use or Lose Calendar executable is missing from SOURCE_DIR"
-!endif
-!if ! /FileExists "${SOURCE_DIR}\UseOrLoseAnalytics.exe"
-  !error "Required Use or Lose Analytics executable is missing from SOURCE_DIR"
+!if "${SUITE}" == "gui"
+  !if ! /FileExists "${SOURCE_DIR}\UseOrLoseCalendar.exe"
+    !error "Required Use or Lose Calendar executable is missing from SOURCE_DIR"
+  !endif
+  !if ! /FileExists "${SOURCE_DIR}\UseOrLoseAnalytics.exe"
+    !error "Required Use or Lose Analytics executable is missing from SOURCE_DIR"
+  !endif
+!else if "${SUITE}" == "cli-mcp"
+  !if ! /FileExists "${SOURCE_DIR}\use-or-lose-mcp.exe"
+    !error "Required Use or Lose MCP executable is missing from SOURCE_DIR"
+  !endif
+!else
+  !error "SUITE must be gui or cli-mcp"
 !endif
 
 !define PRODUCT_NAME "Use or Lose"
@@ -77,7 +89,11 @@ ${StrTok}
 !define MUI_UNICON "..\..\assets\use-or-lose-icon.ico"
 
 Name "${PRODUCT_NAME} ${VERSION}"
+!if "${SUITE}" == "gui"
 OutFile "${OUTPUT_DIR}\UseOrLose-Setup-${VERSION}-Windows-x64.exe"
+!else
+OutFile "${OUTPUT_DIR}\UseOrLose-CLI-MCP-Setup-${VERSION}-Windows-x64.exe"
+!endif
 InstallDir "$PROGRAMFILES64\UseOrLose"
 BrandingText "Use or Lose"
 
@@ -852,7 +868,11 @@ Section "Use or Lose application files" SEC_CORE
   WriteRegStr HKLM "${PRODUCT_REG_KEY}" "HelpLink" "${PRODUCT_URL}"
   WriteRegStr HKLM "${PRODUCT_REG_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${PRODUCT_REG_KEY}" "UninstallerSha256" "$R6"
+  !if "${SUITE}" == "gui"
   WriteRegStr HKLM "${PRODUCT_REG_KEY}" "DisplayIcon" "$INSTDIR\UseOrLoseCalendar.exe"
+  !else
+  WriteRegStr HKLM "${PRODUCT_REG_KEY}" "DisplayIcon" "$INSTDIR\use-or-lose.exe"
+  !endif
   WriteRegStr HKLM "${PRODUCT_REG_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKLM "${PRODUCT_REG_KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKLM "${PRODUCT_REG_KEY}" "NoModify" 1
@@ -863,10 +883,14 @@ Section "Use or Lose application files" SEC_CORE
     !insertmacro Refuse "Could not record the Use or Lose installation."
   ${EndIf}
 
-  ; 7. Shortcuts only after the ownership commit, as before.
+  ; 7. Shortcuts only after the ownership commit, as before. The GUI
+  ;    shortcuts belong to the GUI product only; the CLI+MCP installer
+  ;    ships no Qt applications to point at (issue #225).
   CreateDirectory "$SMPROGRAMS\Use or Lose"
+  !if "${SUITE}" == "gui"
   !insertmacro InstallShortcut "$SMPROGRAMS\Use or Lose\Use or Lose Calendar.lnk" "UseOrLoseCalendar.exe" "StartMenuCalendar"
   !insertmacro InstallShortcut "$SMPROGRAMS\Use or Lose\Use or Lose Analytics.lnk" "UseOrLoseAnalytics.exe" "StartMenuAnalytics"
+  !endif
   !insertmacro InstallShortcut "$SMPROGRAMS\Use or Lose\Uninstall Use or Lose.lnk" "Uninstall.exe" "StartMenuUninstall"
 
   ; 8. Restricted cleanup: this invocation's stage only, known file slots and
@@ -883,8 +907,11 @@ SectionEnd
 Section /o "Desktop shortcut" SEC_DESKTOP
   SetShellVarContext all
   ; Optional in the wizard and omitted by default during /S installation.
+  ; GUI product only: the CLI+MCP installer has no Calendar executable.
+  !if "${SUITE}" == "gui"
   !insertmacro CheckDirectory "" "$DESKTOP"
   !insertmacro InstallShortcut "$DESKTOP\Use or Lose Calendar.lnk" "UseOrLoseCalendar.exe" "DesktopCalendar"
+  !endif
 SectionEnd
 
 LangString DESC_SEC_CORE ${LANG_ENGLISH} "Install Use or Lose and all packaged companion applications."

@@ -50,6 +50,7 @@ class Options:
     python_installer: str | None
     offline: bool
     verbose: bool
+    suite: str = "gui"
     smoke_test: bool = False
 
 
@@ -64,6 +65,7 @@ class BuildTarget:
     hidden_imports: list[str]
     add_data: list[str]
     collect_all: list[str]
+    excludes: list[str]
     icon: str | None
 
 
@@ -73,6 +75,30 @@ class InstallerError(RuntimeError):
     def __init__(self, message: str, code: int = EXIT_BUILD_FAILED) -> None:
         super().__init__(message)
         self.code = code
+
+
+VALID_SUITES = {"gui", "cli-mcp"}
+
+
+def _suite_members(name: str, app_meta: dict[str, Any]) -> list[str]:
+    """Return the validated suite names a manifest target belongs to."""
+    declared = app_meta.get("suite")
+    if declared is None:
+        raise InstallerError(f"Packaging target {name!r} is missing a suite declaration", EXIT_BUILD_FAILED)
+    if isinstance(declared, str):
+        members = [declared]
+    elif isinstance(declared, list) and all(isinstance(item, str) for item in declared):
+        members = list(declared)
+    else:
+        raise InstallerError(
+            f"Invalid suite declaration for packaging target {name!r}: {declared!r}", EXIT_BUILD_FAILED
+        )
+    invalid = sorted(set(members) - VALID_SUITES)
+    if invalid:
+        raise InstallerError(
+            f"Unknown suite(s) for packaging target {name!r}: " + ", ".join(invalid), EXIT_BUILD_FAILED
+        )
+    return members
 
 
 class InstallerEngine:
@@ -229,7 +255,7 @@ class InstallerEngine:
 
         py_exe = self._create_or_reuse_venv(venv_dir)
         self._install_build_requirements(py_exe)
-        targets = self._load_targets()
+        targets = self._load_targets(self.options.suite)
         build_version, source_commit = self._build_identity()
         self.log(f"Build identity: {build_version} ({source_commit[:12] or 'source-only'})")
 
@@ -276,6 +302,21 @@ class InstallerEngine:
         suite_name: str,
     ) -> Path:
         config_path.parent.mkdir(parents=True, exist_ok=True)
+        # Per-target manifest excludes (e.g. useorlose.mcp on the CLI target)
+        # are honored through the shared generic suite spec's Analysis
+        # excludes. An exclude that matches a selected target's own entry
+        # module is dropped: the cli-mcp suite ships the MCP server, whose
+        # entry module lives under useorlose.mcp, so excluding the package
+        # suite-wide would strip the CLI+MCP product of its server.
+        base_excludes = ["_pytest", "hypothesis", "numpy", "pytest"]
+        selected_modules = [target.module for target in targets]
+        effective_excludes = list(base_excludes)
+        for target in targets:
+            for excluded in target.excludes:
+                if any(module == excluded or module.startswith(excluded + ".") for module in selected_modules):
+                    continue
+                if excluded not in effective_excludes:
+                    effective_excludes.append(excluded)
         config = {
             "repo_root": str(self.repo_root),
             "source_root": str(self.repo_root / "src"),
@@ -283,7 +324,7 @@ class InstallerEngine:
             # These are development/test-only or an intentionally removed
             # heavyweight optional dependency. Excluding them also keeps a
             # reused build venv from silently reintroducing package bloat.
-            "excludes": ["_pytest", "hypothesis", "numpy", "pytest"],
+            "excludes": effective_excludes,
             "targets": [],
         }
         for target in targets:
@@ -352,7 +393,7 @@ class InstallerEngine:
     def _smoke_test_build_configuration(self) -> None:
         """Exercise build discovery and command construction without running PyInstaller."""
         self._ensure_python()
-        targets = self._load_targets()
+        targets = self._load_targets(self.options.suite)
         build_version, source_commit = self._build_identity()
         source_path = str(self.repo_root / "src")
         if source_path not in sys.path:
@@ -557,6 +598,13 @@ class InstallerEngine:
         pyproject = tomllib.loads((self.repo_root / "pyproject.toml").read_text(encoding="utf-8"))
         build_requirements = pyproject["build-system"]["requires"]
         self._run([str(py_exe), "-m", "pip", "install", *pip_options, "--upgrade", "pip", *build_requirements])
+        # The SDK is an optional extra and must only enter the CLI+MCP build
+        # venv; the GUI suite never installs it, so its bundle cannot carry
+        # the MCP server or its dependencies (issue #225).
+        if self.options.suite == "cli-mcp":
+            editable_spec = f"{self.repo_root}[gui,build,mcp]"
+        else:
+            editable_spec = f"{self.repo_root}[gui,build]"
         self._run(
             [
                 str(py_exe),
@@ -566,11 +614,11 @@ class InstallerEngine:
                 *pip_options,
                 *editable_options,
                 "-e",
-                f"{self.repo_root}[gui,build]",
+                editable_spec,
             ]
         )
 
-    def _load_targets(self) -> list[BuildTarget]:
+    def _load_targets(self, suite: str) -> list[BuildTarget]:
         pyproject = tomllib.loads((self.repo_root / "pyproject.toml").read_text(encoding="utf-8"))
         scripts = pyproject.get("project", {}).get("scripts", {})
         if not isinstance(scripts, dict):
@@ -587,8 +635,24 @@ class InstallerEngine:
                 EXIT_BUILD_FAILED,
             )
 
+        selected_names = []
+        for name, app_meta in manifest.items():
+            if suite in _suite_members(name, app_meta):
+                if name not in scripts:
+                    raise InstallerError(
+                        f"Packaging target {name!r} declares suite {suite!r} but has no project.scripts entry",
+                        EXIT_BUILD_FAILED,
+                    )
+                selected_names.append(name)
+
+        if not selected_names:
+            raise InstallerError(f"No packaging targets selected for suite {suite!r}", EXIT_BUILD_FAILED)
+
         targets: list[BuildTarget] = []
-        for name, entry in scripts.items():
+        for name in scripts:
+            if name not in selected_names:
+                continue
+            entry = scripts[name]
             if not isinstance(entry, str) or ":" not in entry:
                 raise InstallerError(f"Invalid script entry for {name}: {entry}", EXIT_BUILD_FAILED)
             module, func = entry.split(":", 1)
@@ -602,19 +666,26 @@ class InstallerEngine:
                     hidden_imports=list(app_meta.get("hidden_imports", [])),
                     add_data=list(app_meta.get("add_data", [])),
                     collect_all=list(app_meta.get("collect_all", [])),
+                    excludes=list(app_meta.get("excludes", [])),
                     icon=app_meta.get("icon"),
                 )
             )
         return targets
 
+    def _dist_folder(self) -> str:
+        """The platform dist folder for the selected installer product."""
+        if self.options.platform == "windows":
+            return "use-or-lose-cli-mcp-Windows" if self.options.suite == "cli-mcp" else "use-or-lose-Windows"
+        return "use-or-lose-cli-mcp-Ubuntu" if self.options.suite == "cli-mcp" else "use-or-lose-Ubuntu"
+
     def _repo_dist_dir(self) -> Path:
-        folder = "use-or-lose-Windows" if self.options.platform == "windows" else "use-or-lose-Ubuntu"
+        folder = self._dist_folder()
         configured_dist_root = os.environ.get("FEDLEAVE_DIST_ROOT")
         dist_root = Path(configured_dist_root).resolve() if configured_dist_root else self.repo_root / "dist"
         return dist_root / folder
 
     def _build_dist_dir(self) -> Path:
-        folder = "use-or-lose-Windows" if self.options.platform == "windows" else "use-or-lose-Ubuntu"
+        folder = self._dist_folder()
         return self.build_root / "dist" / folder
 
     def _install_from_dist(self, dist_dir: Path) -> None:
@@ -650,6 +721,7 @@ class InstallerEngine:
             str(dist_dir),
             version,
             str(self.options.keep_versions),
+            self.options.suite,
         ]
         self._run_helper(
             self._linux_helper_path(),
@@ -861,6 +933,12 @@ def parse_args(argv: list[str]) -> Options:
     """Parse installer options and reject incompatible operation combinations."""
     parser = argparse.ArgumentParser(add_help=True)
     parser.add_argument("--platform", choices=["linux", "windows"], required=True)
+    parser.add_argument(
+        "--suite",
+        choices=sorted(VALID_SUITES),
+        default="gui",
+        help="Installer product to build/install: gui (default) or cli-mcp",
+    )
     parser.add_argument("--unattended", action="store_true")
     parser.add_argument("--console", action="store_true")
     parser.add_argument("--build-only", action="store_true")
@@ -912,6 +990,7 @@ def parse_args(argv: list[str]) -> Options:
         python_installer=ns.python_installer,
         offline=ns.offline,
         verbose=ns.verbose,
+        suite=ns.suite,
         smoke_test=ns.smoke_test,
     )
 

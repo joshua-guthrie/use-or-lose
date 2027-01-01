@@ -32,8 +32,16 @@ def test_inventory_describes_resolved_environment_without_local_metadata(tmp_pat
     subprocess.run(command, cwd=Path(__file__).resolve().parents[1], check=True)
     result = json.loads(output.read_text())
     packages = result["packages"]
-    for name in ("pillow", "icalendar", "mcp", "opentelemetry-api", "pyside6", "cryptography"):
+    for name in ("pillow", "icalendar", "opentelemetry-api", "pyside6"):
         assert packages[name] == version(name)
+    # mcp is an optional extra (issue #225) and cryptography is reachable
+    # only as its pyjwt[crypto] transitive, so both leave the runtime+gui
+    # inventory while remaining in the full build-environment inventory.
+    for name in ("mcp", "cryptography"):
+        if runtime_only:
+            assert name not in packages
+        else:
+            assert packages[name] == version(name)
     assert ("pytest" in packages) is (not runtime_only)
     lines = requirements.read_text().splitlines()
     assert "use-or-lose" in packages

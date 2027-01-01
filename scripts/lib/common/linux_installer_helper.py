@@ -23,15 +23,39 @@ def repair_build_workspace(build_root: Path, uid: int, gid: int) -> None:
     os.chown(build_root, uid, gid)
 
 
-def write_linux_wrappers(repo_root: Path, current_link: Path) -> None:
-    """Create command wrappers and a desktop entry for the active suite."""
+def suite_members(name: str, app_meta: dict) -> list[str]:
+    """Return the suite names one manifest target belongs to."""
+    declared = app_meta.get("suite")
+    if declared is None:
+        return []
+    if isinstance(declared, str):
+        members = [declared]
+    elif isinstance(declared, list) and all(isinstance(item, str) for item in declared):
+        members = list(declared)
+    else:
+        return []
+    return members
+
+
+def write_linux_wrappers(repo_root: Path, current_link: Path, suite: str) -> None:
+    """Create command wrappers and a desktop entry for the active suite.
+
+    Only the installed product's commands get wrappers: a cli-mcp install
+    links the MCP server but never the Qt GUIs, and a gui install links the
+    GUIs but never the MCP server (issue #225).
+    """
     scripts = (
         tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8")).get("project", {}).get("scripts", {})
+    )
+    manifest = tomllib.loads(
+        (repo_root / "scripts" / "lib" / "common" / "application_manifest.toml").read_text(encoding="utf-8")
     )
     bin_dir = Path("/usr/local/bin")
     bin_dir.mkdir(parents=True, exist_ok=True)
 
     for app_name in scripts:
+        if suite not in suite_members(app_name, manifest.get(app_name, {})):
+            continue
         wrapper = bin_dir / app_name
         wrapper_text = (
             "\n".join(
@@ -44,6 +68,9 @@ def write_linux_wrappers(repo_root: Path, current_link: Path) -> None:
         )
         wrapper.write_text(wrapper_text, encoding="utf-8")
         wrapper.chmod(0o755)
+
+    if suite != "gui":
+        return
 
     desktop_dir = Path("/usr/local/share/applications")
     desktop_dir.mkdir(parents=True, exist_ok=True)
@@ -73,7 +100,7 @@ def cleanup_old_versions(versions_dir: Path, keep_count: int) -> None:
         shutil.rmtree(stale, ignore_errors=True)
 
 
-def install_system(repo_root: Path, dist_dir: Path, version: str, keep_versions: int) -> None:
+def install_system(repo_root: Path, dist_dir: Path, version: str, keep_versions: int, suite: str) -> None:
     """Stage a suite version, activate it, then update wrappers and retention."""
     install_root = Path("/opt/useorlose")
     versions = install_root / "versions"
@@ -94,7 +121,7 @@ def install_system(repo_root: Path, dist_dir: Path, version: str, keep_versions:
         current_link.unlink()
     current_link.symlink_to(target, target_is_directory=True)
 
-    write_linux_wrappers(repo_root, current_link)
+    write_linux_wrappers(repo_root, current_link, suite)
     cleanup_old_versions(versions, max(1, keep_versions))
 
 
@@ -113,6 +140,7 @@ def build_parser() -> argparse.ArgumentParser:
     install.add_argument("dist_dir")
     install.add_argument("version")
     install.add_argument("keep_versions", type=int)
+    install.add_argument("suite")
 
     return parser
 
@@ -124,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
         repair_build_workspace(Path(args.build_root), args.uid, args.gid)
         return 0
     if args.command == "install-system":
-        install_system(Path(args.repo_root), Path(args.dist_dir), args.version, args.keep_versions)
+        install_system(Path(args.repo_root), Path(args.dist_dir), args.version, args.keep_versions, args.suite)
         return 0
     raise SystemExit(2)
 

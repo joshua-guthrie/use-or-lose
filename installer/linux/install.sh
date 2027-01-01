@@ -16,6 +16,7 @@ ASSET_BASE_URL=""
 ARCHIVE_NAME=""
 DOWNLOAD_BASE_URL=""
 UNATTENDED=0
+PRODUCT="gui"
 TEMP_DIR=""
 STAGING_DIR=""
 SUDO=()
@@ -62,6 +63,7 @@ Usage:
 
 Options:
   --unattended             Run without interactive input.
+  --product PRODUCT        Product to install: gui (default) or cli-mcp.
   --version VERSION        Install a specific release instead of the current stable release.
   --install-root PATH      Installation root (default: /opt/use-or-lose).
   --bin-dir PATH           Command-link directory (default: /usr/local/bin).
@@ -80,6 +82,13 @@ parse_args() {
       --unattended)
         UNATTENDED=1
         shift
+        ;;
+      --product)
+        (($# >= 2)) || die "--product requires a value"
+        PRODUCT="$2"
+        [[ "$PRODUCT" == "gui" || "$PRODUCT" == "cli-mcp" ]] ||
+          die "Invalid --product value: $2 (expected gui or cli-mcp)"
+        shift 2
         ;;
       --version)
         (($# >= 2)) || die "--version requires a value"
@@ -215,12 +224,18 @@ resolve_latest_version() {
 
 resolve_download() {
   if [[ -n "$RELEASE_VERSION" ]]; then
-    log "Installing Use or Lose ${RELEASE_VERSION}."
+    log "Installing Use or Lose ${RELEASE_VERSION} (${PRODUCT} product)."
   else
     resolve_latest_version
-    log "Installing the current stable release, Use or Lose ${RELEASE_VERSION}."
+    log "Installing the current stable release, Use or Lose ${RELEASE_VERSION} (${PRODUCT} product)."
   fi
-  ARCHIVE_NAME="UseOrLose-${RELEASE_VERSION}-Linux-x86_64.tar.gz"
+  # The GUI archive keeps the public name; the CLI+MCP product is a separate
+  # archive (issue #225).
+  if [[ "$PRODUCT" == "cli-mcp" ]]; then
+    ARCHIVE_NAME="UseOrLose-${RELEASE_VERSION}-CLI-MCP-Linux-x86_64.tar.gz"
+  else
+    ARCHIVE_NAME="UseOrLose-${RELEASE_VERSION}-Linux-x86_64.tar.gz"
+  fi
   DOWNLOAD_BASE_URL="${ASSET_BASE_URL:-https://github.com/${REPOSITORY}/releases/download/v${RELEASE_VERSION}}"
 }
 
@@ -458,9 +473,27 @@ install_release() {
   fi
   log "Verified the installed CLI before activation."
 
-  local -a optional_commands=(
-    use-or-lose-mcp
-    UseOrLoseCalendar UseOrLoseAnalytics
+  # The archive must match the product the user asked for. Both products
+  # ship the CLI and the chart companions; the GUI product adds the Qt
+  # applications and the CLI+MCP product adds the MCP server.
+  local detected_product=""
+  if [[ -n "$(find_packaged_command "$release_dir" UseOrLoseCalendar)" ]]; then
+    detected_product="gui"
+  elif [[ -n "$(find_packaged_command "$release_dir" use-or-lose-mcp)" ]]; then
+    detected_product="cli-mcp"
+  else
+    die "The release does not identify its product (no UseOrLoseCalendar or use-or-lose-mcp executable)."
+  fi
+  [[ "$detected_product" == "$PRODUCT" ]] ||
+    die "The release archive contains the $detected_product product, not the requested $PRODUCT product."
+
+  local -a product_commands=(use-or-lose)
+  if [[ "$PRODUCT" == "gui" ]]; then
+    product_commands+=(UseOrLoseCalendar UseOrLoseAnalytics)
+  else
+    product_commands+=(use-or-lose-mcp)
+  fi
+  product_commands+=(
     AnnualLeaveChartForTheYear SickLeaveChartForTheYear
     CreditHoursChartForTheYear CompTimeChartForTheYear
     TravelCompChartForTheYear TimeOffAwardChartForTheYear
@@ -471,7 +504,7 @@ install_release() {
   )
   local command path relative link existing_target
 
-  for command in use-or-lose "${optional_commands[@]}"; do
+  for command in "${product_commands[@]}"; do
     path="$(find_packaged_command "$release_dir" "$command")"
     if [[ -z "$path" ]]; then
       log "Optional packaged application not found: $command"
@@ -504,7 +537,11 @@ install_release() {
 
   "$BIN_DIR/use-or-lose" --version >/dev/null 2>&1 || "$BIN_DIR/use-or-lose" --help >/dev/null
   log "Use or Lose ${RELEASE_VERSION} installed successfully."
-  log "Launch the calendar with: UseOrLoseCalendar"
+  if [[ "$PRODUCT" == "gui" ]]; then
+    log "Launch the calendar with: UseOrLoseCalendar"
+  else
+    log "Start the MCP server with: use-or-lose-mcp"
+  fi
   log "Use the command line with: use-or-lose --help"
   log "Previous release directories remain available beneath $releases_dir."
 }
