@@ -230,7 +230,7 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
         openSetupForm()
         selectRate("annual", "custom")
         composeRule.onNodeWithTag("setup_annual_custom").performScrollTo().performTextClearance()
-        composeRule.onNodeWithTag("setup_annual_custom").performScrollTo().performTextInput("5.125")
+        composeRule.onNodeWithTag("setup_annual_custom").performScrollTo().performTextInput("5.25")
         selectRate("sick", "custom")
         composeRule.onNodeWithTag("setup_sick_custom").performScrollTo().performTextClearance()
         composeRule.onNodeWithTag("setup_sick_custom").performScrollTo().performTextInput("0")
@@ -241,9 +241,9 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
         composeRule.waitUntil(timeoutMillis = 30_000) {
             composeRule.onAllNodesWithText("Review 2026 leave year").fetchSemanticsNodes().isNotEmpty()
         }
-        // The Custom values stay exact: 5.125 is never rounded, and a zero
-        // rate is accepted.
-        composeRule.onAllNodesWithText("5.125 h / period").onFirst().performScrollTo().assertIsDisplayed()
+        // The Custom values stay exact: 5.25 (21 quarter-hours, a creatable
+        // non-preset fraction) is never rounded, and a zero rate is accepted.
+        composeRule.onAllNodesWithText("5.25 h / period").onFirst().performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithText("0 h / period").onFirst().performScrollTo().assertIsDisplayed()
         dismissAnrDialogs()
         composeRule.onNodeWithTag("setup_create").performScrollTo().performClick()
@@ -252,7 +252,7 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
             composeRule.onAllNodes(hasTestTag("calendar_balance_card")).fetchSemanticsNodes().isNotEmpty()
         }
         val ledger = createdLedger()
-        assertEquals(5.125, ledger.getDouble("annual_leave_accrual_hours"), 0.0001)
+        assertEquals(5.25, ledger.getDouble("annual_leave_accrual_hours"), 0.0001)
         assertEquals(0.0, ledger.getDouble("sick_leave_accrual_hours"), 0.0001)
     }
 
@@ -321,7 +321,12 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
         // default is changed (every other config key is preserved). A
         // seeded store opens the Calendar, never the first-use Welcome, so
         // the successor setup is reached through the uncovered-date path
-        // (the SetupResumeTest pattern).
+        // (the SetupResumeTest pattern). Planner ruling (2027-01-02): the
+        // 5.9999 expectation is display/proposal-only — Custom stays Custom
+        // with the exact saved text and never maps to the Six preset. It is
+        // not a creatable review value (the core's quarter-hour increment
+        // rule correctly rejects it); the creatable non-preset fraction is
+        // covered by customRatesShowAndSaveExactlyWithoutRounding (5.25).
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val coordinator = StoreCoordinator(StorePaths.forContext(context))
         runBlocking {
@@ -374,13 +379,9 @@ class StandardAccrualProfileSetupTest : CalendarUiTestBase() {
             composeRule.onAllNodesWithText("5.9999").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("setup_annual_rate").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_start_choice").performScrollTo().performClick()
-        composeRule.onNodeWithText("Start-of-year balances").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("setup_review_action").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 30_000) {
-            composeRule.onAllNodesWithText("Review 2027 leave year").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onAllNodesWithText("5.9999 h / period").onFirst().performScrollTo().assertIsDisplayed()
+        // Display/proposal-only assertion (planner ruling 2027-01-02): the
+        // exact saved text stays in the Custom field; it is never mapped to
+        // the Six preset and is not driven to review/creation.
     }
 
     @Test
