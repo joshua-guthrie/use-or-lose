@@ -9,6 +9,12 @@ import useorlose
 from useorlose_gui import main_window
 from useorlose_gui.resources import asset_file, help_base_url, help_file, window_icon
 
+UPDATE_CHECK_DISCLOSURE = (
+    "By default, while Use or Lose Calendar is open, it checks GitHub for updates at most once "
+    "every 24 hours; to turn off automatic checks, go to File → Preferences, clear the "
+    "“Check for updates automatically” box, and select Save."
+)
+
 
 def test_gui_resource_helpers_find_packaged_files():
     assert help_file("about-useorlose-calendar.html").is_file()
@@ -54,6 +60,29 @@ def test_rendered_about_binds_runtime_version_and_official_url(monkeypatch):
     assert isinstance(logo_resource, QPixmap)
     assert logo_resource.isNull() is False
     assert about_browser.document().baseUrl() == help_base_url("about-useorlose-calendar.html")
+
+
+def test_rendered_about_discloses_update_checks_before_the_license(monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    monkeypatch.setattr(useorlose, "__version__", "9.9.9-testbuild")
+    path = help_file("about-useorlose-calendar.html")
+    rendered = main_window.render_about_html(path)
+
+    # The exact update-check disclosure appears before the license line,
+    # and the existing version and project link still render.
+    assert UPDATE_CHECK_DISCLOSURE in rendered
+    assert rendered.index(UPDATE_CHECK_DISCLOSURE) < rendered.index("License: MIT")
+    assert "{{" not in rendered
+    assert "Version 9.9.9-testbuild" in rendered
+    assert '<a href="https://useorloseapp.com/">https://useorloseapp.com/</a>' in rendered
+
+    # The populated browser shows the same sentence as visible text.
+    about_browser = QTextBrowser()
+    main_window.populate_help_browser(about_browser, "about-useorlose-calendar.html", path)
+    assert UPDATE_CHECK_DISCLOSURE in about_browser.toPlainText()
 
 
 def test_rendered_about_escapes_version_and_url_values(monkeypatch, tmp_path: Path):

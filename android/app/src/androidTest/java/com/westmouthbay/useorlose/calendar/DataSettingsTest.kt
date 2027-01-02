@@ -60,6 +60,10 @@ class DataSettingsTest : CalendarUiTestBase() {
         }
         composeRule.onNodeWithTag("help_manual").assertIsDisplayed()
         composeRule.onNodeWithText("Open the user manual").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "When Android cloud backup is enabled, Android can back up your leave records; " +
+                "to manage backup, open your device’s Settings and search for Backup.",
+        ).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("help_back").performClick()
         composeRule.onNodeWithText("Leave-year maintenance").performScrollTo().assertIsDisplayed()
     }
