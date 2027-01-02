@@ -1,0 +1,83 @@
+classDiagram
+    direction LR
+
+    class SetupViewModel {
+        -creation: CreationRead
+        -timeSource: TimeSource
+        +state: StateFlow~SetupUiState~
+        +setupProposalFor(forDate: String?)
+        +today(): LocalDate
+        +todayInRange(): Boolean
+        -rateFromSelection(choice, custom): Pair~Double?,String?~
+    }
+    class SetupUiState {
+        +entryToken: Any?
+        +annualRate: AccrualRateChoice?
+        +annualCustom: String
+        +sickRate: AccrualRateChoice?
+        +sickCustom: String
+        +carryoverPreview: CarryoverPreview?
+        +todayIso: String?
+        +loading: Boolean
+    }
+    class AccrualRateChoice {
+        <<enumeration>>
+        FOUR
+        SIX
+        EIGHT
+        CUSTOM
+        +presetHours: Double?
+        +ANNUAL_CHOICES: List
+        +SICK_CHOICES: List
+    }
+    class SetupRateErrors {
+        <<constants>>
+        +CHOOSE_ANNUAL: String
+        +CHOOSE_SICK: String
+        +INVALID: String
+    }
+    class SetupProposal {
+        +year: Int
+        +leaveYearStart: LocalDate
+        +payPeriods: Int
+        +annualAccrual: String
+        +sickAccrual: String
+    }
+    class CreationRead {
+        <<interface>>
+    }
+    class CreationBridge {
+        +previewManual(ManualCreateRequest): CreationPreview
+        +previewToday(TodayCreateRequest): CreationPreview
+    }
+    class ManualCreateRequest {
+        +annualAccrual: Double
+        +sickAccrual: Double
+    }
+    class TodayCreateRequest
+    class CreationPreview {
+        +annualAccrual: Double
+        +sickAccrual: Double
+    }
+    class CarryoverPreview {
+        +end: LocalDate
+        +payPeriodCount: Int
+        +firstPayPeriod: LocalDate
+        +annualAccrual: Double
+        +sickAccrual: Double
+        +openings: Map~String,Double~
+        +reductions: List~CarryoverReduction~
+        +lots: List~CarryoverLot~
+    }
+
+    SetupViewModel *-- SetupUiState : state
+    SetupViewModel --> CreationRead : creation
+    SetupViewModel --> SetupProposal : builds proposal
+    SetupViewModel --> AccrualRateChoice : maps proposal rates
+    SetupUiState --> AccrualRateChoice : selected choices
+    SetupUiState --> CarryoverPreview : carryoverPreview
+    CreationBridge ..|> CreationRead
+    CreationBridge --> ManualCreateRequest
+    CreationBridge --> TodayCreateRequest
+    CreationBridge --> CreationPreview
+    CreationBridge --> CarryoverPreview

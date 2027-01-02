@@ -1,0 +1,65 @@
+classDiagram
+    direction LR
+
+    class SetupViewModel {
+        -creation: CreationRead
+        -timeSource: TimeSource
+        +state: StateFlow~SetupUiState~
+        +setupProposalFor(forDate: String?)
+        +todayInRange(): Boolean
+    }
+    class SetupUiState {
+        +entryToken: Any?
+        +annualAccrual: String
+        +sickAccrual: String
+        +carryoverPreview: CarryoverPreview?
+        +standardSchedule: Boolean
+        +storeHasConfig: Boolean?
+        +todayIso: String?
+        +loading: Boolean
+    }
+    class SetupProposal {
+        +year: Int
+        +leaveYearStart: LocalDate
+        +payPeriods: Int
+        +annualAccrual: String
+        +sickAccrual: String
+    }
+    class CreationRead {
+        <<interface>>
+    }
+    class CreationBridge {
+        +previewManual(ManualCreateRequest): CreationPreview
+        +previewToday(TodayCreateRequest): CreationPreview
+    }
+    class ManualCreateRequest {
+        +annualAccrual: Double
+        +sickAccrual: Double
+        +standardSchedule: Boolean
+    }
+    class TodayCreateRequest {
+        +standardSchedule: Boolean
+    }
+    class CreationPreview {
+        +annualAccrual: Double
+        +sickAccrual: Double
+        +standardSchedule: Boolean
+    }
+    class CarryoverPreview {
+        +end: LocalDate
+        +payPeriodCount: Int
+        +firstPayPeriod: LocalDate
+        +openings: Map~String,Double~
+        +reductions: List~CarryoverReduction~
+        +lots: List~CarryoverLot~
+    }
+
+    SetupViewModel *-- SetupUiState : state
+    SetupViewModel --> CreationRead : creation
+    SetupViewModel --> SetupProposal : builds proposal
+    SetupUiState --> CarryoverPreview : carryoverPreview
+    CreationBridge ..|> CreationRead
+    CreationBridge --> ManualCreateRequest
+    CreationBridge --> TodayCreateRequest
+    CreationBridge --> CreationPreview
+    CreationBridge --> CarryoverPreview
