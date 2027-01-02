@@ -536,7 +536,7 @@ private fun AppContent(
                 LaunchedEffect(forDate) {
                     val target = runCatching { LocalDate.parse(forDate ?: "") }.getOrNull()
                         ?: calendarViewModel.state.value.today
-                        ?: LocalDate.now()
+                        ?: calendarViewModel.today()
                     setupViewModel.begin(
                         { calendarViewModel.setupProposalFor(target) },
                         resumeDate,

@@ -28,7 +28,8 @@ Only these implementation files may change. No other production, fixture, golden
 | `android/app/src/main/java/com/westmouthbay/useorlose/calendar/SetupScreen.kt` | `MethodStep`, `StartFormStep`, `TodayFormStep`, `ReviewStep`, `CarryoverReviewStep`, new rate section and supporting composables only. |
 | `android/app/src/main/java/com/westmouthbay/useorlose/calendar/SetupUiState.kt` | `SetupUiState` and rate draft/selection types; preserve `SetupProposal` and entry identity contract. |
 | `android/app/src/main/java/com/westmouthbay/useorlose/calendar/SetupViewModel.kt` | `applyDefaults`, rate events, `onPreview`, draft invalidation, removal of activation-only state/probe output. |
-| `android/app/src/main/java/com/westmouthbay/useorlose/calendar/CalendarViewModel.kt` | `setupProposalFor` rate conversion only. |
+| `android/app/src/main/java/com/westmouthbay/useorlose/calendar/CalendarViewModel.kt` | `setupProposalFor` rate conversion only; plus one new read-only `today()` accessor returning `timeSource.today()` (planner-pinned setup-target time-bomb fix, 2027-01-02). |
+| `android/app/src/main/java/com/westmouthbay/useorlose/ui/UseOrLoseApp.kt` | Exactly one line, the `AppRoutes.SETUP` `LaunchedEffect` target fallback: `?: LocalDate.now()` → `?: calendarViewModel.today()` (planner-pinned setup-target time-bomb fix, 2027-01-02). No other line of this file. |
 | `android/app/src/main/java/com/westmouthbay/useorlose/calendar/PreferencesScreen.kt` | Activation-only presentation removal. |
 | `android/app/src/main/java/com/westmouthbay/useorlose/core/CreationBridge.kt` | Manual/Today request and review DTOs, JSON mapping and carryover reviewed rates. Defaults and OPM lookup read-only. |
 | `android/app/src/main/res/values/strings_standard_accrual.xml` | Replace retired feature strings with rate-choice, error and review strings. No part-time copy. |

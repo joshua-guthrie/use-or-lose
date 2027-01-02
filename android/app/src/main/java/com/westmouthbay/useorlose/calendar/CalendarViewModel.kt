@@ -226,6 +226,9 @@ class CalendarViewModel(
         loadBalance(_state.value.balanceDate ?: today)
     }
 
+    /** The injected clock's current local date (the `TimeSource` seam). */
+    fun today(): LocalDate = timeSource.today()
+
     /**
      * The setup proposal for an uncovered [date]: the adjacent successor of
      * the latest stored year, or the calendar year of the date plus the
