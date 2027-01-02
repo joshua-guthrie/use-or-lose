@@ -58,10 +58,38 @@ def call(payload: str) -> str:
         except (TypeError, ValueError):
             return _error("INVALID_REQUEST", "files", f"{name} must be a UTF-8 JSON string.")
 
+    # Every calculation-bearing Android read runs under the six-tier
+    # final-period credit; the override is operation-local and reset in
+    # finally, so the raw backup payload and the desktop policy stay
+    # untouched (I277). The explicitly requested year gates the
+    # fingerprint-sensitive copy correction; balance substitution applies to
+    # every scoped calculation.
+    from useorlose.ledger import android_final_period_credit_scope
+
+    with android_final_period_credit_scope(target_year=_correction_target(files, request, local_date)):
+        try:
+            return json.dumps(read(files, request, local_date=local_date), sort_keys=True)
+        except ReadApiError as exc:
+            return _error(exc.code, exc.field, str(exc))
+
+
+def _correction_target(files: dict, request: dict, local_date: str) -> int | None:
+    """The explicitly requested leave year, or None when it cannot be named."""
+    if not isinstance(request, dict):
+        return None
+    year = request.get("year")
+    if isinstance(year, bool):
+        return None
+    if isinstance(year, int):
+        return year
     try:
-        return json.dumps(read(files, request, local_date=local_date), sort_keys=True)
-    except ReadApiError as exc:
-        return _error(exc.code, exc.field, str(exc))
+        from datetime import date as _date
+
+        from useorlose.read_api import _find_year
+
+        return _find_year(files, _date.fromisoformat(local_date))
+    except (ReadApiError, TypeError, ValueError):
+        return None
 
 
 def _parse_files(raw_files: object, *, error_field: str = "files") -> dict | None:
@@ -118,8 +146,11 @@ def _report_result(body: dict) -> str:
         first_weekday=request.get("first_weekday", 6),
         profile=request.get("profile") or "balance-1610",
     )
+    from useorlose.ledger import android_final_period_credit_scope
+
     try:
-        result = build_report(files, report_request, local_date=local_date)
+        with android_final_period_credit_scope(target_year=_correction_target(files, request, local_date)):
+            result = build_report(files, report_request, local_date=local_date)
     except ReadApiError as exc:
         return _error(exc.code, exc.field, str(exc))
     envelope = result_payload(result, profile=report_request.profile)
@@ -205,17 +236,20 @@ def _render_artifact(body: dict) -> str:
         local_date = request.get("local_date") or body.get("local_date")
         if not isinstance(local_date, str):
             return _error("INVALID_REQUEST", "local_date", "local_date must be an ISO date string.")
+        from useorlose.ledger import android_final_period_credit_scope
+
         try:
-            data = render_calendar_pdf(
-                files,
-                int(request["year"]),
-                int(request["month"]),
-                local_date=local_date,
-                first_weekday=int(request.get("first_weekday", 6)),
-                profile=str(request.get("profile", "calendar-usletter")),
-                calendar_year=request.get("calendar_year") if isinstance(request.get("calendar_year"), int) else None,
-            )
-            name = calendar_pdf_file_name(local_date)
+            with android_final_period_credit_scope(target_year=_correction_target(files, request, local_date)):
+                data = render_calendar_pdf(
+                    files,
+                    int(request["year"]),
+                    int(request["month"]),
+                    local_date=local_date,
+                    first_weekday=int(request.get("first_weekday", 6)),
+                    profile=str(request.get("profile", "calendar-usletter")),
+                    calendar_year=request.get("calendar_year") if isinstance(request.get("calendar_year"), int) else None,
+                )
+                name = calendar_pdf_file_name(local_date)
         except ReadApiError as exc:
             return _error(exc.code, exc.field, str(exc))
         except (KeyError, TypeError, ValueError) as exc:

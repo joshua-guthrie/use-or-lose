@@ -226,6 +226,9 @@ class CalendarViewModel(
         loadBalance(_state.value.balanceDate ?: today)
     }
 
+    /** The injected clock's current local date (the `TimeSource` seam). */
+    fun today(): LocalDate = timeSource.today()
+
     /**
      * The setup proposal for an uncovered [date]: the adjacent successor of
      * the latest stored year, or the calendar year of the date plus the
@@ -258,8 +261,12 @@ class CalendarViewModel(
             year = year,
             leaveYearStart = start?.toString() ?: "",
             payPeriods = defaults?.payPeriodCount,
-            annualAccrual = defaults?.annualAccrual?.let(BalancePresentation::formatHours) ?: "",
-            sickAccrual = defaults?.sickAccrual?.let(BalancePresentation::formatHours) ?: "",
+            // Lossless plain decimal text (I277): a saved 5.9999 must never
+            // be rounded by the hour formatter into the six preset.
+            annualAccrual = defaults?.annualAccrual
+                ?.let { java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() } ?: "",
+            sickAccrual = defaults?.sickAccrual
+                ?.let { java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() } ?: "",
             opmDefaults = successor == null && defaults != null,
         )
     }

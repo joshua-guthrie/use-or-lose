@@ -19,11 +19,11 @@ from useorlose.config_models import Config, project_default_hours
 from useorlose.cross_year import AccountingError, creation_plan_from, read_snapshot_year
 from useorlose.ledger import (
     accrual_hours_for_date,
+    android_final_period_credit_scope,
     calculate_balances,
     create_transaction,
     ensure_automatic_accruals,
     period_accrual_hours,
-    standard_schedule_from,
     upsert_accrual_rate_change,
 )
 from useorlose.opm_leave_year import fetch_leave_year_start
@@ -50,21 +50,18 @@ def _error(code: str, field: str, message: str) -> str:
     )
 
 
-def default_config(
-    annual_accrual: float, sick_accrual: float, timezone: str, *, standard_schedule_from_year: int | None = None
-) -> dict:
+def default_config(annual_accrual: float, sick_accrual: float, timezone: str) -> dict:
     """Build blank setup settings in the same field order as desktop init.
 
-    ``standard_schedule_from_year`` records the first covered leave year of
-    the standard-schedule profile (D1); None leaves the legacy flat rule.
+    The fresh config carries the accrual defaults and the holiday source,
+    never a standard-schedule activation year: the Android boundary applies
+    the six-tier final-period credit directly (I277).
     """
     config = Config()
     config.user.timezone = timezone
     config.defaults.annual_leave_accrual_hours = float(annual_accrual)
     config.defaults.sick_leave_accrual_hours = float(sick_accrual)
     config.holidays.source_preference = "python_holidays"
-    if standard_schedule_from_year is not None:
-        config.rules["annual"]["standard_schedule_from_leave_year"] = standard_schedule_from_year
     return config.model_dump()
 
 
@@ -101,19 +98,29 @@ def _balances(body: dict) -> dict:
     return balances
 
 
-def _preview(ledger: dict, today: str | None = None, config: dict | None = None) -> dict:
+def _preview(
+    ledger: dict,
+    today: str | None = None,
+    config: dict | None = None,
+    annual_accrual: float | None = None,
+    sick_accrual: float | None = None,
+) -> dict:
+    """The review summary. ``annual_accrual``/``sick_accrual`` override the
+    ledger's base-rate fields when the previewed rates live in dated changes
+    instead (the Today flow builds with deliberately zero base rates, I277).
+    """
     preview = {
         "year": ledger["leave_year"],
         "start": ledger["leave_year_start"],
         "end": ledger["leave_year_end"],
         "pay_period_count": ledger["pay_period_count"],
         "first_pay_period": ledger["pay_periods"][0]["start_date"],
-        "annual_accrual": ledger["annual_leave_accrual_hours"],
-        "sick_accrual": ledger["sick_leave_accrual_hours"],
+        "annual_accrual": float(
+            ledger["annual_leave_accrual_hours"] if annual_accrual is None else annual_accrual
+        ),
+        "sick_accrual": float(ledger["sick_leave_accrual_hours"] if sick_accrual is None else sick_accrual),
         "openings": deepcopy(ledger.get("starting_balances", {})),
         "next_accrual": None,
-        "standard_schedule": standard_schedule_from(config) is not None
-        and int(ledger.get("leave_year") or 0) >= standard_schedule_from(config),
     }
     if today is not None:
         for period in ledger.get("pay_periods", []):
@@ -162,19 +169,12 @@ def _manual_create(body: dict) -> dict:
     timezone = _require_str(body, "timezone")
     config = _config(body)
     balances = _balances(body)
-    standard_schedule = body.get("standard_schedule")
-    if standard_schedule is not None and not isinstance(standard_schedule, bool):
-        raise AccountingError("INVALID_REQUEST", "standard_schedule must be true, false, or absent.")
 
+    # The accepted rates govern; the saved sick rate in an existing config
+    # never overrides the year being created. The six-tier final-period
+    # credit is applied by the Android scope, not by a config key (I277).
     build_config = deepcopy(config) if config is not None else {}
     build_config.setdefault("defaults", {})["sick_leave_accrual_hours"] = sick_accrual
-    # Profile propagation (not publication): a fresh store's standard choice
-    # records the first covered year in the new config; an existing store's
-    # config governs on its own and is never silently edited here.
-    if standard_schedule is True and config is None:
-        build_config.setdefault("rules", {}).setdefault("annual", {})[
-            "standard_schedule_from_leave_year"
-        ] = year
     ledger = cross_year.manual_ledger(
         year,
         start,
@@ -185,9 +185,7 @@ def _manual_create(body: dict) -> dict:
     )
     files = {f"leave_years/{year}.json": dump_store_json(ledger)}
     if config is None:
-        files["config.json"] = dump_store_json(
-            default_config(annual_accrual, sick_accrual, timezone, standard_schedule_from_year=year if standard_schedule is True else None)
-        )
+        files["config.json"] = dump_store_json(default_config(annual_accrual, sick_accrual, timezone))
     return files, _preview(ledger, config=build_config)
 
 
@@ -217,6 +215,12 @@ def _carryover_create(body: dict) -> tuple[dict, dict]:
         start=start,
         pay_periods=pay_periods,
     )
+    # I277-REV-02: the creation scope applies the final-period credit only
+    # through the balance substitution (never as a copy mutation), so the
+    # source fingerprint creation_plan_from recorded is the uncorrected,
+    # resolved-copy fingerprint — the same representation carryover status
+    # recomputes against the raw source. An untouched predecessor therefore
+    # never reports stale.
     files = {f"leave_years/{year}.json": dump_store_json(target)}
     preview = {
         "kind": "carryover",
@@ -228,6 +232,10 @@ def _carryover_create(body: dict) -> tuple[dict, dict]:
         "end": summary["leave_year_end"],
         "pay_period_count": summary["pay_period_count"],
         "first_pay_period": target["pay_periods"][0]["start_date"],
+        # The actual target rates the shared carryover inherits from the
+        # predecessor — never the independent-start draft rates (I277).
+        "annual_accrual": float(target["annual_leave_accrual_hours"]),
+        "sick_accrual": float(target["sick_leave_accrual_hours"]),
         "openings": summary["opening_balances"],
         "reductions": summary["adjustments"],
         "lots": summary["lots"],
@@ -250,21 +258,13 @@ def _today_create(body: dict) -> dict:
     timezone = _require_str(body, "timezone")
     config = _config(body)
     targets = _balances(body)
-    standard_schedule = body.get("standard_schedule")
-    if standard_schedule is not None and not isinstance(standard_schedule, bool):
-        raise AccountingError("INVALID_REQUEST", "standard_schedule must be true, false, or absent.")
 
     # Build with zero base rates; the configured rates become dated changes
-    # effective Today, so nothing accrues before Today.
+    # effective Today, so nothing accrues before Today. The six-tier
+    # final-period credit is applied by the Android scope, not by a config
+    # key (I277).
     build_config = deepcopy(config) if config is not None else {}
     build_config.setdefault("defaults", {})["sick_leave_accrual_hours"] = 0.0
-    # Profile propagation (not publication): a fresh store's standard choice
-    # records the first covered year in the new config; an existing store's
-    # config governs on its own and is never silently edited here.
-    if standard_schedule is True and config is None:
-        build_config.setdefault("rules", {}).setdefault("annual", {})[
-            "standard_schedule_from_leave_year"
-        ] = year
     ledger = cross_year.manual_ledger(year, start, 0.0, {}, pay_periods=pay_periods, config=build_config)
     ledger["annual_leave_accrual_hours"] = 0.0
     ledger["sick_leave_accrual_hours"] = 0.0
@@ -315,10 +315,11 @@ def _today_create(body: dict) -> dict:
 
     files = {f"leave_years/{year}.json": dump_store_json(ledger)}
     if config is None:
-        files["config.json"] = dump_store_json(
-            default_config(annual_accrual, sick_accrual, timezone, standard_schedule_from_year=year if standard_schedule is True else None)
-        )
-    return files, _preview(ledger, today, config=build_config)
+        files["config.json"] = dump_store_json(default_config(annual_accrual, sick_accrual, timezone))
+    # The review previews the accepted rates effective Today (the ledger's
+    # base-rate fields are deliberately zero), so the dated-change values
+    # ride along explicitly instead of a zeroed fallback (I277).
+    return files, _preview(ledger, today, config=build_config, annual_accrual=annual_accrual, sick_accrual=sick_accrual)
 
 
 _OPERATIONS = {
@@ -489,7 +490,11 @@ def create(payload: str) -> str:
     if function is None:
         return _error("UNKNOWN_OPERATION", "operation", f"Unsupported operation: {operation}.")
     try:
-        files, preview = function(body)
+        # Every Android creation previews and seeds accruals under the
+        # six-tier final-period credit; the override is operation-local and
+        # never escapes this call (I277).
+        with android_final_period_credit_scope():
+            files, preview = function(body)
     except AccountingError as exc:
         return _error(exc.code, getattr(exc, "field", None) or "request", str(exc))
     except (ValueError, TypeError, KeyError) as exc:

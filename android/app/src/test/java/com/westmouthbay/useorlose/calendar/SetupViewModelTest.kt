@@ -27,6 +27,7 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -163,6 +164,8 @@ class SetupViewModelTest {
                     end = start.plusDays(count * 14L - 1),
                     payPeriodCount = count,
                     firstPayPeriod = start,
+                    annualAccrual = 0.0,
+                    sickAccrual = 4.0,
                     openings = mapOf("annual" to 240.0, "sick" to 600.0, "credit" to 24.0),
                     reductions = listOf(
                         CarryoverReduction("annual", 40.0, "cap"),
@@ -655,8 +658,10 @@ class SetupViewModelTest {
         vm.begin({ proposal() }, resumeDate = null)
         vm.onChooseStartOfYear()
         vm.onStartChanged("")
-        vm.onAnnualAccrualChanged("six")
-        vm.onSickAccrualChanged("")
+        vm.onAnnualRateSelected(AccrualRateChoice.CUSTOM)
+        vm.onAnnualCustomChanged("six")
+        vm.onSickRateSelected(AccrualRateChoice.CUSTOM)
+        vm.onSickCustomChanged("")
         vm.onOpeningChanged("annual", "abc")
         vm.onOpeningChanged("credit", "-1x")
         vm.onPreview()
@@ -666,8 +671,8 @@ class SetupViewModelTest {
         assertTrue(bridge.requests.isEmpty())
         val fields = vm.state.value.fieldErrors
         assertEquals("Choose the first pay period start date.", fields["start"])
-        assertEquals("Enter valid hours per period.", fields["annual"])
-        assertEquals("Enter valid hours per period.", fields["sick"])
+        assertEquals(SetupRateErrors.INVALID, fields["annual"])
+        assertEquals(SetupRateErrors.INVALID, fields["sick"])
         assertEquals("Enter valid nonnegative hours.", fields["hours:annual"])
         assertEquals("Enter valid nonnegative hours.", fields["hours:credit"])
         // Editing a field clears its highlight and the banner.
@@ -676,8 +681,9 @@ class SetupViewModelTest {
         // A later successful preview clears everything.
         vm.onOpeningChanged("annual", "100")
         vm.onOpeningChanged("credit", "")
-        vm.onAnnualAccrualChanged("1.25")
-        vm.onSickAccrualChanged("4")
+        vm.onAnnualRateSelected(AccrualRateChoice.CUSTOM)
+        vm.onAnnualCustomChanged("1.25")
+        vm.onSickRateSelected(AccrualRateChoice.FOUR)
         vm.onPreview()
         vm.awaitIdle()
         assertTrue(vm.state.value.fieldErrors.isEmpty())
@@ -820,16 +826,20 @@ class SetupViewModelTest {
         vm.onPreview()
         vm.awaitIdle()
 
-        // Every unfilled field is highlighted and nothing was requested.
+        // Every unfilled field is highlighted and nothing was requested. The
+        // unselected rates carry their own choose-rate messages (I277).
         assertEquals(setOf("start", "payPeriods", "annual", "sick"), vm.state.value.fieldErrors.keys)
+        assertEquals(SetupRateErrors.CHOOSE_ANNUAL, vm.state.value.fieldErrors["annual"])
+        assertEquals(SetupRateErrors.CHOOSE_SICK, vm.state.value.fieldErrors["sick"])
         assertTrue(bridge.requests.isEmpty())
         assertNull(vm.state.value.preview)
 
         // The user can fill the form manually and proceed.
         vm.onStartChanged("2027-01-10")
         vm.onPayPeriodsChanged(26)
-        vm.onAnnualAccrualChanged("1.25")
-        vm.onSickAccrualChanged("4")
+        vm.onAnnualRateSelected(AccrualRateChoice.CUSTOM)
+        vm.onAnnualCustomChanged("1.25")
+        vm.onSickRateSelected(AccrualRateChoice.FOUR)
         vm.onPreview()
         vm.awaitIdle()
 
@@ -1007,18 +1017,21 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun sameYearEditKeepsThePendingMetadataReadOnAFreshStore() = runBlocking {
+    fun sameYearRateEditKeepsThePendingDraftOnAFreshStore() = runBlocking {
         val root = tmp.newFolder("store")
         val coordinator = StoreCoordinator(root)
         val vm = viewModel(coordinator, FakeCreation())
         vm.begin({ proposal() }, resumeDate = null)
         // The metadata probe is in flight; a same-year draft edit bumps the
-        // proposal token only and must not drop the pending read, so the
-        // fresh-store profile choice still appears (I219-REV-05).
-        vm.onAnnualAccrualChanged("6")
+        // proposal token only and must not drop the pending read or the
+        // draft's selections (I219-REV-05).
+        vm.onSickRateSelected(AccrualRateChoice.CUSTOM)
+        vm.onSickCustomChanged("3.5")
         vm.awaitIdle()
 
-        assertEquals(false, vm.state.value.storeHasConfig)
+        assertNull(vm.state.value.carryoverSourceYear)
+        assertEquals(AccrualRateChoice.CUSTOM, vm.state.value.sickRate)
+        assertEquals("3.5", vm.state.value.sickCustom)
     }
 
     @Test
@@ -1032,12 +1045,12 @@ class SetupViewModelTest {
 
         val vm = viewModel(coordinator, FakeCreation())
         vm.begin({ proposal() }, resumeDate = null)
-        vm.onAnnualAccrualChanged("6")
+        vm.onAnnualRateSelected(AccrualRateChoice.SIX)
         vm.awaitIdle()
 
-        // The carryover choice and the saved-config profile survive the edit.
+        // The carryover choice and the rate selection survive the edit.
         assertEquals(2026, vm.state.value.carryoverSourceYear)
-        assertEquals(true, vm.state.value.storeHasConfig)
+        assertEquals(AccrualRateChoice.SIX, vm.state.value.annualRate)
     }
 
     @Test
@@ -1071,7 +1084,7 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun standardScheduleChoiceDefaultsOnAndFlowsIntoTheCreateRequest() = runBlocking {
+    fun presetSelectionsSubmitExactNumbersAndIgnoreHiddenCustomText() = runBlocking {
         val root = tmp.newFolder("store")
         val coordinator = StoreCoordinator(root)
         val bridge = FakeCreation()
@@ -1081,28 +1094,176 @@ class SetupViewModelTest {
         vm.begin({ proposal() }, resumeDate = null)
         vm.awaitIdle()
 
-        // A fresh store offers the choice, defaulting to standard.
-        assertEquals(false, vm.state.value.storeHasConfig)
-        assertTrue(vm.state.value.standardSchedule)
+        // The fresh proposal (6/4) maps to the matching presets.
+        assertEquals(AccrualRateChoice.CUSTOM, vm.state.value.annualRate)
+        assertEquals(AccrualRateChoice.FOUR, vm.state.value.sickRate)
 
-        vm.onStandardScheduleChanged(false)
-        assertFalse(vm.state.value.standardSchedule)
+        // A hidden invalid Custom text never blocks or leaks into a preset.
+        vm.onAnnualRateSelected(AccrualRateChoice.CUSTOM)
+        vm.onAnnualCustomChanged("not a number")
+        vm.onAnnualRateSelected(AccrualRateChoice.SIX)
+        vm.onSickRateSelected(AccrualRateChoice.FOUR)
 
         vm.onChooseStartOfYear()
         vm.onPreview()
         vm.awaitIdle()
-        assertEquals(false, captured?.standardSchedule)
+        assertEquals(6.0, captured?.annualAccrual ?: 0.0, 0.0)
+        assertEquals(4.0, captured?.sickAccrual ?: 0.0, 0.0)
+        assertEquals(SetupStep.REVIEW, vm.state.value.step)
 
+        // Switching preset -> Custom -> preset keeps the draft's Custom text.
         vm.onBackToMethod()
-        vm.onStandardScheduleChanged(true)
+        vm.onAnnualRateSelected(AccrualRateChoice.EIGHT)
         vm.onChooseStartOfYear()
         vm.onPreview()
         vm.awaitIdle()
-        assertEquals(true, captured?.standardSchedule)
+        assertEquals(8.0, captured?.annualAccrual ?: 0.0, 0.0)
+        assertEquals(4.0, captured?.sickAccrual ?: 0.0, 0.0)
     }
 
     @Test
-    fun existingStoreHidesTheProfileChoiceAndKeepsItsConfig() = runBlocking {
+    fun savedNonPresetValueStaysCustomAndNeverBecomesSix() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val bridge = FakeCreation()
+        var captured: ManualCreateRequest? = null
+        bridge.beforeManual = { captured = it }
+        val vm = viewModel(coordinator, bridge)
+        // 5.9999 is not six: it must stay a Custom value with its exact text.
+        vm.begin(
+            { proposal().copy(annualAccrual = "5.9999", sickAccrual = "4") },
+            resumeDate = null,
+        )
+        vm.awaitIdle()
+        assertEquals(AccrualRateChoice.CUSTOM, vm.state.value.annualRate)
+        assertEquals("5.9999", vm.state.value.annualCustom)
+        assertEquals(AccrualRateChoice.FOUR, vm.state.value.sickRate)
+
+        vm.onChooseStartOfYear()
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals(5.9999, captured?.annualAccrual ?: 0.0, 0.0)
+        assertEquals(SetupStep.REVIEW, vm.state.value.step)
+    }
+
+    @Test
+    fun savedSickSixOrEightStaysCustomWithItsExactText() = runBlocking {
+        // The sick menu only offers 4 and Custom: a saved sick 6 or 8 must
+        // never select a preset the user cannot re-pick (I277-REV-04).
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val bridge = FakeCreation()
+        var captured: ManualCreateRequest? = null
+        bridge.beforeManual = { captured = it }
+        val vm = viewModel(coordinator, bridge)
+        vm.begin(
+            { proposal().copy(annualAccrual = "6", sickAccrual = "6") },
+            resumeDate = null,
+        )
+        vm.awaitIdle()
+        // Annual 6 is a real annual preset; sick 6 is Custom with its text.
+        assertEquals(AccrualRateChoice.SIX, vm.state.value.annualRate)
+        assertEquals(AccrualRateChoice.CUSTOM, vm.state.value.sickRate)
+        assertEquals("6", vm.state.value.sickCustom)
+
+        vm.onChooseStartOfYear()
+        vm.onPreview()
+        vm.awaitIdle()
+        assertEquals(6.0, captured?.sickAccrual ?: 0.0, 0.0)
+
+        // A saved sick 8 behaves the same way.
+        val vm2 = viewModel(StoreCoordinator(tmp.newFolder("store2")), FakeCreation())
+        vm2.begin({ proposal().copy(sickAccrual = "8") }, resumeDate = null)
+        vm2.awaitIdle()
+        assertEquals(AccrualRateChoice.CUSTOM, vm2.state.value.sickRate)
+        assertEquals("8", vm2.state.value.sickCustom)
+    }
+
+    @Test
+    fun zeroAndFractionCustomRatesAreAccepted() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val bridge = FakeCreation()
+        var captured: ManualCreateRequest? = null
+        bridge.beforeManual = { captured = it }
+        val vm = viewModel(coordinator, bridge)
+        vm.begin({ proposal() }, resumeDate = null)
+        vm.onAnnualRateSelected(AccrualRateChoice.CUSTOM)
+        vm.onAnnualCustomChanged("0")
+        vm.onSickRateSelected(AccrualRateChoice.CUSTOM)
+        vm.onSickCustomChanged("0.5")
+        vm.onChooseStartOfYear()
+        vm.onPreview()
+        vm.awaitIdle()
+
+        assertEquals(SetupStep.REVIEW, vm.state.value.step)
+        assertEquals(0.0, captured?.annualAccrual ?: 1.0, 0.0)
+        assertEquals(0.5, captured?.sickAccrual ?: 0.0, 0.0)
+    }
+
+    @Test
+    fun invalidCustomRatesAreRefusedBeforeTheBridge() = runBlocking {
+        for (text in listOf("", "  ", "six", "-1", "NaN", "Infinity", "-Infinity", "1e999")) {
+            val root = tmp.newFolder("store-$text")
+            val coordinator = StoreCoordinator(root)
+            val bridge = FakeCreation()
+            val vm = viewModel(coordinator, bridge)
+            vm.begin({ proposal() }, resumeDate = null)
+            vm.onAnnualRateSelected(AccrualRateChoice.CUSTOM)
+            vm.onAnnualCustomChanged(text)
+            vm.onChooseStartOfYear()
+            vm.onPreview()
+            vm.awaitIdle()
+
+            assertNull("$text must not preview", vm.state.value.preview)
+            assertEquals(SetupRateErrors.INVALID, vm.state.value.fieldErrors["annual"])
+            assertTrue(bridge.requests.isEmpty())
+        }
+    }
+
+    @Test
+    fun unselectedRatesAreRefusedWithTheirFieldMessages() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val bridge = FakeCreation()
+        val vm = viewModel(coordinator, bridge)
+        vm.begin(
+            { proposal().copy(annualAccrual = "", sickAccrual = "") },
+            resumeDate = null,
+        )
+        vm.onChooseStartOfYear()
+        vm.onPreview()
+        vm.awaitIdle()
+
+        assertNull(vm.state.value.preview)
+        assertEquals(SetupRateErrors.CHOOSE_ANNUAL, vm.state.value.fieldErrors["annual"])
+        assertEquals(SetupRateErrors.CHOOSE_SICK, vm.state.value.fieldErrors["sick"])
+        assertTrue(bridge.requests.isEmpty())
+    }
+
+    @Test
+    fun oneDraftCarriesTheSelectionsAcrossStepsAndBack() = runBlocking {
+        val root = tmp.newFolder("store")
+        val coordinator = StoreCoordinator(root)
+        val vm = viewModel(coordinator, FakeCreation())
+        vm.begin({ proposal() }, resumeDate = null)
+        vm.onAnnualRateSelected(AccrualRateChoice.EIGHT)
+        vm.onSickRateSelected(AccrualRateChoice.FOUR)
+
+        // Start form keeps the same draft's selections.
+        vm.onChooseStartOfYear()
+        assertEquals(AccrualRateChoice.EIGHT, vm.state.value.annualRate)
+        assertEquals(AccrualRateChoice.FOUR, vm.state.value.sickRate)
+
+        // Back to the method step and into Today: still the one draft.
+        vm.onBackToMethod()
+        vm.onChooseToday()
+        assertEquals(AccrualRateChoice.EIGHT, vm.state.value.annualRate)
+        assertEquals(AccrualRateChoice.FOUR, vm.state.value.sickRate)
+    }
+
+    @Test
+    fun existingStoreKeepsItsConfigAndTheRateSelectionsFlowIntoTheRequest() = runBlocking {
         val root = tmp.newFolder("store")
         val coordinator = StoreCoordinator(root)
         val existing = StoreCandidate()
@@ -1111,11 +1272,20 @@ class SetupViewModelTest {
         assertTrue(runBlocking { coordinator.publish(existing, null, "base") } is PublishResult.Published)
 
         val bridge = FakeCreation()
+        var captured: ManualCreateRequest? = null
+        bridge.beforeManual = { captured = it }
         val vm = viewModel(coordinator, bridge)
         vm.begin({ proposal() }, resumeDate = null)
         vm.awaitIdle()
 
-        // The saved config governs an existing store: the choice is hidden.
-        assertEquals(true, vm.state.value.storeHasConfig)
+        // The saved config governs an existing store: the request carries it
+        // through unchanged and the selection drives the new year's rates.
+        assertEquals(2026, vm.state.value.carryoverSourceYear)
+        vm.onChooseStartOfYear()
+        vm.onPreview()
+        vm.awaitIdle()
+        assertNotNull(captured?.configJson)
+        assertEquals(1.25, captured?.annualAccrual ?: 0.0, 0.0)
+        assertEquals(4.0, captured?.sickAccrual ?: 0.0, 0.0)
     }
 }

@@ -248,7 +248,28 @@ def _force_balance(body: dict) -> tuple[dict, dict]:
     category = _require_str(body, "category")
     hours = _require_number(body, "hours")
     comment = sanitize_text(_require_str(body, "comment"), field_name="comment")
-    outcome = force_balance_entry(ledger, date=date, category=category, hours=hours, comment=comment)
+    # I277: compute the previous balance against a detached copy that carries
+    # the standard final-period read correction for the explicitly requested
+    # year, so an explicit Force Balance needs the corrected annual basis
+    # without serializing the read copy. Only the original ledger (plus the
+    # explicit adjustment row) is ever returned.
+    from copy import deepcopy
+
+    from useorlose.ledger import android_final_period_credit_scope, apply_standard_final_read_correction
+
+    calculation = deepcopy(ledger)
+    with android_final_period_credit_scope(target_year=year):
+        apply_standard_final_read_correction(
+            calculation, files.get("config.json") if isinstance(files.get("config.json"), dict) else None
+        )
+    outcome = force_balance_entry(
+        ledger,
+        date=date,
+        category=category,
+        hours=hours,
+        comment=comment,
+        calculation_ledger=calculation,
+    )
     files[f"leave_years/{year}.json"] = ledger
     preview = {
         "kind": "force_balance",
@@ -271,18 +292,24 @@ def _accrual_change(body: dict) -> tuple[dict, dict]:
     effective_date = _require_str(body, "effective_date")
     hours = _require_number(body, "hours")
     reason = sanitize_text(_require_str(body, "reason"), field_name="reason")
-    # The store's own config carries the standard-schedule profile; the phone
-    # accrual editor never sends a separate config document.
+    # The store's own config carries the policy context; the phone accrual
+    # editor never sends a separate config document.
     store_config = files.get("config.json")
     config = store_config if isinstance(store_config, dict) else _config(body)
-    outcome = change_accrual_rate(
-        ledger,
-        category=category,
-        effective_date=effective_date,
-        hours_per_pay_period=hours,
-        reason=reason,
-        config=config,
-    )
+    # I277: the re-rate and reseed run under the Android six-tier
+    # final-period credit, so a rate that lands on exactly six credits the
+    # final period without a stored activation year.
+    from useorlose.ledger import android_final_period_credit_scope
+
+    with android_final_period_credit_scope(target_year=year):
+        outcome = change_accrual_rate(
+            ledger,
+            category=category,
+            effective_date=effective_date,
+            hours_per_pay_period=hours,
+            reason=reason,
+            config=config,
+        )
     files[f"leave_years/{year}.json"] = ledger
     preview = {
         "kind": "accrual_change",

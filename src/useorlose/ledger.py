@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
 from datetime import date, timedelta
 from math import isfinite
@@ -208,7 +211,7 @@ def calculate_balances(
     # final placeholder counts as the single ten-hour credit. The row itself
     # (here or in a resolved copy) keeps its posting date; stored bytes never
     # change through a balance calculation.
-    placeholder = standard_final_placeholder(leave_year, config)
+    placeholder = _read_final_placeholder(leave_year, config)
     placeholder_id = placeholder.get("id") if placeholder is not None else None
 
     for transaction in leave_year.get("transactions", []):
@@ -781,6 +784,64 @@ STANDARD_FINAL_PERIOD_HOURS = 10.0
 STANDARD_TIER_HOURS = 6.0
 
 
+# I277: the Android boundary opts into the federal six-tier final-period
+# credit for every Android calculation without storing an activation year
+# (there is no Android activation control anymore). The opt-in is an
+# operation-local scoped override, default off, so desktop callers and the
+# CLI keep their existing policy exactly as before.
+_ANDROID_FINAL_PERIOD_CREDIT: ContextVar[bool] = ContextVar("useorlose_android_final_period_credit", default=False)
+# The leave year an Android call explicitly requested. The fingerprint-
+# sensitive copy correction applies only to that year, so a linked
+# predecessor's resolved copy stays raw and an untouched source never
+# reports stale (I277-REV-02). Balance substitution and seeding stay
+# ungated: every scoped calculation shows the corrected close.
+_ANDROID_FINAL_PERIOD_TARGET: ContextVar[int | None] = ContextVar("useorlose_android_final_period_target", default=None)
+
+
+def android_final_period_credit() -> bool:
+    """True while an Android bridge call opted into the six-tier final-period
+    credit (I277). Default off: direct shared-core and desktop callers never
+    see this override."""
+    return _ANDROID_FINAL_PERIOD_CREDIT.get()
+
+
+def android_final_period_credit_target() -> int | None:
+    """The explicitly requested leave year of the current Android call, or
+    None when the caller did not name one (then the copy correction never
+    mutates a resolved copy)."""
+    return _ANDROID_FINAL_PERIOD_TARGET.get()
+
+
+@contextmanager
+def android_final_period_credit_scope(target_year: int | None = None) -> Iterator[None]:
+    """Run one operation under the Android final-period credit.
+
+    The ContextVars are set here and reset in ``finally``, so the override
+    can never leak into a later operation, even when the wrapped call raises.
+    """
+    credit_token = _ANDROID_FINAL_PERIOD_CREDIT.set(True)
+    target_token = _ANDROID_FINAL_PERIOD_TARGET.set(target_year)
+    try:
+        yield
+    finally:
+        _ANDROID_FINAL_PERIOD_CREDIT.reset(credit_token)
+        _ANDROID_FINAL_PERIOD_TARGET.reset(target_token)
+
+
+def _final_period_credit_covered(leave_year: dict[str, Any], config: Any) -> bool:
+    """True when the six-tier final-period credit applies to this year.
+
+    A stored standard-schedule profile covers the year from ``from_year``
+    onward (D1). The Android scope covers every six-tier year regardless of
+    the stored profile, because the Android boundary applies the federal
+    rule directly instead of an on-disk activation year (I277).
+    """
+    if android_final_period_credit():
+        return True
+    from_year = standard_schedule_from(config)
+    return from_year is not None and int(leave_year.get("leave_year") or 0) >= from_year
+
+
 def standard_schedule_from(config: Any) -> int | None:
     """Return the first covered leave year of the standard-schedule profile.
 
@@ -855,7 +916,9 @@ def period_accrual_hours(
     six-hour tier: a covered leave year credits 10 h in its last full recorded
     period, on that period's existing posting date (D1). The recurring rate at
     the period's accrual date must be exactly the six-hour tier; a custom rate
-    of six without the profile is not the standard tier.
+    of six without the profile is not the standard tier. The Android scope
+    (I277) treats every six-hour tier as covered, because the Android boundary
+    applies the federal rule without a stored activation year.
     """
     accrual_date = str(pay_period.get("accrual_date") or pay_period.get("end_date") or "")
     recurring = accrual_hours_for_date(leave_year, category, accrual_date) if accrual_date else 0.0
@@ -863,8 +926,7 @@ def period_accrual_hours(
         return recurring
     if config is None:
         config = _config_from_ledger(leave_year)
-    from_year = standard_schedule_from(config)
-    if from_year is None or int(leave_year.get("leave_year") or 0) < from_year:
+    if not _final_period_credit_covered(leave_year, config):
         return recurring
     if not _is_final_period(leave_year, pay_period):
         return recurring
@@ -881,9 +943,20 @@ def standard_final_placeholder(leave_year: dict[str, Any], config: dict | None) 
     always keeps its existing date and never reallocates payroll between
     dates. Returns None when the profile is off, the year is not covered, or
     no such placeholder exists.
+
+    The Android scope (I277) treats every six-hour tier as covered but holds
+    the candidate to a stricter bar: exactly one unambiguous, effective,
+    generated annual earned-six row at a date whose effective rate is exactly
+    six, inside a COMPLETE final period with no already-recorded ten. The
+    copy-correction call also requires the year to be the call's explicitly
+    requested target (I277-REV-02): a linked predecessor's resolved copy must
+    stay fingerprint-raw. The desktop (unscoped) rule is unchanged from the
+    base.
     """
     if config is None:
         config = _config_from_ledger(leave_year)
+    if android_final_period_credit():
+        return _android_standard_final_placeholder(leave_year, require_target=True)
     from_year = standard_schedule_from(config)
     if from_year is None or int(leave_year.get("leave_year") or 0) < from_year:
         return None
@@ -914,10 +987,99 @@ def standard_final_placeholder(leave_year: dict[str, Any], config: dict | None) 
     return None
 
 
+def _read_final_placeholder(leave_year: dict[str, Any], config: dict | None) -> dict[str, Any] | None:
+    """The final-period placeholder for the balance substitution only.
+
+    Desktop callers get the profile-gated placeholder. Under the Android
+    scope every scoped calculation uses the strict I277 candidate, so the
+    corrected close is displayed for linked predecessors too — while the
+    fingerprint-sensitive copy correction stays target-gated through
+    ``standard_final_placeholder`` (I277-REV-02).
+    """
+    if config is None:
+        config = _config_from_ledger(leave_year)
+    if android_final_period_credit():
+        return _android_standard_final_placeholder(leave_year)
+    return standard_final_placeholder(leave_year, config)
+
+
+def _android_standard_final_placeholder(
+    leave_year: dict[str, Any], *, require_target: bool = False
+) -> dict[str, Any] | None:
+    """The Android read-correction candidate (I277).
+
+    Unambiguous by construction: the recorded schedule must be complete (the
+    recorded period count equals the stated count, the last period carries
+    that number and ends on the recorded leave-year end); the candidate must
+    be the single effective, generated annual earned-six row inside that
+    period; its posting date's effective annual rate must be exactly six; and
+    no annual increase row in the period may already record ten. Anything
+    else refuses the correction so stored history is never overcredited or
+    credited twice.
+
+    ``require_target`` gates the copy-correction path: the year must be the
+    call's explicitly requested target, otherwise the resolved copy stays
+    raw (its balance substitution still corrects the displayed close).
+    """
+    if require_target:
+        target = _ANDROID_FINAL_PERIOD_TARGET.get()
+        if target is None or target != int(leave_year.get("leave_year") or 0):
+            return None
+    periods = leave_year.get("pay_periods")
+    count = leave_year.get("pay_period_count")
+    if not isinstance(periods, list) or not periods:
+        return None
+    if not isinstance(count, int) or len(periods) != count:
+        return None
+    final = periods[-1]
+    if str(final.get("pay_period_number")) != str(count):
+        return None
+    if str(final.get("end_date")) != str(leave_year.get("leave_year_end")):
+        return None
+    try:
+        start = _parse_iso_date(str(final.get("start_date", "")))
+        end = _parse_iso_date(str(final.get("end_date", "")))
+    except ValueError:
+        return None
+    candidates: list[dict[str, Any]] = []
+    increases: list[dict[str, Any]] = []
+    for transaction in leave_year.get("transactions", []):
+        if not transaction_is_effective(transaction) or transaction.get("category") != "annual":
+            continue
+        if transaction.get("direction") == "starting_balance":
+            continue
+        try:
+            tx_date = _parse_iso_date(str(transaction.get("date", "")))
+        except ValueError:
+            continue
+        if not (start <= tx_date <= end):
+            continue
+        try:
+            effect = direction_effect(transaction.get("direction", ""))
+        except ValueError:
+            continue
+        if effect is not BalanceEffect.INCREASE:
+            continue
+        increases.append(transaction)
+        if (
+            transaction.get("source") == "auto_accrual"
+            and transaction.get("direction") == "earned"
+            and float(transaction.get("hours", 0.0)) == STANDARD_TIER_HOURS
+        ):
+            candidates.append(transaction)
+    if len(candidates) != 1:
+        return None
+    if any(float(row.get("hours", 0.0)) == STANDARD_FINAL_PERIOD_HOURS for row in increases):
+        return None
+    row = candidates[0]
+    if accrual_hours_for_date(leave_year, "annual", str(row.get("date", ""))) != STANDARD_TIER_HOURS:
+        return None
+    return row
+
+
 def _final_period_increase_rows(leave_year: dict[str, Any], config: dict | None) -> list[dict[str, Any]]:
     """Effective annual increase rows inside the final period, for review."""
-    from_year = standard_schedule_from(config)
-    if from_year is None or int(leave_year.get("leave_year") or 0) < from_year:
+    if not _final_period_credit_covered(leave_year, config):
         return []
     final = _final_pay_period(leave_year)
     if final is None:

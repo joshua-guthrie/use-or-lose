@@ -128,8 +128,20 @@ class SetupViewModel(
                     year = proposal.year.toString(),
                     leaveYearStart = proposal.leaveYearStart,
                     payPeriods = proposal.payPeriods,
-                    annualAccrual = proposal.annualAccrual,
-                    sickAccrual = proposal.sickAccrual,
+                    annualRate = accrualRateChoiceFor(proposal.annualAccrual, AccrualRateChoice.ANNUAL_CHOICES),
+                    annualCustom = proposal.annualAccrual
+                        .takeIf {
+                            accrualRateChoiceFor(proposal.annualAccrual, AccrualRateChoice.ANNUAL_CHOICES) ==
+                                AccrualRateChoice.CUSTOM
+                        }
+                        .orEmpty(),
+                    sickRate = accrualRateChoiceFor(proposal.sickAccrual, AccrualRateChoice.SICK_CHOICES),
+                    sickCustom = proposal.sickAccrual
+                        .takeIf {
+                            accrualRateChoiceFor(proposal.sickAccrual, AccrualRateChoice.SICK_CHOICES) ==
+                                AccrualRateChoice.CUSTOM
+                        }
+                        .orEmpty(),
                     opmSource = if (proposal.opmDefaults) SetupOpmSource.STANDARD else SetupOpmSource.NONE,
                     resumeDate = resumeDate,
                     todayIso = timeSource.today().toString(),
@@ -139,11 +151,9 @@ class SetupViewModel(
         val year = proposal?.year ?: return
         // The carryover choice is offered when the adjacent source file
         // exists; deeper schedule/policy validation happens at preview. The
-        // saved-config probe also decides whether the fresh-store schedule
-        // profile choice (D1) is offered: an existing store's config governs.
-        // The probe is scoped to the session (metadataRequestId) and the
-        // year, NOT to ordinary draft edits: a same-year edit must not drop
-        // the pending choice (I219-REV-05). Only a new begin or a cancel
+        // probe is scoped to the session (metadataRequestId) and the year,
+        // NOT to ordinary draft edits: a same-year edit must not drop the
+        // pending choice (I219-REV-05). Only a new begin or a cancel
         // supersedes it.
         val metadataId = metadataRequestId
         launchRead {
@@ -155,11 +165,6 @@ class SetupViewModel(
                 if (it.year == year.toString()) {
                     it.copy(
                         carryoverSourceYear = (year - 1).takeIf { available },
-                        storeHasConfig = when (opened) {
-                            is OpenResult.Ready -> snapshot?.files?.containsKey("config.json")
-                            is OpenResult.Empty -> false
-                            else -> null
-                        },
                     )
                 } else {
                     it
@@ -196,14 +201,19 @@ class SetupViewModel(
 
     fun onPayPeriodsChanged(value: Int) = changeManualDraft { it.copy(payPeriods = value, opmSource = SetupOpmSource.NONE) }
 
-    fun onAnnualAccrualChanged(value: String) = changeManualDraft { it.copy(annualAccrual = value) }
+    /**
+     * The annual rate choice (I277): presets submit their exact hours; Custom
+     * exposes the retained Custom text. The Custom text survives preset
+     * switches (one draft), and a selection change invalidates any previous
+     * preview through [changeManualDraft], exactly like an edit.
+     */
+    fun onAnnualRateSelected(value: AccrualRateChoice) = changeManualDraft { it.copy(annualRate = value) }
 
-    fun onSickAccrualChanged(value: String) = changeManualDraft { it.copy(sickAccrual = value) }
+    fun onSickRateSelected(value: AccrualRateChoice) = changeManualDraft { it.copy(sickRate = value) }
 
-    /** The fresh-store schedule-profile choice (D1): standard or flat custom. */
-    fun onStandardScheduleChanged(value: Boolean) = changeManualDraft { it.copy(standardSchedule = value) }
+    fun onAnnualCustomChanged(value: String) = changeManualDraft { it.copy(annualCustom = value) }
 
-    fun onOpeningChanged(category: String, value: String) = changeManualDraft {
+    fun onSickCustomChanged(value: String) = changeManualDraft { it.copy(sickCustom = value) }    fun onOpeningChanged(category: String, value: String) = changeManualDraft {
         it.copy(openings = it.openings + (category to value))
     }
 
@@ -411,8 +421,8 @@ class SetupViewModel(
 
         val year = state.year.toIntOrNull()
         val start = runCatching { LocalDate.parse(state.leaveYearStart) }.getOrNull()
-        val annual = state.annualAccrual.toDoubleOrNull()
-        val sick = state.sickAccrual.toDoubleOrNull()
+        val (annual, annualRateError) = rateFromSelection(state.annualRate, state.annualCustom)
+        val (sick, sickRateError) = rateFromSelection(state.sickRate, state.sickCustom)
         val payPeriods = state.payPeriods
         if (year == null) {
             stopReview(CoreError.Read("INVALID_REQUEST", "year", "Enter a valid leave year."))
@@ -425,8 +435,8 @@ class SetupViewModel(
             val fieldErrors = buildMap {
                 if (start == null) put("start", "Choose the first pay period start date.")
                 if (payPeriods == null) put("payPeriods", "Choose 26 or 27 pay periods.")
-                if (annual == null) put("annual", "Enter valid hours per period.")
-                if (sick == null) put("sick", "Enter valid hours per period.")
+                if (annual == null) put("annual", annualRateError ?: SetupRateErrors.CHOOSE_ANNUAL)
+                if (sick == null) put("sick", sickRateError ?: SetupRateErrors.CHOOSE_SICK)
                 parsedHours.invalid.forEach { put("hours:$it", "Enter valid nonnegative hours.") }
             }
             stopReview(
@@ -467,7 +477,6 @@ class SetupViewModel(
                             targets = hours,
                             configJson = config,
                             timezone = timezone,
-                            standardSchedule = state.standardSchedule,
                         ),
                     )
                 } else {
@@ -481,7 +490,6 @@ class SetupViewModel(
                             balances = hours,
                             configJson = config,
                             timezone = timezone,
-                            standardSchedule = state.standardSchedule,
                         ),
                     )
                 }
@@ -581,6 +589,32 @@ class SetupViewModel(
 
     /** Parsed hours with the keys that failed to parse, for field highlighting. */
     private data class HoursParse(val hours: Map<String, Double>, val invalid: Set<String>)
+
+    /**
+     * The rate a selection submits, or null with the field's error message.
+     * Presets submit their exact hours and ignore the hidden Custom text;
+     * an unselected rate yields (null, null) so the caller names the field,
+     * and a Custom value that is blank, malformed, negative or nonfinite is
+     * refused before the bridge (I277).
+     */
+    private fun rateFromSelection(choice: AccrualRateChoice?, custom: String): Pair<Double?, String?> {
+        if (choice == null) {
+            return null to null
+        }
+        val preset = choice.presetHours
+        if (preset != null) {
+            return preset to null
+        }
+        val trimmed = custom.trim()
+        if (trimmed.isEmpty()) {
+            return null to SetupRateErrors.INVALID
+        }
+        val value = trimmed.toDoubleOrNull()
+        if (value == null || !value.isFinite() || value < 0) {
+            return null to SetupRateErrors.INVALID
+        }
+        return value to null
+    }
 
     private fun hoursWithInvalid(values: Map<String, String>): HoursParse {
         val result = mutableMapOf<String, Double>()

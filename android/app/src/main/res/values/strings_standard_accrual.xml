@@ -1,18 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- ACCT-001 (D1): the standard-schedule accrual profile and its 10 h final-period credit. -->
+<!-- I277: accrual rate choices, validation and review copy for the year
+     setup. The Android boundary applies the federal six-tier final-period
+     credit (10 h) directly, so no part-time copy or profile copy belongs
+     here. -->
 <resources>
-    <!-- Setup: the fresh-store schedule profile choice. -->
-    <string name="setup_schedule_profile">Work schedule</string>
-    <string name="setup_standard_schedule">Standard schedule</string>
-    <string name="setup_custom_schedule">Custom schedule</string>
-    <string name="setup_standard_schedule_body">The standard federal schedule. A 6-hour annual tier credits 10 hours in the last full pay period of the leave year.</string>
-    <string name="setup_custom_schedule_body">Your entered rate applies in every pay period, with no final-period credit.</string>
-    <string name="setup_review_standard_schedule">Standard schedule</string>
-    <string name="setup_review_custom_schedule">Custom schedule</string>
-    <string name="setup_review_schedule_profile">Work schedule profile</string>
+    <!-- Setup: the rate selectors and their Custom input. -->
+    <string name="setup_rate_units">hours per pay period</string>
+    <string name="setup_rate_option_four">4 h</string>
+    <string name="setup_rate_option_six">6 h</string>
+    <string name="setup_rate_option_eight">8 h</string>
+    <string name="setup_rate_option_custom">Custom</string>
 
-    <!-- Preferences: the existing-store activation of the standard profile. -->
-    <string name="preferences_standard_heading">Standard schedule</string>
-    <string name="preferences_standard_schedule">First covered leave year</string>
-    <string name="preferences_standard_schedule_hint">Enter the currently open leave year (or a later one) to credit 10 hours in the final pay period of the 6-hour annual tier. Earlier years keep their stored history.</string>
+    <!-- Rate validation copy (rendered inline under the offending field). -->
+    <string name="setup_rate_choose_annual">Choose an annual accrual rate.</string>
+    <string name="setup_rate_choose_sick">Choose a sick accrual rate.</string>
+    <string name="setup_rate_invalid">Enter valid nonnegative hours per period.</string>
+
+    <!-- Review: the rate rows and the annual-six final-period note. -->
+    <string name="setup_review_rate_value">%1$s h / period</string>
+    <string name="setup_review_six_rule">A 6-hour annual rate credits 10 hours in the last full pay period of the leave year.</string>
+
+    <!-- Carryover review: the rates the source year passes down. -->
+    <string name="setup_carryover_rate_label">%1$s · carried from the source year</string>
 </resources>

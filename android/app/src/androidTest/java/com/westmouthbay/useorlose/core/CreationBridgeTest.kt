@@ -13,6 +13,7 @@ import com.westmouthbay.useorlose.storage.StoreCoordinator
 import com.westmouthbay.useorlose.storage.StoreDigest
 import com.westmouthbay.useorlose.storage.StorePaths
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -91,12 +92,11 @@ class CreationBridgeTest {
         //   use-or-lose init --year 2027 --leave-year-start 2027-01-10
         //     --pay-periods 26 --annual-accrual 1.25 --travel-comp-start 40
         //     --data-dir <empty> --json
-        // The fresh-store config.json carries the phone's default standard
-        // schedule profile (ACCT-001 records standard_schedule_from_leave_year
-        // in the fresh config), which plain CLI init does not write; its
-        // digest pins the bridge's current output instead of CLI bytes.
+        // The fresh-store config.json is the plain shared default_config:
+        // no activation year is written anymore (I277), so it matches plain
+        // CLI init byte for byte.
         val expectedHashes = mapOf(
-            "config.json" to "59b52a2294acc57e4c3639a0e5f4eafb75d694d99ff7488a22da92d469f3aa3d",
+            "config.json" to "50e7fbf1f4d31e1cb8d5b26e449cb4953772741ef8bff92d950de3de24c0e3ff",
             "leave_years/2027.json" to "e1dbc5ead5a80600cf2f4cf48e2d46c176fbcf4fcd18e273435fe0ce43336d08",
         )
         assertEquals(expectedHashes, result.files.mapValues { StoreDigest.sha256(it.value.toByteArray(Charsets.UTF_8)) })
@@ -282,7 +282,9 @@ class CreationBridgeTest {
     fun twentySevenPeriodYearPreviewsAndReadsBackThroughTheSharedCore() = runBlocking {
         val bridge = CreationBridge()
         // The 27-period standard year (2023 starting Jan 1) previews with
-        // the shared-core bounds and the read adapter understands it.
+        // the shared-core bounds and the read adapter understands it. The
+        // Android boundary credits the six-tier final period directly, so
+        // the close is 100 + 26 x 6 + 10.
         val result = bridge.previewManual(
             ManualCreateRequest(
                 year = 2023,
@@ -297,8 +299,6 @@ class CreationBridgeTest {
                 ),
                 configJson = null,
                 timezone = "America/New_York",
-                // Flat rates keep the end-of-year arithmetic exact.
-                standardSchedule = false,
             ),
         )
         val preview = result.preview
@@ -321,7 +321,50 @@ class CreationBridgeTest {
             DatedBalanceRequest(asOf = LocalDate.parse("2024-01-13")),
             LocalDate.parse("2024-01-13"),
         )
-        assertEquals(100.0 + 27 * 6.0, lastAccrual.balances["annual"]!!, 0.0)
+        assertEquals(100.0 + 26 * 6.0 + 10.0, lastAccrual.balances["annual"]!!, 0.0)
         assertEquals(20.0 + 27 * 4.0, lastAccrual.balances["sick"]!!, 0.0)
+    }
+
+    @Test
+    fun sixTierCreationCreditsTheFinalPeriodThroughTheAndroidBoundary() = runBlocking {
+        val bridge = CreationBridge()
+        // 2026 starting Jan 11 with 26 periods: 25 x 6 + one 10 on the
+        // existing final posting date 2027-01-09, totaling 160.
+        val result = bridge.previewManual(
+            ManualCreateRequest(
+                year = 2026,
+                leaveYearStart = LocalDate.parse("2026-01-11"),
+                payPeriods = 26,
+                annualAccrual = 6.0,
+                sickAccrual = 4.0,
+                balances = linkedMapOf(
+                    "annual" to 0.0, "sick" to 0.0, "comp" to 0.0, "credit" to 0.0,
+                    "travel_comp" to 0.0, "time_off_award" to 0.0,
+                    "religious_comp" to 0.0, "restored_annual" to 0.0,
+                ),
+                configJson = null,
+                timezone = "America/New_York",
+            ),
+        )
+        val ledger = JSONObject(result.files.getValue("leave_years/2026.json"))
+        val rows = ledger.getJSONArray("transactions")
+        val annual = (0 until rows.length()).map { rows.getJSONObject(it) }.filter {
+            it.optString("category") == "annual" && it.optString("source") == "auto_accrual"
+        }
+        assertEquals(26, annual.size)
+        assertEquals(160.0, annual.sumOf { it.getDouble("hours") }, 0.0001)
+        val final = annual.single { it.optString("date") == "2027-01-09" }
+        assertEquals(10.0, final.getDouble("hours"), 0.0001)
+        assertTrue(annual.count { it.getDouble("hours") == 6.0 } == 25)
+
+        // The independent bridge year-end read agrees (the corrected close).
+        val snapshot = StorageSnapshot("six-2026", result.files)
+        val close = CoreBridge().datedBalance(
+            snapshot,
+            DatedBalanceRequest(asOf = LocalDate.parse("2027-01-09")),
+            LocalDate.parse("2026-01-16"),
+        )
+        assertEquals(160.0, close.balances.getValue("annual"), 0.0)
+        assertEquals(104.0, close.balances.getValue("sick"), 0.0)
     }
 }

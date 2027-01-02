@@ -26,8 +26,9 @@ import org.junit.Test
  * T-CAL-TX-01 on the Editable fixture: correct the 1 h annual row by its
  * descriptive activity (89.00 h → 88.00 h with the id surviving and the other 2.00 h
  * row untouched), then delete it after reviewing the two projected balances
- * (90 h as of the entry date and 239 h at the stored year end). The
- * out-of-year rejection assertions ride with the R3 core validation change.
+ * (90 h as of the entry date and 243 h at the stored year end — the Android
+ * boundary's corrected close). The out-of-year rejection assertions ride
+ * with the R3 core validation change.
  */
 class HistoryEditableFlowTest : CalendarUiTestBase() {
 
@@ -113,7 +114,7 @@ class HistoryEditableFlowTest : CalendarUiTestBase() {
         composeRule.onNodeWithTag("history_delete_balance_on_entry_date").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("history_delete_balance_year_end").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("90.00 h", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("239.00 h", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("243.00 h", substring = true).assertIsDisplayed()
 
         composeRule.onNodeWithTag("history_delete").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 30_000) {
